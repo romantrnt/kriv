@@ -1,0 +1,448 @@
+{
+    "assets": {
+    },
+    "name": "Living room",
+    "objects": [
+        {
+            "angle": 90,
+            "color": "#b26548",
+            "d": 0.9,
+            "h": 0.85,
+            "id": "demo-0",
+            "kind": "sofa",
+            "name": "Sofa",
+            "on": false,
+            "solid": true,
+            "w": 2.1,
+            "x": -2.45,
+            "y": 0,
+            "z": 0.65
+        },
+        {
+            "angle": 0,
+            "color": "#8e6546",
+            "d": 0.7,
+            "h": 0.42,
+            "id": "demo-1",
+            "kind": "table",
+            "name": "Table",
+            "on": false,
+            "solid": true,
+            "w": 1.2,
+            "x": -0.95,
+            "y": 0,
+            "z": 0.55
+        },
+        {
+            "angle": -25,
+            "color": "#6b9290",
+            "d": 0.8,
+            "h": 0.92,
+            "id": "demo-2",
+            "kind": "chair",
+            "name": "Armchair",
+            "on": false,
+            "solid": true,
+            "w": 0.78,
+            "x": -0.15,
+            "y": 0,
+            "z": -0.75
+        },
+        {
+            "angle": 0,
+            "color": "#738b80",
+            "d": 0.42,
+            "h": 1.7,
+            "id": "demo-3",
+            "kind": "shelf",
+            "name": "Bookshelf",
+            "on": false,
+            "solid": true,
+            "w": 1.2,
+            "x": -0.12,
+            "y": 0,
+            "z": -2.05
+        },
+        {
+            "angle": 0,
+            "color": "#d9ad58",
+            "d": 0.45,
+            "h": 1.5,
+            "id": "demo-4",
+            "kind": "lamp",
+            "name": "Floor lamp",
+            "on": true,
+            "solid": true,
+            "w": 0.45,
+            "x": -2.7,
+            "y": 0,
+            "z": -1.8
+        },
+        {
+            "angle": 0,
+            "color": "#456952",
+            "d": 0.5,
+            "h": 1.12,
+            "id": "demo-5",
+            "kind": "plant",
+            "name": "Plant",
+            "on": false,
+            "solid": true,
+            "w": 0.5,
+            "x": -2.25,
+            "y": 0,
+            "z": 1.95
+        },
+        {
+            "angle": 90,
+            "color": "#98715b",
+            "d": 2,
+            "h": 0.015,
+            "id": "demo-6",
+            "kind": "rug",
+            "name": "Rug",
+            "on": false,
+            "solid": false,
+            "w": 2.7,
+            "x": -1.3,
+            "y": 0.004,
+            "z": 0.65
+        },
+        {
+            "angle": 0,
+            "color": "#a57c51",
+            "d": 0.65,
+            "h": 0.76,
+            "id": "demo-7",
+            "kind": "desk",
+            "name": "Desk",
+            "on": false,
+            "solid": true,
+            "w": 1.3,
+            "x": 1.65,
+            "y": 0,
+            "z": -1.93
+        },
+        {
+            "angle": -90,
+            "color": "#8d6650",
+            "d": 0.42,
+            "h": 0.72,
+            "id": "demo-8",
+            "kind": "cabinet",
+            "name": "Sideboard",
+            "on": false,
+            "solid": true,
+            "w": 1.5,
+            "x": 2.76,
+            "y": 0,
+            "z": 0.15
+        },
+        {
+            "angle": 0,
+            "color": "#68716b",
+            "d": 0.42,
+            "h": 0.47,
+            "id": "demo-9",
+            "kind": "stool",
+            "name": "Stool",
+            "on": false,
+            "solid": true,
+            "w": 0.42,
+            "x": 1.65,
+            "y": 0,
+            "z": -0.85
+        },
+        {
+            "angle": 0,
+            "color": "#87573a",
+            "d": 0.5,
+            "h": 0.52,
+            "id": "demo-10",
+            "kind": "side_table",
+            "name": "Side table",
+            "on": false,
+            "solid": true,
+            "w": 0.5,
+            "x": -2.3,
+            "y": 0,
+            "z": -1.1
+        },
+        {
+            "angle": -8,
+            "color": "#b59e7b",
+            "d": 0.17,
+            "h": 0.065,
+            "id": "demo-11",
+            "kind": "books",
+            "name": "Books",
+            "on": false,
+            "solid": true,
+            "w": 0.24,
+            "x": -0.6,
+            "y": 0.42,
+            "z": 0.57
+        },
+        {
+            "angle": 0,
+            "color": "#567f7a",
+            "d": 0.18,
+            "h": 0.25,
+            "id": "demo-12",
+            "kind": "vase",
+            "name": "Vase",
+            "on": false,
+            "solid": true,
+            "w": 0.18,
+            "x": -1.22,
+            "y": 0.42,
+            "z": 0.53
+        },
+        {
+            "angle": 0,
+            "color": "#4c5558",
+            "d": 0.14,
+            "h": 0.2,
+            "id": "demo-13",
+            "kind": "radio",
+            "name": "Radio",
+            "on": false,
+            "solid": true,
+            "w": 0.32,
+            "x": 1.4,
+            "y": 0.76,
+            "z": -1.95
+        },
+        {
+            "angle": 0,
+            "color": "#d9ad58",
+            "d": 0.22,
+            "h": 0.38,
+            "id": "demo-14",
+            "kind": "lamp",
+            "name": "Table lamp",
+            "on": false,
+            "solid": true,
+            "w": 0.22,
+            "x": 2.08,
+            "y": 0.76,
+            "z": -2
+        },
+        {
+            "angle": 0,
+            "color": "#456952",
+            "d": 0.28,
+            "h": 0.5,
+            "id": "demo-15",
+            "kind": "plant",
+            "name": "Plant",
+            "on": false,
+            "solid": true,
+            "w": 0.28,
+            "x": 2.76,
+            "y": 0.72,
+            "z": 0.15
+        },
+        {
+            "angle": -90,
+            "color": "#b59e7b",
+            "d": 0.17,
+            "h": 0.065,
+            "id": "demo-16",
+            "kind": "books",
+            "name": "Books",
+            "on": false,
+            "solid": true,
+            "w": 0.24,
+            "x": 2.76,
+            "y": 0.72,
+            "z": -0.32
+        },
+        {
+            "angle": 0,
+            "color": "#856c76",
+            "d": 0.16,
+            "h": 0.22,
+            "id": "demo-17",
+            "kind": "vase",
+            "name": "Vase",
+            "on": false,
+            "solid": true,
+            "w": 0.16,
+            "x": -2.3,
+            "y": 0.52,
+            "z": -1.1
+        },
+        {
+            "angle": -90,
+            "color": "#c09a66",
+            "d": 0.045,
+            "h": 0.8,
+            "id": "demo-18",
+            "kind": "picture",
+            "mount_wall": 1,
+            "name": "Picture",
+            "on": false,
+            "solid": true,
+            "w": 0.85,
+            "x": 2.945,
+            "y": 1.1,
+            "z": 0.15
+        },
+        {
+            "angle": 90,
+            "color": "#c09a66",
+            "d": 0.045,
+            "h": 0.7,
+            "id": "demo-19",
+            "kind": "picture",
+            "mount_wall": 5,
+            "name": "Picture",
+            "on": false,
+            "solid": true,
+            "w": 0.55,
+            "x": -2.945,
+            "y": 1.35,
+            "z": 0.5
+        },
+        {
+            "angle": 90,
+            "color": "#b57756",
+            "d": 0.045,
+            "h": 0.48,
+            "id": "demo-20",
+            "kind": "picture",
+            "mount_wall": 5,
+            "name": "Picture",
+            "on": false,
+            "solid": true,
+            "w": 0.38,
+            "x": -2.945,
+            "y": 1.65,
+            "z": -0.4
+        },
+        {
+            "angle": 0,
+            "color": "#8b7852",
+            "d": 0.22,
+            "h": 0.3,
+            "id": "demo-21",
+            "kind": "vase",
+            "name": "Vase",
+            "on": false,
+            "solid": true,
+            "w": 0.22,
+            "x": -0.12,
+            "y": 1.7,
+            "z": -2.05
+        }
+    ],
+    "room": {
+        "doors": [
+            {
+                "height": 2.1,
+                "offset": 1,
+                "wall": 2,
+                "width": 0.95
+            }
+        ],
+        "floorColor": "#806044",
+        "height": 2.8,
+        "lightGraph": {
+            "links": {
+                "color": "temperature",
+                "gain": "source",
+                "output": "gain"
+            },
+            "nodes": [
+                {
+                    "gain": 1,
+                    "id": "source",
+                    "kelvin": 4700,
+                    "kind": "source",
+                    "x": 0,
+                    "y": 0
+                },
+                {
+                    "gain": 0.6200000047683716,
+                    "id": "gain",
+                    "input": 1,
+                    "kelvin": 4700,
+                    "kind": "gain",
+                    "x": 200,
+                    "y": 0
+                },
+                {
+                    "gain": 1,
+                    "id": "temperature",
+                    "kelvin": 4450,
+                    "kind": "temperature",
+                    "x": 200,
+                    "y": 160
+                },
+                {
+                    "gain": 1,
+                    "id": "output",
+                    "kelvin": 4700,
+                    "kind": "output",
+                    "x": 410,
+                    "y": 130
+                }
+            ]
+        },
+        "partitions": [
+        ],
+        "points": [
+            [
+                -3.1,
+                -2.4
+            ],
+            [
+                3.1,
+                -2.4
+            ],
+            [
+                3.1,
+                2.4
+            ],
+            [
+                -2.7,
+                2.4
+            ],
+            [
+                -2.7,
+                1.9
+            ],
+            [
+                -3.1,
+                1.9
+            ]
+        ],
+        "thickness": 0.24,
+        "wallColor": "#b8bab0",
+        "windows": [
+            {
+                "crossbar": false,
+                "frameColor": "#876f52",
+                "height": 1.35,
+                "offset": 1.5,
+                "sill": 0.95,
+                "trimColor": "#c8b697",
+                "wall": 0,
+                "width": 1.2
+            },
+            {
+                "crossbar": true,
+                "frameColor": "#cac5b5",
+                "height": 1.5,
+                "offset": 4.75,
+                "sill": 0.85,
+                "trimColor": "#ded5c2",
+                "wall": 0,
+                "width": 1.7
+            }
+        ]
+    },
+    "units": "m",
+    "version": 1
+}

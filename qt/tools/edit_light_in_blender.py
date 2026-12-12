@@ -17,6 +17,17 @@ KINDS = {
 }
 
 
+def use_node_light(light, graph, legacy_nominal_lux=None):
+    nominal_lux = light.get("krivNominalLux", legacy_nominal_lux)
+    if nominal_lux is not None:
+        # Blender's glTF SPEC importer converts lux to Sun energy with 683.
+        # Cycles multiplies Light.energy by the emission node's strength.
+        light.energy = nominal_lux / 683.0
+    light.color = (1, 1, 1)
+    light.use_nodes = True
+    return create_tree(light.node_tree, graph)
+
+
 def create_tree(tree, graph):
     tree.nodes.clear()
     nodes = {}
@@ -31,6 +42,7 @@ def create_tree(tree, graph):
             node.outputs[0].default_value = wire["gain"]
         elif kind == "gain":
             node.operation = "MULTIPLY"
+            node.use_clamp = wire.get("clamp", False)
             node.inputs[0].default_value = wire.get("input", 1)
             node.inputs[1].default_value = wire["gain"]
         elif kind == "temperature":
@@ -38,6 +50,7 @@ def create_tree(tree, graph):
         else:
             node.label = "Room key light"
             node.inputs["Strength"].default_value = wire["gain"]
+            node.inputs["Color"].default_value = (*wire.get("color", (1, 1, 1)), 1)
         nodes[wire["id"]] = node
     out = nodes["output"]
     color = graph["links"].get("color")
@@ -58,13 +71,21 @@ def read_tree(tree):
     outputs = [node for node in tree.nodes if node.bl_idname == "ShaderNodeOutputLight" and node.is_active_output]
     if len(outputs) != 1 or not outputs[0].inputs["Surface"].is_linked:
         raise ValueError("Connect one Emission node to the active Light Output.")
+    if any(socket.is_linked for socket in outputs[0].inputs if socket.name != "Surface"):
+        raise ValueError("Light Output volume or displacement links are unsupported.")
+    if any(link.is_muted or not link.is_valid for link in tree.links):
+        raise ValueError("The graph contains a muted or invalid socket link.")
     active = outputs[0].inputs["Surface"].links[0].from_node
     if active.bl_idname != "ShaderNodeEmission":
         raise ValueError("Connect Emission directly to Light Output.")
     nodes = []
     ids = {}
     for real in tree.nodes:
+        if real.mute:
+            raise ValueError(f"Muted node '{real.name}' is unsupported.")
         if real.bl_idname == "ShaderNodeOutputLight":
+            if real != outputs[0] or real.target != "ALL":
+                raise ValueError("Use one Light Output with Target set to All.")
             continue
         kind = KINDS.get(real.bl_idname)
         if not kind or (kind == "gain" and real.operation != "MULTIPLY") or (kind == "output" and real != active):
@@ -73,7 +94,6 @@ def read_tree(tree):
         if not key or (key in ids.values()) or (real != active and key in {"output", "color"}):
             key = uuid.uuid4().hex
         ids[real] = key
-        real["krivID"] = key
         row = dict(id=key, kind=kind, x=round(real.location.x), y=round(real.location.y),
                    gain=1, kelvin=4700)
         if kind == "gain":
@@ -81,6 +101,8 @@ def read_tree(tree):
                 raise ValueError("Connect Multiply's first socket and enter a factor in the second.")
             row["gain"] = real.inputs[1].default_value
             row["input"] = real.inputs[0].default_value
+            if real.use_clamp:
+                row["clamp"] = True
         if kind == "source":
             row["gain"] = real.outputs[0].default_value
         if kind == "temperature":
@@ -89,6 +111,10 @@ def read_tree(tree):
             row["kelvin"] = real.inputs["Temperature"].default_value
         if kind == "output":
             row["gain"] = real.inputs["Strength"].default_value
+            if not real.inputs["Color"].is_linked:
+                row["color"] = list(real.inputs["Color"].default_value)[:3]
+                if not all(0 <= channel <= 1 for channel in row["color"]):
+                    raise ValueError("Emission color channels must be between 0 and 1.")
         if not (0 <= row["gain"] <= 8 and 0 <= row.get("input", 1) <= 8 and 1800 <= row["kelvin"] <= 10000):
             raise ValueError("kriv light energies use 0–8 and temperatures use 1800–10000 K.")
         nodes.append(row)
@@ -109,6 +135,24 @@ def read_tree(tree):
             if source.bl_idname not in allowed:
                 raise ValueError(f"'{source.name}' cannot feed the {socket.name} socket in kriv.")
             links[key] = ids[source]
+    rows = {row["id"]: row for row in nodes}
+
+    def energy(ident, visiting):
+        if ident in visiting:
+            raise ValueError("The key-light graph contains a cycle.")
+        row = rows[ident]
+        source = links.get(ident)
+        if row["kind"] == "output":
+            return energy(source, {ident}) if source else row["gain"]
+        if row["kind"] == "source":
+            return row["gain"]
+        value = (energy(source, visiting | {ident}) if source else row["input"]) * row["gain"]
+        return min(value, 1) if row.get("clamp") else value
+
+    if energy("output", set()) > 12:
+        raise ValueError("The key-light graph output exceeds kriv's energy limit of 12.")
+    for real, key in ids.items():
+        real["krivID"] = key
     return {"nodes": nodes, "links": links}
 
 
@@ -134,10 +178,8 @@ def prepare(options):
         object_.select_set(False)
     light.select_set(True)
     bpy.context.view_layer.objects.active = light
-    light.data.use_nodes = True
-    tree = light.data.node_tree
-    nodes = create_tree(tree, json.loads(options.request.read_text(encoding="utf-8")))
-    return light, tree, nodes
+    nodes = use_node_light(light.data, json.loads(options.request.read_text(encoding="utf-8")))
+    return light, light.data.node_tree, nodes
 
 
 def editor_ui(options, key_light, tree):

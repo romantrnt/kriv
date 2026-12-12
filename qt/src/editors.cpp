@@ -246,8 +246,16 @@ void Window::assignMeasurement() {
     auto *form=new QFormLayout(&dialog);
     auto *input=field(form,"Reading","measurement-reading",insideEdge(room,target).length()*1000,60000);
     input->setMinimum(200);
-    auto *status=new QLabel("Enter a reading and preview the wall before applying.",&dialog);
+    auto *status=new QLabel(&dialog);
     status->setWordWrap(true);
+    status->setAlignment(Qt::AlignTop | Qt::AlignLeft);
+    status->setMinimumWidth(320);
+    status->setFixedHeight(status->fontMetrics().lineSpacing()*3+4);
+    auto showStatus=[status](const QString &text) {
+        status->setText(text);
+        status->setToolTip(text);
+    };
+    showStatus("Enter a reading and preview the wall before applying.");
     form->addRow(status);
     auto *buttons=new QDialogButtonBox(QDialogButtonBox::Apply|QDialogButtonBox::Cancel,&dialog);
     auto *preview=buttons->addButton("Preview",QDialogButtonBox::ActionRole);
@@ -261,7 +269,7 @@ void Window::assignMeasurement() {
         candidate={};
         m_plan->showRoomPreview({});
         apply->setEnabled(false);
-        status->setText("Preview this reading to apply it.");
+        showStatus("Preview this reading to apply it.");
     };
     connect(input,&QDoubleSpinBox::valueChanged,&dialog,invalidate);
     if (auto *text=input->findChild<QLineEdit *>()) connect(text,&QLineEdit::textEdited,&dialog,invalidate);
@@ -272,14 +280,14 @@ void Window::assignMeasurement() {
         candidate=m_document.previewLength(target,previewed/1000,&error);
         m_plan->showRoomPreview(candidate);
         apply->setEnabled(!candidate.isEmpty());
-        status->setText(candidate.isEmpty()?error:QString("Wall %1 · %2 → %3 mm")
+        showStatus(candidate.isEmpty()?error:QString("Wall %1 · %2 → %3 mm")
             .arg(target+1).arg(insideEdge(room,target).length()*1000,0,'f',1).arg(previewed,0,'f',1));
     });
     connect(apply,&QPushButton::clicked,&dialog,[&] {
         input->interpretText();
         if (candidate.isEmpty() || previewed!=input->value() || room!=m_document.room()) return;
         QString error;
-        if (!m_document.resizeWall(target,previewed/1000,&error)) { status->setText(error); return; }
+        if (!m_document.resizeWall(target,previewed/1000,&error)) { showStatus(error); return; }
         dialog.accept();
     });
     connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);

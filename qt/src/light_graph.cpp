@@ -42,6 +42,13 @@ bool validLightGraph(const QJsonObject &graph) {
         const auto kind=n.value("kind").toString();
         if (kind!="source" && kind!="gain" && kind!="temperature" && !(kind=="output" && i.key()=="output"))
             return false;
+        if (n.contains("clamp") && (kind!="gain" || !n.value("clamp").isBool())) return false;
+        if (n.contains("color")) {
+            const auto rgb=n.value("color").toArray();
+            if (kind!="output" || rgb.size()!=3) return false;
+            for (const auto &channel : rgb)
+                if (!channel.isDouble() || channel.toDouble()<0 || channel.toDouble()>1) return false;
+        }
         const auto energy=n.value("gain").toDouble(-1);
         const auto input=n.value("input").toDouble(1);
         const auto degrees=n.value("kelvin").toDouble();
@@ -74,15 +81,32 @@ LightSettings evaluateLightGraph(const QJsonObject &room) {
     const auto nodes=nodesOf(graph);
     const auto links=graph.value("links").toObject();
     LightSettings light;
-    light.kelvin=nodes.value(links.value("color").toString()).value("kelvin").toDouble(4700);
-    light.colour=tint(light.kelvin);
+    const auto output=nodes.value("output");
+    const auto temperature=links.value("color").toString();
+    if (temperature.isEmpty()) {
+        const auto rgb=output.value("color").toArray();
+        light.colour=rgb.size()==3?QVector3D(rgb[0].toDouble(),rgb[1].toDouble(),rgb[2].toDouble()):QVector3D(1,1,1);
+    } else {
+        light.kelvin=nodes.value(temperature).value("kelvin").toDouble(4700);
+        light.colour=tint(light.kelvin);
+    }
     auto upstream=links.value("output").toString();
-    if (upstream.isEmpty()) light.gain=nodes.value("output").value("gain").toDouble(1);
+    light.gain=output.value("gain").toDouble(1);
+    QVector<QJsonObject> multipliers;
     while (!upstream.isEmpty()) {
         const auto n=nodes.value(upstream);
-        light.gain*=n.value("gain").toDouble(1);
+        if (n.value("kind")=="gain") {
+            multipliers.append(n);
+            light.gain=n.value("input").toDouble(1);
+        } else {
+            light.gain=n.value("gain").toDouble(1);
+        }
         upstream=links.value(upstream).toString();
-        if (upstream.isEmpty() && n.value("kind")=="gain") light.gain*=n.value("input").toDouble(1);
+    }
+    // Each Multiply owns its Clamp. Evaluate from the source towards the output.
+    for (auto i=multipliers.crbegin();i!=multipliers.crend();++i) {
+        light.gain*=i->value("gain").toDouble(1);
+        if (i->value("clamp").toBool()) light.gain=std::clamp(light.gain,0.0,1.0);
     }
     light.gain=std::clamp(light.gain,0.0,12.0);
     return light;

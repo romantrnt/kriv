@@ -25,14 +25,14 @@ From the review archive, extract the files to one folder and run `./run.sh` or `
 ## From a drawing to a rendered room
 
 - Draw walls and edit the finished dimensions in the plan. Assign a reading in millimetres to the selected wall, preview the result, then apply. Adjust wall thickness, doors and windows and check the door sweep or a passage width.
-- Drag furniture from the catalog. Plan, Solid and Rendered share the same room and selection. Use exact transforms or inspect an X or Z section when you need more detail.
-- Open the key light in Blender’s Shader Editor and apply the graph back to the room. Node values, links and positions travel with the room file and support Undo. Save the room as `.kriv` or export the geometry, camera and lights as a Blender-compatible GLB.
+- Drag furniture from the catalog. Plan and the four viewport shading modes share the same room and selection. Use the Outliner or the scene to select objects. Use exact transforms or inspect an X or Z section when you need more detail.
+- Open the key light in Blender’s Shader Editor and apply the graph back to the room. Node values, links, positions and Multiply’s Clamp setting travel with the room file and support Undo. Save the room as `.kriv` or export the geometry, camera and lights as a Blender-compatible GLB.
 
 ![The furnished room in kriv after applying a Blender light graph](docs/qt/rendered.png)
 
 [Native Blender lighting editor](docs/qt/blender-nodes.png) · [How the two applications connect](docs/BLENDER.md)
 
-[Solid 3D](docs/qt/solid.png) · [Door sweep](docs/qt/door-sweep.png) · [Qt format support and limits](qt/README.md#format-and-blender)
+[Viewport and panels](docs/qt/viewport-panels.png) · [Solid 3D](docs/qt/solid.png) · [Door sweep](docs/qt/door-sweep.png) · [Qt format support and limits](qt/README.md#format-and-blender)
 
 ## Published version
 

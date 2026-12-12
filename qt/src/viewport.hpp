@@ -1,6 +1,7 @@
 #pragma once
 #include "document.hpp"
 #include "glb.hpp"
+#include "view_mode.hpp"
 #include <QElapsedTimer>
 #include <QMatrix4x4>
 #include <QOpenGLBuffer>
@@ -24,7 +25,7 @@ class Viewport final : public QOpenGLWidget, protected QOpenGLFunctions_3_3_Core
 public:
     explicit Viewport(Document &document,QWidget *parent=nullptr);
     ~Viewport() override;
-    void setRendered(bool rendered);
+    void setShading(ViewMode mode);
     void fit();
     bool ready() const { return m_ready; }
     QString gpu() const { return m_gpu; }
@@ -70,7 +71,8 @@ private:
     QOpenGLShaderProgram m_program,m_depth;
     GLuint m_shadowFramebuffer=0,m_shadowTexture=0;
     QString m_gpu;
-    bool m_ready=false,m_uploaded=false,m_rendered=true,m_orbit=false,m_panning=false;
+    ViewMode m_shading=ViewMode::Solid;
+    bool m_ready=false,m_uploaded=false,m_orbit=false,m_panning=false;
     double m_yaw=.64,m_pitch=.54,m_zoom=1.0,m_cpuPaintMs=0.0;
     QMatrix4x4 m_projection;
     QVector3D m_eye,m_target;

@@ -5,12 +5,16 @@ on:
       - 'qt/**'
       - 'assets/**'
       - 'licenses/**'
+      - 'tools/render_in_blender.py'
+      - 'README.md'
       - '.github/workflows/qt.yml'
   pull_request:
     paths:
       - 'qt/**'
       - 'assets/**'
       - 'licenses/**'
+      - 'tools/render_in_blender.py'
+      - 'README.md'
       - '.github/workflows/qt.yml'
 permissions:
   contents: read
@@ -27,22 +31,28 @@ jobs:
       - name: Install build and X11 dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build qt6-base-dev libqt6opengl6-dev qt6-svg-dev libgl1-mesa-dri xvfb xauth
-      - name: Build and stage the Linux archive
+          sudo apt-get install -y ninja-build qt6-base-dev libqt6opengl6-dev qt6-svg-dev libgl1-mesa-dri xvfb xauth jq zip unzip
+      - name: Build and package the Linux preview
         run: |
-          cmake -S qt -B build/qt -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build/qt --parallel 2
-          cmake --install build/qt --prefix "${RUNNER_TEMP}/kriv"
-          cd "${RUNNER_TEMP}/kriv"
-          zip -qr ../kriv-qt-linux-x86_64.zip .
-          unzip -tq ../kriv-qt-linux-x86_64.zip
-          unzip -q ../kriv-qt-linux-x86_64.zip -d ../unpacked
+          ./qt/package-linux.sh build/qt "${RUNNER_TEMP}/package" 2
+          unzip -q "${RUNNER_TEMP}/package/kriv-qt-linux-x86_64.zip" -d "${RUNNER_TEMP}/unpacked"
       - name: Run the extracted desktop package
-        run: xvfb-run -a -s '-screen 0 1360x920x24' "${RUNNER_TEMP}/unpacked/run.sh" --verify "${RUNNER_TEMP}/kriv-evidence"
+        shell: bash
+        run: |
+          cd "${RUNNER_TEMP}/unpacked"
+          test "$(cat REVISION.txt)" = "$GITHUB_SHA"
+          xvfb-run -a -s '-screen 0 1360x920x24' bash -eu -c '
+            test "$(./run.sh --revision)" = "$(cat REVISION.txt)"
+            ./run.sh --roundtrip-to "$RUNNER_TEMP/measured-copy.kriv" measured-room.kriv
+            ./run.sh --roundtrip-to "$RUNNER_TEMP/lighting-copy.kriv" light-graph-room.kriv
+            cmp <(jq -S . "$RUNNER_TEMP/measured-copy.kriv") <(jq -S . measured-room.kriv)
+            cmp <(jq -S . "$RUNNER_TEMP/lighting-copy.kriv") <(jq -S . light-graph-room.kriv)
+            ./run.sh --verify "$RUNNER_TEMP/kriv-evidence"
+          '
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: kriv-qt-linux-x86_64
           path: |
-            ${{ runner.temp }}/kriv-qt-linux-x86_64.zip
+            ${{ runner.temp }}/package/kriv-qt-linux-x86_64.zip
             ${{ runner.temp }}/kriv-evidence
           if-no-files-found: error

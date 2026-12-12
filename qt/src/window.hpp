@@ -1,5 +1,6 @@
 #pragma once
 #include "document.hpp"
+#include "view_mode.hpp"
 #include <QMainWindow>
 #include <QElapsedTimer>
 #include <QLockFile>
@@ -14,6 +15,9 @@ class QLabel;
 class QListWidget;
 class QStackedWidget;
 class QToolBar;
+class QTreeWidget;
+class QTreeWidgetItem;
+class QTabWidget;
 class QTimer;
 class QProcess;
 class QFileSystemWatcher;
@@ -21,7 +25,6 @@ class QFileSystemWatcher;
 namespace kriv {
 class Plan;
 class Viewport;
-enum class ViewMode { Plan, Solid, Rendered };
 class Window final : public QMainWindow {
     Q_OBJECT
 public:
@@ -35,7 +38,7 @@ public:
     Document &document() {return m_document;}
     Plan *plan() const {return m_plan;}
     Viewport *viewport() const {return m_viewport;}
-    QComboBox *viewSwitch() const {return m_viewSwitch;}
+    QWidget *shadingControls() const {return m_shadingControls;}
     QAction *drawAction() const {return m_drawAction;}
     QAction *partitionAction() const {return m_partitionAction;}
     QDockWidget *libraryDock() const {return m_library;}
@@ -55,6 +58,9 @@ private:
     void actions();
     void buildLibrary();
     void buildProperties();
+    void buildOutliner();
+    void rebuildOutliner();
+    void syncOutliner();
     void updateProperties();
     void editOpening(OpeningRef ref,const QJsonObject &opening);
     void importFurniture();
@@ -68,13 +74,22 @@ private:
     void assignMeasurement();
     void startSketch(bool partition);
     Document m_document;
-    ViewMode m_mode=ViewMode::Plan;
+    ViewMode m_mode=ViewMode::Plan,m_last3D=ViewMode::Solid;
     Plan *m_plan=nullptr;
     Viewport *m_viewport=nullptr;
     QStackedWidget *m_stack=nullptr;
     QToolBar *m_toolbar=nullptr;
-    QComboBox *m_viewSwitch=nullptr;
-    QDockWidget *m_library=nullptr,*m_properties=nullptr;
+    QWidget *m_viewportPage=nullptr,*m_shadingControls=nullptr;
+    QVector<QAction *> m_modes;
+    QAction *m_swapView=nullptr;
+    QDockWidget *m_library=nullptr,*m_properties=nullptr,*m_outliner=nullptr;
+    QTreeWidget *m_sceneTree=nullptr;
+    QTreeWidgetItem *m_roomBranch=nullptr,*m_furnitureBranch=nullptr;
+    QTabWidget *m_propertiesTabs=nullptr;
+    QString m_inspectedId;
+    QJsonArray m_outlinerItems;
+    QLabel *m_roomMetrics=nullptr;
+    QHash<QString,QDoubleSpinBox *> m_transformFields;
     QListWidget *m_catalog=nullptr;
     QLabel *m_summary=nullptr,*m_coordinate=nullptr;
     QLabel *m_inspectorName=nullptr,*m_inspectorDetails=nullptr;

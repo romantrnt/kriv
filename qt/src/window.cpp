@@ -12,7 +12,9 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
-#include <QGroupBox>
+#include <QGridLayout>
+#include <QHBoxLayout>
+#include <QMenu>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -26,6 +28,7 @@
 #include <QStatusBar>
 #include <QStyle>
 #include <QToolBar>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 namespace kriv {
@@ -58,7 +61,7 @@ protected:
     }
 };
 
-enum class Glyph { Pointer, Outline, Partition, Fit, Library, Properties, Plan, Solid, Rendered };
+enum class Glyph { Pointer, Outline, Partition, Fit, Library, Properties, Plan, Cube, Wireframe, Solid, Material, Rendered, Section };
 QIcon toolIcon(Glyph glyph) {
     QIcon icon;
     for (const auto mode : {QIcon::Normal,QIcon::Disabled}) {
@@ -97,13 +100,49 @@ QIcon toolIcon(Glyph glyph) {
                 break;
             case Glyph::Plan:
                 poly({{5,5},{19,5},{19,19},{5,19},{5,5}}); poly({{13,5},{13,12},{19,12}}); break;
-            case Glyph::Solid:
-            case Glyph::Rendered:
+            case Glyph::Cube:
                 poly({{12,4},{20,8.5},{20,16},{12,20.5},{4,16},{4,8.5},{12,4}});
                 poly({{4,8.5},{12,13},{20,8.5}}); p.drawLine(12,13,12,20);
-                if (glyph==Glyph::Rendered) {
-                    p.drawLine(16,14,18,13); p.drawLine(16,17,18,16);
-                }
+                break;
+            case Glyph::Wireframe:
+                p.drawEllipse(QRectF(4,4,16,16));
+                p.drawEllipse(QRectF(8.5,4,7,16));
+                p.drawEllipse(QRectF(4,9,16,6));
+                break;
+            case Glyph::Solid:
+                p.setBrush(p.pen().color());
+                p.drawEllipse(QRectF(4,4,16,16));
+                break;
+            case Glyph::Material: {
+                QPainterPath disc;
+                disc.addEllipse(QRectF(4,4,16,16));
+                p.save();
+                p.setClipPath(disc);
+                p.setPen(Qt::NoPen);
+                const auto foreground=QApplication::palette().color(QPalette::ButtonText);
+                for (int y=4;y<20;y+=4) for (int x=4;x<20;x+=4)
+                    if ((x/4+y/4)%2==0) p.fillRect(x,y,4,4,foreground);
+                p.restore();
+                p.drawPath(disc);
+                break;
+            }
+            case Glyph::Rendered: {
+                const auto rim=p.pen().color();
+                QRadialGradient sphere(QPointF(8.5,8),13.0);
+                sphere.setColorAt(0,rim);
+                sphere.setColorAt(.4,rim);
+                auto edge=rim;
+                edge.setAlphaF(.25);
+                sphere.setColorAt(1,edge);
+                p.setBrush(sphere);
+                p.drawEllipse(QRectF(4,4,16,16));
+                p.setBrush(Qt::NoBrush);
+                p.drawArc(QRectF(7,7,10,10),35*16,85*16);
+                break;
+            }
+            case Glyph::Section:
+                p.drawRect(QRectF(5,5,14,14));
+                p.drawLine(3,18,21,6);
                 break;
             }
             p.end();
@@ -121,13 +160,18 @@ Window::Window(QWidget *parent) : QMainWindow(parent),m_document(this) {
     resize(1260,820);
     setMinimumSize(620,420);
     m_plan=new Plan(m_document,this);
-    m_viewport=new Viewport(m_document,this);
+    m_viewportPage=new QWidget(this);
+    m_viewport=new Viewport(m_document,m_viewportPage);
+    auto *viewportLayout=new QGridLayout(m_viewportPage);
+    viewportLayout->setContentsMargins(0,0,0,0);
+    viewportLayout->addWidget(m_viewport,0,0);
     m_stack=new QStackedWidget(this);
     m_stack->addWidget(m_plan);
-    m_stack->addWidget(m_viewport);
+    m_stack->addWidget(m_viewportPage);
     setCentralWidget(m_stack);
     buildLibrary();
     buildProperties();
+    buildOutliner();
     actions();
     m_summary=new QLabel(this);
     m_coordinate=new QLabel(this);
@@ -153,7 +197,7 @@ Window::Window(QWidget *parent) : QMainWindow(parent),m_document(this) {
     connect(m_plan,&Plan::sketchCanceled,this,[this]{m_selectAction->setChecked(true);});
     connect(&m_document,&Document::changed,this,&Window::setSummary);
     connect(&m_document,&Document::replaced,this,[this] {m_graphWatching=false;});
-    connect(&m_document,&Document::selectionChanged,this,&Window::updateProperties);
+    connect(&m_document,&Document::selectionChanged,this,[this] {updateProperties(); syncOutliner();});
     connect(&m_document.undo,&QUndoStack::cleanChanged,this,[this]{setWindowModified(m_document.dirty());});
 }
 void Window::actions() {
@@ -187,7 +231,9 @@ void Window::actions() {
     undo->setObjectName("edit-undo"); redo->setObjectName("edit-redo");
     edit->addAction(undo); edit->addAction(redo);
     edit->addSeparator();
-    edit->addAction("Exact transform…",QKeySequence("T"),this,&Window::transformFurniture);
+    auto *transformAction=edit->addAction("Exact transform…",QKeySequence("T"),this,&Window::transformFurniture);
+    transformAction->setObjectName("exact-transform");
+    transformAction->setIcon(toolIcon(Glyph::Cube));
     edit->addAction("Delete furniture",QKeySequence::Delete,&m_document,&Document::removeSelection);
 
     auto *group=new QActionGroup(this);
@@ -223,19 +269,55 @@ void Window::actions() {
     view->addAction(fit);
     m_toolbar->addSeparator();
 
-    m_viewSwitch=new QComboBox(m_toolbar);
-    m_viewSwitch->setObjectName("view-switch");
-    m_viewSwitch->setAccessibleName("Drawing or 3D presentation");
-    m_viewSwitch->setMinimumContentsLength(10);
-    m_viewSwitch->addItem(toolIcon(Glyph::Plan),"Plan");
-    m_viewSwitch->addItem(toolIcon(Glyph::Solid),"Solid");
-    m_viewSwitch->addItem(toolIcon(Glyph::Rendered),"Rendered");
-    m_toolbar->addWidget(m_viewSwitch);
-    connect(m_viewSwitch,&QComboBox::currentIndexChanged,this,[this](int index){setViewMode(ViewMode(index));});
-    for (int i=0;i<3;++i) {
-        auto *action=view->addAction(m_viewSwitch->itemText(i),this,[this,i]{setViewMode(ViewMode(i));});
-        action->setShortcut(QKeySequence(QString::number(i+1)));
-    }
+    m_swapView=m_toolbar->addAction(toolIcon(Glyph::Cube),"Return to 3D");
+    m_swapView->setObjectName("swap-plan-3d");
+    connect(m_swapView,&QAction::triggered,this,[this]{
+        setViewMode(m_mode==ViewMode::Plan?m_last3D:ViewMode::Plan);
+    });
+    auto *planAction=view->addAction("Plan",QKeySequence("1"),this,[this]{setViewMode(ViewMode::Plan);});
+    planAction->setObjectName("view-plan");
+    view->addAction("Return to 3D",QKeySequence("Ctrl+1"),this,[this]{setViewMode(m_last3D);});
+    auto *shading=view->addMenu("Viewport shading");
+    auto *group3D=new QActionGroup(this);
+    m_shadingControls=new QWidget(m_viewportPage);
+    m_shadingControls->setObjectName("viewport-shading");
+    auto *row=new QHBoxLayout(m_shadingControls);
+    row->setSpacing(2);
+    row->setContentsMargins(4,4,4,4);
+    const auto addShading=[&](ViewMode mode,const QString &label,const char *name,Glyph glyph,const char *shortcut){
+        auto *action=shading->addAction(toolIcon(glyph),label);
+        action->setCheckable(true);
+        action->setObjectName(name);
+        if (*shortcut) action->setShortcut(QKeySequence(shortcut));
+        m_modes.append(action);
+        group3D->addAction(action);
+        connect(action,&QAction::triggered,this,[this,mode]{setViewMode(mode);});
+        auto *button=new QToolButton(m_shadingControls);
+        button->setDefaultAction(action);
+        button->setAccessibleName(label);
+        button->setIconSize({20,20});
+        button->setFixedSize(28,28);
+        row->addWidget(button);
+    };
+    addShading(ViewMode::Wireframe,"Wireframe","view-wireframe",Glyph::Wireframe,"4");
+    addShading(ViewMode::Solid,"Solid","view-solid",Glyph::Solid,"2");
+    addShading(ViewMode::MaterialPreview,"Material Preview","view-material",Glyph::Material,"5");
+    addShading(ViewMode::Rendered,"Rendered","view-rendered",Glyph::Rendered,"3");
+    m_modes[1]->setChecked(true);
+    auto *shadingOptions=new QMenu(m_shadingControls);
+    auto *optionsButton=new QToolButton(m_shadingControls);
+    optionsButton->setObjectName("viewport-shading-settings");
+    optionsButton->setAccessibleName("Viewport shading settings");
+    optionsButton->setToolTip("Viewport shading settings");
+    optionsButton->setArrowType(Qt::DownArrow);
+    optionsButton->setPopupMode(QToolButton::InstantPopup);
+    optionsButton->setMenu(shadingOptions);
+    optionsButton->setFixedSize(22,28);
+    optionsButton->setStyleSheet("QToolButton::menu-indicator { image: none; }");
+    row->addWidget(optionsButton);
+    auto *viewportLayout=static_cast<QGridLayout *>(m_viewportPage->layout());
+    viewportLayout->addWidget(m_shadingControls,0,0,Qt::AlignRight|Qt::AlignTop);
+    m_shadingControls->raise();
     view->addSeparator();
     auto *grid=view->addAction("Grid");
     grid->setCheckable(true);
@@ -245,18 +327,43 @@ void Window::actions() {
     auto *library=m_library->toggleViewAction();
     library->setText("Furniture library"); library->setIcon(toolIcon(Glyph::Library)); library->setShortcut(QKeySequence("L"));
     auto *properties=m_properties->toggleViewAction();
-    properties->setText("Properties"); properties->setIcon(toolIcon(Glyph::Properties)); properties->setShortcut(QKeySequence("I"));
+    properties->setText("Properties"); properties->setIcon(toolIcon(Glyph::Properties)); properties->setShortcuts({QKeySequence("N"),QKeySequence("I")});
     m_toolbar->addAction(library); m_toolbar->addAction(properties);
     view->addAction(library); view->addAction(properties);
     auto *section=view->addAction("Section plane…",QKeySequence("Shift+C"),this,&Window::editSection);
     section->setObjectName("section-plane");
-    view->addAction("Lighting graph in Blender…",QKeySequence("Shift+L"),this,&Window::openLightGraph);
+    auto *lightGraph=view->addAction("Lighting graph in Blender…",QKeySequence("Shift+L"),this,&Window::openLightGraph);
+    shadingOptions->addAction(fit);
+    shadingOptions->addAction(section);
+    shadingOptions->addAction(lightGraph);
+    auto *outliner=m_outliner->toggleViewAction();
+    outliner->setShortcut(QKeySequence("Alt+O"));
+    view->addAction(outliner);
+    auto *strip=new QWidget(m_viewportPage);
+    strip->setObjectName("viewport-toolbar");
+    auto *left=new QVBoxLayout(strip);
+    left->setContentsMargins(4,4,4,4);
+    left->setSpacing(2);
+    auto *transform=findChild<QAction *>("exact-transform");
+    section->setIcon(toolIcon(Glyph::Section));
+    for (auto *action : {fit,transform,section,properties}) {
+        auto *button=new QToolButton(strip);
+        button->setDefaultAction(action);
+        button->setIconSize({19,19});
+        button->setFixedSize(29,28);
+        left->addWidget(button);
+    }
+    viewportLayout->addWidget(strip,0,0,Qt::AlignLeft|Qt::AlignTop);
+    strip->raise();
+    auto *tools=view->addAction("Toolbar",QKeySequence("Shift+T"),this,[strip](bool enabled){strip->setVisible(enabled);});
+    tools->setCheckable(true);
+    tools->setChecked(true);
     help->addAction("Controls",this,[this] {
         QMessageBox::information(this,"kriv controls",
-            "1 / 2 / 3 change view. F fits the room among all three views.\n"
+            "1 opens Plan, Ctrl+1 returns to 3D. Choose viewport shading at the top right. F fits the room.\n"
             "Plan: scroll to zoom, right or middle drag to pan. Click a dimension to edit in millimetres.\n"
             "D draws a room. P draws a partition. Shift holds the sketch square. Enter closes a room.\n"
-            "L opens furniture. Drag furniture directly onto either canvas. I opens properties.\n"
+            "L opens furniture. Drag furniture directly onto either canvas. N opens properties. Alt+O opens the Outliner.\n"
             "3D: click to select, left drag moves furniture, right drag orbits, middle drag pans.");
     });
 }
@@ -283,48 +390,6 @@ void Window::buildLibrary() {
     addDockWidget(Qt::LeftDockWidgetArea,m_library);
     content->setMinimumWidth(172);
     m_library->hide();
-}
-void Window::buildProperties() {
-    m_properties=new QDockWidget("Properties",this);
-    m_properties->setObjectName("properties");
-    m_properties->setAllowedAreas(Qt::LeftDockWidgetArea|Qt::RightDockWidgetArea);
-    auto *content=new QWidget(m_properties);
-    auto *layout=new QVBoxLayout(content);
-    auto *context=new QGroupBox("Selection",content);
-    auto *selected=new QVBoxLayout(context);
-    m_inspectorName=new QLabel(context);
-    m_inspectorDetails=new QLabel(context);
-    m_inspectorDetails->setWordWrap(true);
-    selected->addWidget(m_inspectorName); selected->addWidget(m_inspectorDetails);
-    layout->addWidget(context);
-    auto *room=new QGroupBox("Room",content);
-    auto *form=new QFormLayout(room);
-    m_thickness=new QDoubleSpinBox(room);
-    m_thickness->setObjectName("wall-thickness");
-    m_thickness->setRange(60,500);
-    m_thickness->setSuffix(" mm");
-    m_thickness->setDecimals(0);
-    m_thickness->setSingleStep(10);
-    m_thickness->setKeyboardTracking(false);
-    form->addRow("Wall thickness",m_thickness);
-    m_lighting=new QComboBox(room);
-    m_lighting->setObjectName("light-preset");
-    m_lighting->addItems({"Afternoon","Overcast","After dark"});
-    form->addRow("Lighting",m_lighting);
-    layout->addWidget(room);
-    layout->addStretch();
-    connect(m_thickness,&QDoubleSpinBox::valueChanged,this,[this](double value){
-        QString error;
-        if (!m_document.setThickness(value/1000.0,&error)) {
-            statusBar()->showMessage(error,5000);
-            updateProperties();
-        }
-    });
-    connect(m_lighting,&QComboBox::currentIndexChanged,&m_document,&Document::setLighting);
-    m_properties->setWidget(content);
-    addDockWidget(Qt::RightDockWidgetArea,m_properties);
-    content->setMinimumWidth(210);
-    m_properties->hide();
 }
 bool Window::openPath(const QString &path) {
     if (!canReplace()) return false;
@@ -376,14 +441,18 @@ void Window::closeEvent(QCloseEvent *event) {
 }
 void Window::setViewMode(ViewMode mode) {
     m_mode=mode;
-    const QSignalBlocker guard(m_viewSwitch);
-    m_viewSwitch->setCurrentIndex(int(mode));
-    if (mode==ViewMode::Plan) {
+    const auto isPlan=mode==ViewMode::Plan;
+    m_swapView->setText(isPlan?"Return to 3D":"Plan");
+    m_swapView->setIcon(toolIcon(isPlan?Glyph::Cube:Glyph::Plan));
+    if (isPlan) {
         m_stack->setCurrentWidget(m_plan);
         m_plan->setFocus();
     } else {
-        m_viewport->setRendered(mode==ViewMode::Rendered);
-        m_stack->setCurrentWidget(m_viewport);
+        m_last3D=mode;
+        const int index=mode==ViewMode::Wireframe?0:mode==ViewMode::Solid?1:mode==ViewMode::MaterialPreview?2:3;
+        m_modes[index]->setChecked(true);
+        m_viewport->setShading(mode);
+        m_stack->setCurrentWidget(m_viewportPage);
         m_viewport->setFocus();
     }
 }
@@ -405,19 +474,6 @@ void Window::setSummary() {
     m_summary->setText(QString("%1 m² finished   ·   %2 objects")
                        .arg(filled,0,'f',2).arg(m_document.objects().size()));
     updateProperties();
-}
-void Window::updateProperties() {
-    const auto selected=m_document.selectedObject();
-    m_inspectorName->setText(selected.isEmpty()?"Room":selected.value("name").toString());
-    if (selected.isEmpty()) {
-        m_inspectorDetails->setText(QString("Ceiling %1 m").arg(m_document.room().value("height").toDouble(),0,'f',2));
-    } else {
-        m_inspectorDetails->setText(QString("%1 × %2 m\nPosition %3, %4 m")
-            .arg(selected.value("w").toDouble(),0,'f',2).arg(selected.value("d").toDouble(),0,'f',2)
-            .arg(selected.value("x").toDouble(),0,'f',2).arg(selected.value("z").toDouble(),0,'f',2));
-    }
-    const QSignalBlocker thickness(m_thickness), lighting(m_lighting);
-    m_thickness->setValue(m_document.room().value("thickness").toDouble() * 1000.0);
-    m_lighting->setCurrentIndex(m_document.room().value("lighting").toInt());
+    rebuildOutliner();
 }
 }

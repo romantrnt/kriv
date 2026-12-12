@@ -6,6 +6,7 @@ private-scenes/
 imports/
 *.kriv
 !assets/demo.kriv
+!qt/examples/*.kriv
 *.log
 *.tmp
 *.zip

@@ -219,14 +219,22 @@ bool saveGlb(QString path,const QVector<Vertex> &vertices,const QVector<ScenePar
             const auto offset=binary.size(), view=views.size();
             QVector3D min,max;
             int count=0;
-            for (int i=part.first;i<part.first+part.count;++i) {
-                const auto &v=vertices[i];
-                const auto selected=v.material==3?1:v.material==2?2:0;
+            for (int i=part.first;i<part.first+part.count;i+=3) {
+                const auto &a=vertices[i], &b=vertices[i+1], &c=vertices[i+2];
+                const auto selected=a.material==3?1:a.material==2?2:0;
                 if (selected!=material) continue;
-                if (!count) min=max=position(v);
-                else expand(min,max,position(v));
-                for (float component : {v.x,v.y,v.z,v.nx,v.ny,v.nz,v.r,v.g,v.b}) word(binary,std::bit_cast<quint32>(component));
-                ++count;
+                // The viewport draws both sides, including meshes baked from Godot.
+                // glTF front faces are counter-clockwise and must agree with normals.
+                const auto face=QVector3D::crossProduct(position(b)-position(a),position(c)-position(a));
+                const QVector3D normal(a.nx+b.nx+c.nx,a.ny+b.ny+c.ny,a.nz+b.nz+c.nz);
+                const bool reversed=QVector3D::dotProduct(face,normal)<0;
+                for (const auto *v : {&a,reversed?&c:&b,reversed?&b:&c}) {
+                    if (!count) min=max=position(*v);
+                    else expand(min,max,position(*v));
+                    for (float value : {v->x,v->y,v->z,v->nx,v->ny,v->nz,v->r,v->g,v->b})
+                        word(binary,std::bit_cast<quint32>(value));
+                    ++count;
+                }
             }
             if (!count) continue;
             views.append(QJsonObject{{"buffer",0},{"byteOffset",offset},{"byteLength",binary.size()-offset},{"byteStride",36},{"target",34962}});
@@ -249,17 +257,22 @@ bool saveGlb(QString path,const QVector<Vertex> &vertices,const QVector<ScenePar
     for (int i=0;i<16;++i) transform.append(double(camera.constData()[i]));
     appendNode({{"name","KRIV Camera"},{"camera",0},{"matrix",transform}});
     QJsonArray lights;
-    auto light=[&](const QString &name,const QString &type,QJsonObject node,double intensity,QJsonArray color) {
+    auto light=[&](const QString &name,const QString &type,QJsonObject node,double intensity,QJsonArray color,QJsonObject extras={}) {
         node.insert("name",name);
         node.insert("extensions",QJsonObject{{"KHR_lights_punctual",QJsonObject{{"light",lights.size()}}}});
-        lights.append(QJsonObject{{"name",name},{"type",type},{"intensity",intensity},{"color",color}});
+        QJsonObject properties{{"name",name},{"type",type},{"intensity",intensity},{"color",color}};
+        if (!extras.isEmpty()) properties.insert("extras",extras);
+        lights.append(properties);
         appendNode(node);
     };
     const auto sun=QQuaternion::rotationTo({0,0,-1},{.48f,-.82f,.43f}).normalized();
-    const auto night=room.value("lighting").toInt()==2;
+    const auto preset=room.value("lighting").toInt();
+    // KHR_lights_punctual directional intensity is in lux. The graph is a
+    // dimensionless gain, so carry the preset's nominal value separately.
+    const auto nominalLux=preset==2?144.0:preset==1?936.0:1944.0;
     const auto key=evaluateLightGraph(room);
     light("Daylight","directional",{{"rotation",QJsonArray{sun.x(),sun.y(),sun.z(),sun.scalar()}}},
-          (night?.08:3.0)*key.gain,xyz(key.colour));
+          nominalLux*key.gain,xyz(key.colour),{{"krivNominalLux",nominalLux}});
     for (const auto &entry : objects) {
         const auto item=entry.toObject();
         if (item.value("kind")!="lamp" || !item.value("on").toBool()) continue;

@@ -1,27 +1,47 @@
-# kriv · Qt desktop preview 2
-
-This build opens the synthetic living room from kriv. Its menus, tools, view selector, inspectors and file dialogs use Qt Widgets. The Plan canvas stays full-width until the library or properties are opened. The view selector stays in the toolbar while dock widths change.
+# kriv · Qt desktop preview 3
 
 ## Run on Linux x86-64
+
+Extract the ZIP, then start kriv from that directory.
 
 ```sh
 ./run.sh
 ./run.sh measured-room.kriv
-QT_FORCE_STDERR_LOGGING=1 ./run.sh --verify ./evidence
+./run.sh light-graph-room.kriv
+./run.sh --version
+./run.sh --revision
 ```
 
-The archive uses the system Qt 6 runtime (Widgets, OpenGL Widgets, SVG, Test and the XCB or Wayland platform plugin). This binary was built on Arch Linux with Qt 6.11.2 and checked on that machine. Solid and Rendered need an OpenGL 3.3 core context. Plan works without it. The archive contains the application and synthetic sample. Build-time dependencies for other Linux distributions are CMake 3.21+, Ninja, a C++20 compiler, Qt 6.4+ development packages for the same components and OpenGL headers.
+The binary uses the system Qt runtime and XCB or Wayland platform plugin. It was built on Arch Linux with the Qt version in `BUILD.txt`. Use a compatible Qt runtime, glibc and C++ runtime. Solid and Rendered use OpenGL 3.3 core. The ZIP includes the three synthetic rooms, the revision and build records, the Blender scripts and both MIT licenses.
+
+A source build uses CMake 3.21+, Ninja, a C++20 compiler, OpenGL headers and Qt 6.4+ development packages for Widgets, OpenGL Widgets, SVG and Test. From the source checkout, use the same command as the CI workflow to create a complete ZIP.
 
 ```sh
-cmake -S qt -B /tmp/kriv-qt-build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build /tmp/kriv-qt-build --parallel 4
-/tmp/kriv-qt-build/kriv-qt
+./qt/package-linux.sh build/qt dist
 ```
+
+The staged archive is `dist/kriv-qt-linux-x86_64.zip`.
+
+## Desktop menu entry
+
+`kriv.desktop` is an installation template. Running from the archive uses `./run.sh`. To install a menu entry for this account, install the binary, icon and desktop file from the extracted directory.
+
+```sh
+data_dir="${XDG_DATA_HOME:-$HOME/.local/share}"
+install -Dm755 kriv-qt "$HOME/.local/bin/kriv-qt"
+install -Dm644 kriv-mark.svg "$data_dir/icons/hicolor/scalable/apps/kriv-mark.svg"
+install -Dm644 kriv.desktop "$data_dir/applications/kriv.desktop"
+```
+
+The desktop entry resolves `kriv-qt` through the desktop session's PATH and `kriv-mark` through the icon theme. If the session omits `$HOME/.local/bin`, edit the installed desktop file to use the absolute executable path in `Exec=`, keeping `%f` as its argument.
+
+## Controls
 
 - **Plan** — `D` sketches a room and `P` sketches a partition. Enter or the first point closes a room. Click a finished dimension and press Enter to commit typed millimetres. A wall resize carries adjoining partition endpoints with it in the same Undo step and checks affected furniture before applying.
 - **Openings and checks** — `O` places a door and `Shift+O` places a window. Click a wall to position the opening. Double-click an existing opening to edit or remove it. The Check menu shows the first door-sweep obstruction and floor cells reachable from a door at a chosen clear width. Passage uses a 150 mm grid, an axis-aligned clearance footprint and a nominal 1.8 m head height.
 - **Assign a measurement** — select an exterior wall in Plan and press `M`. Enter or paste a reading in millimetres, preview the revised walls and apply. Editing the reading clears the preview. The dialog keeps the initial wall target.
-- **Views and furniture** — `1` Plan, `2` Solid, `3` Rendered. Click visible furniture geometry to select it, left-drag to move it, right-drag to orbit and middle-drag to pan in 3D. `L` opens the searchable library and `I` opens the properties dock. Drag new furniture into either canvas. Placement snaps to 100 mm and checks the finished floor, partitions and other furniture. `F` fits the room.
+- **Views and furniture** — `1` opens the Plan. The toolbar button or `Ctrl+1` returns to the last 3D view. The round buttons at the top right of the viewport choose Wireframe, Solid, Material Preview or Rendered. Material Preview uses a fixed studio light. Rendered uses the room's lighting. Click visible furniture to select it, left-drag to move it, right-drag to orbit and middle-drag to pan. `L` opens the library and `F` fits the room. Drag from the library into Plan or 3D. Placement snaps to 100 mm and checks the floor, partitions and furniture.
+- **Panels** — `Shift+T` toggles the left viewport tools, `N` (also `I`) toggles the right Properties panel, and `Alt+O` opens the Outliner. Selection is shared between Plan, 3D and the tree. Room, Item and Lighting tabs contain collapsible sections. Item transforms commit through the room's Undo history.
 - **Files** — Save, Discard and Cancel guard replacing an edited room. The application writes recovery snapshots separately from the original. After an interrupted session, launch without a file and choose Restore as unsaved copy. Save chooses where to write the restored room.
 
 ## Reused source and assets
@@ -41,7 +61,25 @@ Qt provides the actual desktop controls and event loop. The Plan painter, OpenGL
 
 The Qt application opens and atomically saves version 1 `.kriv` documents. It retains untouched JSON fields and the original bytes of embedded assets. File → Import furniture GLB embeds one chosen static mesh root. Enter `0.010` for a source authored in centimetres. The renderer supports embedded triangle meshes with node transforms, normal and vertex color attributes and base material colors. UV texture sampling, skinning, animation, mesh compression and importing a whole GLB as an editable architectural room remain outside this preview.
 
-File → Export Blender scene writes a standard GLB with separate architecture and furniture nodes, material colors, the current camera and punctual lights. Blender can import the file directly. The repository's `tools/render_in_blender.py` also renders it in a separate Blender process. No Blender source ships in the Qt package.
+### Edit the native Blender graph
+
+1. Run `./run.sh light-graph-room.kriv` and choose **View → Lighting graph in Blender** or press **Shift+L**. kriv uses `blender` on PATH or the executable you choose on first launch. To specify it directly, run `KRIV_BLENDER=/path/to/blender ./run.sh light-graph-room.kriv`. The editor path was verified with Blender 4.5.15 LTS.
+2. In Blender's Shader Editor change **Blackbody → Temperature** and **Math → Multiply**. **Clamp** applies at the Multiply where it is enabled. Apply via **Node → Apply to kriv** or **Ctrl+Shift+Enter**, then close Blender and save in kriv.
+3. Reopen the room and open the graph again to see the saved values, links and Clamp setting. One Undo in kriv reverts the whole Apply.
+
+The exchange supports Value, Math/Multiply with an inline factor and optional Clamp, Blackbody, one Emission and one Light Output. Use gains between 0 and 8 and a graph output up to 12. kriv rejects unsupported graph edits before changing the room. Blender runs its own editor, sockets and node operations in a separate process.
+
+### Export a Cycles image
+
+Use **File → Export Blender scene** and save as `room.glb` in the extracted directory. The GLB carries geometry with vertex colors, the camera, punctual lights and the room graph. Re-export from preview 3 to get the corrected light units and front faces.
+
+```sh
+blender -b -t 4 --factory-startup --python-exit-code 1 \
+  --python tools/render_in_blender.py -- \
+  --input room.glb --output room-cycles.png --engine materials --light-nodes
+```
+
+Omit `--light-nodes` to render the evaluated glTF light. The helper defaults to Workbench if no engine is chosen. Cycles and the Qt viewport use different lighting, materials and tone mapping. For example, the procedural viewport floor boards are absent from the GLB.
 
 This preview accepts manual measurements in millimetres. Physical Bluetooth and larger GLB variants need hardware and compatibility testing. The earlier Workbench and its archived QA remain independent.
 

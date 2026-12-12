@@ -12,21 +12,24 @@ import sys
 import bpy
 
 
-def attach_light_nodes(path, scene):
-    """Build the editable Blender light nodes declared in a kriv GLB's room metadata."""
+def room_metadata(path):
+    """Read kriv room metadata from a GLB header."""
     with path.open("rb") as source:
         header = source.read(20)
         if len(header) != 20:
-            return
+            return {}
         magic, version, _, length, chunk = struct.unpack("<4sIII4s", header)
         if magic != b"glTF" or version != 2 or chunk != b"JSON" or length > 4_000_000:
-            return
+            return {}
         data = json.loads(source.read(length))
     scenes = data.get("scenes", [])
     index = data.get("scene", 0)
     if not 0 <= index < len(scenes):
-        return
-    room = scenes[index].get("extras", {}).get("krivRoom", {})
+        return {}
+    return scenes[index].get("extras", {}).get("krivRoom", {})
+
+
+def attach_light_nodes(scene, room):
     graph = room.get("lightGraph")
     key = scene.objects.get("Daylight")
     if not graph or key is None or key.type != "LIGHT":
@@ -37,8 +40,7 @@ def attach_light_nodes(path, scene):
     spec = importlib.util.spec_from_file_location("kriv_blender_editor", bridge)
     editor = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(editor)
-    key.data.use_nodes = True
-    editor.create_tree(key.data.node_tree, graph)
+    editor.use_node_light(key.data, graph, legacy_nominal_lux=.08 if room.get("lighting") == 2 else 3)
     print(f"Built {len(key.data.node_tree.nodes)} native Blender light nodes from kriv", flush=True)
 
 
@@ -52,8 +54,9 @@ def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(options.input.resolve()))
     scene = bpy.context.scene
+    room = room_metadata(options.input)
     if options.light_nodes:
-        attach_light_nodes(options.input, scene)
+        attach_light_nodes(scene, room)
     cameras = [obj for obj in scene.objects if obj.type == "CAMERA"]
     if not cameras:
         raise RuntimeError("The GLB needs a camera exported by kriv")
@@ -82,7 +85,12 @@ def main():
         if scene.world is None:
             scene.world = bpy.data.worlds.new("Room ambient")
         scene.world.use_nodes = True
-        scene.world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.36
+        background = scene.world.node_tree.nodes["Background"]
+        if room:
+            background.inputs["Color"].default_value = (.58, .65, .76, 1)
+            background.inputs["Strength"].default_value = {1: .68, 2: .12}.get(room.get("lighting"), .55)
+        else:
+            background.inputs["Strength"].default_value = .36
     scene.render.resolution_x = 1200
     scene.render.resolution_y = 900
     scene.render.resolution_percentage = 100

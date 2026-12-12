@@ -17,19 +17,22 @@ int main(int argc,char **argv) {
     QSurfaceFormat::setDefaultFormat(format);
     QApplication application(argc,argv);
     application.setApplicationName("kriv");
-    application.setApplicationVersion("0.5-qt-preview.2");
+    application.setApplicationVersion(KRIV_VERSION);
     application.setOrganizationName("kriv");
     application.setApplicationDisplayName("kriv");
     QCommandLineParser parser;
     parser.setApplicationDescription("Native room planning");
     parser.addHelpOption();
     parser.addVersionOption();
+    const auto revision=QCommandLineOption("revision","Print the source revision of this build.");
+    parser.addOption(revision);
     parser.addPositionalArgument("room","A version 1 .kriv room");
     const QCommandLineOption verify("verify","Run the packaged Qt acceptance scenario and capture real frames.","directory");
     parser.addOption(verify);
     const QCommandLineOption roundtrip("roundtrip-to","Open and save a copy for format verification.","room");
     parser.addOption(roundtrip);
     parser.process(application);
+    if (parser.isSet(revision)) { puts(KRIV_REVISION); return 0; }
     if (parser.isSet(roundtrip)) {
         const auto paths=parser.positionalArguments();
         kriv::Document document;

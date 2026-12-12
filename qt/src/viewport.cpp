@@ -229,6 +229,7 @@ uniform sampler2D shadowDepth;
 uniform vec3 lightDirection;
 uniform vec3 cameraPosition;
 uniform bool rendered;
+uniform bool wireframe;
 uniform int lighting;
 uniform float keyGain;
 uniform vec3 keyTint;
@@ -250,6 +251,11 @@ float random(vec2 p) { return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
 
 void main() {
  if (dot(vPos,section.xyz)>section.w) discard;
+ if (wireframe) {
+   vec3 line=vSurface>=4.0 || vSurface==2.0?vec3(.69,.67,.61):vec3(.56,.65,.68);
+   result=vec4(line,1.0);
+   return;
+ }
  vec3 n=normalize(vNormal);
  vec3 solidWall=vec3(.35,.40,.44);
  vec3 solidFloor=vec3(.20,.23,.27);
@@ -329,7 +335,7 @@ Viewport::~Viewport() {
     m_buffer.destroy();
     doneCurrent();
 }
-void Viewport::setRendered(bool value) { m_rendered=value; update(); }
+void Viewport::setShading(ViewMode mode) { m_shading=mode; update(); }
 void Viewport::fit() {
     const auto bounds=outline(m_document.room()).boundingRect();
     m_target=position(bounds.center(),m_document.room().value("height").toDouble()*.31);
@@ -556,9 +562,12 @@ void Viewport::paintGL() {
     m_depth.release();
     glBindFramebuffer(GL_FRAMEBUFFER,defaultFramebufferObject());
     glViewport(0,0,qRound(width()*devicePixelRatioF()),qRound(height()*devicePixelRatioF()));
-    const auto lighting=room.value("lighting").toInt();
-    auto background=m_rendered?QColor("#353633"):QColor("#323940");
-    if (m_rendered && lighting==2) background=QColor("#242938");
+    const auto sceneLighting=m_shading==ViewMode::Rendered;
+    const auto materials=sceneLighting || m_shading==ViewMode::MaterialPreview;
+    const auto wireframe=m_shading==ViewMode::Wireframe;
+    const auto lighting=sceneLighting?room.value("lighting").toInt():0;
+    auto background=materials?QColor("#353633"):QColor("#323940");
+    if (sceneLighting && lighting==2) background=QColor("#242938");
     glClearColor(background.redF(),background.greenF(),background.blueF(),1.0f);
     glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
     m_program.bind();
@@ -567,14 +576,15 @@ void Viewport::paintGL() {
     m_program.setUniformValue("lightSpace",lightSpace);
     m_program.setUniformValue("cameraPosition",m_eye);
     m_program.setUniformValue("lightDirection",lightDirection);
-    m_program.setUniformValue("rendered",m_rendered);
+    m_program.setUniformValue("rendered",materials);
+    m_program.setUniformValue("wireframe",wireframe);
     m_program.setUniformValue("lighting",lighting);
-    const auto light=evaluateLightGraph(room);
+    const auto light=sceneLighting?evaluateLightGraph(room):LightSettings{1,4700,{1,.97f,.91f}};
     m_program.setUniformValue("keyGain",float(light.gain));
     m_program.setUniformValue("keyTint",light.colour);
     QVector4D lamps[8];
     int index=0;
-    for (const auto &raw : m_document.objects()) {
+    if (sceneLighting) for (const auto &raw : m_document.objects()) {
         const auto item=raw.toObject();
         if (index>=8) break;
         if (item.value("kind").toString()=="lamp" && item.value("on").toBool()) {
@@ -588,7 +598,9 @@ void Viewport::paintGL() {
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D,m_shadowTexture);
     m_program.setUniformValue("shadowDepth",0);
+    if (wireframe) glPolygonMode(GL_FRONT_AND_BACK,GL_LINE);
     drawScene(false);
+    if (wireframe) glPolygonMode(GL_FRONT_AND_BACK,GL_FILL);
     m_program.release();
     m_array.release();
     glDisable(GL_DEPTH_TEST);

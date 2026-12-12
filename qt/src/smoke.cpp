@@ -26,6 +26,10 @@
 #include <QTest>
 #include <QTimer>
 #include <QToolButton>
+#include <QTabBar>
+#include <QTabWidget>
+#include <QTreeWidget>
+#include <QtEndian>
 #include <cmath>
 
 namespace kriv {
@@ -37,18 +41,35 @@ QJsonObject fileObject(const QString &path) {
 }
 QToolButton *buttonFor(Window &window,QAction *action) {
     for (auto *button : window.findChildren<QToolButton *>())
-        if (button->defaultAction()==action) return button;
+        if (button->defaultAction()==action && button->isVisible()) return button;
     return nullptr;
 }
 void clickTool(Window &window,QAction *action) {
     if (auto *button=buttonFor(window,action)) QTest::mouseClick(button,Qt::LeftButton);
 }
 void chooseView(Window &window,int index) {
-    auto *control=window.viewSwitch();
-    control->setFocus();
-    QTest::keyClick(control,Qt::Key_Home);
-    for (int i=0;i<index;++i) QTest::keyClick(control,Qt::Key_Down);
-    QTest::qWait(160);
+    const auto swap=window.findChild<QAction *>("swap-plan-3d");
+    if ((index==0)!=(window.viewMode()==ViewMode::Plan)) {
+        clickTool(window,swap);
+        QTest::qWait(110);
+    }
+    if (index!=0) {
+        const char *ids[]={"","view-solid","view-rendered","view-wireframe","view-material"};
+        const auto action=window.findChild<QAction *>(ids[index]);
+        if (auto *button=buttonFor(window,action)) QTest::mouseClick(button,Qt::LeftButton);
+    }
+    QTest::qWait(150);
+}
+void chooseProperties(Window &window,int tab) {
+    auto *tabs=window.findChild<QTabWidget *>("properties-tabs");
+    if (tabs && tabs->tabBar()->isVisible()) QTest::mouseClick(tabs->tabBar(),Qt::LeftButton,{},tabs->tabBar()->tabRect(tab).center());
+}
+QJsonObject glbMetadata(const QString &path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) return {};
+    const auto header=file.read(20);
+    if (header.size()!=20 || header.first(4)!="glTF") return {};
+    return QJsonDocument::fromJson(file.read(qFromLittleEndian<quint32>(header.constData()+12))).object();
 }
 int activateDialogButton(QMessageBox::StandardButton button) {
     auto *dialog=qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
@@ -83,11 +104,12 @@ int runSmoke(Window &window,const QString &evidence) {
     const auto sample=document.data();
     check(sample.value("version")==1 && !sample.value("objects").toArray().isEmpty(),"startup opens version 1 example");
     check(frame("01-plan"),"capture live plan");
-    const auto selectorX=window.viewSwitch()->mapTo(&window,QPoint()).x();
+    const auto switchX=buttonFor(window,window.findChild<QAction *>("swap-plan-3d"))->mapTo(&window,QPoint()).x();
     clickTool(window,window.propertiesDock()->toggleViewAction());
     QTest::qWait(230);
-    check(window.propertiesDock()->isVisible() && selectorX==window.viewSwitch()->mapTo(&window,QPoint()).x(),
-          "real Properties toggle keeps view selector anchored");
+    check(window.propertiesDock()->isVisible() && !window.shadingControls()->isVisible() &&
+          switchX==buttonFor(window,window.findChild<QAction *>("swap-plan-3d"))->mapTo(&window,QPoint()).x(),
+          "Properties leaves the Plan entry anchored and shading off the drawing canvas");
     const auto first=document.objects().at(0).toObject();
     const QPointF centre(first.value("x").toDouble(),first.value("z").toDouble());
     QTest::mouseClick(plan,Qt::LeftButton,{},plan->fromWorld(centre).toPoint());
@@ -102,6 +124,20 @@ int runSmoke(Window &window,const QString &evidence) {
     const auto solid=view->grabFramebuffer();
     const auto camera=view->cameraPosition();
     check(frame("03-solid"),"capture Solid");
+    chooseView(window,3);
+    const auto wireframe=view->grabFramebuffer();
+    check(window.viewMode()==ViewMode::Wireframe && wireframe!=solid,"the Wireframe button draws actual mesh edges");
+    check(frame("03a-wireframe"),"capture Wireframe and the viewport shading row");
+    chooseView(window,4);
+    const auto material=view->grabFramebuffer();
+    check(window.viewMode()==ViewMode::MaterialPreview && material!=solid && material!=wireframe,
+          "Material Preview uses an independent studio rig");
+    clickTool(window,window.propertiesDock()->toggleViewAction());
+    QTest::qWait(230);
+    const auto *shading=window.shadingControls();
+    check(shading->isVisible() && shading->geometry().right()==view->width()-1,
+          "shading buttons remain anchored to the viewport with Properties open");
+    clickTool(window,window.propertiesDock()->toggleViewAction());
     chooseView(window,2);
     const auto rendered=view->grabFramebuffer();
     check(window.viewMode()==ViewMode::Rendered && !rendered.isNull() && solid!=rendered,
@@ -110,15 +146,57 @@ int runSmoke(Window &window,const QString &evidence) {
     check(frame("04-rendered"),"capture Rendered");
     qInfo()<<"renderer"<<view->gpu()<<"vertices"<<view->vertexCount()<<"CPU submit ms"<<view->cpuPaintMs();
     check(view->exportBlender(out.filePath("living-room.glb"),nullptr),"export actual rendered room to standard Blender GLB");
+    QFile exported(out.filePath("living-room.glb"));
+    const auto roots=exported.open(QIODevice::ReadOnly)?readGlb(exported.readAll()):QVector<GlbRoot>{};
+    int backwards=0;
+    for (const auto &root : roots) for (int i=0;i+2<root.mesh.size();i+=3) {
+        const auto &a=root.mesh[i], &b=root.mesh[i+1], &c=root.mesh[i+2];
+        const auto edge=QVector3D(b.x-a.x,b.y-a.y,b.z-a.z), side=QVector3D(c.x-a.x,c.y-a.y,c.z-a.z);
+        const auto normal=QVector3D(a.nx+b.nx+c.nx,a.ny+b.ny+c.ny,a.nz+b.nz+c.nz);
+        if (QVector3D::dotProduct(QVector3D::crossProduct(edge,side),normal)<-1e-8) ++backwards;
+    }
+    check(roots.size()>=30 && backwards==0,"exported furniture front faces agree with their lighting normals");
     chooseView(window,0);
     check(window.viewMode()==ViewMode::Plan && document.selection()==selected,"returning to Plan keeps selection");
+    clickTool(window,window.findChild<QAction *>("swap-plan-3d"));
+    check(window.viewMode()==ViewMode::Rendered && document.selection()==selected && view->cameraPosition()==camera,
+          "the 3D return button restores the last shading, camera and selection");
+    chooseView(window,0);
 
+    auto *outliner=window.findChild<QDockWidget *>("outliner");
+    auto *tree=window.findChild<QTreeWidget *>("scene-tree");
+    outliner->toggleViewAction()->trigger();
+    clickTool(window,window.propertiesDock()->toggleViewAction());
+    QTest::qWait(230);
+    auto *furniture=tree->topLevelItem(1);
+    check(tree->currentItem()==furniture->child(0),"scene selection is reflected in the Outliner");
+    auto *chair=furniture->child(2);
+    QTest::mouseClick(tree->viewport(),Qt::LeftButton,{},tree->visualItemRect(chair).center());
+    check(document.selection()==chair->data(0,Qt::UserRole).toString(),"tree selection activates the same object and Item properties");
+    auto *heading=window.findChild<QToolButton *>("item-transform-section");
+    auto *itemX=window.findChild<QDoubleSpinBox *>("item-transform-x");
+    QTest::mouseClick(heading,Qt::LeftButton);
+    const auto collapsed=!itemX->isVisible();
+    QTest::mouseClick(heading,Qt::LeftButton);
+    auto *itemInput=itemX->findChild<QLineEdit *>();
+    itemInput->setFocus();
+    QTest::keyClick(itemInput,Qt::Key_A,Qt::ControlModifier);
+    QTest::keyClicks(itemInput,"-110");
+    QTest::keyClick(itemInput,Qt::Key_Return);
+    const auto transformApplied=std::abs(document.selectedObject().value("x").toDouble()+.11)<.0001;
+    document.undo.undo();
+    check(collapsed && itemX->isVisible() && transformApplied && document.data()==sample,
+          "nested Transform panel collapses, edits exact position, and supports one Undo");
+    check(frame("04a-outliner-properties"),"capture synchronized Outliner and contextual properties");
+    clickTool(window,window.propertiesDock()->toggleViewAction());
+    outliner->toggleViewAction()->trigger();
     const auto copy=out.filePath("unchanged-example.kriv");
     check(window.savePath(copy) && fileObject(copy)==sample,"example round-trip preserves every JSON field");
     qInfo()<<"example save ms"<<window.lastSaveMs();
 
     chooseView(window,2);
     clickTool(window,window.propertiesDock()->toggleViewAction());
+    chooseProperties(window,2);
     auto *lighting=window.findChild<QComboBox *>("light-preset");
     if (lighting) {
         lighting->setFocus();
@@ -142,6 +220,7 @@ int runSmoke(Window &window,const QString &evidence) {
           std::abs(finishedArea(document.room())-10.64)<.0001,"draw 4 × 3 m axes and obtain 10.64 m² at 200 mm");
     const auto axes=outline(document.room());
     clickTool(window,window.propertiesDock()->toggleViewAction());
+    chooseProperties(window,0);
     if (auto *thickness=window.findChild<QDoubleSpinBox *>("wall-thickness")) {
         auto *line=thickness->findChild<QLineEdit *>();
         line->setFocus();
@@ -315,7 +394,7 @@ int runSmoke(Window &window,const QString &evidence) {
     check(frame("11-passage"),"capture passage diagnostic");
 
     clickWorld({2.6,0});
-    bool previewed=false,invalidated=false;
+    bool previewed=false,invalidated=false,measurementAnchored=false;
     QTimer::singleShot(150,&window,[&] {
         auto *editor=qobject_cast<QDialog *>(QApplication::activeModalWidget());
         if (!editor || editor->objectName()!="measurement-editor") return;
@@ -326,12 +405,23 @@ int runSmoke(Window &window,const QString &evidence) {
         for (auto *button : controls->buttons())
             if (button->text()=="Preview") preview=qobject_cast<QPushButton *>(button);
         if (!preview) { editor->reject(); return; }
+        auto pos=[&] {return QPair(preview->mapToGlobal(QPoint()),apply->mapToGlobal(QPoint()));};
+        const auto original=pos();
+        editor->grab().save(out.filePath("measurement-prompt.png"));
+        typeNumber(reading,"250");
+        QTest::mouseClick(preview,Qt::LeftButton);
+        QTest::qWait(60);
+        const auto rejected=!apply->isEnabled() && original==pos();
+        editor->grab().save(out.filePath("measurement-error.png"));
         typeNumber(reading,"4300");
         QTest::mouseClick(preview,Qt::LeftButton);
+        QTest::qWait(60);
         previewed=apply->isEnabled();
+        measurementAnchored=rejected && original==pos();
+        editor->grab().save(out.filePath("measurement-preview.png"));
         typeNumber(reading,"4450");
         QTest::keyClick(reading->findChild<QLineEdit *>(),Qt::Key_Tab);
-        invalidated=!apply->isEnabled();
+        invalidated=!apply->isEnabled() && original==pos();
         QTest::mouseClick(preview,Qt::LeftButton);
         QTest::mouseClick(apply,Qt::LeftButton);
         if (editor->isVisible()) editor->reject();
@@ -339,6 +429,7 @@ int runSmoke(Window &window,const QString &evidence) {
     action("assign-measurement");
     check(previewed && invalidated && std::abs(insideEdge(document.room(),0).length()-4.45)<.0001,
           "measurement stays assigned to the wall and stale preview cannot apply after Tab");
+    check(measurementAnchored,"Preview and Apply stay fixed across prompt, error and accepted measurement");
 
     QFile fixture(":/assets/furniture-cm.glb");
     const auto importedFixture=fixture.open(QIODevice::ReadOnly)?fixture.readAll():QByteArray{};
@@ -415,6 +506,50 @@ int runSmoke(Window &window,const QString &evidence) {
           "graph values, links, and positions survive save and reopen");
     check(view->exportBlender(out.filePath("light-graph-room.glb"),nullptr),
           "export scene with connected light graph metadata");
+    auto clampGraph=graph;
+    auto guarded=graphNodes;
+    auto gainNode=guarded[1].toObject();
+    gainNode.insert("gain",2.5);
+    gainNode.insert("clamp",true);
+    guarded.replace(1,gainNode);
+    clampGraph.insert("nodes",guarded);
+    const auto clampPath=out.filePath("clamp-room.kriv");
+    const auto clampedExport=out.filePath("clamp-room.glb");
+    check(document.setLightGraph(clampGraph) && evaluateLightGraph(document.room()).gain==1 &&
+          window.savePath(clampPath) && window.openPath(clampPath) && document.room().value("lightGraph")==clampGraph,
+          "Blender 1 × 2.5 with Clamp evaluates to 1 and preserves its flag after reopen");
+    view->exportBlender(clampedExport,nullptr);
+    const auto standard=glbMetadata(clampedExport).value("extensions").toObject().value("KHR_lights_punctual").toObject()
+        .value("lights").toArray().at(0).toObject();
+    check(standard.value("intensity")==1944 && standard.value("extras").toObject().value("krivNominalLux")==1944,
+          "flattened glTF has 1944 lux for clamped daylight and retains nominal intensity");
+    auto downstream=clampGraph;
+    auto following=guarded;
+    following.append(QJsonObject{{"id","after-clamp"},{"kind","gain"},{"gain",.5},{"kelvin",4700}});
+    downstream.insert("nodes",following);
+    auto routing=downstream.value("links").toObject();
+    routing.insert("after-clamp","gain");
+    routing.insert("output","after-clamp");
+    downstream.insert("links",routing);
+    check(evaluateLightGraph({{"lightGraph",downstream}}).gain==.5,
+          "Clamp applies at the native node before a downstream Multiply");
+    gainNode.insert("clamp",false);
+    guarded.replace(1,gainNode);
+    auto unrestricted=clampGraph;
+    unrestricted.insert("nodes",guarded);
+    check(document.setLightGraph(unrestricted) && evaluateLightGraph(document.room()).gain==2.5,
+          "unchecking Clamp restores normal multiplication");
+    auto invalid=unrestricted;
+    gainNode.insert("clamp","true");
+    guarded.replace(1,gainNode);
+    invalid.insert("nodes",guarded);
+    const auto indexBeforeInvalid=document.undo.index();
+    check(!document.setLightGraph(invalid) && document.undo.index()==indexBeforeInvalid &&
+          document.room().value("lightGraph")==unrestricted,"invalid Clamp type leaves graph and undo stack intact");
+    action("edit-undo");
+    check(document.room().value("lightGraph")==clampGraph && evaluateLightGraph(document.room()).gain==1,
+          "one Undo restores both the Clamp flag and clamped output");
+
     const auto beforeCut=view->grabFramebuffer();
     QTimer::singleShot(140,&window,[&] {
         auto *dialog=qobject_cast<QDialog *>(QApplication::activeModalWidget());

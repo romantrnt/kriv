@@ -15,3 +15,5 @@ Self-contained GLB files up to 20 MB are supported. Root nodes become separate o
 Full-scene import retains root placements and optionally reads `scenes[].extras.krivRoom` using the same room schema. All geometric room fields, including window offsets/sills/dimensions, are converted with the chosen scale. Roots marked `extras.krivRole="architecture"` are replaced by the measured shell. Without metadata, define the enclosing room yourself. A single merged mesh remains a single object.
 
 Import stages changes before committing them. An invalid file leaves the current project intact. Projects are limited to 40 MB; save writes a temporary file and renames it into place. Autosave is local Godot `user://autosave.kriv`.
+
+Plan lengths are calculated from the current outline and partition endpoints. The displayed area is the outline polygon at wall centre lines, without subtracting wall thickness, partitions, furniture or separate room zones.

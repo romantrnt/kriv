@@ -56,6 +56,10 @@ var open_dialog:FileDialog
 var glb_dialog:FileDialog
 var room_dialog:ConfirmationDialog
 var room_fields:Dictionary={}
+var wall_edit:OptionButton
+var wall_fields:Dictionary={}
+var room_area:Label
+var dimension_labels:Node3D
 var polygon_input:TextEdit
 var partitions_input:TextEdit
 var import_dialog:ConfirmationDialog
@@ -70,6 +74,7 @@ var compare_enabled:bool=false
 var audio_player:AudioStreamPlayer
 var navigation:Control
 var axis_view=Vector3.BACK
+var scene_input:Control
 var scene_container:SubViewportContainer
 var scene_viewport:SubViewport
 var ui:Control
@@ -79,10 +84,22 @@ var cut_button:Button
 var collisions_check:CheckBox
 var snap_check:CheckBox
 var clean_error_count:int=0
+var qa_running:bool=false
+var catalog_buttons:Dictionary={}
+var catalog_candidate:Dictionary={}
+var catalog_preview:Node3D
+var catalog_guides:Node3D
+var catalog_pointer=Vector2.ZERO
+var catalog_free:bool=false
+var catalog_valid:bool=false
+var catalog_was_dragging:bool=false
+var catalog_frame:int=0
 var evidence_root:String="user://evidence"
 
 func _ready() -> void:
  TranslationServer.set_locale("en")
+ qa_running=OS.get_cmdline_user_args().has("--smoke") or OS.get_cmdline_user_args().has("--review") or OS.get_cmdline_user_args().has("--catalog-only")
+ if qa_running:Input.use_accumulated_input=false
  get_window().title="kriv"
  DisplayServer.set_icon((load("res://assets/branding/kriv.png") as Texture2D).get_image())
  RenderingServer.set_default_clear_color(Color("#202227"))
@@ -91,7 +108,7 @@ func _ready() -> void:
   if arg.begins_with("--evidence-dir="):evidence_root=arg.trim_prefix("--evidence-dir=")
  DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(evidence_root))
  doc=Model.demo()
- if FileAccess.file_exists("user://autosave.kriv") and not OS.get_cmdline_user_args().has("--demo") and not OS.get_cmdline_user_args().has("--smoke") and not OS.get_cmdline_user_args().has("--review"):
+ if FileAccess.file_exists("user://autosave.kriv") and not OS.get_cmdline_user_args().has("--demo") and not qa_running:
   var saved=JSON.parse_string(FileAccess.get_file_as_string("user://autosave.kriv"))
   if saved is Dictionary and Model.validate(saved).is_empty():doc=saved
  committed=doc.duplicate(true)
@@ -103,6 +120,7 @@ func _ready() -> void:
  if OS.get_cmdline_user_args().has("--smoke"):call_deferred("native_smoke")
  if OS.get_cmdline_user_args().has("--review"):call_deferred("native_review")
  if OS.get_cmdline_user_args().has("--icon-probe"):call_deferred("native_icon_probe")
+ if OS.get_cmdline_user_args().has("--catalog-only"):call_deferred("_catalog_only")
 
 func _build_environment() -> void:
  var world=WorldEnvironment.new();var environment=Environment.new()
@@ -165,6 +183,7 @@ func rebuild() -> void:
  _build_door_leaf(float(room.doors[0].get("angle",0)) if not room.doors.is_empty() else 0)
  for o in doc.objects:_build_item(o)
  if not objects.has(selected):selected=""
+ _build_dimensions()
  _update_ui()
  _selection_outline()
  if compare_enabled:_draw_comparison()
@@ -197,10 +216,13 @@ func _imported_visual(o:Dictionary) -> Node3D:
 
 func _process(dt:float) -> void:
  if camera==null:return
+ if not catalog_candidate.is_empty():
+  if get_viewport().gui_is_dragging():catalog_was_dragging=true;_catalog_update(catalog_pointer)
+  elif catalog_was_dragging:_catalog_end()
  var b=Model.bounds(doc.room.points);var center=Vector3(b.get_center().x,0,b.get_center().y)
  if mode=="walk":
   var movement=Vector3.ZERO
-  if not _text_focused():
+  if not _text_focused() and not qa_running:
    if Input.is_physical_key_pressed(KEY_W):movement.z-=1
    if Input.is_physical_key_pressed(KEY_S):movement.z+=1
    if Input.is_physical_key_pressed(KEY_A):movement.x-=1
@@ -243,6 +265,7 @@ func _process(dt:float) -> void:
   var visual=body.get_node("Visual") as Node3D
   var target_lift=0.065 if dragging and id==selected else 0.0
   visual.position=visual.position.lerp(Vector3(0,target_lift,0),1-exp(-dt*26))
+ if is_instance_valid(dimension_labels):dimension_labels.visible=mode=="top"
  if renderer_label!=null:renderer_label.text="%s · %s · %d FPS" % [RenderingServer.get_current_rendering_method(),RenderingServer.get_video_adapter_name(),Engine.get_frames_per_second()]
 
 func _object(id:String="") -> Dictionary:
@@ -266,7 +289,9 @@ func set_view(view:String,instant:bool=false) -> void:
      if _can_walk(p):eye=p;found=true;break
     if found:break
   camera.projection=Camera3D.PROJECTION_PERSPECTIVE
- elif view=="top":camera.projection=Camera3D.PROJECTION_ORTHOGONAL
+ elif view=="top":
+  camera.projection=Camera3D.PROJECTION_ORTHOGONAL;camera.size=orbit_radius;camera.position=Vector3(focus.x,20,focus.z);camera.look_at(Vector3(focus.x,0,focus.z),Vector3.FORWARD)
+ elif view=="orbit":camera.projection=Camera3D.PROJECTION_PERSPECTIVE
  if instant and view=="orbit":
   camera.position=focus+Vector3(sin(orbit_yaw)*cos(orbit_pitch),sin(orbit_pitch),cos(orbit_yaw)*cos(orbit_pitch))*orbit_radius;camera.look_at(focus)
  if cut_button!=null:cut_button.set_pressed_no_signal(cutaway)
@@ -286,6 +311,10 @@ func _ray(screen:Vector2,exclude:Array[RID]=[]) -> Dictionary:
 func _floor_point(screen:Vector2,height:float=0.0) -> Variant:
  return Plane(Vector3.UP,height).intersects_ray(camera.project_ray_origin(_scene_point(screen)),camera.project_ray_normal(_scene_point(screen)))
 func _input(event:InputEvent) -> void:
+ if OS.get_cmdline_user_args().has("--review"):get_viewport().set_input_as_handled();return
+ if event is InputEventMouseMotion:catalog_pointer=event.position;catalog_free=event.alt_pressed
+ if not catalog_candidate.is_empty() and event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:
+  get_viewport().gui_cancel_drag();_catalog_end();get_viewport().set_input_as_handled();return
  if event is InputEventMouseMotion:
   if dragging:_drag_to(event.position,event.alt_pressed)
   elif orbiting:
@@ -297,6 +326,12 @@ func _input(event:InputEvent) -> void:
   if event.button_index==MOUSE_BUTTON_LEFT and dragging:_end_drag(false)
   orbiting=false
 func _unhandled_input(event:InputEvent) -> void:
+ if not catalog_candidate.is_empty():
+  if event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+   catalog_candidate.angle+=(-1 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1)*(1 if event.alt_pressed else 15);_catalog_update(catalog_pointer)
+  elif event is InputEventKey and event.pressed and event.keycode in [KEY_Q,KEY_Z,KEY_E,KEY_X]:
+   catalog_candidate.angle+=(-1 if event.keycode in [KEY_Q,KEY_Z] else 1)*(1 if event.alt_pressed else 15);_catalog_update(catalog_pointer)
+  return
  if event is InputEventMouseButton and event.pressed:
   if event.button_index==MOUSE_BUTTON_WHEEL_UP or event.button_index==MOUSE_BUTTON_WHEEL_DOWN:
    var delta=-1 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1
@@ -354,31 +389,37 @@ func _begin_drag(screen:Vector2) -> void:
  if point==null:return
  before_drag=doc.duplicate(true);drag_offset=Vector2(float(o.x)-point.x,float(o.z)-point.z);dragging=true;orbiting=false;_tone(520)
  _selection_outline();_message("Picked up")
-func _drag_to(screen:Vector2,free:bool=false) -> void:
- var o=_object();if o.is_empty():return
- var p=_floor_point(screen);if p==null:return
- var height:float=0.0;var hit=_ray(screen,[objects[selected].get_rid()])
+func _placement_at(screen:Vector2,o:Dictionary,free:bool,offset:Vector2=Vector2.ZERO,exclude_id:String="") -> Dictionary:
+ var p=_floor_point(screen);if p==null:return {}
+ var height:float=0.004 if o.kind=="rug" else 0.0
+ var excluded:Array[RID]=[]
+ if objects.has(exclude_id):excluded.append(objects[exclude_id].get_rid())
+ var hit=_ray(screen,excluded)
  if hit.has("collider") and hit.collider.has_meta("id") and hit.normal.y>0.7:
   var support=_object(hit.collider.get_meta("id"))
   if not support.is_empty() and support.kind in ["table","shelf","desk","cabinet","side_table","block","import"]:
    height=float(support.y)+float(support.h);p=_floor_point(screen,height)
- var next=o.duplicate(true);next.x=p.x+drag_offset.x;next.z=p.z+drag_offset.y;next.y=height
- var label="Free"
- var blocked=false
- var block_reason="Collision"
- if height>0:
+ if p==null:return {}
+ var next=o.duplicate(true);next.x=p.x+offset.x;next.z=p.z+offset.y;next.y=height
+ if height>0.01:
   var support=_object(hit.collider.get_meta("id"))
   for corner in Model.corners(next):
    if not Geometry2D.is_point_in_polygon(corner,Model.corners(support)):
-    p=_floor_point(screen);next.x=p.x+drag_offset.x;next.z=p.z+drag_offset.y;next.y=0.0;break
+    p=_floor_point(screen);if p==null:return {}
+    next.x=p.x+offset.x;next.z=p.z+offset.y;next.y=0.0;break
+ var label="Free"
  if snapping and not free:
   var result=Model.snap(doc,next,grid);next=result.object;label=result.label
+ return {"object":next,"label":label}
+func _drag_to(screen:Vector2,free:bool=false) -> void:
+ var o=_object();if o.is_empty():return
+ var placement=_placement_at(screen,o,free,drag_offset,selected);if placement.is_empty():return
+ var next:Dictionary=placement.object;var label:String=placement.label;var blocked=false;var block_reason="Collision"
  if block_collisions:
   var proposed=next.duplicate(true);next=Model.sweep(doc,o,next)
   blocked=Vector2(next.x,next.z).distance_to(Vector2(proposed.x,proposed.z))>0.003
   if blocked:
-   var errors=Model.issues(doc,proposed)
-   block_reason="Blocked by "+(", ".join(errors) if not errors.is_empty() else "obstacle along move")
+   var errors=Model.issues(doc,proposed);block_reason="Blocked by "+(", ".join(errors) if not errors.is_empty() else "obstacle along move")
   if not Model.issues(doc,next).is_empty():_message("Collision blocked");return
  _replace_object(next);_sync_item(next);_update_inspector();_selection_outline()
  _message(block_reason if blocked else "%s · X %.2f · Y %.2f · Z %.2f m" % [label,next.x,next.y,next.z])
@@ -415,9 +456,9 @@ func _selection_outline() -> void:
  if dragging:
   var centre=Vector3(o.x,float(o.y)+0.026,o.z)
   _line(centre-Vector3(0.09,0,0),centre+Vector3(0.09,0,0),color,0.008);_line(centre-Vector3(0,0,0.09),centre+Vector3(0,0,0.09),color,0.008)
-func _line(a:Vector3,b:Vector3,color:Color,width:float=0.008) -> void:
+func _line(a:Vector3,b:Vector3,color:Color,width:float=0.008,parent:Node3D=null) -> void:
  var mesh=MeshInstance3D.new();var cylinder=CylinderMesh.new();cylinder.top_radius=width;cylinder.bottom_radius=width;cylinder.height=a.distance_to(b);cylinder.radial_segments=8;mesh.mesh=cylinder
- var mat=StandardMaterial3D.new();mat.albedo_color=color;mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED;mesh.material_override=mat;guides.add_child(mesh);mesh.position=(a+b)*0.5
+ var mat=StandardMaterial3D.new();mat.albedo_color=color;mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED;mesh.material_override=mat;(guides if parent==null else parent).add_child(mesh);mesh.position=(a+b)*0.5
  if a.distance_to(b)>0.0001:mesh.quaternion=Quaternion(Vector3.UP,(b-a).normalized())
  mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 func commit() -> void:
@@ -425,13 +466,13 @@ func commit() -> void:
  if not error.is_empty():_message(error);doc=committed.duplicate(true);rebuild();return
  if JSON.stringify(doc)!=JSON.stringify(committed):undo_stack.append(committed.duplicate(true));redo_stack.clear()
  if undo_stack.size()>60:undo_stack.pop_front()
- committed=doc.duplicate(true);rebuild();save_scene("user://autosave.kriv",false)
+ committed=doc.duplicate(true);rebuild();save_scene(evidence_root.path_join("qa-autosave.kriv") if qa_running else "user://autosave.kriv",false)
 func undo() -> void:
  if undo_stack.is_empty():return
- redo_stack.append(committed.duplicate(true));doc=undo_stack.pop_back();committed=doc.duplicate(true);rebuild();save_scene("user://autosave.kriv",false);_message("Undone")
+ redo_stack.append(committed.duplicate(true));doc=undo_stack.pop_back();committed=doc.duplicate(true);rebuild();save_scene(evidence_root.path_join("qa-autosave.kriv") if qa_running else "user://autosave.kriv",false);_message("Undone")
 func redo() -> void:
  if redo_stack.is_empty():return
- undo_stack.append(committed.duplicate(true));doc=redo_stack.pop_back();committed=doc.duplicate(true);rebuild();save_scene("user://autosave.kriv",false);_message("Redone")
+ undo_stack.append(committed.duplicate(true));doc=redo_stack.pop_back();committed=doc.duplicate(true);rebuild();save_scene(evidence_root.path_join("qa-autosave.kriv") if qa_running else "user://autosave.kriv",false);_message("Redone")
 func save_scene(path:String,notify:bool=true) -> bool:
  var temp_path=path+".tmp";var file=FileAccess.open(temp_path,FileAccess.WRITE)
  if file==null:_message("Cannot save file. Choose a writable folder.");return false
@@ -519,6 +560,7 @@ func _build_ui() -> void:
  var inventory=VBoxContainer.new();inventory.size_flags_horizontal=Control.SIZE_EXPAND_FILL;catalog_scroll.add_child(inventory)
  for c in Model.CATALOG:
   var kind:String=c.kind;var button=_button("%s\n%.2f × %.2f m" % [c.name,c.w,c.d],func():_add_item(kind),inventory);button.alignment=HORIZONTAL_ALIGNMENT_LEFT;button.add_theme_font_size_override("font_size",12);button.custom_minimum_size=Vector2(158,40)
+  catalog_buttons[kind]=button;button.focus_mode=Control.FOCUS_ALL;button.set_drag_forwarding(func(_point:Vector2):return _catalog_begin(kind),Callable(),Callable())
   button.icon=load("res://assets/icons/"+kind+".svg");button.expand_icon=true;button.add_theme_constant_override("icon_max_width",28)
   var bare=StyleBoxEmpty.new();bare.content_margin_left=3;bare.content_margin_right=3;bare.content_margin_top=3;bare.content_margin_bottom=3;button.add_theme_stylebox_override("normal",bare)
  _button("Objects",func():object_list.visible=not object_list.visible,catalog)
@@ -565,7 +607,7 @@ func _build_ui() -> void:
  _build_room_dialog();_build_import_dialog();_build_window_dialog()
 
 func _show_controls() -> void:
- var dialog=AcceptDialog.new();dialog.title="Controls";dialog.dialog_text="Move: drag a furniture object. Right-drag: orbit or look. Wheel: zoom.\nNavigation gizmo: click an axis for an orthographic view; drag to orbit. I: isometric view. Y is vertical.\nWhile holding an object, wheel, Z/X or Q/E rotates by 15°. Alt enables free placement and 1° rotation.\nTab cycles camera views. F toggles a selected lamp.\nInside view: WASD moves; Shift walks faster. Escape cancels a move.\nMeasure: click two floor points. Partition: click two endpoints; Shift creates a solid wall.\nMaterial: choose a colour and click a surface.\nUse the inspector for exact metric position, size and angle. Select a wall beside the gap field and enter the clearance in metres.\nCtrl+Z: undo. Ctrl+Shift+Z: redo. Delete: remove selection.\nPassage checks an 80 cm route on a conservative grid. Door sweep checks all intermediate poses.\nGLB: embedded resources, separate roots, explicit metres per unit. All scenes stay local."
+ var dialog=AcceptDialog.new();dialog.title="Controls";dialog.dialog_text="Add: drag from the furniture catalog into the room, or click a catalog item. Move: drag a furniture object. Right-drag: orbit or look. Wheel: zoom.\nNavigation gizmo: click an axis for an orthographic view; drag to orbit. I: isometric view. Y is vertical.\nWhile holding an object, wheel, Z/X or Q/E rotates by 15°. Alt enables free placement and 1° rotation.\nTab cycles camera views. F toggles a selected lamp.\nInside view: WASD moves; Shift walks faster. Escape cancels a move.\nMeasure: click two floor points. Partition: click two endpoints; Shift creates a solid wall.\nMaterial: choose a colour and click a surface.\nUse the inspector for exact metric position, size and angle. Select a wall beside the gap field and enter the clearance in metres.\nCtrl+Z: undo. Ctrl+Shift+Z: redo. Delete: remove selection.\nPassage checks an 80 cm route on a conservative grid. Door sweep checks all intermediate poses.\nGLB: embedded resources, separate roots, explicit metres per unit. All scenes stay local."
  dialog.dialog_text+="\n\nRenderer: %s · %s" % [RenderingServer.get_current_rendering_method(),RenderingServer.get_video_adapter_name()]
  dialog.min_size=Vector2i(720,350);ui.add_child(dialog);dialog.confirmed.connect(dialog.queue_free);dialog.canceled.connect(dialog.queue_free);dialog.popup_centered()
 
@@ -574,6 +616,7 @@ func _file_dialog(file_mode:FileDialog.FileMode,title:String,filters:PackedStrin
 func _update_ui() -> void:
  if title_label==null:return
  title_label.text="%s · %.2f m²" % [doc.name,Model.area(doc.room.points)]
+ title_label.tooltip_text="Area inside the outline at wall centre lines. Wall thickness and partitions are not deducted."
  object_list.clear()
  var invalid:int=0
  for o in doc.objects:
@@ -624,16 +667,68 @@ func _duplicate_selected() -> void:
  if o.is_empty():_message("No free space for a duplicate");return
  doc.objects.append(o);selected=o.id;commit()
 func _build_room_dialog() -> void:
- room_dialog=ConfirmationDialog.new();room_dialog.theme=ui.theme;room_dialog.title="Create a closed room · metres";room_dialog.size=Vector2i(650,650);room_dialog.ok_button_text="Create room";ui.add_child(room_dialog)
+ room_dialog=ConfirmationDialog.new();room_dialog.theme=ui.theme;room_dialog.title="Room geometry · metres";room_dialog.size=Vector2i(650,780);room_dialog.ok_button_text="Create empty room";ui.add_child(room_dialog)
  var rows=VBoxContainer.new();room_dialog.add_child(rows)
  var grid_rows=GridContainer.new();grid_rows.columns=2;rows.add_child(grid_rows)
  for spec in [["width","Width",7,2,25],["depth","Depth",5.8,2,25],["height","Height",2.8,2,6],["door_wall","Door wall (starting at 1)",3,1,24],["door_offset","Door centre from wall start",2,0.3,25],["door_width","Door width",0.95,0.5,3]]:
   _label(spec[1],grid_rows,14);var spin=SpinBox.new();spin.min_value=spec[3];spin.max_value=spec[4];spin.step=1 if spec[0]=="door_wall" else 0.01;spin.value=spec[2];grid_rows.add_child(spin);room_fields[spec[0]]=spin
- _label("Custom outline: [[x,z],...] — leave blank for a rectangle",rows,14);polygon_input=TextEdit.new();polygon_input.custom_minimum_size=Vector2(590,100);rows.add_child(polygon_input)
- _label("Partitions JSON: [] or a / b / door",rows,14);partitions_input=TextEdit.new();partitions_input.custom_minimum_size=Vector2(590,90);partitions_input.text="[]";rows.add_child(partitions_input)
- _label("Creates an empty room. The previous room is available through Undo.",rows,14,Color("#cfb18d"));room_dialog.confirmed.connect(_create_room)
+ _label("Custom outline: [[x,z],...] — leave blank for a rectangle",rows,14);polygon_input=TextEdit.new();polygon_input.custom_minimum_size=Vector2(590,65);rows.add_child(polygon_input)
+ _label("Partitions: endpoints and optional door",rows,14);partitions_input=TextEdit.new();partitions_input.custom_minimum_size=Vector2(590,48);partitions_input.text="[]";rows.add_child(partitions_input)
+ wall_edit=OptionButton.new();rows.add_child(wall_edit);wall_edit.item_selected.connect(func(_index:int):_refresh_wall_editor())
+ var endpoints=GridContainer.new();endpoints.columns=4;rows.add_child(endpoints)
+ for pair in [["x1","Start X"],["z1","Start Z"],["x2","End X"],["z2","End Z"]]:
+  _label(pair[1],endpoints,12);var field=SpinBox.new();field.min_value=-100;field.max_value=100;field.step=0.01;field.custom_minimum_size=Vector2(110,24);endpoints.add_child(field);wall_fields[pair[0]]=field;field.value_changed.connect(func(_value:float):_wall_coordinates_changed())
+ var polar=HBoxContainer.new();rows.add_child(polar)
+ for pair in [["length","Length (m)",0.1,100],["angle","Angle °",-360,360]]:
+  _label(pair[1],polar,12);var field=SpinBox.new();field.min_value=pair[2];field.max_value=pair[3];field.step=0.01;field.custom_minimum_size=Vector2(120,24);polar.add_child(field);wall_fields[pair[0]]=field;field.value_changed.connect(func(_value:float):_wall_polar_changed())
+ room_area=_label("",rows,13);room_area.tooltip_text="Area inside the outline at wall centre lines; wall thickness and partitions are not deducted."
+ polygon_input.text_changed.connect(_refresh_wall_editor)
+ for key in ["width","depth"]:room_fields[key].value_changed.connect(func(_value:float):_resize_outline())
+ var apply=room_dialog.add_button("Apply geometry",false,"apply");apply.tooltip_text="Keep furniture and openings; reject geometry that intersects them";room_dialog.custom_action.connect(func(action:String):if action=="apply" and _update_room_geometry():room_dialog.hide())
+ _label("Apply geometry keeps furniture. Create empty room clears it. Undo restores either change.",rows,12,Color("#b6b6bd"));room_dialog.confirmed.connect(_create_room)
 func _show_room() -> void:
- var b=Model.bounds(doc.room.points);room_fields.width.value=b.size.x;room_fields.depth.value=b.size.y;room_fields.height.value=doc.room.height;polygon_input.text="";partitions_input.text="[]";room_dialog.popup_centered()
+ var b=Model.bounds(doc.room.points);room_fields.width.set_value_no_signal(b.size.x);room_fields.depth.set_value_no_signal(b.size.y);room_fields.height.value=doc.room.height
+ if not doc.room.doors.is_empty():
+  var door:Dictionary=doc.room.doors[0];room_fields.door_wall.value=int(door.wall)+1;room_fields.door_offset.value=door.offset;room_fields.door_width.value=door.width
+ polygon_input.text=JSON.stringify(doc.room.points);partitions_input.text=JSON.stringify(doc.room.partitions);_refresh_wall_editor();room_dialog.popup_centered()
+func _refresh_wall_editor() -> void:
+ var points=JSON.parse_string(polygon_input.text)
+ if not points is Array or points.size()<3:return
+ if wall_edit.item_count!=points.size():
+  var selected_wall=wall_edit.selected;wall_edit.clear()
+  for i in points.size():wall_edit.add_item("Wall %d" % [i+1])
+  wall_edit.select(clampi(selected_wall,0,points.size()-1))
+ var i=wall_edit.selected;var a=Model.v(points[i]);var b=Model.v(points[(i+1)%points.size()])
+ for pair in [["x1",a.x],["z1",a.y],["x2",b.x],["z2",b.y],["length",a.distance_to(b)],["angle",rad_to_deg((b-a).angle())]]:wall_fields[pair[0]].set_value_no_signal(pair[1])
+ var bounds=Model.bounds(points);room_fields.width.set_value_no_signal(bounds.size.x);room_fields.depth.set_value_no_signal(bounds.size.y);room_area.text="Outline area: %.2f m²" % Model.area(points)
+func _wall_coordinates_changed() -> void:
+ var points=JSON.parse_string(polygon_input.text)
+ if not points is Array or wall_edit.selected<0:return
+ var i=wall_edit.selected;points[i]=[wall_fields.x1.value,wall_fields.z1.value];points[(i+1)%points.size()]=[wall_fields.x2.value,wall_fields.z2.value];polygon_input.text=JSON.stringify(points);_refresh_wall_editor()
+func _wall_polar_changed() -> void:
+ var points=JSON.parse_string(polygon_input.text)
+ if not points is Array or wall_edit.selected<0:return
+ var i=wall_edit.selected;var a=Model.v(points[i]);var b=a+Vector2.RIGHT.rotated(deg_to_rad(wall_fields.angle.value))*wall_fields.length.value;points[(i+1)%points.size()]=[b.x,b.y];polygon_input.text=JSON.stringify(points);_refresh_wall_editor()
+func _resize_outline() -> void:
+ var points=JSON.parse_string(polygon_input.text)
+ if not points is Array or points.size()<3:return
+ var bounds=Model.bounds(points)
+ if bounds.size.x<0.001 or bounds.size.y<0.001:return
+ for i in points.size():points[i]=[bounds.position.x+(float(points[i][0])-bounds.position.x)*room_fields.width.value/bounds.size.x,bounds.position.y+(float(points[i][1])-bounds.position.y)*room_fields.depth.value/bounds.size.y]
+ polygon_input.text=JSON.stringify(points);_refresh_wall_editor()
+func _update_room_geometry() -> bool:
+ var points=JSON.parse_string(polygon_input.text);var parts=JSON.parse_string(partitions_input.text)
+ if not points is Array or not parts is Array:_message("Invalid outline or partitions. Use coordinate arrays.");return false
+ var next=doc.duplicate(true);next.room.points=points;next.room.partitions=parts;next.room.height=room_fields.height.value
+ if not next.room.doors.is_empty():
+  next.room.doors[0].wall=int(room_fields.door_wall.value)-1;next.room.doors[0].offset=room_fields.door_offset.value;next.room.doors[0].width=room_fields.door_width.value
+ var error=Model.validate(next)
+ if not error.is_empty():_message(error);return false
+ for o in next.objects:
+  var issues=Model.issues(next,o)
+  for issue in ["Outside the room","Wall or opening","Floor or ceiling"]:
+   if issues.has(issue):_message("Geometry intersects "+o.name+". Move the object first.");return false
+ doc=next;commit();_message("Room geometry updated");return true
 func create_room(width:float,depth:float,height:float,points:Array=[],partitions:Array=[]) -> bool:
  var room:Dictionary=doc.room.duplicate(true)
  room.points=points if not points.is_empty() else [[-width*0.5,-depth*0.5],[width*0.5,-depth*0.5],[width*0.5,depth*0.5],[-width*0.5,depth*0.5]]
@@ -641,7 +736,7 @@ func create_room(width:float,depth:float,height:float,points:Array=[],partitions
  room.doors=[{"wall":int(room_fields.door_wall.value)-1,"offset":room_fields.door_offset.value,"width":room_fields.door_width.value,"height":2.05}]
  var error=Model.validate_room(room)
  if not error.is_empty():_message(error);return false
- doc={"version":1,"units":"m","name":"My room","room":room,"objects":[],"assets":{}};selected="";focus=Vector3.ZERO;orbit_radius=maxf(width,depth)*1.7;commit();return true
+ doc={"version":1,"units":"m","name":"My room","room":room,"objects":[],"assets":{}};selected="";var centre=Model.bounds(room.points).get_center();focus=Vector3(centre.x,0.8,centre.y);orbit_radius=maxf(width,depth)*1.7;commit();return true
 func _create_room() -> void:
  var points:Array=[];var parts:Array=[]
  if not polygon_input.text.strip_edges().is_empty():
@@ -754,6 +849,8 @@ func native_smoke() -> void:
  await get_tree().process_frame
  _require(Model.validate(doc).is_empty(),"document/metres")
  await _navigation_smoke()
+ if DisplayServer.get_name()=="headless":await _catalog_logic_smoke()
+ else:await _catalog_smoke()
  _require(create_room(6,5,2.7),"create complete room 6x5x2.7")
  _require(ceiling!=null and walls.size()>=6,"floor/ceiling/walls/door lintel exist")
  var sofa=_add_item("sofa");_require(not sofa.is_empty(),"add separate sofa")
@@ -766,23 +863,25 @@ func native_smoke() -> void:
  await get_tree().process_frame
  var original_x=float(_object().x)
  var picked=_window_point(camera.unproject_position(Vector3(float(_object().x),float(_object().y)+0.4,float(_object().z))))
- var press=InputEventMouseButton.new();press.button_index=MOUSE_BUTTON_LEFT;press.pressed=true;press.position=picked;press.global_position=picked;get_viewport().push_input(press,true)
+ await _qa_pointer(picked)
+ var press=InputEventMouseButton.new();press.device=0;press.button_index=MOUSE_BUTTON_LEFT;press.pressed=true;press.position=picked;press.global_position=picked;_qa_event(press)
  await get_tree().process_frame
  _require(dragging,"native mouse input picks and grabs sofa")
- var motion=InputEventMouseMotion.new();motion.position=picked+Vector2(28,10);motion.global_position=motion.position;motion.relative=Vector2(28,10);motion.button_mask=MOUSE_BUTTON_MASK_LEFT;get_viewport().push_input(motion,true)
+ var motion=InputEventMouseMotion.new();motion.device=0;motion.position=picked+Vector2(28,10);motion.global_position=motion.position;motion.relative=Vector2(28,10);motion.button_mask=MOUSE_BUTTON_MASK_LEFT;_qa_event(motion)
  await get_tree().process_frame
- var release=InputEventMouseButton.new();release.button_index=MOUSE_BUTTON_LEFT;release.pressed=false;release.position=motion.position;release.global_position=motion.position;get_viewport().push_input(release,true)
+ var release=InputEventMouseButton.new();release.device=0;release.button_index=MOUSE_BUTTON_LEFT;release.pressed=false;release.position=motion.position;release.global_position=motion.position;_qa_event(release)
  await get_tree().process_frame
  _require(not dragging and absf(float(_object().x)-original_x)>0.05,"native mouse input moves, snaps and releases sofa")
  var undo_count=undo_stack.size();var after_drag=JSON.stringify(_object());undo();_require(is_equal_approx(float(_object().x),original_x) and undo_stack.size()==undo_count-1,"one undo restores complete mouse drag");redo();_require(JSON.stringify(_object())==after_drag,"redo restores complete mouse drag")
  await get_tree().physics_frame
  var cancelled_doc=JSON.stringify(doc);picked=_window_point(camera.unproject_position(Vector3(float(_object().x),float(_object().y)+0.4,float(_object().z))))
- press.position=picked;press.global_position=picked;get_viewport().push_input(press,true);await get_tree().process_frame
- motion.position=picked+Vector2(35,-12);motion.global_position=motion.position;get_viewport().push_input(motion,true);await get_tree().process_frame
+ await _qa_pointer(picked)
+ press.position=picked;press.global_position=picked;_qa_event(press);await get_tree().process_frame
+ motion.position=picked+Vector2(35,-12);motion.global_position=motion.position;_qa_event(motion);await get_tree().process_frame
  _require(dragging and guides.get_child_count()>=6,"held furniture has footprint and support point before release")
- var escape=InputEventKey.new();escape.keycode=KEY_ESCAPE;escape.pressed=true;get_viewport().push_input(escape,true);await get_tree().process_frame
+ var escape=InputEventKey.new();escape.device=0;escape.keycode=KEY_ESCAPE;escape.pressed=true;_qa_event(escape);await get_tree().process_frame
  _require(not dragging and JSON.stringify(doc)==cancelled_doc,"Escape cancels unfinished mouse grab without changing scene")
- release.position=motion.position;release.global_position=release.position;get_viewport().push_input(release,true)
+ release.position=motion.position;release.global_position=release.position;_qa_event(release)
  var bad=_object().duplicate(true);bad.x=2.95
  _require(not _apply_object(bad),"wall collision is rejected")
  cutaway=true
@@ -869,7 +968,7 @@ func _capture_native(filename:String) -> void:
 
 func native_review() -> void:
  await get_tree().create_timer(3.0).timeout
- select("");await get_tree().process_frame;await get_tree().process_frame
+ doc=Model.demo();committed=doc.duplicate(true);orbit_yaw=0.64;orbit_pitch=0.47;orbit_radius=9.2;focus=Vector3(0,0.8,0);rebuild();set_view("orbit",true);select("");await get_tree().process_frame;await get_tree().process_frame
  await _capture_native("native-cold-start.png")
  await RenderingServer.frame_post_draw
  scene_viewport.get_texture().get_image().save_png(evidence_root.path_join("native-room.png"))
@@ -960,9 +1059,10 @@ func _window_point(point:Vector2) -> Vector2:
  return point+scene_container.position if scene_container!=null else point
 func _build_scene_viewport() -> void:
  var layer=CanvasLayer.new();layer.layer=-1;add_child(layer)
- scene_container=SubViewportContainer.new();scene_container.stretch=true;scene_container.mouse_filter=Control.MOUSE_FILTER_STOP;layer.add_child(scene_container)
+ scene_container=SubViewportContainer.new();scene_container.stretch=true;scene_container.mouse_filter=Control.MOUSE_FILTER_IGNORE;layer.add_child(scene_container)
  scene_viewport=SubViewport.new();scene_viewport.world_3d=get_world_3d();scene_viewport.render_target_update_mode=SubViewport.UPDATE_ALWAYS;scene_viewport.msaa_3d=Viewport.MSAA_4X;scene_viewport.use_taa=RenderingServer.get_current_rendering_method()=="forward_plus";scene_container.add_child(scene_viewport);camera.reparent(scene_viewport);camera.current=true
- scene_container.gui_input.connect(func(event:InputEvent):
+ scene_input=Control.new();scene_input.mouse_filter=Control.MOUSE_FILTER_STOP;ui.add_child(scene_input);scene_input.set_drag_forwarding(Callable(),_catalog_can_drop,_catalog_drop)
+ scene_input.gui_input.connect(func(event:InputEvent):
   if event is InputEventMouseButton and event.pressed:
    var routed=event.duplicate();routed.position+=scene_container.position;_unhandled_input(routed)
  )
@@ -973,6 +1073,8 @@ func _layout_scene() -> void:
  var size=get_viewport().get_visible_rect().size
  scene_container.position=Vector2(195,94);scene_container.size=Vector2(maxf(100,size.x-207-(304 if inspector!=null and inspector.visible else 0)),maxf(100,size.y-190))
  if navigation!=null:navigation.position=scene_container.position+Vector2(scene_container.size.x-100,8)
+
+ if scene_input!=null:scene_input.position=scene_container.position;scene_input.size=scene_container.size
 
 func _workshop_theme() -> Theme:
  var theme=Theme.new();theme.default_font_size=13
@@ -1066,17 +1168,17 @@ func _navigation_drag(delta:Vector2) -> void:
  orbit_yaw-=delta.x*0.006;orbit_pitch=clampf(orbit_pitch+delta.y*0.0048,-1.48,1.48)
 func _navigation_event(point:Vector2,delta:Vector2=Vector2.ZERO) -> void:
  var p=navigation.global_position+point
- var press=InputEventMouseButton.new();press.button_index=MOUSE_BUTTON_LEFT;press.pressed=true;press.position=p;press.global_position=p;get_viewport().push_input(press,true)
+ var press=InputEventMouseButton.new();press.device=0;press.button_index=MOUSE_BUTTON_LEFT;press.pressed=true;press.position=p;press.global_position=p;_qa_event(press)
  if delta!=Vector2.ZERO:
-  var motion=InputEventMouseMotion.new();motion.position=p+delta;motion.global_position=motion.position;motion.relative=delta;motion.button_mask=MOUSE_BUTTON_MASK_LEFT;get_viewport().push_input(motion,true)
- var release=InputEventMouseButton.new();release.button_index=MOUSE_BUTTON_LEFT;release.pressed=false;release.position=p+delta;release.global_position=release.position;get_viewport().push_input(release,true)
+  var motion=InputEventMouseMotion.new();motion.device=0;motion.position=p+delta;motion.global_position=motion.position;motion.relative=delta;motion.button_mask=MOUSE_BUTTON_MASK_LEFT;_qa_event(motion)
+ var release=InputEventMouseButton.new();release.device=0;release.button_index=MOUSE_BUTTON_LEFT;release.pressed=false;release.position=p+delta;release.global_position=release.position;_qa_event(release)
 func _navigation_smoke() -> void:
  var original=JSON.stringify(doc);var previous=selected
  for direction in [Vector3.RIGHT,Vector3.LEFT,Vector3.UP,Vector3.DOWN,Vector3.BACK,Vector3.FORWARD]:
   orbit_yaw=0.64;orbit_pitch=0.47;set_view("orbit",true);await get_tree().process_frame
   _navigation_event(navigation.point_for(direction));await get_tree().process_frame
   _require(camera.projection==Camera3D.PROJECTION_ORTHOGONAL and camera.global_basis.z.dot(direction)>0.999,"gizmo click axis "+str(direction))
- var iso=InputEventKey.new();iso.keycode=KEY_I;iso.pressed=true;get_viewport().push_input(iso,true);await get_tree().process_frame
+ var iso=InputEventKey.new();iso.device=0;iso.keycode=KEY_I;iso.pressed=true;_qa_event(iso);await get_tree().process_frame
  _require(camera.projection==Camera3D.PROJECTION_ORTHOGONAL and camera.global_basis.z.dot(Vector3.ONE.normalized())>0.999,"isometric shortcut uses an orthographic diagonal view")
  _require(JSON.stringify(doc)==original and selected==previous and not dragging,"gizmo never picks or moves furniture")
  _navigation_axis(Vector3.BACK);await get_tree().process_frame
@@ -1111,9 +1213,7 @@ func _gap_smoke() -> void:
  _require(chosen>=0,"imported footprint has a valid wall clearance target")
  if chosen<0:return
  gap_wall.select(chosen);_update_inspector();var before=doc.duplicate(true);var undo_count=undo_stack.size()
- gap_value.get_line_edit().grab_focus();gap_value.get_line_edit().text="0.23"
- var enter=InputEventKey.new();enter.keycode=KEY_ENTER;enter.physical_keycode=KEY_ENTER;enter.pressed=true;get_viewport().push_input(enter,true);await get_tree().process_frame
- enter.pressed=false;get_viewport().push_input(enter,true);gap_value.get_line_edit().release_focus();await get_tree().process_frame
+ await _native_enter_spin(gap_value,"0.23")
  _require(absf(float(Model.offsets(doc,_object())[chosen])-0.23)<0.001,"keyboard commits exact 23cm wall gap for imported GLB")
  _require(undo_stack.size()==undo_count+1,"numeric wall gap is one logical undo action")
  var after=doc.duplicate(true);undo();_require(JSON.stringify(doc)==JSON.stringify(before),"undo restores previous imported furniture position");redo()
@@ -1122,3 +1222,145 @@ func _gap_smoke() -> void:
  select(imported.id);_require(absf(float(Model.offsets(doc,_object())[chosen])-0.23)<0.001,"exact gap survives save/open")
  var unchanged=JSON.stringify(doc);gap_wall.select(chosen);_set_wall_gap(49.0);_require(JSON.stringify(doc)==unchanged,"invalid exact gap leaves document unchanged")
  await _capture_native("native-exact-gap.png")
+
+func _catalog_begin(kind:String) -> Dictionary:
+ if dragging:return {}
+ _catalog_end();catalog_candidate=Model.make_object(kind);catalog_preview=Furniture.create(catalog_candidate);catalog_preview.name="CatalogPreview";add_child(catalog_preview);catalog_preview.visible=false
+ catalog_guides=Node3D.new();add_child(catalog_guides);catalog_was_dragging=false;orbiting=false;_clear(guides);_tone(520)
+ return {"kriv_kind":kind}
+func _catalog_update(point:Vector2) -> void:
+ if catalog_candidate.is_empty():return
+ catalog_pointer=point;catalog_valid=false
+ if not scene_container.get_global_rect().has_point(point):
+  catalog_preview.visible=false;_clear(catalog_guides);_message("Drop in the room");return
+ var placement=_placement_at(point,catalog_candidate,catalog_free)
+ if placement.is_empty():catalog_preview.visible=false;return
+ catalog_candidate=placement.object;var errors=Model.issues(doc,catalog_candidate);catalog_valid=not block_collisions or errors.is_empty()
+ catalog_preview.visible=true;catalog_preview.position=Vector3(catalog_candidate.x,float(catalog_candidate.y)+0.065,catalog_candidate.z);catalog_preview.rotation.y=deg_to_rad(float(catalog_candidate.angle))
+ _clear(catalog_guides);var color=Color("#c7d9a3") if catalog_valid else Color("#ef806a");var cs=Model.corners(catalog_candidate);var y=float(catalog_candidate.y)+0.025
+ for i in 4:_line(Vector3(cs[i].x,y,cs[i].y),Vector3(cs[(i+1)%4].x,y,cs[(i+1)%4].y),color,0.012,catalog_guides)
+ var centre=Vector3(catalog_candidate.x,y,catalog_candidate.z);_line(centre-Vector3(0.09,0,0),centre+Vector3(0.09,0,0),color,0.008,catalog_guides);_line(centre-Vector3(0,0,0.09),centre+Vector3(0,0,0.09),color,0.008,catalog_guides)
+ _message("%s · %.2f × %.2f m" % [placement.label,catalog_candidate.w,catalog_candidate.d] if catalog_valid else "Blocked by "+", ".join(errors))
+func _catalog_can_drop(at:Vector2,data:Variant) -> bool:
+ if not data is Dictionary or not data.has("kriv_kind") or catalog_candidate.is_empty():return false
+ if OS.get_cmdline_user_args().has("--trace-catalog"):print("CAT_CAN ",at," window ",_window_point(at))
+ _catalog_update(_window_point(at));return catalog_valid
+func _catalog_drop(at:Vector2,data:Variant) -> void:
+ if OS.get_cmdline_user_args().has("--trace-catalog"):print("CAT_DROP ",at)
+ if not _catalog_can_drop(at,data):return
+ var placed=catalog_candidate.duplicate(true);_catalog_end();doc.objects.append(placed);selected=placed.id;commit();_tone(280);_message("Added: "+placed.name)
+func _catalog_end() -> void:
+ if is_instance_valid(catalog_preview):catalog_preview.queue_free()
+ if is_instance_valid(catalog_guides):catalog_guides.queue_free()
+ catalog_candidate={};catalog_valid=false;catalog_was_dragging=false
+ if guides!=null:_selection_outline()
+func _catalog_record() -> void:
+ if DisplayServer.get_name()=="headless":return
+ await _capture_native("catalog-%04d.png" % catalog_frame);catalog_frame+=1
+func _catalog_test_motion(point:Vector2,relative:Vector2=Vector2.ZERO) -> void:
+ if DisplayServer.get_name()!="headless":Input.warp_mouse(point)
+ var event=InputEventMouseMotion.new();event.device=0;event.position=point;event.global_position=point;event.relative=relative;event.button_mask=MOUSE_BUTTON_MASK_LEFT;_qa_event(event);await get_tree().process_frame
+func _catalog_test_begin(kind:String,target:Vector2) -> void:
+ var start:Vector2=catalog_buttons[kind].get_global_rect().get_center()
+ if DisplayServer.get_name()!="headless":Input.warp_mouse(start)
+ var event=InputEventMouseButton.new();event.device=0;event.button_index=MOUSE_BUTTON_LEFT;event.pressed=true;event.position=start;event.global_position=start;_qa_event(event);await get_tree().process_frame
+ await _catalog_test_motion(start+Vector2(18,0),Vector2(18,0))
+ for i in range(1,13):
+  var point=start.lerp(target,float(i)/12.0);await _catalog_test_motion(point,(target-start)/12.0);await _catalog_record()
+func _catalog_test_release(point:Vector2) -> void:
+ if DisplayServer.get_name()!="headless":Input.warp_mouse(point)
+ if OS.get_cmdline_user_args().has("--trace-catalog"):print("CAT_RELEASE ",point," current ",catalog_pointer," candidate ",catalog_candidate)
+ var event=InputEventMouseButton.new();event.device=0;event.button_index=MOUSE_BUTTON_LEFT;event.position=point;event.global_position=point;event.pressed=false;_qa_event(event);await get_tree().process_frame;await get_tree().process_frame
+func _catalog_smoke() -> void:
+ await _outline_smoke()
+ select("");set_view("orbit",true);await get_tree().physics_frame;await get_tree().process_frame
+ var initial=JSON.stringify(doc);var count=doc.objects.size();var history=undo_stack.size();var target=_window_point(camera.unproject_position(Vector3(1.5,0,1.4)))
+ await _catalog_test_begin("sofa",target)
+ _require(get_viewport().gui_is_dragging() and not catalog_candidate.is_empty(),"native drag crosses catalog and 3D viewport")
+ _require(JSON.stringify(doc)==initial and catalog_valid and is_instance_valid(catalog_preview),"catalog preview uses one temporary mesh without altering document")
+ await _capture_native("native-catalog-preview.png")
+ await _catalog_test_release(target)
+ _require(doc.objects.size()==count+1 and not selected.is_empty() and _object().kind=="sofa","one native drop adds one selected sofa")
+ _require(undo_stack.size()==history+1,"catalog drop is one undo action")
+ var placed=doc.duplicate(true);undo();_require(JSON.stringify(doc)==initial,"undo removes whole catalog drop");redo();_require(JSON.stringify(doc)==JSON.stringify(placed),"redo restores dropped furniture")
+ _require(save_scene("user://catalog-drop.kriv",false) and open_scene("user://catalog-drop.kriv"),"catalog furniture survives save/reopen")
+ await get_tree().physics_frame;await get_tree().process_frame
+ var unchanged=JSON.stringify(doc);var unchanged_history=undo_stack.size();target=_window_point(camera.unproject_position(Vector3(1.5,0,1.4)))
+ await _catalog_test_begin("chair",target);_require(not catalog_valid and status.text.begins_with("Blocked by"),"invalid catalog hover explains footprint collision before release")
+ collisions_check.button_pressed=false;_catalog_update(target);_require(catalog_valid,"catalog preview respects the shared collision toggle");collisions_check.button_pressed=true;_catalog_update(target)
+ await _capture_native("native-catalog-invalid.png");await _catalog_test_release(target);_require(JSON.stringify(doc)==unchanged and undo_stack.size()==unchanged_history,"invalid drop creates no object or undo step")
+ await _catalog_test_begin("chair",Vector2(190,600));await _catalog_test_release(Vector2(190,600));_require(JSON.stringify(doc)==unchanged and undo_stack.size()==unchanged_history,"drop outside viewport creates no object or undo step")
+ target=_window_point(camera.unproject_position(Vector3(0.7,0,2.5)));await _catalog_test_begin("chair",target)
+ var escape=InputEventKey.new();escape.device=0;escape.keycode=KEY_ESCAPE;escape.pressed=true;_qa_event(escape);await get_tree().process_frame
+ await _catalog_test_release(target);_require(catalog_candidate.is_empty() and JSON.stringify(doc)==unchanged and undo_stack.size()==unchanged_history,"Escape cancels catalog drag without undo step")
+ # Same scene, same catalog: a floor light can be placed, moved and switched.
+ target=_window_point(camera.unproject_position(Vector3(3.4,0,0.6)));await _catalog_test_begin("lamp",target);await _catalog_test_release(target)
+ _require(_object().kind=="lamp" and not _object().on,"drop a floor lamp from catalog")
+ var lamp_id=selected;var light=_object().duplicate(true);light.z=1.1;_require(_apply_object(light),"move placed floor lamp")
+ await _capture_native("native-light-off.png")
+ var toggle=InputEventKey.new();toggle.device=0;toggle.keycode=KEY_F;toggle.pressed=true;_qa_event(toggle);await get_tree().process_frame
+ _require(_object().on and objects[selected].find_children("*","OmniLight3D",true,false).size()>0,"keyboard interaction enables local floor light")
+ await get_tree().create_timer(0.3).timeout;await _capture_native("native-light-on.png")
+ _require(save_scene("user://catalog-light.kriv",false) and open_scene("user://catalog-light.kriv"),"save/open placed floor light")
+ select(lamp_id);_require(_object().on,"local light state survives save/open")
+ await _catalog_record()
+
+func _catalog_only() -> void:
+ await get_tree().process_frame
+ await _catalog_smoke()
+ print("CATALOG_ONLY failures=",clean_error_count)
+ get_tree().quit(0 if clean_error_count==0 else 1)
+
+func _build_dimensions() -> void:
+ if is_instance_valid(dimension_labels):dimension_labels.queue_free()
+ dimension_labels=Node3D.new();dimension_labels.name="OutlineDimensions";add_child(dimension_labels);dimension_labels.visible=mode=="top"
+ for wall in Model.walls(doc.room):
+  var a=Model.v(wall.a);var b=Model.v(wall.b);var direction=(b-a).normalized();var normal=Vector2(-direction.y,direction.x)
+  if not Geometry2D.is_point_in_polygon((a+b)*0.5+normal*0.05,Model.polygon(doc.room.points)):normal=-normal
+  var mid=(a+b)*0.5+normal*0.22;var label=Label3D.new();label.name="Wall%d" % int(wall.index);label.text="%.2f m" % a.distance_to(b);label.position=Vector3(mid.x,0.06,mid.y);label.billboard=BaseMaterial3D.BILLBOARD_ENABLED;label.font_size=42;label.pixel_size=0.0035;label.no_depth_test=true;label.outline_size=5;label.modulate=Color("#e4e1d5");label.outline_modulate=Color("#25262b");dimension_labels.add_child(label)
+func _outline_smoke() -> void:
+ room_fields.door_wall.value=1;room_fields.door_offset.value=1.0
+ var points:Array=[[0,0],[4,0],[4,2],[3,2],[3,3],[0,3]]
+ _require(create_room(4,3,2.7,points),"create L outline fixture")
+ _require(is_equal_approx(Model.area(doc.room.points),11.0) and title_label.text.contains("11.00"),"outline geometry and area label initially 11.00 square metres")
+ _show_room();wall_edit.select(2);_refresh_wall_editor()
+ await _native_enter_spin(wall_fields.z1,"1.80");await _native_enter_spin(wall_fields.z2,"1.80")
+ _require(room_area.text.contains("10.80"),"numeric wall edits update draft area")
+ _require(_update_room_geometry(),"apply notch wall from Z2.00 to1.80")
+ room_dialog.hide();_require(is_equal_approx(Model.area(doc.room.points),10.8) and title_label.text.contains("10.80"),"geometry and visible area update to10.80")
+ _require(is_equal_approx(Model.v(doc.room.points[3]).distance_to(Model.v(doc.room.points[4])),1.2) and dimension_labels.get_node("Wall3").text=="1.20 m","associated plan length updates to1.20m")
+ undo();_require(is_equal_approx(Model.area(doc.room.points),11.0) and dimension_labels.get_node("Wall3").text=="1.00 m","undo restores area and associated wall length")
+ redo();_require(is_equal_approx(Model.area(doc.room.points),10.8) and dimension_labels.get_node("Wall3").text=="1.20 m","redo updates area and associated wall length")
+ _require(save_scene("user://outline-10-80.kriv",false) and open_scene("user://outline-10-80.kriv"),"save/open edited L outline")
+ _require(is_equal_approx(Model.area(doc.room.points),10.8) and dimension_labels.get_node("Wall3").text=="1.20 m","area and dimensions reconstructed from saved geometry")
+ set_view("top",true);await get_tree().process_frame;await _capture_native("native-outline-10-80.png")
+ room_fields.door_wall.value=3
+
+func _native_enter_spin(field:SpinBox,value:String) -> void:
+ field.get_line_edit().grab_focus();field.get_line_edit().text=value
+ var enter=InputEventKey.new();enter.keycode=KEY_ENTER;enter.pressed=true;_qa_event(enter);await get_tree().process_frame
+ enter.pressed=false;_qa_event(enter);field.get_line_edit().release_focus();await get_tree().process_frame
+
+func _qa_pointer(point:Vector2) -> void:
+ if DisplayServer.get_name()!="headless":Input.warp_mouse(point)
+ var event=InputEventMouseMotion.new();event.position=point;event.global_position=point;_qa_event(event);await get_tree().process_frame
+
+func _qa_event(event:InputEvent) -> void:
+ if DisplayServer.get_name()=="headless":get_viewport().push_input(event,true)
+ else:Input.parse_input_event(event)
+func _catalog_logic_smoke() -> void:
+ print("UNVERIFIED: headless catalog checks exercise placement callbacks, not the native pointer")
+ await _outline_smoke();set_view("orbit",true);await get_tree().process_frame;await get_tree().process_frame
+ var before=JSON.stringify(doc);var history=undo_stack.size();var point=_window_point(camera.unproject_position(Vector3(1.5,0,1.4)));var data=_catalog_begin("sofa")
+ _catalog_update(point);_require(catalog_valid and JSON.stringify(doc)==before,"catalog logical preview preserves document")
+ _catalog_drop(_scene_point(point),data);_require(doc.objects.size()==1 and undo_stack.size()==history+1,"catalog logical drop commits one object and undo step")
+ undo();_require(JSON.stringify(doc)==before,"catalog logical undo restores document");redo()
+ before=JSON.stringify(doc);history=undo_stack.size();data=_catalog_begin("chair");_catalog_update(point)
+ _require(not catalog_valid and status.text.begins_with("Blocked by"),"catalog logical invalid hover explains collision")
+ _catalog_drop(_scene_point(point),data);_catalog_end();_require(JSON.stringify(doc)==before and undo_stack.size()==history,"catalog logical invalid drop has no history effect")
+ data=_catalog_begin("chair");_catalog_update(Vector2(190,600));_require(not catalog_valid,"catalog logical outside viewport is invalid");_catalog_end();_require(JSON.stringify(doc)==before and undo_stack.size()==history,"catalog logical cancellation preserves document")
+ point=_window_point(camera.unproject_position(Vector3(3.4,0,0.6)));data=_catalog_begin("lamp");_catalog_update(point);_catalog_drop(_scene_point(point),data)
+ _require(not _object().is_empty() and _object().kind=="lamp","catalog logical floor light placement")
+ _interact();var id=selected;_require(_object().on,"catalog logical light interaction")
+ _require(save_scene("user://headless-catalog.kriv",false) and open_scene("user://headless-catalog.kriv"),"catalog logical save/open")
+ select(id);_require(_object().on,"catalog logical light state persists")

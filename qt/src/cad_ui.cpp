@@ -156,6 +156,10 @@ void Window::editCadHole(int index) {
     layout->addRow(message);
     auto *buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
     layout->addRow(buttons);
+    QWidget::setTabOrder(diameter,centered);
+    QWidget::setTabOrder(centered,x);
+    QWidget::setTabOrder(x,z);
+    QWidget::setTabOrder(z,buttons->button(QDialogButtonBox::Ok));
     connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
     auto commit=[&](QJsonArray next,const QString &label) {
         cad.insert("holes",next);
@@ -178,6 +182,7 @@ void Window::editCadHole(int index) {
         else staged.replace(index,next);
         commit(staged,index<0?"Add through hole":"Edit through hole");
     });
+    diameter->setFocus(Qt::OtherFocusReason);
     diameter->selectAll();
     if (dialog.exec()==QDialog::Accepted) m_properties->show();
 }

@@ -13,6 +13,7 @@ int main(int argc,char **argv) {
     format.setVersion(3,3);
     format.setProfile(QSurfaceFormat::CoreProfile);
     format.setDepthBufferSize(24);
+    format.setStencilBufferSize(8);
     format.setSamples(4);
     QSurfaceFormat::setDefaultFormat(format);
     QApplication application(argc,argv);
@@ -21,14 +22,16 @@ int main(int argc,char **argv) {
     application.setOrganizationName("kriv");
     application.setApplicationDisplayName("kriv");
     QCommandLineParser parser;
-    parser.setApplicationDescription("Native room planning");
+    parser.setApplicationDescription("Native drafting and 3D");
     parser.addHelpOption();
     parser.addVersionOption();
     const auto revision=QCommandLineOption("revision","Print the source revision of this build.");
     parser.addOption(revision);
-    parser.addPositionalArgument("room","A version 1 .kriv room");
+    parser.addPositionalArgument("room","A .kriv document");
     const QCommandLineOption verify("verify","Run the packaged Qt acceptance scenario and capture real frames.","directory");
     parser.addOption(verify);
+    const QCommandLineOption verifyCad("verify-cad","Run the native CAD acceptance scenario and save evidence.","directory");
+    parser.addOption(verifyCad);
     const QCommandLineOption roundtrip("roundtrip-to","Open and save a copy for format verification.","room");
     parser.addOption(roundtrip);
     parser.process(application);
@@ -52,11 +55,15 @@ int main(int argc,char **argv) {
     // Wayland output geometry may include the compositor panel and titlebar.
     if (desktop.isValid())
         window.resize(window.size().boundedTo(desktop.size()-QSize(24,104)));
-    if (!parser.isSet(verify)) window.enableRecovery(paths.isEmpty());
+    if (!parser.isSet(verify) && !parser.isSet(verifyCad)) window.enableRecovery(paths.isEmpty());
     window.show();
     if (parser.isSet(verify)) {
         const auto evidence=parser.value(verify);
         QTimer::singleShot(180,&window,[&application,&window,evidence]{application.exit(kriv::runSmoke(window,evidence));});
+    }
+    if (parser.isSet(verifyCad)) {
+        const auto evidence=parser.value(verifyCad);
+        QTimer::singleShot(180,&window,[&application,&window,evidence]{application.exit(kriv::runCadSmoke(window,evidence));});
     }
     return application.exec();
 }

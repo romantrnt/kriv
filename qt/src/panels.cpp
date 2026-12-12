@@ -1,4 +1,5 @@
 #include "window.hpp"
+#include "cad.hpp"
 #include <QComboBox>
 #include <QDockWidget>
 #include <QDoubleSpinBox>
@@ -90,6 +91,8 @@ void Window::buildProperties() {
     m_inspectorDetails->setWordWrap(true);
     selected->addWidget(m_inspectorName);
     selected->addWidget(m_inspectorDetails);
+    m_cadPane=buildCadProperties();
+    itemTab->addWidget(m_cadPane);
     auto *transform=section(itemTab,"Transform","item-transform-section");
     auto *itemForm=new QFormLayout(transform);
     for (const QString key : {"x","z","y","angle"}) {
@@ -146,17 +149,20 @@ void Window::buildProperties() {
 void Window::updateProperties() {
     const auto room=m_document.room();
     const auto selected=m_document.selectedObject();
+    refreshCadProperties(selected);
     const auto id=selected.value("id").toString();
+    m_propertiesTabs->setTabVisible(0,!outline(room).isEmpty());
     m_propertiesTabs->setTabVisible(1,!id.isEmpty());
     if (id!=m_inspectedId) {
         if (!id.isEmpty()) m_propertiesTabs->setCurrentIndex(1);
-        else if (m_propertiesTabs->currentIndex()!=2) m_propertiesTabs->setCurrentIndex(0);
+        else if (m_propertiesTabs->currentIndex()!=2) m_propertiesTabs->setCurrentIndex(outline(room).isEmpty()?2:0);
         m_inspectedId=id;
     }
     m_roomMetrics->setText(QString("%1 m² finished\nCeiling %2 m")
         .arg(finishedArea(room),0,'f',2).arg(room.value("height").toDouble(),0,'f',2));
     if (!selected.isEmpty()) {
         m_inspectorName->setText(selected.value("name").toString());
+        m_inspectorDetails->setVisible(!isCad(selected));
         m_inspectorDetails->setText(QString("%1 × %2 m")
             .arg(selected.value("w").toDouble(),0,'f',2).arg(selected.value("d").toDouble(),0,'f',2));
         for (auto i=m_transformFields.constBegin();i!=m_transformFields.constEnd();++i) {
@@ -178,14 +184,28 @@ void Window::buildOutliner() {
     m_sceneTree->setHeaderHidden(true);
     m_sceneTree->setUniformRowHeights(true);
     m_sceneTree->setMinimumHeight(98);
-    m_roomBranch=new QTreeWidgetItem(m_sceneTree,{"Room shell"});
+    auto *model=new QTreeWidgetItem(m_sceneTree,{"Model"});
+    m_viewsBranch=new QTreeWidgetItem(m_sceneTree,{"Views"});
+    m_roomBranch=new QTreeWidgetItem(model,{"Room shell"});
     m_roomBranch->setIcon(0,style()->standardIcon(QStyle::SP_DirIcon));
-    m_furnitureBranch=new QTreeWidgetItem(m_sceneTree,{"Furniture"});
+    m_furnitureBranch=new QTreeWidgetItem(model,{"Furniture"});
+    m_bodyBranch=new QTreeWidgetItem(model,{"CAD bodies"});
+    m_bodyBranch->setIcon(0,QIcon(":/assets/icons/tabler/box.svg"));
     m_furnitureBranch->setIcon(0,style()->standardIcon(QStyle::SP_DirIcon));
     for (int i=0;i<4;++i) new QTreeWidgetItem(m_roomBranch);
+    model->setExpanded(true);
     m_furnitureBranch->setExpanded(true);
+    m_bodyBranch->setExpanded(true);
+    for (const auto &label : {"Plan","Perspective","Section…"}) new QTreeWidgetItem(m_viewsBranch,{label});
+    connect(m_sceneTree,&QTreeWidget::itemDoubleClicked,this,[this](QTreeWidgetItem *item){
+        if (item->parent()!=m_viewsBranch) return;
+        const int index=m_viewsBranch->indexOfChild(item);
+        setViewMode(index==0?ViewMode::Plan:m_last3D);
+        if (index==2) editSection();
+    });
     connect(m_sceneTree,&QTreeWidget::currentItemChanged,this,[this](QTreeWidgetItem *item){
-        if (item) m_document.select(item->data(0,Qt::UserRole).toString());
+        if (!item || item==m_viewsBranch || item->parent()==m_viewsBranch) return;
+        m_document.select(item->data(0,Qt::UserRole).toString());
     });
     m_outliner->setWidget(m_sceneTree);
     addDockWidget(Qt::RightDockWidgetArea,m_outliner);
@@ -200,23 +220,50 @@ void Window::rebuildOutliner() {
                         int(room.value("windows").toArray().size()),int(room.value("partitions").toArray().size())};
     const QString names[]={"Walls","Doors","Windows","Partitions"};
     for (int i=0;i<4;++i) m_roomBranch->child(i)->setText(0,QString("%1 (%2)").arg(names[i]).arg(counts[i]));
+    m_roomBranch->setHidden(outline(room).isEmpty());
+    const auto section=room.value("section").toObject();
+    m_viewsBranch->child(2)->setText(0,section.value("enabled").toBool()?
+        QString("Section %1 · %2 mm").arg(section.value("axis").toInt()==1?"Z":"X").arg(section.value("offset").toDouble()*1000):
+        "Section…");
     QJsonArray items;
     for (auto value : m_document.objects()) {
         const auto item=value.toObject();
-        items.append(QJsonObject{{"id",item.value("id")},{"name",item.value("name")},{"kind",item.value("kind")}});
+        QJsonObject row{{"id",item.value("id")},{"name",item.value("name")},{"kind",item.value("kind")}};
+        if (isCad(item)) {
+            const auto cad=item.value("cad").toObject();
+            row.insert("profile",cad.contains("profile"));
+            row.insert("solid",item.value("solid"));
+            row.insert("holes",cad.value("holes").toArray().size());
+        }
+        items.append(row);
     }
     if (items==m_outlinerItems) return;
     m_outlinerItems=items;
     const QSignalBlocker block(m_sceneTree);
     qDeleteAll(m_furnitureBranch->takeChildren());
-    m_furnitureBranch->setText(0,QString("Furniture (%1)").arg(items.size()));
+    qDeleteAll(m_bodyBranch->takeChildren());
     for (const auto &entry : items) {
         const auto item=entry.toObject();
-        auto *row=new QTreeWidgetItem(m_furnitureBranch,{item.value("name").toString()});
+        auto *branch=isCad(item)?m_bodyBranch:m_furnitureBranch;
+        auto *row=new QTreeWidgetItem(branch,{item.value("name").toString()});
         row->setData(0,Qt::UserRole,item.value("id"));
-        const auto icon=QIcon(":/assets/icons/"+item.value("kind").toString()+".svg");
+        const auto icon=isCad(item)?QIcon(":/assets/icons/tabler/box.svg"):QIcon(":/assets/icons/"+item.value("kind").toString()+".svg");
         row->setIcon(0,icon.isNull()?style()->standardIcon(QStyle::SP_FileIcon):icon);
+        if (isCad(item)) {
+            auto add=[&](const QString &feature) {
+                auto *child=new QTreeWidgetItem(row,{feature});
+                child->setData(0,Qt::UserRole,item.value("id"));
+            };
+            if (item.value("profile").toBool()) {
+                add("Sketch");
+                if (item.value("solid").toBool()) add("Extrude");
+                if (const auto holes=item.value("holes").toInt();holes>0) add(QString("Through holes (%1)").arg(holes));
+            } else add("STEP solid");
+        }
     }
+    m_furnitureBranch->setText(0,QString("Furniture (%1)").arg(m_furnitureBranch->childCount()));
+    m_bodyBranch->setText(0,QString("CAD bodies (%1)").arg(m_bodyBranch->childCount()));
+    m_bodyBranch->setHidden(m_bodyBranch->childCount()==0);
     syncOutliner();
 }
 
@@ -228,12 +275,18 @@ void Window::syncOutliner() {
         if (current && !current->data(0,Qt::UserRole).toString().isEmpty()) m_sceneTree->setCurrentItem(nullptr);
         return;
     }
-    for (int i=0;i<m_furnitureBranch->childCount();++i) {
-        auto *row=m_furnitureBranch->child(i);
+    const auto *current=m_sceneTree->currentItem();
+    if (current && current->data(0,Qt::UserRole).toString()==id) return;
+    for (auto *branch : {m_furnitureBranch,m_bodyBranch}) for (int i=0;i<branch->childCount();++i) {
+        auto *row=branch->child(i);
         if (row->data(0,Qt::UserRole).toString()!=id) continue;
+        if (m_outliner->isVisible()) {
+            branch->parent()->setExpanded(true);
+            branch->setExpanded(true);
+            m_sceneTree->scrollToItem(row);
+        }
         m_sceneTree->setCurrentItem(row);
-        if (m_outliner->isVisible()) m_sceneTree->scrollToItem(row);
-        break;
+        return;
     }
 }
 }

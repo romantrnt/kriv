@@ -8,11 +8,15 @@ Draw a room from measurements, set finished wall dimensions and openings, arrang
 
 ![Plan view with measured walls and furniture in the Qt preview](docs/qt/plan.png)
 
-## Build and run the Qt preview
+## Native CAD candidate
+
+The CAD branch adds editable profiles, solid features and STEP to the same document and 3D view as room planning. See [CAD workflow and format limits](docs/CAD.md). The download above is the published Qt room-planning preview.
+
+## Build and run the Qt editor
 
 The Qt prerelease runs on Linux x86-64 with Qt Widgets and OpenGL 3.3 for 3D views. The downloadable build was tested with Qt 6.11.2 on X11 and Wayland. It uses a compatible system Qt runtime and the corresponding platform plugin.
 
-To build from source, install CMake 3.21+, Ninja, a C++20 compiler and the Qt 6 development packages for Widgets, OpenGL Widgets, SVG and Test. Then run:
+To build from source, install CMake 3.21+, Ninja, a C++20 compiler, the Open CASCADE modeling and STEP development libraries, and the Qt 6 development packages for Widgets, OpenGL Widgets, SVG and Test. Then run:
 
 ```sh
 cmake -S qt -B build/qt -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -20,7 +24,7 @@ cmake --build build/qt --parallel 4
 ./build/qt/kriv-qt
 ```
 
-Extract the download to one folder and run `./run.sh` or `./run.sh living-room.kriv`. Use `./run.sh --verify ./evidence` to run the acceptance scenario and capture the native window. See [installation and controls](qt/README.md) for the full workflow.
+Extract the download to one folder and run `./run.sh` or `./run.sh living-room.kriv`. Use `./run.sh --verify ./evidence` to run the acceptance scenario and capture the native window. See [installation and controls](qt/README.md) for the current source build and published preview links.
 
 ## From a drawing to a rendered room
 

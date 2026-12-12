@@ -168,7 +168,7 @@ int runSmoke(Window &window,const QString &evidence) {
     outliner->toggleViewAction()->trigger();
     clickTool(window,window.propertiesDock()->toggleViewAction());
     QTest::qWait(230);
-    auto *furniture=tree->topLevelItem(1);
+    auto *furniture=tree->topLevelItem(0)->child(1);
     check(tree->currentItem()==furniture->child(0),"scene selection is reflected in the Outliner");
     auto *chair=furniture->child(2);
     QTest::mouseClick(tree->viewport(),Qt::LeftButton,{},tree->visualItemRect(chair).center());

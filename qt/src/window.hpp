@@ -11,13 +11,16 @@ class QAction;
 class QComboBox;
 class QDockWidget;
 class QDoubleSpinBox;
+class QFormLayout;
 class QLabel;
+class QMenu;
 class QListWidget;
 class QStackedWidget;
 class QToolBar;
 class QTreeWidget;
 class QTreeWidgetItem;
 class QTabWidget;
+class QPushButton;
 class QTimer;
 class QProcess;
 class QFileSystemWatcher;
@@ -72,6 +75,13 @@ private:
     void editSection();
     void transformFurniture();
     void assignMeasurement();
+    void addCadActions(QMenu *file,QMenu *insert);
+    void extrudeProfile();
+    void editCadHole(int index=-1);
+    void openStep();
+    void writeStep();
+    QWidget *buildCadProperties();
+    void refreshCadProperties(const QJsonObject &item);
     void startSketch(bool partition);
     Document m_document;
     ViewMode m_mode=ViewMode::Plan,m_last3D=ViewMode::Solid;
@@ -84,7 +94,14 @@ private:
     QAction *m_swapView=nullptr;
     QDockWidget *m_library=nullptr,*m_properties=nullptr,*m_outliner=nullptr;
     QTreeWidget *m_sceneTree=nullptr;
-    QTreeWidgetItem *m_roomBranch=nullptr,*m_furnitureBranch=nullptr;
+    QTreeWidgetItem *m_roomBranch=nullptr,*m_furnitureBranch=nullptr,*m_bodyBranch=nullptr,*m_viewsBranch=nullptr;
+    QWidget *m_cadPane=nullptr;
+    QTreeWidget *m_features=nullptr;
+    QFormLayout *m_cadForm=nullptr;
+    QLabel *m_cadStats=nullptr;
+    QHash<QString,QDoubleSpinBox *> m_cadFields;
+    QPushButton *m_holeEditButton=nullptr;
+    QAction *m_extrudeAction=nullptr,*m_holeAction=nullptr,*m_stepExport=nullptr;
     QTabWidget *m_propertiesTabs=nullptr;
     QString m_inspectedId;
     QJsonArray m_outlinerItems;
@@ -109,4 +126,5 @@ private:
 };
 
 int runSmoke(Window &window,const QString &evidence);
+int runCadSmoke(Window &window,const QString &evidence);
 }

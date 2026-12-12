@@ -1,0 +1,315 @@
+#include "window.hpp"
+#include "cad.hpp"
+#include "plan.hpp"
+#include "viewport.hpp"
+#include <QAction>
+#include <QCheckBox>
+#include <QColorDialog>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QDoubleSpinBox>
+#include <QDockWidget>
+#include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QFormLayout>
+#include <QGroupBox>
+#include <QHeaderView>
+#include <QLabel>
+#include <QMenu>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QSignalBlocker>
+#include <QStatusBar>
+#include <QToolBar>
+#include <QTreeWidget>
+#include <QVBoxLayout>
+#include <algorithm>
+
+namespace kriv {
+namespace {
+QDoubleSpinBox *millimetres(QWidget *parent,const QString &name,double initial,double minimum=.5) {
+    auto *entry=new QDoubleSpinBox(parent);
+    entry->setObjectName(name);
+    entry->setRange(minimum,30000);
+    entry->setDecimals(2);
+    entry->setValue(initial);
+    entry->setSuffix(" mm");
+    entry->setKeyboardTracking(false);
+    return entry;
+}
+void dialogError(QLabel *label,const QString &message) {
+    label->setText(message);
+    label->setToolTip(message);
+}
+}
+
+void Window::addCadActions(QMenu *file,QMenu *insert) {
+    auto *beforeQuit=file->actions().last();
+    auto *empty=new QAction("New empty model",this);
+    empty->setShortcut(QKeySequence("Ctrl+Shift+N"));
+    empty->setObjectName("new-empty-model");
+    connect(empty,&QAction::triggered,this,[this] {
+        if (!canReplace()) return;
+        removeRecovery();
+        m_document.newModel();
+        setViewMode(ViewMode::Plan);
+        m_plan->drawRoom(false);
+        statusBar()->showMessage("Draw a room (D), open the furniture library (L), or draw a profile (G).",9000);
+    });
+    file->insertAction(beforeQuit,empty);
+    auto *read=new QAction("Import STEP solid…",this);
+    read->setObjectName("import-step");
+    read->setShortcut(QKeySequence("Ctrl+Shift+I"));
+    connect(read,&QAction::triggered,this,&Window::openStep);
+    file->insertAction(beforeQuit,read);
+    m_stepExport=new QAction("Export selected solid as STEP…",this);
+    m_stepExport->setObjectName("export-step");
+    m_stepExport->setShortcut(QKeySequence("Ctrl+Shift+E"));
+    m_stepExport->setEnabled(false);
+    connect(m_stepExport,&QAction::triggered,this,&Window::writeStep);
+    file->insertAction(beforeQuit,m_stepExport);
+    file->insertSeparator(beforeQuit);
+
+    insert->addSeparator();
+    auto icon=[](const QString &id) { return QIcon(":/assets/icons/tabler/"+id+".svg"); };
+    auto *profile=insert->addAction(icon("polygon"),"Draw profile",QKeySequence("G"),this,[this]{
+        setViewMode(ViewMode::Plan);
+        m_selectAction->setChecked(true);
+        m_plan->drawProfile();
+    });
+    profile->setObjectName("draw-profile");
+    m_extrudeAction=insert->addAction(icon("box"),"Extrude profile…",QKeySequence("E"),this,&Window::extrudeProfile);
+    m_extrudeAction->setObjectName("extrude-profile");
+    m_holeAction=insert->addAction(icon("circle-dot"),"Through hole…",QKeySequence("H"),this,[this]{editCadHole();});
+    m_holeAction->setObjectName("create-hole");
+    m_extrudeAction->setEnabled(false);
+    m_holeAction->setEnabled(false);
+    m_toolbar->addSeparator();
+    m_toolbar->addActions({profile,m_extrudeAction,m_holeAction});
+}
+
+void Window::extrudeProfile() {
+    const auto item=m_document.selectedObject();
+    auto cad=item.value("cad").toObject();
+    if (!isCad(item) || !cad.contains("profile")) return;
+    QDialog dialog(this);
+    dialog.setWindowTitle("Extrude profile");
+    auto *layout=new QFormLayout(&dialog);
+    auto *height=millimetres(&dialog,"extrusion-height",std::max(8.0,cad.value("height").toDouble()),.02);
+    if (cad.value("height").toDouble()>0) height->setValue(cad.value("height").toDouble());
+    layout->addRow("Depth",height);
+    auto *message=new QLabel(&dialog);
+    message->setWordWrap(true);
+    message->setMinimumWidth(270);
+    layout->addRow(message);
+    auto *buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
+    layout->addRow(buttons);
+    connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    connect(buttons,&QDialogButtonBox::accepted,&dialog,[&]{
+        cad.insert("height",height->value());
+        QString error;
+        if (!m_document.editCad(item.value("id").toString(),cad,"Extrude profile",&error)) {
+            dialogError(message,error);
+            return;
+        }
+        dialog.accept();
+    });
+    height->selectAll();
+    if (dialog.exec()==QDialog::Accepted) {
+        if (m_mode==ViewMode::Plan) {
+            setViewMode(m_last3D);
+            m_viewport->frameSelection();
+        }
+        m_properties->show();
+        statusBar()->showMessage(QString("Extrusion set to %1 mm.").arg(height->value()),5000);
+    }
+}
+
+void Window::editCadHole(int index) {
+    const auto item=m_document.selectedObject();
+    auto cad=item.value("cad").toObject();
+    if (!isCad(item) || !cad.contains("profile") || !item.value("solid").toBool()) return;
+    auto holes=cad.value("holes").toArray();
+    if (index>=holes.size()) return;
+    const auto current=index<0?QJsonObject{}:holes[index].toObject();
+    const auto centre=QPointF(cad.value("width").toDouble()*.5,cad.value("depth").toDouble()*.5);
+    QDialog dialog(this);
+    dialog.setWindowTitle(index<0?"Add through hole":"Edit through hole");
+    auto *layout=new QFormLayout(&dialog);
+    auto *diameter=millimetres(&dialog,"hole-diameter",current.value("diameter").toDouble(10));
+    auto *x=millimetres(&dialog,"hole-x",current.value("x").toDouble(centre.x()),0);
+    auto *z=millimetres(&dialog,"hole-z",current.value("z").toDouble(centre.y()),0);
+    auto *centered=new QCheckBox("Follow profile centre",&dialog);
+    centered->setObjectName("hole-centred");
+    centered->setChecked(current.value("centered").toBool(index<0));
+    auto lockPosition=[=](bool locked){x->setDisabled(locked);z->setDisabled(locked);};
+    connect(centered,&QCheckBox::toggled,&dialog,lockPosition);
+    lockPosition(centered->isChecked());
+    layout->addRow("Diameter",diameter);
+    layout->addRow(centered);
+    layout->addRow("X from profile origin",x);
+    layout->addRow("Y from profile origin",z);
+    auto *message=new QLabel(&dialog);
+    message->setMinimumWidth(290);
+    message->setWordWrap(true);
+    layout->addRow(message);
+    auto *buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
+    layout->addRow(buttons);
+    connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    auto commit=[&](QJsonArray next,const QString &label) {
+        cad.insert("holes",next);
+        QString error;
+        if (m_document.editCad(item.value("id").toString(),cad,label,&error)) dialog.accept();
+        else dialogError(message,error);
+    };
+    if (index>=0) {
+        auto *remove=buttons->addButton("Remove hole",QDialogButtonBox::DestructiveRole);
+        connect(remove,&QPushButton::clicked,&dialog,[&]{
+            holes.removeAt(index);
+            commit(holes,"Remove through hole");
+        });
+    }
+    connect(buttons,&QDialogButtonBox::accepted,&dialog,[&]{
+        const QJsonObject next{{"diameter",diameter->value()},{"x",x->value()},{"z",z->value()},
+                               {"centered",centered->isChecked()}};
+        auto staged=holes;
+        if (index<0) staged.append(next);
+        else staged.replace(index,next);
+        commit(staged,index<0?"Add through hole":"Edit through hole");
+    });
+    diameter->selectAll();
+    if (dialog.exec()==QDialog::Accepted) m_properties->show();
+}
+
+void Window::openStep() {
+    const auto path=QFileDialog::getOpenFileName(this,"Import STEP solid",{},"STEP (*.step *.stp)");
+    if (path.isEmpty()) return;
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly) || file.size()>4'000'000) {
+        QMessageBox::warning(this,"Import STEP solid","Choose a readable STEP file up to 4 MB.");
+        return;
+    }
+    QString error;
+    if (!m_document.importStep(file.readAll(),QFileInfo(path).completeBaseName(),&error))
+        QMessageBox::warning(this,"Import STEP solid",error);
+    else {
+        setViewMode(m_last3D);
+        m_viewport->frameSelection();
+        m_properties->show();
+    }
+}
+
+void Window::writeStep() {
+    const auto item=m_document.selectedObject();
+    if (!isCad(item) || !item.value("solid").toBool()) return;
+    auto path=QFileDialog::getSaveFileName(this,"Export selected solid as STEP",item.value("name").toString()+".step","STEP (*.step *.stp)");
+    if (path.isEmpty()) return;
+    if (!path.endsWith(".step",Qt::CaseInsensitive) && !path.endsWith(".stp",Qt::CaseInsensitive)) path+=".step";
+    QString error;
+    if (!exportCadStep(item,path,&error)) QMessageBox::warning(this,"Export STEP solid",error);
+    else statusBar()->showMessage("Exported "+QFileInfo(path).fileName(),6000);
+}
+
+QWidget *Window::buildCadProperties() {
+    auto *box=new QGroupBox("Features");
+    box->setObjectName("cad-properties");
+    auto *layout=new QVBoxLayout(box);
+    layout->setContentsMargins(6,7,6,6);
+    layout->setSpacing(5);
+    m_features=new QTreeWidget(box);
+    m_features->setObjectName("cad-history");
+    m_features->setColumnCount(2);
+    m_features->setHeaderHidden(true);
+    m_features->setRootIsDecorated(false);
+    m_features->header()->setSectionResizeMode(0,QHeaderView::Stretch);
+    m_features->header()->setSectionResizeMode(1,QHeaderView::ResizeToContents);
+    m_features->setToolTip("Double-click a through hole to edit or remove it.");
+    layout->addWidget(m_features);
+    auto selectedHole=[this]{ const auto *row=m_features->currentItem(); return row?row->data(0,Qt::UserRole).toInt():-1; };
+    m_holeEditButton=new QPushButton("Edit hole…",box);
+    layout->addWidget(m_holeEditButton);
+    connect(m_holeEditButton,&QPushButton::clicked,this,[this,selectedHole]{const int i=selectedHole();if (i>=0) editCadHole(i);});
+    connect(m_features,&QTreeWidget::currentItemChanged,this,[this,selectedHole]{m_holeEditButton->setVisible(selectedHole()>=0);});
+    connect(m_features,&QTreeWidget::itemDoubleClicked,this,[this,selectedHole]{const int i=selectedHole();if (i>=0) editCadHole(i);});
+    m_cadForm=new QFormLayout;
+    m_cadForm->setContentsMargins(0,0,0,0);
+    for (const auto &key : {QString("width"),QString("depth"),QString("height")}) {
+        auto *field=millimetres(box,"cad-"+key,10,key=="height"?.02:.5);
+        const auto label=key=="width"?"Width":key=="depth"?"Length":"Extrusion";
+        m_cadForm->addRow(label,field);
+        m_cadFields.insert(key,field);
+        connect(field,&QDoubleSpinBox::valueChanged,this,[this,key](double value) {
+            const auto item=m_document.selectedObject();
+            if (!isCad(item) || !item.value("cad").toObject().contains("profile")) return;
+            auto cad=item.value("cad").toObject();
+            cad.insert(key,value);
+            QString error;
+            if (!m_document.editCad(item.value("id").toString(),cad,"Change body dimension",&error)) {
+                refreshCadProperties(item);
+                statusBar()->showMessage(error,8500);
+            } else statusBar()->showMessage(QString("Dimension set to %1 mm.").arg(value),3500);
+        });
+    }
+    layout->addLayout(m_cadForm);
+    m_cadStats=new QLabel(box);
+    m_cadStats->setWordWrap(true);
+    layout->addWidget(m_cadStats);
+    auto *paint=new QPushButton("Material colour…",box);
+    connect(paint,&QPushButton::clicked,this,[this]{
+        auto item=m_document.selectedObject();
+        if (!isCad(item)) return;
+        const auto colour=QColorDialog::getColor(QColor(item.value("color").toString()),this,"Body material colour");
+        if (!colour.isValid()) return;
+        item.insert("color",colour.name());
+        m_document.move(item);
+    });
+    layout->addWidget(paint);
+    box->hide();
+    return box;
+}
+
+void Window::refreshCadProperties(const QJsonObject &item) {
+    if (!m_cadPane) return;
+    const auto cad=item.value("cad").toObject();
+    const bool body=isCad(item),profile=body && cad.contains("profile"),solid=body && item.value("solid").toBool();
+    m_cadPane->setVisible(body);
+    if (m_extrudeAction) m_extrudeAction->setEnabled(profile);
+    if (m_holeAction) m_holeAction->setEnabled(profile && solid);
+    if (m_stepExport) m_stepExport->setEnabled(solid);
+    if (!body) return;
+
+    auto *previous=m_features->currentItem();
+    const int selected=previous?previous->data(0,Qt::UserRole).toInt():-1;
+    const QSignalBlocker tree(m_features);
+    m_features->clear();
+    auto addRow=[&](const QString &name,const QString &value,int hole=-1) {
+        auto *entry=new QTreeWidgetItem(m_features,{name,value});
+        entry->setData(0,Qt::UserRole,hole);
+        if (hole==selected && hole>=0) m_features->setCurrentItem(entry);
+    };
+    if (profile) {
+        addRow("Sketch",QString("%1 corners").arg(cad.value("profile").toArray().size()));
+        if (solid) addRow("Extrude",QString("%1 mm").arg(cad.value("height").toDouble()));
+        const auto holes=cad.value("holes").toArray();
+        for (int i=0;i<holes.size();++i)
+            addRow(QString("Through hole %1").arg(i+1),QString("⌀%1").arg(holes[i].toObject().value("diameter").toDouble()),i);
+        m_holeEditButton->setVisible(selected>=0 && selected<holes.size());
+    } else {
+        addRow("Imported STEP","Solid");
+        m_holeEditButton->hide();
+    }
+    m_features->setFixedHeight(std::clamp(m_features->topLevelItemCount(),1,5)*(m_features->fontMetrics().height()+4)+4);
+    for (auto i=m_cadFields.constBegin();i!=m_cadFields.constEnd();++i) {
+        const QSignalBlocker field(i.value());
+        m_cadForm->setRowVisible(i.value(),profile && (i.key()!="height" || solid));
+        i.value()->setValue(cad.value(i.key()).toDouble());
+    }
+    const auto shape=evaluateCad(cad);
+    if (shape && solid) {
+        const auto size=shape->sizeMm;
+        m_cadStats->setText(QString("%1 × %2 × %3 mm\n%4 mm³ · valid solid")
+            .arg(size.x(),0,'f',2).arg(size.z(),0,'f',2).arg(size.y(),0,'f',2).arg(shape->volumeMm3,0,'f',2));
+    } else m_cadStats->setText("Closed profile");
+}
+}

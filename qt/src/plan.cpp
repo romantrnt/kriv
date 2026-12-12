@@ -1,4 +1,5 @@
 #include "plan.hpp"
+#include "cad.hpp"
 #include <QDoubleSpinBox>
 #include <QDragEnterEvent>
 #include <QKeyEvent>
@@ -69,23 +70,45 @@ QPointF Plan::toWorld(QPointF value) const {
 }
 void Plan::fit() {
     m_fit=true;
-    const auto bounds=outline(m_document.room()).boundingRect();
-    if (bounds.width()>.1 && bounds.height()>.1) {
+    const auto shell=outline(m_document.room());
+    auto bounds=shell.boundingRect();
+    for (const auto &entry : m_document.objects())
+        bounds=bounds.united(footprint(entry.toObject()).boundingRect());
+    if (bounds.width()>.0004 && bounds.height()>.0004) {
         m_centre=bounds.center();
-        m_scale=std::clamp(std::min((width()-170.0)/bounds.width(),(height()-158.0)/bounds.height()),12.0,250.0);
+        m_scale=std::clamp(std::min((width()-170.0)/bounds.width(),(height()-158.0)/bounds.height()),
+                           12.0,shell.isEmpty()?18000.0:250.0);
+    } else if (shell.isEmpty()) {
+        m_centre={};
+        m_scale=2000;
     }
+    update();
+}
+void Plan::frameSelection() {
+    const auto item=m_document.selectedObject();
+    if (item.isEmpty()) return;
+    const auto bounds=footprint(item).boundingRect();
+    if (bounds.isEmpty()) return;
+    m_centre=bounds.center();
+    m_scale=std::clamp(std::min((width()-170.0)/bounds.width(),(height()-158.0)/bounds.height()),12.0,18000.0);
+    m_fit=false;
     update();
 }
 void Plan::resizeEvent(QResizeEvent *) { if (m_fit) fit(); }
 void Plan::showGrid(bool enabled) { m_grid=enabled; update(); }
 void Plan::drawRoom(bool enabled) {
     m_drawing=enabled;
-    m_partition=false;
+    m_partition=m_profileTool=false;
     m_openingTool=-1;
     m_sketch.clear();
     m_snap.reset();
     m_preview={};
     if (enabled) {
+        if (outline(m_document.room()).isEmpty() && m_document.objects().isEmpty()) {
+            m_centre={};
+            m_scale=120;
+            m_fit=false;
+        }
         m_document.select({});
         m_wall=-1;
         setCursor(Qt::CrossCursor);
@@ -104,9 +127,17 @@ void Plan::drawPartition() {
     emit notice("Click the start and end of the partition. Esc cancels.");
 }
 
+void Plan::drawProfile() {
+    drawRoom(false);
+    m_drawing=m_profileTool=true;
+    m_document.select({});
+    m_wall=-1;
+    setCursor(Qt::CrossCursor);
+    emit notice("Draw a closed profile. Shift makes an orthogonal edge. Enter closes the sketch.");
+}
 void Plan::paintGrid(QPainter &p) const {
     if (!m_grid) return;
-    const auto step=adaptiveGrid(.10,m_scale,10.0);
+    const auto step=adaptiveGrid(m_scale>600?.001:.1,m_scale,10.0);
     const auto first=toWorld({Ruler,Ruler}), last=toWorld({double(width()),double(height())});
     const int x0=int(std::floor(first.x()/step)), x1=int(std::ceil(last.x()/step));
     const int y0=int(std::floor(first.y()/step)), y1=int(std::ceil(last.y()/step));
@@ -133,7 +164,8 @@ void Plan::paintRulers(QPainter &p) const {
     p.setPen(QColor("#b2ab9d"));
     p.drawLine(Ruler-1,0,Ruler-1,height());
     p.drawLine(0,Ruler-1,width(),Ruler-1);
-    const auto step=adaptiveGrid(.10,m_scale,7.0);
+    const bool millimetres=m_scale>600;
+    const auto step=adaptiveGrid(millimetres?.001:.1,m_scale,7.0);
     const auto a=toWorld({Ruler,Ruler}), b=toWorld({double(width()),double(height())});
     auto rulerFont=font(); rulerFont.setPixelSize(10); p.setFont(rulerFont);
     for (int i=int(std::floor(a.x()/step));i<=int(std::ceil(b.x()/step));++i) {
@@ -141,7 +173,7 @@ void Plan::paintRulers(QPainter &p) const {
         if (x<Ruler) continue;
         const bool major=i%5==0;
         p.drawLine(QPointF(x,Ruler-1),QPointF(x,Ruler-(major?8:4)));
-        if (major) p.drawText(QPointF(x+3,10),QLocale::c().toString(i*step,'g',4));
+        if (major) p.drawText(QPointF(x+3,10),QLocale::c().toString(i*step*(millimetres?1000:1),'g',5));
     }
     for (int i=int(std::floor(a.y()/step));i<=int(std::ceil(b.y()/step));++i) {
         const auto y=fromWorld({0,i*step}).y();
@@ -150,11 +182,11 @@ void Plan::paintRulers(QPainter &p) const {
         p.drawLine(QPointF(Ruler-1,y),QPointF(Ruler-(major?8:4),y));
         if (major) {
             p.save(); p.translate(10,y-2); p.rotate(-90);
-            p.drawText(QPointF(0,0),QLocale::c().toString(i*step,'g',4)); p.restore();
+            p.drawText(QPointF(0,0),QLocale::c().toString(i*step*(millimetres?1000:1),'g',5)); p.restore();
         }
     }
     p.setPen(ink);
-    p.drawText(QRect(0,0,Ruler,Ruler),Qt::AlignCenter,"m");
+    p.drawText(QRect(0,0,Ruler,Ruler),Qt::AlignCenter,millimetres?"mm":"m");
 }
 
 void Plan::paintItem(QPainter &p,const QJsonObject &item,bool preview) {
@@ -168,6 +200,30 @@ void Plan::paintItem(QPainter &p,const QJsonObject &item,bool preview) {
     if (!preview) body.setAlpha(rug?39:72);
     p.setPen(QPen(picked?activeInk:ink,picked?1.8:0.85,preview?Qt::DashLine:Qt::SolidLine));
     p.setBrush(body);
+    if (isCad(item)) {
+        auto path=polygonPath(shape);
+        path.setFillRule(Qt::OddEvenFill);
+        const auto cad=item.value("cad").toObject();
+        for (const auto &entry : cad.value("holes").toArray()) {
+            const auto hole=entry.toObject();
+            const auto centre=cadToWorld(item,holeCentre(cad,hole));
+            const auto radius=hole.value("diameter").toDouble()*.0005*m_scale;
+            path.addEllipse(fromWorld(centre),radius,radius);
+        }
+        p.drawPath(path);
+        if (picked && !cad.value("profile").toArray().isEmpty() && shape.boundingRect().width()>38) {
+            const auto w=cad.value("width").toDouble(),d=cad.value("depth").toDouble();
+            const auto a=cadToWorld(item,{0,0}),b=cadToWorld(item,{w,0}),c=cadToWorld(item,{0,d});
+            const QLineF width(a,b), depth(a,c);
+            paintDimension(p,width,-perpendicular(unit(b-a))*24,QString::number(w,'f',1)+" mm",-3);
+            paintDimension(p,depth,perpendicular(unit(c-a))*24,QString::number(d,'f',1)+" mm",-4);
+            if (!item.value("solid").toBool()) {
+                p.setBrush(activeInk);
+                for (const auto &corner : shape) p.drawEllipse(corner,3.5,3.5);
+            }
+        }
+        return;
+    }
     p.drawPolygon(shape);
     if (rug) {
         p.setBrush(Qt::NoBrush);
@@ -218,13 +274,20 @@ void Plan::paintDimension(QPainter &p,QLineF edge,QPointF offset,const QString &
     const QRectF text(line.caption-QPointF(size.width(),size.height())*.5,size);
     p.fillRect(text,paper);
     p.drawText(text,Qt::AlignCenter,label);
-    if (wall>=0) m_labels.insert(wall,text);
+    if (wall>=0 || wall<=-3) m_labels.insert(wall,text);
 }
 
 void Plan::paintRoom(QPainter &p) {
     const auto room=m_document.room();
     const auto walls=outline(room);
-    if (walls.isEmpty()) return;
+    if (walls.isEmpty()) {
+        for (const auto &entry : m_document.objects()) {
+            const auto item=entry.toObject();
+            if (!(m_moving && item.value("id")==m_document.selection())) paintItem(p,item);
+        }
+        if (!m_preview.isEmpty()) paintItem(p,m_preview,true);
+        return;
+    }
     QPolygonF inner;
     for (const auto &corner : insideOutline(room)) inner.append(fromWorld(corner));
     p.setPen(Qt::NoPen);
@@ -308,7 +371,7 @@ void Plan::paintEvent(QPaintEvent *) {
     p.setClipRect(QRect(Ruler,Ruler,width()-Ruler,height()-Ruler));
     paintGrid(p);
     m_labels.clear();
-    if (!m_drawing || m_partition) paintRoom(p);
+    if (!m_drawing || m_partition || m_profileTool) paintRoom(p);
     if (!m_roomPreview.isEmpty()) {
         p.setBrush(Qt::NoBrush);
         p.setPen(QPen(QColor("#237268"),2,Qt::DashLine));
@@ -328,7 +391,7 @@ void Plan::paintEvent(QPaintEvent *) {
         p.setPen(QPen(activeInk,1,Qt::DashLine));
         p.drawLine(points.last(),fromWorld(m_pointer));
         const QLineF last(m_sketch.last(),m_pointer);
-        if (last.length()>.10) {
+        if (last.length()>(m_profileTool?.002:.10)) {
             const auto offset=perpendicular(unit(last.p2()-last.p1()))*16.0;
             paintDimension(p,last,offset,QString::number(qRound64(last.length()*1000)),-2);
         }
@@ -345,14 +408,24 @@ void Plan::paintEvent(QPaintEvent *) {
 QPointF Plan::snap(QPointF position,Qt::KeyboardModifiers modifiers) {
     m_snap.reset();
     if (modifiers.testFlag(Qt::AltModifier)) return position;
+    const double step=m_profileTool?(m_scale>600?.005:.01):.1;
     if (!m_sketch.isEmpty() && modifiers.testFlag(Qt::ShiftModifier)) {
         const auto base=m_sketch.last();
         const auto d=position-base;
-        const auto quantized=gridSnap(d,.1);
+        const auto quantized=gridSnap(d,step);
         return base+(std::abs(d.x())>std::abs(d.y())?QPointF(quantized.x(),0):QPointF(0,quantized.y()));
     }
     QVector<QLineF> lines;
     for (qsizetype i=1;i<m_sketch.size();++i) lines.append({m_sketch[i-1],m_sketch[i]});
+    if (m_profileTool) {
+        for (const auto &entry : m_document.objects()) {
+            const auto item=entry.toObject();
+            if (!isCad(item)) continue;
+            const auto polygon=footprint(item);
+            for (qsizetype n=0;n<polygon.size();++n)
+                lines.append({polygon[n],polygon[(n+1)%polygon.size()]});
+        }
+    }
     if (m_partition) {
         const auto room=m_document.room();
         const auto corners=outline(room);
@@ -364,8 +437,8 @@ QPointF Plan::snap(QPointF position,Qt::KeyboardModifiers modifiers) {
     }
     const auto base=m_sketch.isEmpty()?std::optional<QPointF>{}:std::optional<QPointF>{m_sketch.last()};
     m_snap=objectSnap(lines,position,11.0/m_scale,base,m_partition);
-    if (m_snap && (m_sketch.isEmpty() || length(m_snap->point-m_sketch.last())>.01)) return m_snap->point;
-    return gridSnap(position,.1);
+    if (m_snap && (m_sketch.isEmpty() || length(m_snap->point-m_sketch.last())>(m_profileTool?.0003:.01))) return m_snap->point;
+    return gridSnap(position,step);
 }
 int Plan::nearestWall(QPointF at) const {
     const auto room=m_document.room();
@@ -442,7 +515,7 @@ void Plan::mousePressEvent(QMouseEvent *e) {
             }
             return;
         }
-        if ((m_sketch.isEmpty() || length(m_sketch.last()-world)>=.20) && m_sketch.size()<24) m_sketch.append(world);
+        if ((m_sketch.isEmpty() || length(m_sketch.last()-world)>=(m_profileTool?.0005:.20)) && m_sketch.size()<(m_profileTool?32:24)) m_sketch.append(world);
         m_pointer=world; update(); return;
     }
     for (auto i=m_labels.constBegin();i!=m_labels.constEnd();++i) {
@@ -505,7 +578,7 @@ void Plan::mouseDoubleClickEvent(QMouseEvent *e) {
 void Plan::wheelEvent(QWheelEvent *e) {
     const auto point=e->position();
     const auto anchor=toWorld(point);
-    m_scale=std::clamp(m_scale*std::pow(1.0016,e->angleDelta().y()),6.0,480.0);
+    m_scale=std::clamp(m_scale*std::pow(1.0016,e->angleDelta().y()),6.0,18000.0);
     m_centre+=anchor-toWorld(point);
     m_fit=false; update();
 }
@@ -522,14 +595,19 @@ void Plan::editDimension(int wall) {
     const auto mark=m_labels.value(wall);
     if (mark.isNull()) return;
     if (m_editor) { m_editor->hide(); m_editor->deleteLater(); }
-    m_wall=wall;
+    const bool profile=wall<=-3;
+    const auto item=m_document.selectedObject();
+    const auto cad=item.value("cad").toObject();
+    const QString axis=wall==-3?"width":"depth";
+    if (profile && !cad.contains(axis)) return;
+    if (!profile) m_wall=wall;
     auto *entry=new WallEditor(this);
     m_editor=entry;
     entry->setObjectName("inline-dimension");
-    entry->setAccessibleName("Finished wall length");
-    entry->setRange(200,60000);
-    entry->setDecimals(1);
-    entry->setValue(insideEdge(m_document.room(),wall).length()*1000);
+    entry->setAccessibleName(profile?QString("Profile ")+axis:"Finished wall length");
+    entry->setRange(profile?.5:200,profile?30000:60000);
+    entry->setDecimals(profile?2:1);
+    entry->setValue(profile?cad.value(axis).toDouble():insideEdge(m_document.room(),wall).length()*1000);
     entry->setSuffix(" mm");
     entry->setFrame(true);
     entry->setKeyboardTracking(false);
@@ -540,12 +618,19 @@ void Plan::editDimension(int wall) {
     entry->show();
     entry->setFocus();
     entry->selectAll();
-    entry->apply=[this,entry,wall] {
+    entry->apply=[this,entry,wall,profile,axis,id=item.value("id").toString()] {
         QString error;
-        if (!m_document.resizeWall(wall,entry->value()/1000,&error)) { emit notice(error); return; }
+        bool applied=false;
+        if (profile) {
+            auto next=m_document.selectedObject().value("cad").toObject();
+            if (m_document.selection()!=id) { emit notice("Select the sketch before editing its dimension."); return; }
+            next.insert(axis,entry->value());
+            applied=m_document.editCad(id,next,"Set profile dimension",&error);
+        } else applied=m_document.resizeWall(wall,entry->value()/1000,&error);
+        if (!applied) { emit notice(error); return; }
         m_editor=nullptr;
         entry->hide(); entry->deleteLater(); setFocus();
-        emit notice("Wall length applied.");
+        emit notice(profile?"Profile dimension applied.":"Wall length applied.");
     };
     entry->cancel=[this,entry] {
         m_editor=nullptr;
@@ -558,6 +643,14 @@ void Plan::editDimension(int wall) {
 }
 void Plan::finishSketch() {
     if (m_sketch.size()<3) { emit notice("Draw at least three corners."); return; }
+    if (m_profileTool) {
+        QString error;
+        if (!m_document.addProfile(m_sketch,&error)) { emit notice(error); return; }
+        drawRoom(false);
+        emit sketchCanceled();
+        emit notice("Profile closed. Edit its dimensions or use Extrude.");
+        return;
+    }
     emit sketchReady(m_sketch);
 }
 void Plan::dragPreview(const QMimeData *data,QPointF position) {

@@ -1,4 +1,5 @@
 #include "viewport.hpp"
+#include "cad.hpp"
 #include "drafting.hpp"
 #include "plan.hpp"
 #include "light_graph.hpp"
@@ -207,6 +208,7 @@ layout(location=3) in float surface;
 uniform mat4 viewProjection;
 uniform mat4 lightSpace;
 uniform vec3 modelOffset;
+uniform vec2 screenShift;
 out vec3 vPos;
 out vec3 vNormal;
 out vec3 vColor;
@@ -216,6 +218,7 @@ void main() {
  vPos=position+modelOffset; vNormal=normal; vColor=color; vSurface=surface;
  vLight=lightSpace*vec4(vPos,1.0);
  gl_Position=viewProjection*vec4(vPos,1.0);
+ gl_Position.xy+=screenShift*gl_Position.w;
 }
 )glsl";
 constexpr auto meshFrag=R"glsl(#version 330 core
@@ -230,6 +233,7 @@ uniform vec3 lightDirection;
 uniform vec3 cameraPosition;
 uniform bool rendered;
 uniform bool wireframe;
+uniform bool selectionLine;
 uniform int lighting;
 uniform float keyGain;
 uniform vec3 keyTint;
@@ -251,6 +255,7 @@ float random(vec2 p) { return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
 
 void main() {
  if (dot(vPos,section.xyz)>section.w) discard;
+ if (selectionLine) { result=vec4(.99,.60,.28,1); return; }
  if (wireframe) {
    vec3 line=vSurface>=4.0 || vSurface==2.0?vec3(.69,.67,.61):vec3(.56,.65,.68);
    result=vec4(line,1.0);
@@ -261,6 +266,7 @@ void main() {
  vec3 solidFloor=vec3(.20,.23,.27);
  vec3 solidFurniture=mix(vec3(.64,.62,.59),vColor,.20);
  vec3 solid=vSurface==1.0?solidFloor:(vSurface>=4.0 || vSurface==2.0?solidFurniture:solidWall);
+ if (vSurface==6.0) solid=mix(vec3(.44,.49,.53),vColor,.28);
  vec3 base=rendered?vColor:solid;
  if (rendered && vSurface==1.0 && n.y>.5) {
    vec2 patch=floor(vPos.xz/.69);
@@ -324,7 +330,11 @@ Viewport::Viewport(Document &document,QWidget *parent)
     setAcceptDrops(true);
     connect(&document,&Document::changed,this,[this] { rebuild(); update(); });
     connect(&document,&Document::selectionChanged,this,qOverload<>(&Viewport::update));
-    connect(&document,&Document::replaced,this,[this] { clearGesture(); fit(); });
+    connect(&document,&Document::replaced,this,[this] {
+        clearGesture();
+        m_pitch=outline(m_document.room()).isEmpty()?.81:.54;
+        fit();
+    });
 }
 Viewport::~Viewport() {
     if (!context() || !m_ready) return;
@@ -336,11 +346,51 @@ Viewport::~Viewport() {
     doneCurrent();
 }
 void Viewport::setShading(ViewMode mode) { m_shading=mode; update(); }
+double Viewport::sceneSpan() const {
+    const auto shell=outline(m_document.room());
+    if (!shell.isEmpty()) {
+        const auto bounds=shell.boundingRect();
+        return std::max({bounds.width(),bounds.height(),2.0});
+    }
+    if (m_batches.isEmpty()) return .25;
+    auto low=m_batches.first().minimum,high=m_batches.first().maximum;
+    for (const auto &batch : m_batches) for (int axis=0;axis<3;++axis) {
+        low[axis]=std::min(low[axis],batch.minimum[axis]);
+        high[axis]=std::max(high[axis],batch.maximum[axis]);
+    }
+    const auto size=high-low;
+    return std::max({double(size.x()),double(size.y()),double(size.z()),.008});
+}
 void Viewport::fit() {
-    const auto bounds=outline(m_document.room()).boundingRect();
-    m_target=position(bounds.center(),m_document.room().value("height").toDouble()*.31);
+    m_frameSpan=0;
+    const auto shell=outline(m_document.room());
+    m_target=position(shell.boundingRect().center(),m_document.room().value("height").toDouble()*.31);
+    if (shell.isEmpty()) {
+        m_target={};
+        if (!m_batches.isEmpty()) {
+            auto low=m_batches.first().minimum, high=m_batches.first().maximum;
+            for (const auto &batch : m_batches) for (int axis=0;axis<3;++axis) {
+                low[axis]=std::min(low[axis],batch.minimum[axis]);
+                high[axis]=std::max(high[axis],batch.maximum[axis]);
+            }
+            m_target=(low+high)*.5f;
+        }
+    }
     m_zoom=1.0;
     update();
+}
+void Viewport::frameSelection() {
+    const auto id=m_document.selection();
+    if (id.isEmpty()) return;
+    for (const auto &batch : m_batches) {
+        if (batch.object!=id) continue;
+        const auto size=batch.maximum-batch.minimum;
+        m_frameSpan=std::max({size.x(),size.y(),size.z(),.008f});
+        m_target=(batch.maximum+batch.minimum)*.5f;
+        m_zoom=1;
+        update();
+        return;
+    }
 }
 void Viewport::initializeGL() {
     if (!initializeOpenGLFunctions()) { emit notice("OpenGL 3.3 is required for the 3D viewport."); return; }
@@ -394,20 +444,34 @@ void Viewport::rebuild() {
         m_assets=assets;
     }
     const auto polygon=outline(room);
-    if (polygon.isEmpty()) return;
     const QColor floor(room.value("floorColor").toString("#927757"));
     const QColor walls(room.value("wallColor").toString("#c4b9a4"));
     const auto thickness=room.value("thickness").toDouble(), height=room.value("height").toDouble();
-    floorMesh(m_vertices,polygon,floor.lighter(117));
+    if (!polygon.isEmpty()) floorMesh(m_vertices,polygon,floor.lighter(117));
     for (int i=0;i<polygon.size();++i) {
         const QLineF edge(polygon[i],polygon[(i+1)%polygon.size()]);
         const auto angle=float(-qRadiansToDegrees(std::atan2(edge.dy(),edge.dx())));
         box(m_vertices,position(edge.center(),-.088f),{float(edge.length()+thickness),.175f,float(thickness)},floor.darker(130),0,angle);
     }
-    m_batches.append({0,int(m_vertices.size())});
+    if (!m_vertices.isEmpty()) m_batches.append({0,int(m_vertices.size())});
     for (const auto &raw : m_document.objects()) {
         const auto item=raw.toObject();
         const int start=m_vertices.size();
+        if (isCad(item)) {
+            const auto geometry=evaluateCad(item.value("cad").toObject());
+            if (!geometry) continue;
+            QMatrix4x4 pose;
+            pose.translate(item.value("x").toDouble(),item.value("y").toDouble(),item.value("z").toDouble());
+            pose.rotate(item.value("angle").toDouble(),0,1,0);
+            const QColor color(item.value("color").toString("#7499a6"));
+            for (const auto &v : geometry->mesh) {
+                const auto p=pose.map(QVector3D(v.x,v.y,v.z));
+                const auto n=pose.mapVector(QVector3D(v.nx,v.ny,v.nz));
+                m_vertices.append({p.x(),p.y(),p.z(),n.x(),n.y(),n.z(),color.redF(),color.greenF(),color.blueF(),6});
+            }
+            m_batches.append({start,int(m_vertices.size())-start,{},false,item.value("id").toString()});
+            continue;
+        }
         QVector<Vertex> normalized;
         if (item.value("kind")=="import") {
             const auto key=item.value("asset").toString();
@@ -466,8 +530,7 @@ void Viewport::rebuild() {
 }
 bool Viewport::exportBlender(const QString &path,QString *error) {
     const auto room=m_document.room();
-    const auto bounds=outline(room).boundingRect();
-    const auto span=std::max({bounds.width(),bounds.height(),2.0});
+    const auto span=m_frameSpan>0?m_frameSpan:sceneSpan();
     const auto offset=QVector3D(std::sin(m_yaw)*std::cos(m_pitch),std::sin(m_pitch),std::cos(m_yaw)*std::cos(m_pitch));
     m_eye=m_target+offset*float(span*1.72*m_zoom);
     QMatrix4x4 camera;
@@ -496,7 +559,7 @@ bool Viewport::hidden(const Batch &batch) const {
     if (polygon.containsPoint(middle+side*.03,Qt::OddEvenFill)) side=-side;
     return QPointF::dotProduct(QPointF(m_eye.x(),m_eye.z())-polygon.boundingRect().center(),side)>.34;
 }
-void Viewport::drawScene(bool shadow) {
+void Viewport::drawScene(bool shadow,const QString &marked) {
     auto &program=shadow?m_depth:m_program;
     QVector3D offset;
     if (m_moving && !m_preview.isEmpty()) {
@@ -507,8 +570,30 @@ void Viewport::drawScene(bool shadow) {
     for (const auto &batch : m_batches) {
         if (!shadow && hidden(batch)) continue;
         program.setUniformValue("modelOffset",m_moving && batch.object==m_grabbed?offset:QVector3D{});
+        if (!marked.isEmpty()) glStencilFunc(GL_ALWAYS,batch.object==marked?1:0,0xff);
         glDrawArrays(GL_TRIANGLES,batch.first,batch.count);
     }
+}
+void Viewport::drawSelectionOutline(const QString &marked) {
+    glStencilMask(0);
+    glStencilFunc(GL_NOTEQUAL,1,0xff);
+    glDepthFunc(GL_LEQUAL);
+    glDepthMask(GL_FALSE);
+    m_program.setUniformValue("selectionLine",true);
+    m_program.setUniformValue("modelOffset",QVector3D{});
+    const float x=4.f/std::max(width(),1),y=4.f/std::max(height(),1);
+    for (const auto &batch : m_batches) {
+        if (batch.object!=marked || hidden(batch)) continue;
+        for (const auto &shift : {QVector2D(x,0),QVector2D(-x,0),QVector2D(0,y),QVector2D(0,-y),
+                                QVector2D(x*.7,y*.7),QVector2D(-x*.7,y*.7),QVector2D(x*.7,-y*.7),QVector2D(-x*.7,-y*.7)}) {
+            m_program.setUniformValue("screenShift",shift);
+            glDrawArrays(GL_TRIANGLES,batch.first,batch.count);
+        }
+    }
+    glDepthMask(GL_TRUE);
+    glDepthFunc(GL_LESS);
+    glStencilMask(0xff);
+    glDisable(GL_STENCIL_TEST);
 }
 void Viewport::paintGL() {
     if (!m_ready) {
@@ -520,19 +605,21 @@ void Viewport::paintGL() {
     }
     QElapsedTimer timer; timer.start();
     const auto room=m_document.room();
-    const auto bounds=outline(room).boundingRect();
-    const auto span=std::max({bounds.width(),bounds.height(),2.0});
-    const auto radius=float(span*1.72*m_zoom);
+    const auto shell=outline(room);
+    const auto bounds=shell.boundingRect();
+    const auto span=sceneSpan();
+    const auto framing=m_frameSpan>0?m_frameSpan:span;
+    const auto radius=float(framing*1.72*m_zoom);
     const QVector3D offset(std::sin(m_yaw)*std::cos(m_pitch),std::sin(m_pitch),std::cos(m_yaw)*std::cos(m_pitch));
     m_eye=m_target+offset*radius;
     QMatrix4x4 view,perspective,lightView,lightProject;
     view.lookAt(m_eye,m_target,{0,1,0});
-    perspective.perspective(44.0f,float(width())/std::max(1,height()),.035f,400.0f);
+    perspective.perspective(44.0f,float(width())/std::max(1,height()),float(std::min(.035,framing*.025)),400.0f);
     m_projection=perspective*view;
     const QVector3D lightDirection=QVector3D(-.48f,.82f,-.43f).normalized();
-    const auto lightTarget=position(bounds.center(),.7f);
+    const auto lightTarget=shell.isEmpty()?m_target:position(bounds.center(),.7f);
     lightView.lookAt(lightTarget+lightDirection*float(span*2.3),lightTarget,{0,1,0});
-    lightProject.ortho(float(-span),float(span),float(-span),float(span),.1f,float(span*4.0));
+    lightProject.ortho(float(-span),float(span),float(-span),float(span),float(span*.035),float(span*4.0));
     const auto lightSpace=lightProject*lightView;
     glEnable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
@@ -569,8 +656,10 @@ void Viewport::paintGL() {
     auto background=materials?QColor("#353633"):QColor("#323940");
     if (sceneLighting && lighting==2) background=QColor("#242938");
     glClearColor(background.redF(),background.greenF(),background.blueF(),1.0f);
-    glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+    glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_STENCIL_BUFFER_BIT);
     m_program.bind();
+    m_program.setUniformValue("selectionLine",false);
+    m_program.setUniformValue("screenShift",QVector2D{});
     m_program.setUniformValue("viewProjection",m_projection);
     m_program.setUniformValue("section",sectionPlane);
     m_program.setUniformValue("lightSpace",lightSpace);
@@ -598,8 +687,15 @@ void Viewport::paintGL() {
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D,m_shadowTexture);
     m_program.setUniformValue("shadowDepth",0);
+    const auto marked=m_moving?QString{}:m_document.selection();
+    if (!marked.isEmpty()) {
+        glEnable(GL_STENCIL_TEST);
+        glStencilMask(0xff);
+        glStencilOp(GL_KEEP,GL_KEEP,GL_REPLACE);
+    }
     if (wireframe) glPolygonMode(GL_FRONT_AND_BACK,GL_LINE);
-    drawScene(false);
+    drawScene(false,marked);
+    if (!marked.isEmpty()) drawSelectionOutline(marked);
     if (wireframe) glPolygonMode(GL_FRONT_AND_BACK,GL_FILL);
     m_program.release();
     m_array.release();
@@ -613,8 +709,7 @@ QPointF Viewport::project(QVector3D v) const {
     return {(clip.x()/clip.w()*.5+.5)*width(),(.5-clip.y()/clip.w()*.5)*height()};
 }
 void Viewport::paintSelection() {
-    const auto chosen=m_document.selectedObject();
-    if (chosen.isEmpty() && m_preview.isEmpty()) return;
+    if (m_preview.isEmpty()) return;
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing,true);
     auto stroke=[&](const QJsonObject &item,QColor tint,bool dashed) {
@@ -626,7 +721,6 @@ void Viewport::paintSelection() {
         painter.setPen(QPen(tint,1.6,dashed?Qt::DashLine:Qt::SolidLine));
         painter.drawPolygon(path);
     };
-    if (!m_moving) stroke(chosen,QColor("#e9b179"),false);
     stroke(m_preview,m_document.fits(m_preview)?QColor("#a8ceaa"):QColor("#ee866f"),true);
 }
 std::optional<Viewport::Ray> Viewport::rayAt(QPointF screen) const {

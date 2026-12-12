@@ -38,6 +38,10 @@ public:
     bool recover(const QString &snapshot,QString *error);
     bool load(const QString &path, QString *error);
     bool save(const QString &path, QString *error);
+    void newModel();
+    bool addProfile(const QPolygonF &points,QString *error);
+    bool editCad(const QString &id,const QJsonObject &parameters,const QString &operation,QString *error);
+    bool importStep(const QByteArray &bytes,const QString &name,QString *error);
     bool newRoom(const QPolygonF &points, QString *error);
     QJsonObject previewLength(int edge,double insideMetres,QString *error) const;
     bool resizeWall(int edge, double insideMetres, QString *error);
@@ -64,6 +68,7 @@ signals:
 
 private:
     friend class Edit;
+    bool storeCad(QJsonObject item,const QString &operation,QString *error);
     bool checkRoomEdit(const QJsonObject &next,QString *reason) const;
     bool editRoom(QJsonObject next, const QString &label, QString *reason);
     void edit(QJsonObject next, const QString &label, QString nextSelection);

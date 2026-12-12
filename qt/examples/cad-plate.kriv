@@ -1,0 +1,61 @@
+{
+  "assets": {},
+  "name": "Plate with a through hole",
+  "objects": [
+    {
+      "angle": 0,
+      "cad": {
+        "depth": 40,
+        "height": 8,
+        "holes": [
+          {
+            "centered": true,
+            "diameter": 10,
+            "x": 40,
+            "z": 20
+          }
+        ],
+        "profile": [
+          [
+            0,
+            0
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            0,
+            1
+          ]
+        ],
+        "width": 100
+      },
+      "color": "#7499a6",
+      "d": 0.03999999910593033,
+      "h": 0.008,
+      "id": "example-plate",
+      "kind": "cad",
+      "name": "Plate with a through hole",
+      "solid": true,
+      "w": 0.10000000149011612,
+      "x": 0.05000000268220902,
+      "y": 0,
+      "z": 0.02000000134110451
+    }
+  ],
+  "room": {
+    "doors": [],
+    "height": 2.7,
+    "partitions": [],
+    "points": [],
+    "thickness": 0.2,
+    "windows": []
+  },
+  "units": "m",
+  "version": 2
+}

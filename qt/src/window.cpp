@@ -234,7 +234,7 @@ void Window::actions() {
     auto *transformAction=edit->addAction("Exact transform…",QKeySequence("T"),this,&Window::transformFurniture);
     transformAction->setObjectName("exact-transform");
     transformAction->setIcon(toolIcon(Glyph::Cube));
-    edit->addAction("Delete furniture",QKeySequence::Delete,&m_document,&Document::removeSelection);
+    edit->addAction("Delete selection",QKeySequence::Delete,&m_document,&Document::removeSelection);
 
     auto *group=new QActionGroup(this);
     group->setExclusive(true);
@@ -267,6 +267,10 @@ void Window::actions() {
     auto *fit=m_toolbar->addAction(toolIcon(Glyph::Fit),"Fit room",this,[this]{m_plan->fit();m_viewport->fit();});
     fit->setShortcut(QKeySequence("F"));
     view->addAction(fit);
+    view->addAction("Frame selection",QKeySequence("."),this,[this] {
+        if (m_mode==ViewMode::Plan) m_plan->frameSelection();
+        else m_viewport->frameSelection();
+    });
     m_toolbar->addSeparator();
 
     m_swapView=m_toolbar->addAction(toolIcon(Glyph::Cube),"Return to 3D");
@@ -358,6 +362,7 @@ void Window::actions() {
     auto *tools=view->addAction("Toolbar",QKeySequence("Shift+T"),this,[strip](bool enabled){strip->setVisible(enabled);});
     tools->setCheckable(true);
     tools->setChecked(true);
+    addCadActions(file,insert);
     help->addAction("Controls",this,[this] {
         QMessageBox::information(this,"kriv controls",
             "1 opens Plan, Ctrl+1 returns to 3D. Choose viewport shading at the top right. F fits the room.\n"
@@ -396,7 +401,7 @@ bool Window::openPath(const QString &path) {
     QString error;
     QElapsedTimer timer; timer.start();
     if (!m_document.load(path,&error)) {
-        QMessageBox::warning(this,"Open room",error);
+        QMessageBox::warning(this,"Open document",error);
         return false;
     }
     removeRecovery();
@@ -407,7 +412,7 @@ bool Window::openPath(const QString &path) {
     return true;
 }
 void Window::openDialog() {
-    const auto path=QFileDialog::getOpenFileName(this,"Open room",{},"kriv rooms (*.kriv);;All files (*)");
+    const auto path=QFileDialog::getOpenFileName(this,"Open document",{},"kriv documents (*.kriv);;All files (*)");
     if (!path.isEmpty()) openPath(path);
 }
 bool Window::savePath(const QString &path) {
@@ -457,7 +462,8 @@ void Window::setViewMode(ViewMode mode) {
     }
 }
 void Window::startSketch(bool partition) {
-    if (!partition && !canReplace()) { m_selectAction->setChecked(true); return; }
+    const bool emptyModel=m_document.data().value("version").toInt()==2 && outline(m_document.room()).isEmpty();
+    if (!partition && !emptyModel && !canReplace()) { m_selectAction->setChecked(true); return; }
     setViewMode(ViewMode::Plan);
     if (partition) {
         m_partitionAction->setChecked(true);
@@ -471,8 +477,14 @@ void Window::setSummary() {
     const auto filled=finishedArea(m_document.room());
     setWindowTitle(m_document.name()+"[*] — kriv");
     setWindowModified(m_document.dirty());
-    m_summary->setText(QString("%1 m² finished   ·   %2 objects")
-                       .arg(filled,0,'f',2).arg(m_document.objects().size()));
+    if (outline(m_document.room()).isEmpty()) {
+        const auto count=m_document.objects().size();
+        m_summary->setText(count==1?"1 object":QString("%1 objects").arg(count));
+        return;
+    }
+    const auto count=m_document.objects().size();
+    m_summary->setText(QString("%1 m² finished   ·   %2")
+                       .arg(filled,0,'f',2).arg(count==1?"1 object":QString("%1 objects").arg(count)));
     updateProperties();
     rebuildOutliner();
 }

@@ -27,6 +27,7 @@ public:
     ~Viewport() override;
     void setShading(ViewMode mode);
     void fit();
+    void frameSelection();
     bool ready() const { return m_ready; }
     QString gpu() const { return m_gpu; }
     double cpuPaintMs() const { return m_cpuPaintMs; }
@@ -51,7 +52,9 @@ protected:
 private:
     void rebuild();
     void initializeShadow();
-    void drawScene(bool shadow);
+    void drawScene(bool shadow,const QString &marked={});
+    void drawSelectionOutline(const QString &marked);
+    double sceneSpan() const;
     bool hidden(const Batch &batch) const;
     void paintSelection();
     struct Ray { QVector3D origin, direction; };
@@ -73,6 +76,7 @@ private:
     QString m_gpu;
     ViewMode m_shading=ViewMode::Solid;
     bool m_ready=false,m_uploaded=false,m_orbit=false,m_panning=false;
+    double m_frameSpan=0;
     double m_yaw=.64,m_pitch=.54,m_zoom=1.0,m_cpuPaintMs=0.0;
     QMatrix4x4 m_projection;
     QVector3D m_eye,m_target;

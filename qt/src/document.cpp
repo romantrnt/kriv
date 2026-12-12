@@ -1,4 +1,5 @@
 #include "document.hpp"
+#include "cad.hpp"
 #include "drafting.hpp"
 #include "glb.hpp"
 #include "light_graph.hpp"
@@ -39,6 +40,11 @@ QPolygonF outline(const QJsonObject &room) {
 }
 QPolygonF footprint(const QJsonObject &item, double clearance) {
     const QPointF center(item.value("x").toDouble(), item.value("z").toDouble());
+    if (isCad(item) && clearance==0) {
+        QPolygonF profile;
+        for (const auto &p : profileMm(item.value("cad").toObject())) profile.append(cadToWorld(item,p));
+        if (!profile.isEmpty()) return profile;
+    }
     const auto w = item.value("w").toDouble() / 2.0 + clearance;
     const auto d = item.value("d").toDouble() / 2.0 + clearance;
     const auto radians = qDegreesToRadians(-item.value("angle").toDouble());
@@ -158,11 +164,16 @@ static bool validRoom(const QJsonObject &room, QString *error) {
     return true;
 }
 static bool validDocument(const QJsonObject &json, QString *error) {
-    if (json.value("version").toInt()!=1 || json.value("units").toString()!="m" ||
+    const int version=json.value("version").toInt();
+    if ((version!=1 && version!=2) || json.value("units").toString()!="m" ||
         !json.value("name").isString() || !json.value("room").isObject() ||
         !json.value("objects").isArray() || !json.value("assets").isObject())
-        return fail(error,"Expected a version 1 .kriv room in metres.");
-    if (!validRoom(json.value("room").toObject(),error)) return false;
+        return fail(error,"Expected a version 1 or 2 .kriv document in metres.");
+    const auto room=json.value("room").toObject();
+    if (version==2 && room.value("points").isArray() && room.value("points").toArray().isEmpty()) {
+        for (const auto *feature : {"doors","windows","partitions"})
+            if (!room.value(feature).toArray().isEmpty()) return fail(error,"A scene without walls cannot contain openings or partitions.");
+    } else if (!validRoom(room,error)) return false;
     QSet<QString> seen;
     const auto objects=json.value("objects").toArray();
     if (objects.size()>300) return fail(error,"The document exceeds 300 objects.");
@@ -179,6 +190,17 @@ static bool validDocument(const QJsonObject &json, QString *error) {
         for (const auto *field : {"w","d","h"})
             if (item.value(field).toDouble()<=0 || item.value(field).toDouble()>30)
                 return fail(error,"An object has invalid dimensions.");
+        if (isCad(item)) {
+            if (version!=2 || !item.value("cad").isObject())
+                return fail(error,"CAD geometry requires a version 2 .kriv document.");
+            const auto geometry=evaluateCad(item.value("cad").toObject(),error);
+            if (!geometry) return false;
+            const auto size=geometry->sizeMm;
+            if (std::abs(item.value("w").toDouble()-size.x()/1000)>1e-6 ||
+                std::abs(item.value("d").toDouble()-size.z()/1000)>1e-6 ||
+                std::abs(item.value("h").toDouble()-std::max(.00002,double(size.y())/1000))>1e-6)
+                return fail(error,"The CAD body's dimensions do not match its features.");
+        }
     }
     return true;
 }
@@ -238,6 +260,79 @@ void Document::apply(const QJsonObject &state,const QString &selection) {
 void Document::edit(QJsonObject next,const QString &label,QString selection) {
     if (next!=m_data) undo.push(new Edit(*this,std::move(next),label,std::move(selection)));
 }
+void Document::newModel() {
+    const QJsonObject scene{{"points",QJsonArray{}},{"height",2.7},{"thickness",.2},
+                            {"doors",QJsonArray{}},{"windows",QJsonArray{}},{"partitions",QJsonArray{}}};
+    undo.clear();
+    m_path.clear();
+    apply({{"version",2},{"units","m"},{"name","Untitled model"},{"room",scene},
+           {"assets",QJsonObject{}},{"objects",QJsonArray{}}},{});
+    undo.setClean();
+    emit replaced();
+}
+bool Document::storeCad(QJsonObject item,const QString &operation,QString *error) {
+    const auto geometry=evaluateCad(item.value("cad").toObject(),error);
+    if (!geometry) return false;
+    const auto size=geometry->sizeMm;
+    item.insert("w",size.x()/1000);
+    item.insert("d",size.z()/1000);
+    item.insert("h",std::max(.00002,double(size.y())/1000));
+    item.insert("solid",geometry->solid);
+    if (!fits(item,error)) return false;
+    auto list=objects();
+    auto id=item.value("id").toString();
+    if (id.isEmpty()) {
+        if (list.size()>=300) return fail(error,"The document exceeds 300 objects.");
+        id=QUuid::createUuid().toString(QUuid::WithoutBraces);
+        item.insert("id",id);
+        list.append(item);
+    } else {
+        qsizetype index=0;
+        while (index<list.size() && list[index].toObject().value("id")!=id) ++index;
+        if (index==list.size()) return fail(error,"Select an existing body.");
+        list.replace(index,item);
+    }
+    auto next=data();
+    next.insert("version",2);
+    next.insert("objects",list);
+    if (QJsonDocument(next).toJson(QJsonDocument::Compact).size()>39'500'000)
+        return fail(error,"The edit would exceed the 40 MB document limit.");
+    edit(next,operation,id);
+    return true;
+}
+bool Document::addProfile(const QPolygonF &points,QString *error) {
+    const auto parameters=profileFromWorld(points);
+    if (parameters.isEmpty()) return fail(error,"Draw a closed profile at least 0.5 mm wide and deep.");
+    const auto centre=points.boundingRect().center();
+    return storeCad({{"kind","cad"},{"name",QString("Body %1").arg(objects().size()+1)},
+                     {"color","#7499a6"},{"cad",parameters},{"x",centre.x()},{"z",centre.y()},
+                     {"y",0},{"angle",0}},"Draw profile",error);
+}
+bool Document::editCad(const QString &id,const QJsonObject &parameters,const QString &operation,QString *error) {
+    for (const auto &value : objects()) {
+        auto item=value.toObject();
+        if (isCad(item) && item.value("id")==id) {
+            if (parameters.contains("profile")) {
+                const auto centre=cadToWorld(item,{parameters.value("width").toDouble()*.5,
+                                                   parameters.value("depth").toDouble()*.5});
+                item.insert("x",centre.x());
+                item.insert("z",centre.y());
+            }
+            item.insert("cad",parameters);
+            return storeCad(item,operation,error);
+        }
+    }
+    return fail(error,"Select a CAD body to edit its features.");
+}
+bool Document::importStep(const QByteArray &bytes,const QString &name,QString *error) {
+    if (bytes.isEmpty() || bytes.size()>4'000'000) return fail(error,"Choose a STEP file up to 4 MB.");
+    const QJsonObject cad{{"step",QString::fromLatin1(bytes.toBase64())}};
+    const auto geometry=evaluateCad(cad,error);
+    if (!geometry) return false;
+    const auto origin=geometry->originMm*.001f;
+    return storeCad({{"kind","cad"},{"name",name},{"color","#a89a80"},{"cad",cad},
+                     {"x",origin.x()},{"z",origin.z()},{"y",origin.y()},{"angle",0}},"Import STEP solid",error);
+}
 bool Document::newRoom(const QPolygonF &points,QString *error) {
     QJsonArray encoded;
     for (const auto &position : points) encoded.append(jsonPoint(position));
@@ -245,6 +340,16 @@ bool Document::newRoom(const QPolygonF &points,QString *error) {
                            {"doors",QJsonArray{}},{"windows",QJsonArray{}},{"partitions",QJsonArray{}},
                            {"wallColor","#d4c9b7"},{"floorColor","#9a7355"}};
     if (!validRoom(room,error)) return false;
+    if (data().value("version").toInt()==2 && outline(this->room()).isEmpty()) {
+        auto next=data();
+        auto shell=room;
+        const auto light=this->room();
+        for (const auto *property : {"lightGraph","lighting","section"})
+            if (light.contains(property)) shell.insert(property,light.value(property));
+        next.insert("room",shell);
+        edit(next,"Draw room",{});
+        return true;
+    }
     undo.clear();
     m_path.clear();
     apply({{"version",1},{"units","m"},{"name","Untitled room"},{"room",room},
@@ -467,7 +572,7 @@ QJsonObject Document::candidate(const QString &kind,QPointF position) const {
 QJsonObject Document::moved(QPointF position) const {
     auto item=selectedObject();
     if (item.isEmpty()) return {};
-    const auto snapped=gridSnap(position,.1);
+    const auto snapped=gridSnap(position,isCad(item)?.001:.1);
     item.insert("x",snapped.x());
     item.insert("z",snapped.y());
     return item;
@@ -476,7 +581,7 @@ bool Document::fits(const QJsonObject &item,QString *reason) const {
     if (item.isEmpty()) return false;
     const auto shape=polygonPath(footprint(item));
     const auto shell=room();
-    if (!polygonPath(insideOutline(shell)).contains(shape))
+    if (!isCad(item) && !outline(shell).isEmpty() && !polygonPath(insideOutline(shell)).contains(shape))
         return fail(reason,"Outside the finished floor.");
     if (!item.value("solid").toBool(true)) return true;
     if (item.value("y").toDouble()<shell.value("height").toDouble() && shape.intersects(partitionWalls(shell)))
@@ -513,7 +618,7 @@ bool Document::move(const QJsonObject &item) {
             list.replace(index,item);
             auto next=data();
             next.insert("objects",list);
-            edit(next,"Move furniture",m_selected);
+            edit(next,isCad(item)?"Transform body":"Move furniture",m_selected);
             return true;
         }
     }
@@ -568,7 +673,7 @@ void Document::removeSelection() {
         if (raw.toObject().value("id").toString()!=m_selected) list.append(raw);
     auto next=data();
     next.insert("objects",list);
-    edit(next,"Delete furniture",{});
+    edit(next,"Delete selection",{});
 }
 void Document::setSection(bool enabled,int axis,double offset) {
     auto state=data(), settings=room();

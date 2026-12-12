@@ -1,4 +1,4 @@
-# kriv · Qt desktop preview 3
+# kriv · native CAD candidate
 
 ## Run on Linux x86-64
 
@@ -8,13 +8,15 @@ Extract the ZIP, then start kriv from that directory.
 ./run.sh
 ./run.sh measured-room.kriv
 ./run.sh light-graph-room.kriv
+./run.sh cad-plate.kriv
+./run.sh cad-angle.kriv
 ./run.sh --version
 ./run.sh --revision
 ```
 
-The binary uses the system Qt runtime and XCB or Wayland platform plugin. It was built on Arch Linux with the Qt version in `BUILD.txt`. Use a compatible Qt runtime, glibc and C++ runtime. Solid and Rendered use OpenGL 3.3 core. The ZIP includes the three synthetic rooms, the revision and build records, the Blender scripts and both MIT licenses.
+The binary uses the system Qt runtime and XCB or Wayland platform plugin. It was built on Arch Linux with the Qt version in `BUILD.txt`. Use a compatible Qt runtime, glibc and C++ runtime. Solid and Rendered use OpenGL 3.3 core. The ZIP includes synthetic room and CAD examples, build records, Blender scripts and the applicable licenses. The review ZIP carries replaceable Open CASCADE 7.9.3 libraries under `lib/` and their source and build recipe under `sources/`. The launcher resolves the bundled libraries. Point `KRIV_OCCT_LIBRARY_DIR` at an ABI-compatible build to substitute them. The regular source-build ZIP uses Open CASCADE from the system.
 
-A source build uses CMake 3.21+, Ninja, a C++20 compiler, OpenGL headers and Qt 6.4+ development packages for Widgets, OpenGL Widgets, SVG and Test. From the source checkout, use the same command as the CI workflow to create a complete ZIP.
+A source build uses CMake 3.21+, Ninja, a C++20 compiler, OpenGL headers Qt 6.4+ development packages for Widgets, OpenGL Widgets, SVG and Test, and Open CASCADE development libraries for modeling and STEP. From the source checkout, use the same command as the CI workflow to create a complete ZIP.
 
 ```sh
 ./qt/package-linux.sh build/qt dist
@@ -24,7 +26,7 @@ The staged archive is `dist/kriv-qt-linux-x86_64.zip`.
 
 ## Desktop menu entry
 
-`kriv.desktop` is an installation template. Running from the archive uses `./run.sh`. To install a menu entry for this account, install the binary, icon and desktop file from the extracted directory.
+`kriv.desktop` is an installation template. Running from the archive uses `./run.sh`. For a system OCCT install, install the binary, icon and desktop file from the extracted directory.
 
 ```sh
 data_dir="${XDG_DATA_HOME:-$HOME/.local/share}"
@@ -33,7 +35,7 @@ install -Dm644 kriv-mark.svg "$data_dir/icons/hicolor/scalable/apps/kriv-mark.sv
 install -Dm644 kriv.desktop "$data_dir/applications/kriv.desktop"
 ```
 
-The desktop entry resolves `kriv-qt` through the desktop session's PATH and `kriv-mark` through the icon theme. If the session omits `$HOME/.local/bin`, edit the installed desktop file to use the absolute executable path in `Exec=`, keeping `%f` as its argument.
+The desktop entry resolves `kriv-qt` through the desktop session's PATH and `kriv-mark` through the icon theme. If the session omits `$HOME/.local/bin`, edit the installed desktop file to use the absolute executable path in `Exec=`, keeping `%f` as its argument. To launch the bundle with its OCCT libraries, keep the extracted directory and set `Exec=` to the absolute path of its `run.sh`, followed by `%f`.
 
 ## Controls
 
@@ -44,6 +46,10 @@ The desktop entry resolves `kriv-qt` through the desktop session's PATH and `kri
 - **Panels** — `Shift+T` toggles the left viewport tools, `N` (also `I`) toggles the right Properties panel, and `Alt+O` opens the Outliner. Selection is shared between Plan, 3D and the tree. Room, Item and Lighting tabs contain collapsible sections. Item transforms commit through the room's Undo history.
 - **Files** — Save, Discard and Cancel guard replacing an edited room. The application writes recovery snapshots separately from the original. After an interrupted session, launch without a file and choose Restore as unsaved copy. Save chooses where to write the restored room.
 
+## CAD
+
+Start with [the CAD workflow](../docs/CAD.md). In the extracted ZIP the guide is also available as `docs/CAD.md`. The Plan, scene, selection and history are shared with room objects.
+
 ## Reused source and assets
 
 The live Plan calls ports in `src/drafting.hpp`. The ports use the MIT option of CADCraft at `8273ef22d6170d81c2aeec8bcf5d53d9f8c02ff0`. The [upstream NOTICE](https://github.com/storytold/cadcraft/blob/8273ef22d6170d81c2aeec8bcf5d53d9f8c02ff0/NOTICE) covers the code. The MIT permission and copyright appear in `licenses/CADCraft-MIT.txt` in the archive. Source references:
@@ -53,13 +59,13 @@ The live Plan calls ports in `src/drafting.hpp`. The ports use the MIT option of
 - The architectural tick marks at dimension ends. [render/src/dim/arrowheads.rs](https://github.com/storytold/cadcraft/blob/8273ef22d6170d81c2aeec8bcf5d53d9f8c02ff0/crates/render/src/dim/arrowheads.rs)
 - The fivefold grid spacing as the canvas zooms. [ui-egui/src/canvas/grid.rs](https://github.com/storytold/cadcraft/blob/8273ef22d6170d81c2aeec8bcf5d53d9f8c02ff0/crates/ui-egui/src/canvas/grid.rs)
 
-kriv uses its own version 1 room model and Qt's painter and OpenGL APIs. CADCraft's curves, blocks, DWG import, general constraints and egui/wgpu integration stay in CADCraft. The 3D scenes use 15 original kriv catalog meshes from the Workbench synthetic GLB. `tools/bake_catalog.py` converts their positions, normals and material tints from the `Furniture_` groups into a resource. A bed has a local procedural mesh. No external scene content is needed.
+kriv uses its own version 1 and 2 document model and Qt's painter and OpenGL APIs. CADCraft's curves, blocks, DWG import, general constraints and egui/wgpu integration stay in CADCraft. The 3D scenes use 15 original kriv catalog meshes from the Workbench synthetic GLB. `tools/bake_catalog.py` converts their positions, normals and material tints from the `Furniture_` groups into a resource. A bed has a local procedural mesh. No external scene content is needed.
 
 Qt provides the actual desktop controls and event loop. The Plan painter, OpenGL renderer and model adapter are kriv implementations. The renderer replaces the Godot viewport for this trial. Embedding a foreign native window would tie the UI to platform-specific surface and input handling on Wayland. Rendering a second application's viewport offscreen would introduce a frame and event transport path on each edit. The original Godot release and separate Blender GLB render remain available in the Workbench review package. Qt does not ship Blender or GPL application source. Metuxa's GTK control code informed the use of system controls with explicit state and was not incorporated into Qt.
 
 ## Format and Blender
 
-The Qt application opens and atomically saves version 1 `.kriv` documents. It retains untouched JSON fields and the original bytes of embedded assets. File → Import furniture GLB embeds one chosen static mesh root. Enter `0.010` for a source authored in centimetres. The renderer supports embedded triangle meshes with node transforms, normal and vertex color attributes and base material colors. UV texture sampling, skinning, animation, mesh compression and importing a whole GLB as an editable architectural room remain outside this preview.
+The Qt application opens and atomically saves version 1 and 2 `.kriv` documents. It retains untouched JSON fields and the original bytes of embedded assets. File → Import furniture GLB embeds one chosen static mesh root. Enter `0.010` for a source authored in centimetres. The renderer supports embedded triangle meshes with node transforms, normal and vertex color attributes and base material colors. UV texture sampling, skinning, animation, mesh compression and importing a whole GLB as an editable architectural room remain outside this preview.
 
 ### Edit the native Blender graph
 
@@ -85,4 +91,4 @@ This preview accepts manual measurements in millimetres. Physical Bluetooth and 
 
 ## Verify
 
-`--verify` captures the live Qt widgets and renders, writes a synthetic measurement example and exports a furnished example to Blender GLB. It exercises Qt controls with keyboard and pointer events. It passes catalog MIME data through the real native canvas handlers and returns nonzero if an assertion fails. In addition, a separate normal-launch replay uses the compositor's input path to check the measured-room regression and furniture interaction. The Shader Editor itself is exercised separately with an installed Blender.
+`--verify` captures the live Qt widgets and renders, writes a synthetic measurement example and exports a furnished example to Blender GLB. It exercises Qt controls with keyboard and pointer events. It passes catalog MIME data through the real native canvas handlers and returns nonzero if an assertion fails. In addition, a separate normal-launch replay uses the compositor's input path to check the measured-room regression and furniture interaction. The Shader Editor itself is exercised separately with an installed Blender. Run `./run.sh --verify-cad ./cad-evidence` for the parametric Solid, STEP, section, reopen and mixed-scene checks.

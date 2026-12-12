@@ -32,3 +32,16 @@ The Qt preview reads version 1 documents and preserves fields it does not edit. 
 Optional `room.lightGraph` stores `nodes` and `links`. Every node has a unique `id`, a `kind` of `source`, `gain`, `temperature` or `output`, editor coordinates `x` and `y`, a `gain` and a `kelvin` value. `links` maps each downstream node ID to its upstream ID. The reserved `links.color` entry links the output colour to a temperature node. A Multiply node may store a Boolean `clamp`, defaulting to false. Its result is clamped to [0, 1] before passing to the next node. The optional unlinked Emission `color` stores three linear RGB channels. The graph has a single `output` and rejects loops. Missing graph data uses the standard key light.
 
 Optional `room.section` stores `enabled`, `axis` (0 for X, 1 for Z) and an `offset` in metres. The section clips the live 3D view. The standard GLB export contains the full room. Recovery snapshots are separate, atomic copies in the application's local-data directory.
+
+
+## Version 2 CAD documents
+
+Version 2 keeps the room, scene, lighting, objects and assets in the same document. A roomless scene has an empty `room.points` array. A room can be added later. Room-only version 1 sources still open and save as version 1. Creating a CAD body upgrades the working document to version 2. Open version 2 files with this candidate or a compatible later build.
+
+A CAD object has `kind:"cad"`, the usual world placement and colour fields, and an embedded `cad` specification:
+
+- `profile` stores the normalized corners of one simple closed polygon. The driving `width` and `depth` scale the polygon along its two local axes. The sketch origin stays anchored in world space when either dimension changes.
+- `height` stores extrusion depth in millimetres. Zero represents a planar sketch. `holes` stores the ordered through-hole features after Extrude. An absolute hole has local `x` and `z` from the sketch origin and a `diameter`, all in millimetres. A hole with `centered:true` follows the profile's bounding centre.
+- A STEP reference instead stores the original base64 file in `cad.step`. The document keeps its editable placement and colour and reconstructs its exact boundary representation from those bytes.
+
+Open CASCADE rebuilds the profile, prism and cylindrical cuts and verifies the B-rep before the document commits. The 3D viewport and GLB use tessellation. STEP carries the B-rep. Feature specifications survive save/reopen, and the current editing session shares one Undo stack with other scene objects.

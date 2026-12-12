@@ -12,9 +12,9 @@
 
 [Native drag-and-drop recording](https://github.com/romantrnt/kriv/releases/download/v0.4.2-alpha/kriv-0.4.2-native-interaction.mp4) · [Selected furniture](docs/images/inspector.png) · [Measured outline](docs/images/outline.png)
 
-## Studio candidate
+## Workbench candidate
 
-The source in this branch opens a new Plan workspace with precision drawing, dimension previews, editable wall thickness and finished-floor area. The furnished example opens from **File → Open example room**. [Walkthrough, comparison and QA](docs/STUDIO.md).
+This branch offers **Plan**, **Solid**, and **Rendered** views of the same room. It includes drafting code adapted from CADCraft under MIT, and a glTF export for use with an independently installed Blender. [Source provenance and verification](docs/WORKBENCH.md).
 
 ## What works
 

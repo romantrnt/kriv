@@ -4,7 +4,7 @@ const Model = preload("res://src/model.gd")
 const Floor = preload("res://src/floor_geometry.gd")
 const Plan = preload("res://src/plan_canvas.gd")
 const Reading = preload("res://src/measurement_reading.gd")
-const MUTED := Color("#aaa5b2")
+const MUTED := Color("#acb3b7")
 
 var host
 var plan: Plan
@@ -14,7 +14,8 @@ var draft_panel: VBoxContainer
 var facts: Label
 var wall_title: Label
 var wall_summary: Label
-var length_box: SpinBox
+var length_box: LineEdit
+var length_unit: Label
 var reference: OptionButton
 var thickness: SpinBox
 var height: SpinBox
@@ -84,10 +85,15 @@ func build(right: VBoxContainer) -> void:
  reference.size_flags_horizontal = Control.SIZE_EXPAND_FILL
  single.add_child(reference)
  reference.item_selected.connect(func(_index: int): _retarget(); _update_wall())
- length_box = _field(200, 85000, 4000, " mm")
+ length_box = LineEdit.new()
+ length_box.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+ length_box.max_length = 12
  length_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+ length_box.tooltip_text = "Wall length in millimetres"
  single.add_child(length_box)
- length_box.get_line_edit().text_submitted.connect(func(_text: String): _preview_length())
+ length_unit = host._label("mm", single, 12, MUTED)
+ length_box.text_submitted.connect(func(_text: String): _preview_length())
+ length_box.text_changed.connect(func(_text: String): _retarget())
  var controls := HBoxContainer.new()
  wall_panel.add_child(controls)
  preview_button = host._button("Preview", _preview_length, controls)
@@ -133,9 +139,11 @@ func build_plan(parent: Control) -> void:
  plan.hide()
 
 func build_tools(parent: HBoxContainer) -> void:
- for item in [["select", "Arrow"], ["draw", "Draw room"], ["partition", "Partition"], ["measure", "Measure"]]:
+ for item in [["select", "Select"], ["draw", "Draw"], ["partition", "Partition"], ["measure", "Measure"]]:
   var id: String = item[0]
-  tool_buttons[id] = host._button(item[1], func(): set_tool(id), parent, true)
+  var button: Button = host._button(item[1], func(): set_tool(id), parent, true)
+  button.theme_type_variation = "ToolbarButton"
+  tool_buttons[id] = button
 
 func _field(minimum: float, maximum: float, value: float, suffix: String) -> SpinBox:
  var spin := SpinBox.new()
@@ -190,6 +198,7 @@ func set_tool(id: String) -> void:
   tool_buttons[key].set_pressed_no_signal(key == id)
  match id:
   "draw":
+   host._show_properties()
    draft_thickness = 200
    draft_height = 2700
    host._message("Click corners. Hold Shift for square edges. Click the first corner to close.")
@@ -290,6 +299,8 @@ func _click(point: Vector2, free: bool, shift: bool) -> void:
   _:
    var item: String = plan.pick_object(point)
    _select_wall(-1 if not item.is_empty() else plan.pick_wall(point))
+   if plan.selected_wall >= 0:
+    host._show_properties()
    host.select(item)
    if not item.is_empty():
     host._begin_drag(plan.get_global_transform() * plan.to_screen(point))
@@ -324,6 +335,9 @@ func _close_outline() -> void:
  if not error.is_empty() or Floor.interior(room).is_empty():
   host._message(error if not error.is_empty() else "The walls leave no finished floor.")
   return
+ host.request_document_replacement(_create_document.bind(room))
+
+func _create_document(room: Dictionary) -> void:
  host.doc = {"version": 1, "name": "Untitled room", "units": "m", "room": room, "objects": [], "assets": {}}
  host.document_path = ""
  host.selected = ""
@@ -338,7 +352,9 @@ func _retarget() -> void:
  selection_revision += 1
  pending.clear()
  if plan != null:
-  plan.ghost_room.clear()
+  plan.ghost_room = {}
+  plan.affected_ids.clear()
+  plan.queue_redraw()
  if apply_button != null:
   apply_button.disabled = true
 
@@ -369,10 +385,11 @@ func _update_wall() -> void:
  if not partition:
   wall_summary.text += "\n%.3f m between inside faces" % Floor.edge_length(host.doc.room, plan.selected_wall, "inside")
   length = Floor.edge_length(host.doc.room, plan.selected_wall, _reference())
- if pending.is_empty() and not length_box.get_line_edit().has_focus():
-  length_box.set_value_no_signal(length * 1000)
+ if pending.is_empty() and not length_box.has_focus():
+  length_box.text = "%.0f" % (length * 1000)
  reference.visible = not partition
  length_box.visible = not partition
+ length_unit.visible = not partition
  preview_button.visible = not partition
  apply_button.visible = not partition
  paste_button.visible = not partition
@@ -384,7 +401,12 @@ func _update_wall() -> void:
 func _preview_length() -> void:
  if plan.selected_wall < 0 or plan.selected_wall >= host.doc.room.points.size():
   return
- _stage_length(length_box.value / 1000)
+ var number := length_box.text.strip_edges()
+ if not number.is_valid_float() or not is_finite(number.to_float()):
+  _retarget()
+  host._message("Enter the length in millimetres.")
+  return
+ _stage_length(number.to_float() / 1000)
 
 func _stage_length(metres: float) -> bool:
  _retarget()
@@ -396,15 +418,30 @@ func _stage_length(metres: float) -> bool:
  if not error.is_empty():
   host._message(error)
   return false
- pending = {"room": trial, "revision": selection_revision}
+ var impacted := _impacted_objects(trial)
  plan.ghost_room = trial
+ for item in impacted:
+  plan.affected_ids.append(item.id)
  plan.queue_redraw()
+ if not impacted.is_empty():
+  var report := _impact_text(impacted)
+  if host.block_collisions:
+   host._message(report + " Move them first or turn Collision off.")
+   return true
+  host._message(report + " Apply to keep the change.")
+ else:
+  host._message("Preview: %.3f m %s. Apply to keep it." % [metres, "between inside faces" if _reference() == "inside" else "along the axis"])
+ pending = {"room": trial, "revision": selection_revision, "millimetres": metres * 1000}
  apply_button.disabled = false
- host._message("Preview: %.3f m %s. Apply to keep it." % [metres, "between inside faces" if _reference() == "inside" else "along the axis"])
  return true
 
 func _apply_length() -> void:
  if pending.is_empty() or pending.revision != selection_revision:
+  return
+ var number := length_box.text.strip_edges()
+ if not number.is_valid_float() or absf(number.to_float() - float(pending.millimetres)) > 0.05:
+  _retarget()
+  host._message("Preview the edited length before applying.")
   return
  var trial: Dictionary = pending.room.duplicate(true)
  if _accept_room(trial):
@@ -418,10 +455,33 @@ func _room_error(trial: Dictionary) -> String:
   return "The walls leave no finished floor."
  return ""
 
+func _impacted_objects(trial: Dictionary) -> Array[Dictionary]:
+ var result: Array[Dictionary] = []
+ var before: Dictionary = host.doc
+ var after := {"room": trial, "objects": []}
+ for item: Dictionary in before.objects:
+  var issue_before := Model.issues({"room": before.room, "objects": []}, item)
+  var issue_after := Model.issues(after, item)
+  if issue_after.any(func(problem): return not issue_before.has(problem)):
+   result.append(item)
+ return result
+
+func _impact_text(items: Array[Dictionary]) -> String:
+ var names := PackedStringArray()
+ for item in items.slice(0, 3):
+  names.append(item.name)
+ if items.size() > 3:
+  names.append("and %d more" % (items.size() - 3))
+ return "Touches " + ", ".join(names) + "."
+
 func _accept_room(trial: Dictionary) -> bool:
  var error := _room_error(trial)
  if not error.is_empty():
   host._message(error)
+  return false
+ var impacted := _impacted_objects(trial)
+ if host.block_collisions and not impacted.is_empty():
+  host._message(_impact_text(impacted) + " Move them first or turn Collision off.")
   return false
  host.doc.room = trial
  host.commit()
@@ -464,7 +524,7 @@ func _import_measurement() -> void:
  elif not Reading.applies(sample, plan.selected_wall, selection_revision, _reference()):
   measurement_error.text = "The active edge changed. Pick the wall and try again."
  elif _stage_length(sample.metres):
-  length_box.set_value_no_signal(sample.metres * 1000)
+  length_box.text = str(sample.metres * 1000)
   measurement_dialog.hide()
  else:
   measurement_error.text = host.status.text

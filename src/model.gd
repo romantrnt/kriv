@@ -321,12 +321,23 @@ static func door_sweep(doc:Dictionary,door_index:int=0) -> Dictionary:
  return door_sweep_at(doc, int(door.wall), door)
 static func door_sweep_at(doc:Dictionary, wall:int, door:Dictionary) -> Dictionary:
  var hit_ids:Dictionary={};var hits:Array=[];var endpoints:Array=[[],[]]
+ var obstacles: Array = doc.objects.duplicate()
+ # The simplified pivot is on the opening edge, so its own jamb is ignored.
+ # All other wall solids, including interrupted partition courses, participate.
+ for box in wall_boxes(doc.room):
+  if int(box.wall) == wall:
+   continue
+  var index := int(box.wall)
+  var outline_count: int = doc.room.points.size()
+  box.id = "wall-%d" % index
+  box.name = "Wall %d" % (index + 1) if index < outline_count else "Partition %d" % (index - outline_count + 1)
+  obstacles.append(box)
  # Nearest sample is <=0.25 degrees away. Inflation by the maximum chord
  # displacement covers every intermediate position, not only the 181 samples.
  var pad:float=float(door.width)*2.0*sin(deg_to_rad(0.25)*0.5)+0.0001
  for i in 181:
   var angle=float(i)*0.5;var leaf=door_leaf(doc.room,wall,door,angle)
-  for o in doc.objects:
+  for o in obstacles:
    if not o.get("solid",true) or float(o.y)>=float(door.height) or float(o.y)+float(o.h)<=0:continue
    if i==0 and overlap(o,leaf):endpoints[0].append(o.id)
    if i==180 and overlap(o,leaf):endpoints[1].append(o.id)

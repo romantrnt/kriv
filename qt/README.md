@@ -48,7 +48,7 @@ The desktop entry resolves `kriv-qt` through the desktop session's PATH and `kri
 
 ## CAD
 
-Start with [the CAD workflow](../docs/CAD.md). In the extracted ZIP the guide is also available as `docs/CAD.md`. The Plan, scene, selection and history are shared with room objects.
+Start with [the CAD workflow](../docs/CAD.md). In the extracted ZIP the guide is also available as `docs/CAD.md`. The Plan, scene, selection and history are shared with room objects. `cad-plate.kriv` opens on a 100 × 40 × 8 mm solid with a centred Ø10 mm bore. `cad-angle.kriv` opens on a finished concave bracket. For the complete 80-to-100 mm construction exercise, start with an empty model.
 
 ## Reused source and assets
 
@@ -77,7 +77,7 @@ The exchange supports Value, Math/Multiply with an inline factor and optional Cl
 
 ### Export a Cycles image
 
-Use **File → Export Blender scene** and save as `room.glb` in the extracted directory. The GLB carries geometry with vertex colors, the camera, punctual lights and the room graph. Re-export from preview 3 to get the corrected light units and front faces.
+Use **File → Export Blender scene** and save as `room.glb` in the extracted directory. The GLB carries geometry with vertex colors, the camera, punctual lights and the room graph. This candidate exports calibrated light units and correctly oriented faces.
 
 ```sh
 blender -b -t 4 --factory-startup --python-exit-code 1 \

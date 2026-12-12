@@ -234,6 +234,7 @@ uniform vec3 cameraPosition;
 uniform bool rendered;
 uniform bool wireframe;
 uniform bool selectionLine;
+uniform bool cadStudioLighting;
 uniform int lighting;
 uniform float keyGain;
 uniform vec3 keyTint;
@@ -303,6 +304,15 @@ void main() {
    if(vSurface==2.0) illuminated+=base*.72;
    if(vSurface==3.0) illuminated=lighting==2?vec3(.085,.13,.23):mix(base,vec3(.81,.89,.96),.72);
  }
+ if (vSurface==6.0 && cadStudioLighting) {
+   // A broad overhead source and a lower lateral fill reveal the two
+   // sides of a bore. Room materials and scene lighting keep their rig.
+   vec3 overhead=normalize(vec3(-.33,.83,-.46));
+   vec3 lateral=normalize(vec3(.79,.24,.56));
+   float wash=max(dot(n,overhead),0.0);
+   float side=max(dot(n,lateral),0.0);
+   illuminated=base*(.19+.67*wash*(.20+.80*sunlight(n))+.40*side);
+ }
  result=vec4(pow(clamp(illuminated,0.0,1.0),vec3(1.0/2.2)),1.0);
 }
 )glsl";
@@ -332,7 +342,7 @@ Viewport::Viewport(Document &document,QWidget *parent)
     connect(&document,&Document::selectionChanged,this,qOverload<>(&Viewport::update));
     connect(&document,&Document::replaced,this,[this] {
         clearGesture();
-        m_pitch=outline(m_document.room()).isEmpty()?.81:.54;
+        m_pitch=outline(m_document.room()).isEmpty()?.96:.54;
         fit();
     });
 }
@@ -666,6 +676,7 @@ void Viewport::paintGL() {
     m_program.setUniformValue("cameraPosition",m_eye);
     m_program.setUniformValue("lightDirection",lightDirection);
     m_program.setUniformValue("rendered",materials);
+    m_program.setUniformValue("cadStudioLighting",!sceneLighting);
     m_program.setUniformValue("wireframe",wireframe);
     m_program.setUniformValue("lighting",lighting);
     const auto light=sceneLighting?evaluateLightGraph(room):LightSettings{1,4700,{1,.97f,.91f}};

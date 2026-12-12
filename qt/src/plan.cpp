@@ -73,7 +73,7 @@ void Plan::fit() {
     const auto shell=outline(m_document.room());
     auto bounds=shell.boundingRect();
     for (const auto &entry : m_document.objects())
-        bounds=bounds.united(footprint(entry.toObject()).boundingRect());
+        bounds=bounds.united(objectFootprint(entry.toObject()).boundingRect());
     if (bounds.width()>.0004 && bounds.height()>.0004) {
         m_centre=bounds.center();
         m_scale=std::clamp(std::min((width()-170.0)/bounds.width(),(height()-158.0)/bounds.height()),
@@ -87,7 +87,7 @@ void Plan::fit() {
 void Plan::frameSelection() {
     const auto item=m_document.selectedObject();
     if (item.isEmpty()) return;
-    const auto bounds=footprint(item).boundingRect();
+    const auto bounds=objectFootprint(item).boundingRect();
     if (bounds.isEmpty()) return;
     m_centre=bounds.center();
     m_scale=std::clamp(std::min((width()-170.0)/bounds.width(),(height()-158.0)/bounds.height()),12.0,18000.0);
@@ -201,16 +201,12 @@ void Plan::paintItem(QPainter &p,const QJsonObject &item,bool preview) {
     p.setPen(QPen(picked?activeInk:ink,picked?1.8:0.85,preview?Qt::DashLine:Qt::SolidLine));
     p.setBrush(body);
     if (isCad(item)) {
-        auto path=polygonPath(shape);
-        path.setFillRule(Qt::OddEvenFill);
+        const auto origin=fromWorld({});
+        QTransform screen;
+        screen.translate(origin.x(),origin.y());
+        screen.scale(m_scale,m_scale);
+        p.drawPath(screen.map(objectFootprint(item)));
         const auto cad=item.value("cad").toObject();
-        for (const auto &entry : cad.value("holes").toArray()) {
-            const auto hole=entry.toObject();
-            const auto centre=cadToWorld(item,holeCentre(cad,hole));
-            const auto radius=hole.value("diameter").toDouble()*.0005*m_scale;
-            path.addEllipse(fromWorld(centre),radius,radius);
-        }
-        p.drawPath(path);
         if (picked && !cad.value("profile").toArray().isEmpty() && shape.boundingRect().width()>38) {
             const auto w=cad.value("width").toDouble(),d=cad.value("depth").toDouble();
             const auto a=cadToWorld(item,{0,0}),b=cadToWorld(item,{w,0}),c=cadToWorld(item,{0,d});
@@ -421,9 +417,10 @@ QPointF Plan::snap(QPointF position,Qt::KeyboardModifiers modifiers) {
         for (const auto &entry : m_document.objects()) {
             const auto item=entry.toObject();
             if (!isCad(item)) continue;
-            const auto polygon=footprint(item);
-            for (qsizetype n=0;n<polygon.size();++n)
-                lines.append({polygon[n],polygon[(n+1)%polygon.size()]});
+            for (const auto &polygon : objectFootprint(item).toSubpathPolygons()) {
+                for (qsizetype n=1;n<polygon.size();++n)
+                    lines.append({polygon[n-1],polygon[n]});
+            }
         }
     }
     if (m_partition) {

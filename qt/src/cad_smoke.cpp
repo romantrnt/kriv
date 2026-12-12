@@ -9,11 +9,14 @@
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QDoubleSpinBox>
+#include <QDockWidget>
 #include <QFile>
+#include <QHeaderView>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QTest>
 #include <QTimer>
+#include <QTreeWidget>
 #include <numbers>
 
 namespace kriv {
@@ -161,6 +164,134 @@ int runCadSmoke(Window &window,const QString &evidence) {
     window.setViewMode(ViewMode::MaterialPreview);
     window.viewport()->fit();
     check(shot("05-angle-bracket.png"),"capture arbitrary bracket with material and light");
+
+    check(action("new-empty-model"),"start empty scene for STEP projection");
+    QFile angleFile(out.filePath("angle-bracket.step"));
+    const auto stepBytes=angleFile.open(QIODevice::ReadOnly)?angleFile.readAll():QByteArray{};
+    const bool angleImported=document.importStep(stepBytes,"Projected bracket",&error);
+    const auto importedId=document.selection();
+    const QPointF material(.025,.018), notch(.100,.060), bore(.022,.054);
+    auto hitAt=[&](QPointF pos) { return document.objectAt(pos)==importedId; };
+    check(angleImported && hitAt(material) && !hitAt(notch) && !hitAt(bore),
+          "STEP top projection keeps the concavity and unobstructed bore out of its filled footprint");
+    window.setViewMode(ViewMode::Plan);
+    plan->frameSelection();
+    QTest::mouseClick(plan,Qt::LeftButton,{},plan->fromWorld(notch).toPoint());
+    const bool notchClear=document.selection().isEmpty();
+    QTest::mouseClick(plan,Qt::LeftButton,{},plan->fromWorld(bore).toPoint());
+    const bool boreClear=document.selection().isEmpty();
+    QTest::mouseClick(plan,Qt::LeftButton,{},plan->fromWorld(material).toPoint());
+    check(angleImported && notchClear && boreClear && document.selection()==importedId,
+          "clicks in Plan select imported material and ignore the hole and notch");
+    check(shot("06-imported-plan.png"),"capture the imported silhouette and through hole in Plan");
+    window.setViewMode(ViewMode::Solid);
+    window.viewport()->frameSelection();
+    check(document.selection()==importedId && shot("07-imported-solid.png"),"the same imported STEP stays selected in Solid");
+    auto rotatedItem=document.selectedObject();
+    rotatedItem.insert("angle",90);
+    const QPointF centre(rotatedItem.value("x").toDouble(),rotatedItem.value("z").toDouble());
+    auto turn=[&](QPointF p){const auto d=p-centre;return centre+QPointF(d.y(),-d.x());};
+    const bool rotated=document.move(rotatedItem);
+    window.setViewMode(ViewMode::Plan);
+    plan->frameSelection();
+    const auto importedPath=out.filePath("rotated-import.kriv");
+    check(rotated && hitAt(turn(material)) && !hitAt(turn(notch)) && !hitAt(turn(bore)),
+          "rotating an imported STEP also rotates the actual Plan footprint");
+    check(window.savePath(importedPath) && window.openPath(importedPath)
+          && hitAt(turn(material)) && !hitAt(turn(notch)) && !hitAt(turn(bore)),
+          "the rotated Plan footprint survives reopening");
+    document.select(importedId);
+    check(QByteArray::fromBase64(cad().value("step").toString().toLatin1())==stepBytes,
+          "projection and rotation preserve the original embedded STEP bytes");
+    check(shot("08-imported-rotated.png"),"capture rotated STEP projection after reopen");
+
+    check(window.openPath(saved),"reopen the 100 mm plate with its old stored X value");
+    document.select(id);
+    auto oldHole=cad().value("holes").toArray().first().toObject();
+    oldHole.insert("x",40);
+    auto legacy=cad();
+    legacy.insert("holes",QJsonArray{oldHole});
+    check(document.editCad(id,legacy,"Restore legacy hole metadata",&error),
+          "construct a centred hole with legacy X = 40 without moving its bore");
+    auto widerInY=cad();
+    widerInY.insert("depth",46);
+    check(document.editCad(id,widerInY,"Change length",&error)
+          && close(holeCentre(cad(),cad().value("holes").toArray().first().toObject()).y(),23),
+          "centred hole also follows length changes");
+    document.undo.undo();
+    check(exportCadStep(document.selectedObject(),out.filePath("unlock-centred.step"),&error),
+          "capture the centred STEP for comparison");
+    window.setViewMode(ViewMode::Solid);
+    window.viewport()->frameSelection();
+    window.propertiesDock()->show();
+    auto *history=window.findChild<QTreeWidget *>("cad-history");
+    QTest::qWait(220);
+    bool unlocked=false,shown=false;
+    if (history && history->topLevelItemCount()>2) {
+        QTimer timer;
+        timer.setSingleShot(true);
+        QObject::connect(&timer,&QTimer::timeout,&timer,[&]{
+            auto *dialog=qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            auto *follows=dialog->findChild<QCheckBox *>("hole-centred");
+            auto *x=dialog->findChild<QDoubleSpinBox *>("hole-x");
+            auto *y=dialog->findChild<QDoubleSpinBox *>("hole-z");
+            auto *buttons=dialog->findChild<QDialogButtonBox *>();
+            if (follows && x && y && buttons) {
+                shown=follows->isChecked() && !x->isEnabled() && close(x->value(),50) && close(y->value(),20);
+                dialog->grab().save(out.filePath("09-hole-centred.png"));
+                QTest::mouseClick(follows,Qt::LeftButton,{},QPoint(8,follows->height()/2));
+                unlocked=!follows->isChecked() && x->isEnabled() && close(x->value(),50) && close(y->value(),20);
+                dialog->grab().save(out.filePath("10-hole-fixed.png"));
+                QTest::mouseClick(buttons->button(QDialogButtonBox::Ok),Qt::LeftButton);
+            }
+            if (dialog->isVisible()) dialog->reject();
+        });
+        timer.start(100);
+        const auto row=history->visualItemRect(history->topLevelItem(2));
+        const auto click=QPoint(row.left()+10,row.center().y());
+        QTest::mouseClick(history->viewport(),Qt::LeftButton,{},click);
+        QTest::mouseDClick(history->viewport(),Qt::LeftButton,{},click);
+    }
+    auto hole=[&]{return cad().value("holes").toArray().first().toObject();};
+    check(shown && unlocked && !hole().value("centered").toBool() && close(hole().value("x").toDouble(),50)
+          && close(hole().value("z").toDouble(),20),"the real hole editor freezes its effective X and Y");
+    check(action("edit-undo") && hole().value("centered").toBool()
+          && close(holeCentre(cad(),hole()).x(),50),"Undo restores the centre constraint with the same bore");
+    check(action("edit-redo") && !hole().value("centered").toBool()
+          && close(holeCentre(cad(),hole()).x(),50),"Redo fixes the bore again without moving it");
+    const auto fixedPath=out.filePath("unlock-fixed.kriv");
+    check(exportCadStep(document.selectedObject(),out.filePath("unlock-fixed.step"),&error)
+          && window.savePath(fixedPath) && window.openPath(fixedPath),"fixed hole exports and reopens");
+    document.select(id);
+    auto larger=cad();
+    larger.insert("width",110);
+    larger.insert("depth",46);
+    check(document.editCad(id,larger,"Resize fixed bore",&error) && close(holeCentre(cad(),hole()).x(),50)
+          && close(holeCentre(cad(),hole()).y(),20)
+          && exportCadStep(document.selectedObject(),out.filePath("unlock-reopen-110.step"),&error),
+          "a later width and length change keeps the fixed bore at X = 50 and Y = 20");
+    auto withSecond=cad();
+    auto bothHoles=cad().value("holes").toArray();
+    bothHoles.append(QJsonObject{{"x",80},{"z",20},{"diameter",7},{"centered",false}});
+    withSecond.insert("holes",bothHoles);
+    check(document.editCad(id,withSecond,"Add second hole",&error),"create a second operation to verify the compact history");
+    check(history && history->topLevelItemCount()==4 &&
+          history->topLevelItem(2)->text(0)=="Through hole 1" && history->topLevelItem(3)->text(0)=="Through hole 2" &&
+          history->header()->sectionSize(0)>=history->fontMetrics().horizontalAdvance("Through hole 2") &&
+          history->header()->sectionSize(0)<history->viewport()->width(),
+          "compact history reserves the full operation name and index");
+    check(shot("11-two-hole-history.png"),"capture both complete operation names in the live inspector");
+    const auto multiple=out.filePath("two-hole.step");
+    const bool twoExported=exportCadStep(document.selectedObject(),multiple,&error);
+    QFile secondStep(multiple);
+    Document twoImported;
+    twoImported.newModel();
+    const bool multi=twoExported && secondStep.open(QIODevice::ReadOnly) &&
+        twoImported.importStep(secondStep.readAll(),"Two holes",&error);
+    check(multi && twoImported.objectAt({.065,.020})==twoImported.selection()
+          && twoImported.objectAt({.050,.020}).isEmpty() && twoImported.objectAt({.080,.020}).isEmpty(),
+          "multiple through holes remain separate voids in the imported STEP projection");
     qInfo().noquote()<<QString("CAD RESULT %1 passed %2 failed").arg(good).arg(bad);
     return bad?1:0;
 }

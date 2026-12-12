@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=kriv
-Comment=Draw rooms, place furniture and render interiors
+Comment=Draft rooms, model CAD solids and arrange interiors
 Exec=kriv-qt %f
 Icon=kriv-mark
 Terminal=false

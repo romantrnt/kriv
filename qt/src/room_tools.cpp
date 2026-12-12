@@ -66,7 +66,7 @@ QVector<Obstacle> obstacles(const QJsonObject &room,const QJsonArray &objects,do
         const auto item=entry.toObject();
         const auto bottom=item.value("y").toDouble();
         if (item.value("solid").toBool(true) && bottom<height && bottom+item.value("h").toDouble()>0)
-            result.append({polygonPath(footprint(item)),item.value("name").toString()});
+            result.append({objectFootprint(item),item.value("name").toString()});
     }
     const auto count=outline(room).size();
     for (int wall=0;wall<count+room.value("partitions").toArray().size();++wall) {

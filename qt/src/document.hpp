@@ -15,6 +15,7 @@ QPointF point(const QJsonValue &value);
 QJsonArray jsonPoint(QPointF value);
 QPolygonF outline(const QJsonObject &room);
 QPolygonF footprint(const QJsonObject &item, double clearance = 0.0);
+QPainterPath objectFootprint(const QJsonObject &item);
 QPolygonF insideOutline(const QJsonObject &room);
 QLineF insideEdge(const QJsonObject &room, int edge);
 double area(const QPolygonF &polygon);

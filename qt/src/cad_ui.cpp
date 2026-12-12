@@ -138,14 +138,29 @@ void Window::editCadHole(int index) {
     dialog.setWindowTitle(index<0?"Add through hole":"Edit through hole");
     auto *layout=new QFormLayout(&dialog);
     auto *diameter=millimetres(&dialog,"hole-diameter",current.value("diameter").toDouble(10));
-    auto *x=millimetres(&dialog,"hole-x",current.value("x").toDouble(centre.x()),0);
-    auto *z=millimetres(&dialog,"hole-z",current.value("z").toDouble(centre.y()),0);
+    auto *x=millimetres(&dialog,"hole-x",0,0);
+    auto *z=millimetres(&dialog,"hole-z",0,0);
+    x->setDecimals(3);
+    z->setDecimals(3);
     auto *centered=new QCheckBox("Follow profile centre",&dialog);
     centered->setObjectName("hole-centred");
     centered->setChecked(current.value("centered").toBool(index<0));
-    auto lockPosition=[=](bool locked){x->setDisabled(locked);z->setDisabled(locked);};
-    connect(centered,&QCheckBox::toggled,&dialog,lockPosition);
+
+    QPointF exactPosition, displayedPosition;
+    auto showPosition=[&](QPointF position) {
+        exactPosition=position;
+        x->setValue(position.x());
+        z->setValue(position.y());
+        displayedPosition={x->value(),z->value()};
+    };
+    auto lockPosition=[&](bool locked) {
+        if (locked) showPosition(centre);
+        x->setDisabled(locked);
+        z->setDisabled(locked);
+    };
+    if (!centered->isChecked()) showPosition(holeCentre(cad,current));
     lockPosition(centered->isChecked());
+    connect(centered,&QCheckBox::toggled,&dialog,lockPosition);
     layout->addRow("Diameter",diameter);
     layout->addRow(centered);
     layout->addRow("X from profile origin",x);
@@ -164,23 +179,34 @@ void Window::editCadHole(int index) {
     auto commit=[&](QJsonArray next,const QString &label) {
         cad.insert("holes",next);
         QString error;
-        if (m_document.editCad(item.value("id").toString(),cad,label,&error)) dialog.accept();
-        else dialogError(message,error);
+        if (!m_document.editCad(item.value("id").toString(),cad,label,&error)) {
+            dialogError(message,error);
+            return;
+        }
+        statusBar()->showMessage(label,5000);
+        dialog.accept();
     };
     if (index>=0) {
         auto *remove=buttons->addButton("Remove hole",QDialogButtonBox::DestructiveRole);
         connect(remove,&QPushButton::clicked,&dialog,[&]{
-            holes.removeAt(index);
-            commit(holes,"Remove through hole");
+            auto staged=holes;
+            staged.removeAt(index);
+            commit(staged,QString("Through hole %1 removed.").arg(index+1));
         });
     }
     connect(buttons,&QDialogButtonBox::accepted,&dialog,[&]{
-        const QJsonObject next{{"diameter",diameter->value()},{"x",x->value()},{"z",z->value()},
+        // Leaving a displayed value alone keeps its exact coordinate, even
+        // if the spin box rounds a fractional micrometre for display.
+        QPointF position(x->value()==displayedPosition.x()?exactPosition.x():x->value(),
+                         z->value()==displayedPosition.y()?exactPosition.y():z->value());
+        if (centered->isChecked()) position=centre;
+        const QJsonObject next{{"diameter",diameter->value()},{"x",position.x()},{"z",position.y()},
                                {"centered",centered->isChecked()}};
         auto staged=holes;
         if (index<0) staged.append(next);
         else staged.replace(index,next);
-        commit(staged,index<0?"Add through hole":"Edit through hole");
+        commit(staged,index<0?QString("Through hole %1 added.").arg(staged.size()):
+                             QString("Through hole %1 updated.").arg(index+1));
     });
     diameter->setFocus(Qt::OtherFocusReason);
     diameter->selectAll();
@@ -202,6 +228,7 @@ void Window::openStep() {
         setViewMode(m_last3D);
         m_viewport->frameSelection();
         m_properties->show();
+        statusBar()->showMessage("Imported STEP solid.",5000);
     }
 }
 
@@ -227,8 +254,9 @@ QWidget *Window::buildCadProperties() {
     m_features->setColumnCount(2);
     m_features->setHeaderHidden(true);
     m_features->setRootIsDecorated(false);
-    m_features->header()->setSectionResizeMode(0,QHeaderView::Stretch);
-    m_features->header()->setSectionResizeMode(1,QHeaderView::ResizeToContents);
+    m_features->header()->setMinimumSectionSize(0);
+    m_features->header()->setSectionResizeMode(0,QHeaderView::ResizeToContents);
+    m_features->header()->setSectionResizeMode(1,QHeaderView::Stretch);
     m_features->setToolTip("Double-click a through hole to edit or remove it.");
     layout->addWidget(m_features);
     auto selectedHole=[this]{ const auto *row=m_features->currentItem(); return row?row->data(0,Qt::UserRole).toInt():-1; };
@@ -290,6 +318,7 @@ void Window::refreshCadProperties(const QJsonObject &item) {
     m_features->clear();
     auto addRow=[&](const QString &name,const QString &value,int hole=-1) {
         auto *entry=new QTreeWidgetItem(m_features,{name,value});
+        entry->setToolTip(0,name+" · "+value);
         entry->setData(0,Qt::UserRole,hole);
         if (hole==selected && hole>=0) m_features->setCurrentItem(entry);
     };

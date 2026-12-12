@@ -206,6 +206,45 @@ CadGeometry tessellate(const Shape &shape) {
     if (result.mesh.isEmpty()) throw std::runtime_error("The shape has no displayable faces.");
     return result;
 }
+QPainterPath projectMesh(const QVector<Vertex> &mesh) {
+    // Use the same surface tessellation as Solid. Union the projected faces:
+    // back faces still contribute coverage, while an unobstructed bore stays open.
+    // Round shared vertices to a micron to weld coincident face boundaries.
+    auto projected=[](const Vertex &v) {
+        constexpr double scale=1'000'000;
+        return QPointF(qRound64(v.x*scale)/scale,qRound64(v.z*scale)/scale);
+    };
+    constexpr qsizetype facesPerBatch=192;
+    QVector<QPainterPath> paths;
+    QPainterPath batch;
+    batch.setFillRule(Qt::WindingFill);
+    for (qsizetype i=0;i+2<mesh.size();i+=3) {
+        const auto a=projected(mesh[i]);
+        auto b=projected(mesh[i+1]),c=projected(mesh[i+2]);
+        const auto signedArea=(b.x()-a.x())*(c.y()-a.y())-(b.y()-a.y())*(c.x()-a.x());
+        if (std::abs(signedArea)>1e-14) {
+            if (signedArea<0) std::swap(b,c);
+            batch.moveTo(a);
+            batch.lineTo(b);
+            batch.lineTo(c);
+            batch.closeSubpath();
+        }
+        if (((i/3)+1)%facesPerBatch==0 && !batch.isEmpty()) {
+            paths.append(batch.simplified());
+            batch=QPainterPath();
+            batch.setFillRule(Qt::WindingFill);
+        }
+    }
+    if (!batch.isEmpty()) paths.append(batch.simplified());
+    while (paths.size()>1) {
+        QVector<QPainterPath> merged;
+        merged.reserve((paths.size()+1)/2);
+        for (qsizetype i=0;i<paths.size();i+=2)
+            merged.append(i+1<paths.size()?paths[i].united(paths[i+1]):paths[i]);
+        paths=std::move(merged);
+    }
+    return paths.isEmpty()?QPainterPath{}:paths.first();
+}
 QString failure(const Standard_Failure &error) {
     const auto message=QString::fromUtf8(error.GetMessageString());
     return message.isEmpty()?"Open CASCADE rejected the geometry.":message;
@@ -232,6 +271,31 @@ QPointF cadToWorld(const QJsonObject &item,QPointF localMm) {
     const QPointF centre(item.value("x").toDouble(),item.value("z").toDouble());
     return centre+rotate((localMm-half)*.001,-item.value("angle").toDouble());
 }
+QPainterPath cadPlanFootprint(const QJsonObject &item) {
+    const auto cad=item.value("cad").toObject();
+    if (cad.value("step").isString()) {
+        const auto geometry=evaluateCad(cad);
+        if (!geometry) return {};
+        QTransform placement;
+        placement.translate(item.value("x").toDouble(),item.value("z").toDouble());
+        placement.rotate(-item.value("angle").toDouble());
+        return placement.map(geometry->planProjection);
+    }
+    QPainterPath footprint;
+    const auto profile=profileMm(cad);
+    if (profile.size()<3) return footprint;
+    footprint.setFillRule(Qt::OddEvenFill);
+    QPolygonF world;
+    for (const auto &p : profile) world.append(cadToWorld(item,p));
+    footprint.addPolygon(world);
+    footprint.closeSubpath();
+    for (const auto &entry : cad.value("holes").toArray()) {
+        const auto hole=entry.toObject();
+        const auto radius=hole.value("diameter").toDouble()*.0005;
+        footprint.addEllipse(cadToWorld(item,holeCentre(cad,hole)),radius,radius);
+    }
+    return footprint;
+}
 QJsonObject profileFromWorld(const QPolygonF &points) {
     const auto bounds=points.boundingRect();
     if (bounds.width()<.0005 || bounds.height()<.0005) return {};
@@ -249,6 +313,7 @@ std::shared_ptr<const CadGeometry> evaluateCad(const QJsonObject &cad,QString *e
     if (const auto i=cache.constFind(key);i!=cache.constEnd()) return i.value();
     try {
         auto geometry=std::make_shared<CadGeometry>(tessellate(build(cad)));
+        if (cad.value("step").isString()) geometry->planProjection=projectMesh(geometry->mesh);
         if (cache.size()>=8) cache.erase(cache.begin());
         cache.insert(key,geometry);
         return geometry;

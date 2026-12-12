@@ -61,6 +61,10 @@ QPainterPath polygonPath(const QPolygonF &polygon) {
     path.closeSubpath();
     return path;
 }
+QPainterPath objectFootprint(const QJsonObject &item) {
+    if (isCad(item)) return cadPlanFootprint(item);
+    return polygonPath(footprint(item));
+}
 static double signedArea(const QPolygonF &polygon) {
     double sum = 0.0;
     for (qsizetype i=0; i<polygon.size(); ++i)
@@ -521,7 +525,7 @@ bool Document::checkRoomEdit(const QJsonObject &next,QString *reason) const {
     for (const auto &value : objects()) {
         const auto item=value.toObject();
         if (item.value("kind").toString()=="picture") continue;
-        const auto occupied=polygonPath(footprint(item));
+        const auto occupied=objectFootprint(item);
         if (previousFloor.contains(occupied) && !updatedFloor.contains(occupied))
             return fail(reason,"This edit would leave "+item.value("name").toString()+" outside the floor.");
         if (item.value("solid").toBool(true) && item.value("y").toDouble()<next.value("height").toDouble() &&
@@ -553,7 +557,7 @@ QString Document::objectAt(QPointF world) const {
     const auto values=objects();
     for (qsizetype i=values.size(); i>0; --i) {
         const auto item=values[i-1].toObject();
-        if (item.value("kind").toString()!="rug" && footprint(item).containsPoint(world,Qt::OddEvenFill))
+        if (item.value("kind").toString()!="rug" && objectFootprint(item).contains(world))
             return item.value("id").toString();
     }
     return {};
@@ -579,7 +583,7 @@ QJsonObject Document::moved(QPointF position) const {
 }
 bool Document::fits(const QJsonObject &item,QString *reason) const {
     if (item.isEmpty()) return false;
-    const auto shape=polygonPath(footprint(item));
+    const auto shape=objectFootprint(item);
     const auto shell=room();
     if (!isCad(item) && !outline(shell).isEmpty() && !polygonPath(insideOutline(shell)).contains(shape))
         return fail(reason,"Outside the finished floor.");
@@ -593,7 +597,7 @@ bool Document::fits(const QJsonObject &item,QString *reason) const {
         if (item.value("id")==other.value("id") || !other.value("solid").toBool(true)) continue;
         const auto otherBase=other.value("y").toDouble();
         if (base >= otherBase+other.value("h").toDouble()-.0001 || top<=otherBase+.0001) continue;
-        if (shape.intersected(polygonPath(footprint(other))).toFillPolygon().size()>2)
+        if (shape.intersected(objectFootprint(other)).toFillPolygon().size()>2)
             return fail(reason,"Blocked by "+other.value("name").toString()+".");
     }
     return true;

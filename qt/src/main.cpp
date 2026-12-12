@@ -1,6 +1,7 @@
 #include "window.hpp"
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QFileInfo>
 #include <QSurfaceFormat>
 #include <QTimer>
 
@@ -29,8 +30,9 @@ int main(int argc,char **argv) {
         const auto paths=parser.positionalArguments();
         kriv::Document document;
         QString error;
-        if (paths.size()!=1 || paths.first()==parser.value(roundtrip) ||
-            !document.load(paths.first(),&error) || !document.save(parser.value(roundtrip),&error)) {
+        const auto destination=QFileInfo(parser.value(roundtrip));
+        if (paths.size()!=1 || QFileInfo(paths.first())==destination ||
+            !document.load(paths.first(),&error) || !document.save(destination.filePath(),&error)) {
             qCritical().noquote()<< (error.isEmpty()?"Specify a source room and a distinct destination.":error);
             return 1;
         }

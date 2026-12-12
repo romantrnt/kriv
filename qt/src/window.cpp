@@ -47,13 +47,13 @@ protected:
     void startDrag(Qt::DropActions) override {
         auto *item=currentItem();
         if (!item) return;
-        QDrag drag(this);
+        auto *drag=new QDrag(this);
         auto *data=new QMimeData;
         data->setData(FurnitureMime,item->data(Qt::UserRole).toString().toUtf8());
-        drag.setMimeData(data);
-        drag.setPixmap(item->icon().pixmap(34,27));
-        drag.setHotSpot(QPoint(17,13));
-        drag.exec(Qt::CopyAction);
+        drag->setMimeData(data);
+        drag->setPixmap(item->icon().pixmap(34,27));
+        drag->setHotSpot(QPoint(17,13));
+        drag->exec(Qt::CopyAction);
     }
 };
 

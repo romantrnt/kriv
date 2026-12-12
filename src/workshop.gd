@@ -951,7 +951,7 @@ func _prepare_import(path:String) -> bool:
   if not node is Node3D:continue
   var wrapper=Node3D.new();var copy=node.duplicate() as Node3D;wrapper.add_child(copy);var aabb=Furniture.bounds(wrapper);wrapper.free()
   if aabb.size.x<=0 or aabb.size.y<=0 or aabb.size.z<=0:continue
-  pending_roots.append({"node":i,"name":node.name,"w":aabb.size.x,"d":aabb.size.z,"h":aabb.size.y,"x":aabb.get_center().x,"z":aabb.get_center().z,"y":aabb.position.y})
+  pending_roots.append({"node":i,"name":str(node.name),"w":aabb.size.x,"d":aabb.size.z,"h":aabb.size.y,"x":aabb.get_center().x,"z":aabb.get_center().z,"y":aabb.position.y})
  scene.free()
  if pending_roots.is_empty():_message("No mesh objects found. Export separate mesh roots.");return false
  import_dialog.popup_centered();return true

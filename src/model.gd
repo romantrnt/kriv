@@ -181,32 +181,46 @@ static func measure(a:Vector2,b:Vector2) -> Dictionary:
  return {"distance":a.distance_to(b),"dx":b.x-a.x,"dz":b.y-a.y,"angle":rad_to_deg((b-a).angle())}
 static func validate_room(room:Dictionary) -> String:
  if not room.has_all(["points","height","thickness","doors","partitions"]):return "Missing outline, height or doors"
+ if not room.doors is Array or not room.partitions is Array:return "Expected arrays for doors and partitions"
+ if not numeric(room.height) or not numeric(room.thickness):return "Invalid height or thickness"
  if not room.points is Array or room.points.size()<3 or room.points.size()>24:return "Expected 3–24 vertices"
  if float(room.height)<2 or float(room.height)>6:return "Height must be 2–6 m"
  if float(room.thickness)<0.06 or float(room.thickness)>0.5:return "Wall thickness must be 6–50 cm"
  for p in room.points:
   if not p is Array or p.size()!=2:return "A vertex must be [x,z]"
+  if not numeric(p[0]) or not numeric(p[1]):return "Invalid vertex coordinate"
   if absf(float(p[0]))>30 or absf(float(p[1]))>30:return "Vertices must be within ±30 m"
  if area(room.points)<1:return "Floor area must be at least 1 m²"
+ var door_walls: Dictionary = {}
  for door in room.doors:
-  if not door.has_all(["wall","offset","width","height"]) or int(door.wall)<0 or int(door.wall)>=room.points.size():return "Door wall index is out of range"
+  if not door is Dictionary or not door.has_all(["wall","offset","width","height"]):return "Incomplete door"
+  if not numeric(door.wall) or int(door.wall)!=float(door.wall) or int(door.wall)<0 or int(door.wall)>=room.points.size():return "Door wall index is out of range"
+  if door_walls.has(int(door.wall)):return "A wall supports one hinged door"
+  for key in ["offset","width","height"]:
+   if not numeric(door[key]):return "Invalid door dimension"
+  door_walls[int(door.wall)] = true
  if not room.get("windows",[]) is Array:return "Windows must be an array"
  if room.get("windows",[]).size()>32:return "Maximum 32 windows"
  for window in room.get("windows",[]):
   if not window is Dictionary or not window.has_all(["wall","offset","width","sill","height"]):return "Window needs wall, offset, width, sill and height"
   for key in ["wall","offset","width","sill","height"]:
-   if not is_finite(float(window[key])):return "Invalid window number"
+   if not numeric(window[key]):return "Invalid window number"
   if float(window.wall)!=int(window.wall) or int(window.wall)<0 or int(window.wall)>=room.points.size():return "Window wall index is out of range"
   var length=v(room.points[int(window.wall)]).distance_to(v(room.points[(int(window.wall)+1)%room.points.size()]))
   if float(window.width)<0.2 or float(window.height)<0.2 or float(window.sill)<0.1 or float(window.sill)+float(window.height)>float(room.height)-0.1:return "Window dimensions exceed wall height"
   if float(window.offset)-float(window.width)*0.5<0.1 or float(window.offset)+float(window.width)*0.5>length-0.1:return "Window extends beyond wall ends"
-  var same:Array=room.get("windows",[]).duplicate();same.erase(window)
+ for index in room.get("windows", []).size():
+  var window: Dictionary = room.windows[index]
+  var same:Array=room.windows.slice(index + 1)
   for door in room.doors:same.append({"wall":door.wall,"offset":door.offset,"width":door.width,"sill":0.0,"height":door.height})
   for other in same:
    if int(other.wall)==int(window.wall) and absf(float(other.offset)-float(window.offset))<(float(other.width)+float(window.width))*0.5-0.0001 and float(window.sill)<float(other.get("sill",0))+float(other.height)-0.0001 and float(window.sill)+float(window.height)>float(other.get("sill",0))+0.0001:return "Window overlaps another opening"
  var poly=polygon(room.points)
  for w in room.partitions:
-  if not w.has_all(["a","b"]) or not w.a is Array or not w.b is Array or w.a.size()!=2 or w.b.size()!=2:return "Partition endpoints a and b must be [x,z]"
+  if not w is Dictionary or not w.has_all(["a","b"]) or not w.a is Array or not w.b is Array or w.a.size()!=2 or w.b.size()!=2:return "Partition endpoints a and b must be [x,z]"
+  for entry in w.a + w.b:
+   if not numeric(entry) or absf(float(entry))>30:return "Partition coordinates must be within ±30 m"
+  if w.has("door") and not w.door is Dictionary:return "Incomplete partition door"
   var length=v(w.a).distance_to(v(w.b))
   if length<0.2:return "Partition must be at least 20 cm"
   for step in range(ceili(length/0.1)+1):
@@ -225,22 +239,31 @@ static func validate_room(room:Dictionary) -> String:
   if not wall.door.is_empty():
    var d:Dictionary=wall.door
    if not d.has_all(["width","height","offset"]):return "Door dimensions are missing"
+   for key in ["width", "height", "offset"]:
+    if not numeric(d[key]):return "Invalid door dimension"
+   if d.has("angle") and not numeric(d.angle):return "Invalid door angle"
    if float(d.width)<0.5 or float(d.height)<1.8 or float(d.height)>float(room.height):return "Invalid door"
    if float(d.offset)-float(d.width)*0.5<0.05 or float(d.offset)+float(d.width)*0.5>length-0.05:return "Door extends beyond the wall"
  return ""
+static func numeric(value:Variant) -> bool:
+ return (value is int or value is float) and is_finite(float(value))
 static func validate(doc:Dictionary) -> String:
  if doc.get("version",0)!=1 or doc.get("units","")!="m":return "Expected a version 1 scene in metres"
  if not doc.has_all(["room","objects","assets","name"]):return "Incomplete document"
+ if not doc.room is Dictionary or not doc.objects is Array or not doc.assets is Dictionary or not doc.name is String:return "Invalid document fields"
  var error=validate_room(doc.room)
  if not error.is_empty():return error
  if doc.objects.size()>300:return "Maximum 300 objects"
  var ids:Dictionary={}
  for o in doc.objects:
-  if not o.has_all(["id","kind","name","x","y","z","w","d","h","angle","color"]):return "Incomplete object"
+  if not o is Dictionary or not o.has_all(["id","kind","name","x","y","z","w","d","h","angle","color"]):return "Incomplete object"
+  for key in ["id","kind","name","color"]:
+   if not o[key] is String:return "Invalid object field"
+  if o.has("brightness") and not numeric(o.brightness):return "Invalid lamp brightness"
   if ids.has(o.id):return "Duplicate object ID"
   ids[o.id]=true
   for k in ["x","y","z","w","d","h","angle"]:
-   if not is_finite(float(o[k])):return "Invalid number"
+   if not numeric(o[k]):return "Invalid number"
   for k in ["w","d","h"]:
    if float(o[k])<0.001 or float(o[k])>30:return "Dimensions are out of range"
   if o.kind=="import" and not doc.assets.has(o.get("asset","")):return "Embedded GLB is missing"
@@ -279,20 +302,30 @@ static func passage(doc:Dictionary,width:float=0.8) -> Dictionary:
  return {"entry":true,"total":cells.size(),"cells":points}
 
 static func door_geometry(room:Dictionary,door:Dictionary,angle:float) -> Dictionary:
- var wall:Dictionary=walls(room)[int(door.wall)];var a=v(wall.a);var direction=(v(wall.b)-a).normalized();var hinge=a+direction*(float(door.offset)-float(door.width)*0.5)
+ return door_leaf(room, int(door.wall), door, angle)
+static func door_leaf(room:Dictionary, index:int, door:Dictionary, angle:float) -> Dictionary:
+ var wall:Dictionary
+ if index < room.points.size():
+  wall = {"a": room.points[index], "b": room.points[(index + 1) % room.points.size()]}
+ else:
+  wall = room.partitions[index - room.points.size()]
+ var a=v(wall.a);var direction=(v(wall.b)-a).normalized();var hinge=a+direction*(float(door.offset)-float(door.width)*0.5)
  var normal=Vector2(-direction.y,direction.x)
- var inside=Geometry2D.is_point_in_polygon(hinge+direction*0.2+normal*0.2,polygon(room.points))
+ var inside=index >= room.points.size() or Geometry2D.is_point_in_polygon(a.lerp(v(wall.b),0.5)+normal*0.01,polygon(room.points))
  var sign_open:float=1.0 if inside else -1.0
  var current=direction.rotated(deg_to_rad(angle)*sign_open);var center=hinge+current*float(door.width)*0.5
  return {"hinge":hinge,"direction":current,"x":center.x,"z":center.y,"y":0.0,"w":float(door.width),"d":0.035,"h":float(door.height),"angle":-rad_to_deg(current.angle())}
 static func door_sweep(doc:Dictionary,door_index:int=0) -> Dictionary:
  if doc.room.doors.is_empty():return {"clear":true,"closed":[],"open":[],"hits":[],"bound":0.0}
- var door:Dictionary=doc.room.doors[door_index];var hit_ids:Dictionary={};var hits:Array=[];var endpoints:Array=[[],[]]
+ var door:Dictionary=doc.room.doors[door_index]
+ return door_sweep_at(doc, int(door.wall), door)
+static func door_sweep_at(doc:Dictionary, wall:int, door:Dictionary) -> Dictionary:
+ var hit_ids:Dictionary={};var hits:Array=[];var endpoints:Array=[[],[]]
  # Nearest sample is <=0.25 degrees away. Inflation by the maximum chord
  # displacement covers every intermediate position, not only the 181 samples.
  var pad:float=float(door.width)*2.0*sin(deg_to_rad(0.25)*0.5)+0.0001
  for i in 181:
-  var angle=float(i)*0.5;var leaf=door_geometry(doc.room,door,angle)
+  var angle=float(i)*0.5;var leaf=door_leaf(doc.room,wall,door,angle)
   for o in doc.objects:
    if not o.get("solid",true) or float(o.y)>=float(door.height) or float(o.y)+float(o.h)<=0:continue
    if i==0 and overlap(o,leaf):endpoints[0].append(o.id)

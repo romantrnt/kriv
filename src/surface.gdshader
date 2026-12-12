@@ -3,6 +3,7 @@ render_mode diffuse_burley, specular_schlick_ggx;
 uniform vec4 tint : source_color = vec4(0.5,0.4,0.3,1.0);
 uniform int surface_kind = 0;
 uniform float rough = 0.75;
+uniform float glow = 0.0;
 varying vec3 world_pos;
 float hash(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
 void vertex(){world_pos=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;}
@@ -46,6 +47,7 @@ void fragment(){
   pigment=mix(pigment,vec3(0.43,0.54,0.45),step(q.y,0.18+sin(q.x*8.0)*0.04));
  }
  ALBEDO=pigment*f;
+ EMISSION=pigment*glow;
  ROUGHNESS=surface_kind==4?0.72:(surface_kind==1?0.60:(surface_kind==2||surface_kind==5?0.90:rough));
  METALLIC=surface_kind==3?0.65:0.0;
 }

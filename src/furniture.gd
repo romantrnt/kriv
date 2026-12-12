@@ -112,9 +112,21 @@ static func create(o:Dictionary) -> Node3D:
   "lamp":
    cylinder(root,0.20,0.22,0.035,Vector3(0,0.02,0),dark,3)
    cylinder(root,0.014,0.014,1.12,Vector3(0,0.59,0),dark,3)
-   cylinder(root,0.12,0.225,0.30,Vector3(0,1.345,0),c,2)
+   var shade := cylinder(root,0.12,0.225,0.30,Vector3(0,1.345,0),c,2)
    if o.get("on",false):
-    var light=OmniLight3D.new();light.position=Vector3(0,1.18,0);light.light_color=Color("#ffcf8d");light.light_energy=1.4;light.omni_range=4;light.shadow_enabled=true;root.add_child(light)
+    var brightness := clampf(float(o.get("brightness",1.0)),0,2)
+    var fabric := material(c,2).duplicate() as ShaderMaterial
+    fabric.set_shader_parameter("glow",0.45*brightness)
+    shade.material_override=fabric
+    shade.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    var light := OmniLight3D.new()
+    light.position=Vector3(0,1.215,0)
+    light.light_color=Color("#ffd4a3")
+    light.light_energy=1.15*brightness
+    light.omni_range=4.0
+    light.shadow_enabled=true
+    light.shadow_blur=2.2
+    root.add_child(light)
   "plant":
    cylinder(root,0.19,0.14,0.32,Vector3(0,0.16,0),"#a66143")
    cylinder(root,0.18,0.18,0.025,Vector3(0,0.327,0),"#342f25")

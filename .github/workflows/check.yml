@@ -27,8 +27,16 @@ jobs:
         run: godot --headless --path . --editor --import --quit
       - name: Metric model checks
         run: godot --headless --path . --script tests/model_test.gd
+      - name: Plan metric and measurement checks
+        run: godot --headless --path . --script tests/floor_geometry_test.gd
       - name: Main-scene product scenario
         env:
           XDG_DATA_HOME: ${{ runner.temp }}/kriv-data
           XDG_CACHE_HOME: ${{ runner.temp }}/kriv-cache
         run: godot --headless --path . -- --smoke --evidence-dir=${{ runner.temp }}/kriv-evidence
+
+      - name: Studio drawing to save scenario
+        env:
+          XDG_DATA_HOME: ${{ runner.temp }}/kriv-data
+          XDG_CACHE_HOME: ${{ runner.temp }}/kriv-cache
+        run: godot --headless --path . -- --studio-qa --evidence-dir=${{ runner.temp }}/studio-evidence

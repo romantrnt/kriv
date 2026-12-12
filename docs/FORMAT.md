@@ -16,4 +16,8 @@ Full-scene import retains root placements and optionally reads `scenes[].extras.
 
 Import stages changes before committing them. An invalid file leaves the current project intact. Projects are limited to 40 MB; save writes a temporary file and renames it into place. Autosave is local Godot `user://autosave.kriv`.
 
-Plan lengths are calculated from the current outline and partition endpoints. The displayed area is the outline polygon at wall centre lines, without subtracting wall thickness, partitions, furniture or separate room zones.
+The outline vertices are wall centre lines. Plan derives finished lengths from the inside wall faces. Finished-floor area offsets the perimeter inwards by half the wall thickness, deducts the union of solid partition footprints and includes interior door thresholds. Furniture is excluded from the calculation.
+
+Optional `room.lighting` selects afternoon (0), overcast (1) or after dark (2). Lamps accept optional `brightness` (0–2) and `on` (boolean). Earlier documents use afternoon and full lamp brightness by default.
+
+Wall measurement import supports a plain number in millimetres, a string such as `4150 mm`, or JSON with a numeric `millimetres` field. The editor captures which wall and reference the value targets and validates that target when the reading is staged.

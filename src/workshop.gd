@@ -1,6 +1,23 @@
 extends Node3D
 const Model=preload("res://src/model.gd")
 const Furniture=preload("res://src/furniture.gd")
+const PlanStudio=preload("res://src/plan_studio.gd")
+var studio: PlanStudio
+var room_inspector: PanelContainer
+var plan_fit_needed := true
+var sun: DirectionalLight3D
+var fill: DirectionalLight3D
+var room_environment: Environment
+var document_path := ""
+var saved_snapshot: Dictionary
+var catalog_search: LineEdit
+var catalog_scroll: ScrollContainer
+var document_dirty: Label
+var inside_controls: HBoxContainer
+var plan_controls: HBoxContainer
+var studio_qa := false
+var lamp_controls: HBoxContainer
+var lamp_brightness: SpinBox
 var doc:Dictionary
 var undo_stack:Array=[]
 var redo_stack:Array=[]
@@ -40,7 +57,6 @@ var ceiling:Node3D
 var objects:Dictionary={}
 var status:Label
 var title_label:Label
-var renderer_label:Label
 var measure_label:Label
 var inspector:PanelContainer
 var inspector_name:Label
@@ -98,7 +114,8 @@ var evidence_root:String="user://evidence"
 
 func _ready() -> void:
  TranslationServer.set_locale("en")
- qa_running=OS.get_cmdline_user_args().has("--smoke") or OS.get_cmdline_user_args().has("--review") or OS.get_cmdline_user_args().has("--catalog-only")
+ studio_qa=OS.get_cmdline_user_args().has("--studio-qa")
+ qa_running=studio_qa or OS.get_cmdline_user_args().has("--smoke") or OS.get_cmdline_user_args().has("--review") or OS.get_cmdline_user_args().has("--catalog-only")
  if qa_running:Input.use_accumulated_input=false
  get_window().title="kriv"
  DisplayServer.set_icon((load("res://assets/branding/kriv.png") as Texture2D).get_image())
@@ -112,27 +129,35 @@ func _ready() -> void:
   var saved=JSON.parse_string(FileAccess.get_file_as_string("user://autosave.kriv"))
   if saved is Dictionary and Model.validate(saved).is_empty():doc=saved
  committed=doc.duplicate(true)
+ saved_snapshot=doc.duplicate(true)
+ studio=PlanStudio.new(self)
+ get_window().min_size=Vector2i(1010,620)
  _build_environment()
  _build_ui()
  _build_scene_viewport()
  rebuild()
  set_view("orbit",true)
+ for arg in OS.get_cmdline_user_args():
+  if arg.is_absolute_path() and arg.get_extension().to_lower()=="kriv":
+   open_scene(arg)
+   break
+ if studio_qa:call_deferred("_studio_scenario")
  if OS.get_cmdline_user_args().has("--smoke"):call_deferred("native_smoke")
  if OS.get_cmdline_user_args().has("--review"):call_deferred("native_review")
  if OS.get_cmdline_user_args().has("--icon-probe"):call_deferred("native_icon_probe")
  if OS.get_cmdline_user_args().has("--catalog-only"):call_deferred("_catalog_only")
 
 func _build_environment() -> void:
- var world=WorldEnvironment.new();var environment=Environment.new()
- environment.background_mode=Environment.BG_COLOR;environment.background_color=Color("#28282b")
+ var world=WorldEnvironment.new();var environment=Environment.new();room_environment=environment
+ environment.background_mode=Environment.BG_COLOR;environment.background_color=Color("#37313b")
  environment.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR;environment.ambient_light_color=Color("#b5ced0");environment.ambient_light_energy=0.50
  environment.tonemap_mode=Environment.TONE_MAPPER_FILMIC
  if RenderingServer.get_current_rendering_method()=="forward_plus":
   environment.ssao_enabled=true;environment.ssao_radius=0.35;environment.ssao_intensity=1.05
   environment.ssil_enabled=true;environment.ssil_intensity=0.40
  world.environment=environment;add_child(world)
- var sun=DirectionalLight3D.new();sun.name="Late afternoon";sun.rotation_degrees=Vector3(-49,-28,0);sun.light_color=Color("#ffe5bc");sun.light_energy=1.55;sun.shadow_enabled=true;sun.directional_shadow_max_distance=30;sun.shadow_bias=0.04;sun.shadow_normal_bias=0.28;sun.light_angular_distance=1.8;add_child(sun)
- var fill=DirectionalLight3D.new();fill.rotation_degrees=Vector3(-25,145,0);fill.light_color=Color("#a9c3d4");fill.light_energy=0.20;add_child(fill)
+ sun=DirectionalLight3D.new();sun.name="Late afternoon";sun.rotation_degrees=Vector3(-49,-28,0);sun.light_color=Color("#ffe5bc");sun.light_energy=1.55;sun.shadow_enabled=true;sun.directional_shadow_max_distance=30;sun.shadow_bias=0.04;sun.shadow_normal_bias=0.28;sun.light_angular_distance=1.8;add_child(sun)
+ fill=DirectionalLight3D.new();fill.rotation_degrees=Vector3(-25,145,0);fill.light_color=Color("#a9c3d4");fill.light_energy=0.20;add_child(fill)
  camera=Camera3D.new();camera.fov=62;camera.keep_aspect=Camera3D.KEEP_WIDTH;camera.near=0.05;camera.far=100;add_child(camera);camera.current=true
  architecture=Node3D.new();architecture.name="CompleteArchitecture";add_child(architecture)
  items=Node3D.new();items.name="SeparateFurniture";add_child(items)
@@ -157,6 +182,7 @@ func solid_box(parent:Node3D,size:Vector3,pos:Vector3,color:String,role:String,a
 func rebuild() -> void:
  _clear(architecture);_clear(items);_clear(guides);walls.clear();window_visuals.clear();objects.clear();last_passage.clear()
  var room:Dictionary=doc.room
+ _set_light_preset(clampi(int(room.get("lighting",0)),0,2))
  var floor_body=StaticBody3D.new();floor_body.set_meta("role","floor");architecture.add_child(floor_body)
  var floor_mesh=MeshInstance3D.new();floor_mesh.mesh=polygon_mesh(room.points,0);floor_mesh.material_override=Furniture.material(room.get("floorColor","#795537"),4);floor_body.add_child(floor_mesh)
  var floor_collision=CollisionShape3D.new();floor_collision.shape=floor_mesh.mesh.create_trimesh_shape();floor_body.add_child(floor_collision)
@@ -180,13 +206,22 @@ func rebuild() -> void:
    var threshold=Furniture.box(architecture,Vector3(float(w.door.width),0.012,float(room.thickness)+0.06),Vector3(p.x,0.006,p.y),"#b38a4b",3,Vector3(0,-direction.angle(),0),0.001)
    threshold.set_meta("role","threshold")
  _build_windows()
- _build_door_leaf(float(room.doors[0].get("angle",0)) if not room.doors.is_empty() else 0)
+ _build_door_leaf()
  for o in doc.objects:_build_item(o)
  if not objects.has(selected):selected=""
  _build_dimensions()
  _update_ui()
+ studio.document_changed()
  _selection_outline()
  if compare_enabled:_draw_comparison()
+
+func _set_light_preset(preset:int) -> void:
+ sun.light_energy=[1.52,0.56,0.08][preset]
+ sun.light_color=[Color("#ffdab0"),Color("#e5edf8"),Color("#b5bdff")][preset]
+ sun.rotation_degrees=[Vector3(-38,-24,0),Vector3(-62,-18,0),Vector3(-32,24,0)][preset]
+ fill.light_energy=[0.22,0.36,0.09][preset]
+ room_environment.ambient_light_energy=[0.48,0.65,0.26][preset]
+ room_environment.background_color=[Color("#37313b"),Color("#3a414a"),Color("#252239")][preset]
 
 func _build_item(o:Dictionary) -> void:
  var body=StaticBody3D.new();body.name="Furniture_"+o.id;body.set_meta("id",o.id);body.set_meta("role","item");body.position=Vector3(o.x,o.y,o.z);body.rotation.y=deg_to_rad(float(o.angle));items.add_child(body)
@@ -219,7 +254,9 @@ func _process(dt:float) -> void:
  if not catalog_candidate.is_empty():
   if get_viewport().gui_is_dragging():catalog_was_dragging=true;_catalog_update(catalog_pointer)
   elif catalog_was_dragging:_catalog_end()
+ if mode=="plan":return
  var b=Model.bounds(doc.room.points);var center=Vector3(b.get_center().x,0,b.get_center().y)
+ var room_walls=Model.walls(doc.room)
  if mode=="walk":
   var movement=Vector3.ZERO
   if not _text_focused() and not qa_running:
@@ -242,7 +279,7 @@ func _process(dt:float) -> void:
  for wall in walls:
   var index=int(wall.get_meta("wall"));var hide=false
   if cutaway and mode!="walk" and mode!="top" and index<doc.room.points.size():
-   var w:Dictionary=Model.walls(doc.room)[index];var p=(Model.v(w.a)+Model.v(w.b))*0.5
+   var w:Dictionary=room_walls[index];var p=(Model.v(w.a)+Model.v(w.b))*0.5
    hide=Vector2(p.x-center.x,p.y-center.z).dot(Vector2(camera.position.x-center.x,camera.position.z-center.z))>1.0
   wall.set_meta("cutaway",hide)
   for child in wall.get_children():
@@ -266,7 +303,6 @@ func _process(dt:float) -> void:
   var target_lift=0.065 if dragging and id==selected else 0.0
   visual.position=visual.position.lerp(Vector3(0,target_lift,0),1-exp(-dt*26))
  if is_instance_valid(dimension_labels):dimension_labels.visible=mode=="top"
- if renderer_label!=null:renderer_label.text="%s · %s · %d FPS" % [RenderingServer.get_current_rendering_method(),RenderingServer.get_video_adapter_name(),Engine.get_frames_per_second()]
 
 func _object(id:String="") -> Dictionary:
  if id.is_empty():id=selected
@@ -279,7 +315,14 @@ func _text_focused() -> bool:
  var focused=get_viewport().gui_get_focus_owner()
  return focused is LineEdit or focused is TextEdit
 func set_view(view:String,instant:bool=false) -> void:
+ var entering_plan := view=="plan" and mode!="plan"
  mode=view;cutaway=view!="walk"
+ if studio.plan!=null:
+  studio.switch_view(view=="plan")
+  _layout_scene()
+  if entering_plan and plan_fit_needed:
+   studio.fit()
+   plan_fit_needed=false
  if view=="walk":
   if not _can_walk(eye):
    var b=Model.bounds(doc.room.points);var found=false
@@ -296,7 +339,10 @@ func set_view(view:String,instant:bool=false) -> void:
   camera.position=focus+Vector3(sin(orbit_yaw)*cos(orbit_pitch),sin(orbit_pitch),cos(orbit_yaw)*cos(orbit_pitch))*orbit_radius;camera.look_at(focus)
  if cut_button!=null:cut_button.set_pressed_no_signal(cutaway)
  for key in camera_buttons:camera_buttons[key].button_pressed=key==view
- _message("" if view=="walk" else "")
+ if plan_controls!=null:
+  plan_controls.visible=view=="plan"
+  inside_controls.visible=view!="plan"
+ _message("Click a wall to edit its dimensions, or drag in furniture." if view=="plan" else "Right-drag to orbit. Scroll to zoom." if view!="walk" else "Right-drag to look. Use W, A, S, D to walk.")
 
 func _ray(screen:Vector2,exclude:Array[RID]=[]) -> Dictionary:
  var query=PhysicsRayQueryParameters3D.create(camera.project_ray_origin(_scene_point(screen)),camera.project_ray_origin(_scene_point(screen))+camera.project_ray_normal(_scene_point(screen))*80)
@@ -309,9 +355,21 @@ func _ray(screen:Vector2,exclude:Array[RID]=[]) -> Dictionary:
  query.exclude=ignored
  return get_world_3d().direct_space_state.intersect_ray(query)
 func _floor_point(screen:Vector2,height:float=0.0) -> Variant:
+ if mode=="plan":
+  var point:Vector2=studio.plan.to_world(_scene_point(screen))
+  return Vector3(point.x,height,point.y)
  return Plane(Vector3.UP,height).intersects_ray(camera.project_ray_origin(_scene_point(screen)),camera.project_ray_normal(_scene_point(screen)))
 func _input(event:InputEvent) -> void:
  if OS.get_cmdline_user_args().has("--review"):get_viewport().set_input_as_handled();return
+ if event is InputEventKey and event.pressed and not event.echo:
+  if event.ctrl_pressed and event.keycode==KEY_S:
+   _save_command(event.shift_pressed)
+   get_viewport().set_input_as_handled()
+   return
+  if event.ctrl_pressed and event.keycode==KEY_O:
+   open_dialog.popup_centered_ratio(0.68)
+   get_viewport().set_input_as_handled()
+   return
  if event is InputEventMouseMotion:catalog_pointer=event.position;catalog_free=event.alt_pressed
  if not catalog_candidate.is_empty() and event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:
   get_viewport().gui_cancel_drag();_catalog_end();get_viewport().set_input_as_handled();return
@@ -324,7 +382,11 @@ func _input(event:InputEvent) -> void:
    elif mode=="top":focus+=Vector3(-event.relative.x,0,-event.relative.y)*orbit_radius/900
  if event is InputEventMouseButton and not event.pressed:
   if event.button_index==MOUSE_BUTTON_LEFT and dragging:_end_drag(false)
-  orbiting=false
+  if event.button_index==MOUSE_BUTTON_RIGHT:orbiting=false
+ if mode=="plan" and event is InputEventMouseButton and event.pressed and not catalog_candidate.is_empty() and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+  catalog_candidate.angle+=(-1 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1)*(1 if event.alt_pressed else 15)
+  _catalog_update(catalog_pointer)
+  get_viewport().set_input_as_handled()
 func _unhandled_input(event:InputEvent) -> void:
  if not catalog_candidate.is_empty():
   if event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
@@ -370,10 +432,9 @@ func _unhandled_input(event:InputEvent) -> void:
   if event.ctrl_pressed and event.keycode==KEY_Z:
    if event.shift_pressed:redo()
    else:undo()
-  elif event.ctrl_pressed and event.keycode==KEY_S:save_dialog.popup_centered_ratio(0.65)
   elif event.keycode in [KEY_Q,KEY_Z]:_rotate_selected(-1 if event.alt_pressed else -15)
   elif event.keycode in [KEY_E,KEY_X]:_rotate_selected(1 if event.alt_pressed else 15)
-  elif event.keycode==KEY_TAB:set_view("top" if mode=="orbit" else ("walk" if mode=="top" else "orbit"))
+  elif event.keycode in [KEY_1,KEY_2,KEY_3]:set_view(["plan","orbit","walk"][event.keycode-KEY_1])
   elif event.keycode==KEY_F:_interact()
   elif event.keycode==KEY_I:_navigation_axis(Vector3.ONE.normalized())
   elif event.keycode==KEY_DELETE:_delete_selected()
@@ -394,7 +455,7 @@ func _placement_at(screen:Vector2,o:Dictionary,free:bool,offset:Vector2=Vector2.
  var height:float=0.004 if o.kind=="rug" else 0.0
  var excluded:Array[RID]=[]
  if objects.has(exclude_id):excluded.append(objects[exclude_id].get_rid())
- var hit=_ray(screen,excluded)
+ var hit:Dictionary={} if mode=="plan" else _ray(screen,excluded)
  if hit.has("collider") and hit.collider.has_meta("id") and hit.normal.y>0.7:
   var support=_object(hit.collider.get_meta("id"))
   if not support.is_empty() and support.kind in ["table","shelf","desk","cabinet","side_table","block","import"]:
@@ -422,6 +483,7 @@ func _drag_to(screen:Vector2,free:bool=false) -> void:
    var errors=Model.issues(doc,proposed);block_reason="Blocked by "+(", ".join(errors) if not errors.is_empty() else "obstacle along move")
   if not Model.issues(doc,next).is_empty():_message("Collision blocked");return
  _replace_object(next);_sync_item(next);_update_inspector();_selection_outline()
+ if mode=="plan":studio.plan.queue_redraw()
  _message(block_reason if blocked else "%s · X %.2f · Y %.2f · Z %.2f m" % [label,next.x,next.y,next.z])
 func _end_drag(cancelled:bool) -> void:
  dragging=false
@@ -473,21 +535,47 @@ func undo() -> void:
 func redo() -> void:
  if redo_stack.is_empty():return
  undo_stack.append(committed.duplicate(true));doc=redo_stack.pop_back();committed=doc.duplicate(true);rebuild();save_scene(evidence_root.path_join("qa-autosave.kriv") if qa_running else "user://autosave.kriv",false);_message("Redone")
+func _save_command(force_dialog:bool=false) -> void:
+ if document_path.is_empty() or force_dialog:
+  save_dialog.popup_centered_ratio(0.65)
+ else:
+  save_scene(document_path)
+func _update_document_identity() -> void:
+ if document_dirty==null:return
+ var dirty:=doc!=saved_snapshot
+ document_dirty.text="●" if dirty else ""
+ document_dirty.tooltip_text="Unsaved changes" if dirty else ""
+ get_window().title="kriv" if qa_running else "kriv — "+doc.name
 func save_scene(path:String,notify:bool=true) -> bool:
- var temp_path=path+".tmp";var file=FileAccess.open(temp_path,FileAccess.WRITE)
+ var temp_path=path+".tmp-"+str(OS.get_process_id());var file=FileAccess.open(temp_path,FileAccess.WRITE)
  if file==null:_message("Cannot save file. Choose a writable folder.");return false
- file.store_string(JSON.stringify(doc,"  "));file.flush();var error=file.get_error();file.close()
+ file.store_string(JSON.stringify(doc,"  ",true,true));file.flush();var error=file.get_error();file.close()
  if error!=OK:_message("Cannot finish saving. Check free disk space.");return false
  if DirAccess.rename_absolute(ProjectSettings.globalize_path(temp_path),ProjectSettings.globalize_path(path))!=OK:_message("Cannot replace file. Choose another location.");return false
- if notify:_message("Saved "+path.get_file())
+ if notify:
+  document_path=path
+  saved_snapshot=doc.duplicate(true)
+  _update_document_identity()
+  _message("Saved "+path.get_file())
  return true
 func open_scene(path:String) -> bool:
- if FileAccess.get_file_as_bytes(path).size()>40000000:_message("File exceeds 40 MB");return false
- var next=JSON.parse_string(FileAccess.get_file_as_string(path))
+ var source:=FileAccess.open(path,FileAccess.READ)
+ if source==null:_message("Cannot read this file.");return false
+ if source.get_length()>40000000:_message("File exceeds 40 MB");return false
+ var next=JSON.parse_string(source.get_as_text())
  if not next is Dictionary:_message("Cannot open file. Choose a valid .kriv scene.");return false
  var error=Model.validate(next)
  if not error.is_empty():_message("Cannot open scene: "+error+". Check the file.");return false
- doc=next;selected="";commit();_message("Opened: %s · %d objects" % [doc.name,doc.objects.size()]);return true
+ doc=next;selected="";document_path=path;saved_snapshot=doc.duplicate(true)
+ studio.cancel()
+ commit()
+ plan_fit_needed=mode!="plan"
+ studio.fit()
+ if not qa_running:
+  undo_stack.clear()
+  redo_stack.clear()
+ _message("Opened %s · %d objects" % [doc.name,doc.objects.size()])
+ return true
 func _measure(a:Vector2,b:Vector2) -> Dictionary:
  var m=Model.measure(a,b);_clear(guides);_line(Vector3(a.x,0.04,a.y),Vector3(b.x,0.04,b.y),Color("#f6c576"),0.014)
  measure_label.text="%.3f m    ΔX %.2f / ΔZ %.2f m    %.1f°" % [m.distance,m.dx,m.dz,m.angle];_message(measure_label.text);return m
@@ -499,6 +587,12 @@ func _add_partition(a:Vector2,b:Vector2,door:bool=true) -> bool:
  doc=next;commit();_message("Partition added · 0.90 m opening" if w.has("door") else "Solid partition added");return true
 func _check_passage() -> Dictionary:
  var result=Model.passage(doc,0.8);_clear(guides);last_passage=result.cells
+ if mode=="plan":
+  studio.plan.passage=result.cells
+  studio.plan.queue_redraw()
+  var text:="80 cm passage: %d / %d free cells connected to entrance" % [result.cells.size(),result.total]
+  _message(text if result.entry else "Entrance blocked or narrower than 80 cm.")
+  return result
  for p in result.cells:
   var tile=MeshInstance3D.new();var mesh=PlaneMesh.new();mesh.size=Vector2(0.13,0.13);tile.mesh=mesh;var mat=StandardMaterial3D.new();mat.albedo_color=Color("#64a99c");mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED;tile.material_override=mat;tile.position=Vector3(p.x,0.025,p.y);tile.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF;guides.add_child(tile)
  var text="Entrance blocked or narrower than 80 cm"
@@ -526,7 +620,7 @@ func _tone(frequency:float) -> void:
  stream.data=bytes;audio_player.stream=stream;audio_player.play()
 func _interact() -> void:
  var o=_object()
- if o.kind=="lamp":o["on"]=not o.get("on",false);commit();_message("Light on" if o.on else "Light off")
+ if o.get("kind","")=="lamp":o["on"]=not o.get("on",false);commit();_message("Light on" if o.on else "Light off")
 func _paint_color() -> String:return "#"+(ui.find_child("PaletteColor",true,false) as ColorPickerButton).color.to_html(false)
 func _message(text:String) -> void:
  if status!=null:status.text=text
@@ -535,7 +629,7 @@ func _message(text:String) -> void:
 func _style(color:Color,border:Color=Color.TRANSPARENT,radius:int=0) -> StyleBoxFlat:
  var style=StyleBoxFlat.new();style.bg_color=color;style.border_color=border;style.set_border_width_all(1 if border.a>0 else 0);style.set_corner_radius_all(radius);style.content_margin_left=8;style.content_margin_right=8;style.content_margin_top=5;style.content_margin_bottom=5;return style
 func _button(text:String,callback:Callable,parent:Node,toggle:bool=false) -> Button:
- var button=Button.new();button.text=text;button.toggle_mode=toggle;button.focus_mode=Control.FOCUS_NONE;button.custom_minimum_size.y=24;button.size_flags_vertical=Control.SIZE_SHRINK_CENTER;button.pressed.connect(callback);parent.add_child(button);return button
+ var button=Button.new();button.text=text;button.toggle_mode=toggle;button.focus_mode=Control.FOCUS_ALL;button.custom_minimum_size.y=29;button.size_flags_vertical=Control.SIZE_SHRINK_CENTER;button.pressed.connect(callback);parent.add_child(button);return button
 func _label(text:String,parent:Node,size:int=16,color:Color=Color("#dedee2")) -> Label:
  var label=Label.new();label.text=text;label.add_theme_font_size_override("font_size",size);label.add_theme_color_override("font_color",color);parent.add_child(label);return label
 func _spin(parent:Node,key:String,value:float,minimum:float=-50,maximum:float=50,step:float=0.01) -> SpinBox:
@@ -545,30 +639,69 @@ func _build_ui() -> void:
  var layer=CanvasLayer.new();add_child(layer);ui=Control.new();ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);ui.mouse_filter=Control.MOUSE_FILTER_IGNORE;layer.add_child(ui)
  var theme=_workshop_theme()
  ui.theme=theme
- var header=PanelContainer.new();header.set_anchors_preset(Control.PRESET_TOP_WIDE);header.offset_left=12;header.offset_right=-12;header.offset_top=12;header.offset_bottom=52;ui.add_child(header)
- var row=HBoxContainer.new();row.add_theme_constant_override("separation",6);header.add_child(row)
- _label("kriv",row,17);_button("Room",_show_room,row);_button("Windows",_show_windows,row);_button("Import",func():glb_dialog.popup_centered_ratio(0.68),row);_button("Open",func():open_dialog.popup_centered_ratio(0.68),row);_button("Save",func():save_dialog.popup_centered_ratio(0.68),row)
- var space=Control.new();space.size_flags_horizontal=Control.SIZE_EXPAND_FILL;row.add_child(space)
- title_label=_label(doc.name,row,13,Color("#b3b3bb"))
- for pair in [["orbit","Room view"],["top","Plan"],["walk","Inside"]]:
-  var view:String=pair[0];camera_buttons[view]=_button(pair[1],func():set_view(view),row,true)
- _button("Help",_show_controls,row)
- var left=PanelContainer.new();left.position=Vector2(12,75);ui.add_child(left)
- var catalog=VBoxContainer.new();catalog.custom_minimum_size.x=150;catalog.add_theme_constant_override("separation",2);left.add_child(catalog)
- _label("Furniture",catalog,11,Color("#a9a9b2"))
- var catalog_scroll=ScrollContainer.new();catalog_scroll.custom_minimum_size=Vector2(158,365);catalog.add_child(catalog_scroll)
- var inventory=VBoxContainer.new();inventory.size_flags_horizontal=Control.SIZE_EXPAND_FILL;catalog_scroll.add_child(inventory)
+ var header=PanelContainer.new();header.set_anchors_preset(Control.PRESET_TOP_WIDE);header.offset_bottom=53;ui.add_child(header)
+ var margin=MarginContainer.new();margin.add_theme_constant_override("margin_left",13);margin.add_theme_constant_override("margin_right",13);margin.add_theme_constant_override("margin_top",5);margin.add_theme_constant_override("margin_bottom",5);header.add_child(margin)
+ var row=HBoxContainer.new();row.add_theme_constant_override("separation",8);margin.add_child(row)
+ var mark=TextureRect.new();mark.texture=preload("res://assets/branding/kriv.png");mark.custom_minimum_size=Vector2(30,30);mark.expand_mode=TextureRect.EXPAND_IGNORE_SIZE;mark.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED;row.add_child(mark)
+ _label("kriv",row,25,Color("#eee6f0"))
+ var separator=VSeparator.new();row.add_child(separator)
+ var file_menu=MenuButton.new();file_menu.text="File";row.add_child(file_menu)
+ var files=file_menu.get_popup()
+ files.add_item("Draw new room",0);files.add_item("Open…",1);files.add_item("Save",2);files.add_item("Save as…",3);files.add_separator()
+ files.add_item("Import GLB…",4);files.add_item("Open example room",5)
+ files.id_pressed.connect(func(id:int):
+  match id:
+   0:studio.set_tool("draw")
+   1:open_dialog.popup_centered_ratio(0.68)
+   2:_save_command()
+   3:_save_command(true)
+   4:glb_dialog.popup_centered_ratio(0.68)
+   5:
+    doc=Model.demo();document_path="";selected="";commit();studio.fit()
+ )
+ _button("New room",func():studio.set_tool("draw"),row)
+ title_label=_label(doc.name,row,15,Color("#e3dce5"));title_label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS;title_label.clip_text=true;title_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ document_dirty=_label("",row,11,Color("#ebb993"))
+ var tabs=ButtonGroup.new()
+ for pair in [["plan","Plan"],["orbit","Room view"],["walk","Inside"]]:
+  var view:String=pair[0];var button=_button(pair[1],func():set_view(view),row,true);button.button_group=tabs;camera_buttons[view]=button
+ _button("Save",_save_command,row);_button("Help",_show_controls,row)
+
+ var left=PanelContainer.new();left.set_anchors_preset(Control.PRESET_LEFT_WIDE);left.offset_top=53;left.offset_right=205;left.offset_bottom=-31;ui.add_child(left)
+ left.add_theme_stylebox_override("panel",_style(Color("#2b272f"),Color("#49414e")))
+ var left_inset=MarginContainer.new();left_inset.add_theme_constant_override("margin_left",12);left_inset.add_theme_constant_override("margin_right",12);left_inset.add_theme_constant_override("margin_top",12);left_inset.add_theme_constant_override("margin_bottom",12);left.add_child(left_inset)
+ var catalog=VBoxContainer.new();catalog.add_theme_constant_override("separation",8);left_inset.add_child(catalog)
+ _label("Furniture",catalog,21,Color("#eee6f0"))
+ catalog_search=LineEdit.new();catalog_search.placeholder_text="Find furniture";catalog_search.clear_button_enabled=true;catalog.add_child(catalog_search)
+ catalog_scroll=ScrollContainer.new();catalog_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;catalog_scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL;catalog.add_child(catalog_scroll)
+ var inventory=VBoxContainer.new();inventory.size_flags_horizontal=Control.SIZE_EXPAND_FILL;inventory.add_theme_constant_override("separation",3);catalog_scroll.add_child(inventory)
  for c in Model.CATALOG:
-  var kind:String=c.kind;var button=_button("%s\n%.2f × %.2f m" % [c.name,c.w,c.d],func():_add_item(kind),inventory);button.alignment=HORIZONTAL_ALIGNMENT_LEFT;button.add_theme_font_size_override("font_size",12);button.custom_minimum_size=Vector2(158,40)
-  catalog_buttons[kind]=button;button.focus_mode=Control.FOCUS_ALL;button.set_drag_forwarding(func(_point:Vector2):return _catalog_begin(kind),Callable(),Callable())
-  button.icon=load("res://assets/icons/"+kind+".svg");button.expand_icon=true;button.add_theme_constant_override("icon_max_width",28)
-  var bare=StyleBoxEmpty.new();bare.content_margin_left=3;bare.content_margin_right=3;bare.content_margin_top=3;bare.content_margin_bottom=3;button.add_theme_stylebox_override("normal",bare)
- _button("Objects",func():object_list.visible=not object_list.visible,catalog)
- object_list=ItemList.new();object_list.custom_minimum_size=Vector2(158,125);object_list.visible=false;catalog.add_child(object_list);object_list.item_selected.connect(func(index:int):select(doc.objects[index].id))
- var actions=HBoxContainer.new();catalog.add_child(actions);_button("Undo",undo,actions);_button("Redo",redo,actions)
- _button("Demo room",func():doc=Model.demo();selected="";commit(),catalog)
- inspector=PanelContainer.new();inspector.set_anchors_preset(Control.PRESET_TOP_RIGHT);inspector.offset_left=-300;inspector.offset_right=-12;inspector.offset_top=75;ui.add_child(inspector)
- var detail=VBoxContainer.new();detail.custom_minimum_size.x=236;detail.add_theme_constant_override("separation",7);inspector.add_child(detail)
+  var kind:String=c.kind
+  var button=_button("%s\n%.2f × %.2f m" % [c.name,c.w,c.d],func():_add_item(kind),inventory)
+  button.alignment=HORIZONTAL_ALIGNMENT_LEFT;button.add_theme_font_size_override("font_size",12);button.custom_minimum_size.y=43
+  catalog_buttons[kind]=button;button.set_drag_forwarding(func(_point:Vector2):return _catalog_begin(kind),Callable(),Callable())
+  button.icon=load("res://assets/icons/"+kind+".svg");button.expand_icon=true;button.add_theme_constant_override("icon_max_width",29)
+  button.add_theme_stylebox_override("normal",_style(Color("#302b34"),Color.TRANSPARENT,2))
+ catalog_search.text_changed.connect(func(query:String):
+  for item in Model.CATALOG:
+   catalog_buttons[item.kind].visible=query.strip_edges().is_empty() or item.name.to_lower().contains(query.strip_edges().to_lower())
+ )
+ var objects_button=_button("Objects in room",func():
+  object_list.visible=not object_list.visible
+  catalog_scroll.visible=not object_list.visible
+  catalog_search.visible=not object_list.visible
+ ,catalog,true)
+ objects_button.tooltip_text="Switch between the furniture catalog and placed objects"
+ object_list=ItemList.new();object_list.size_flags_vertical=Control.SIZE_EXPAND_FILL;object_list.visible=false;catalog.add_child(object_list);object_list.item_selected.connect(func(index:int):select(doc.objects[index].id))
+
+ room_inspector=PanelContainer.new();room_inspector.set_anchors_preset(Control.PRESET_RIGHT_WIDE);room_inspector.offset_left=-286;room_inspector.offset_top=53;room_inspector.offset_bottom=-31;ui.add_child(room_inspector)
+ room_inspector.add_theme_stylebox_override("panel",_style(Color("#2b272f"),Color("#49414e")))
+ var inset=MarginContainer.new();inset.add_theme_constant_override("margin_left",11);inset.add_theme_constant_override("margin_right",11);inset.add_theme_constant_override("margin_top",12);inset.add_theme_constant_override("margin_bottom",10);room_inspector.add_child(inset)
+ var scroll=ScrollContainer.new();scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;inset.add_child(scroll)
+ var rail=VBoxContainer.new();rail.size_flags_horizontal=Control.SIZE_EXPAND_FILL;scroll.add_child(rail)
+ var room_rows=VBoxContainer.new();room_rows.add_theme_constant_override("separation",11);rail.add_child(room_rows);studio.build(room_rows)
+ inspector=PanelContainer.new();rail.add_child(inspector)
+ var detail=VBoxContainer.new();detail.add_theme_constant_override("separation",8);inspector.add_child(detail)
  var selected_row=HBoxContainer.new();detail.add_child(selected_row);inspector_name=_label("Object",selected_row,17);inspector_name.size_flags_horizontal=Control.SIZE_EXPAND_FILL;_button("×",func():select(""),selected_row)
  _label("Position (m)",detail,11,Color("#a9a9b0"));var position_row=HBoxContainer.new();detail.add_child(position_row)
  for key in ["x","y","z"]:
@@ -584,39 +717,76 @@ func _build_ui() -> void:
  gap_value=SpinBox.new();gap_value.min_value=0;gap_value.max_value=50;gap_value.step=0.01;gap_value.suffix="m";gap_value.custom_minimum_size=Vector2(110,24);gap_value.size_flags_horizontal=Control.SIZE_EXPAND_FILL;gap_value.get_line_edit().alignment=HORIZONTAL_ALIGNMENT_CENTER;gap_value.tooltip_text="Gap from the object footprint to the inner wall face";gap_row.add_child(gap_value);gap_value.value_changed.connect(_set_wall_gap)
  offset_label=_label("",detail,12,Color("#b8b8c0"));offset_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  var item_actions=HBoxContainer.new();detail.add_child(item_actions);_button("Duplicate",_duplicate_selected,item_actions);_button("Delete",_delete_selected,item_actions);var light_action=_button("Light",_interact,item_actions);light_action.name="LightAction"
+ lamp_controls=HBoxContainer.new()
+ detail.add_child(lamp_controls)
+ _label("Brightness",lamp_controls,13,Color("#bdb2c1"))
+ lamp_brightness=SpinBox.new()
+ lamp_brightness.min_value=0;lamp_brightness.max_value=200;lamp_brightness.step=5;lamp_brightness.suffix=" %"
+ lamp_brightness.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ lamp_controls.add_child(lamp_brightness)
+ lamp_brightness.value_changed.connect(func(value:float):
+  var lamp:=_object()
+  if not lamp.is_empty() and lamp.kind=="lamp":
+   lamp["brightness"]=value/100
+   commit()
+ )
  var material_row=HBoxContainer.new();detail.add_child(material_row);_label("Material",material_row,12);var item_color=ColorPickerButton.new();item_color.name="SelectionColor";item_color.custom_minimum_size=Vector2(44,28);material_row.add_child(item_color);item_color.color_changed.connect(func(color:Color):var o=_object();if not o.is_empty():o.color="#"+color.to_html(false);o["override"]=true;commit())
  comparison_label=_label("",detail,12,Color("#c7b7a1"));comparison_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;comparison_label.custom_minimum_size.x=236
- var lower=PanelContainer.new();lower.set_anchors_preset(Control.PRESET_BOTTOM_WIDE);lower.offset_left=12;lower.offset_right=-12;lower.offset_top=-82;lower.offset_bottom=-36;ui.add_child(lower)
- footer=HBoxContainer.new();footer.add_theme_constant_override("separation",5);lower.add_child(footer)
+ var lower=PanelContainer.new();lower.set_anchors_preset(Control.PRESET_TOP_WIDE);lower.offset_left=205;lower.offset_right=-286;lower.offset_top=53;lower.offset_bottom=98;ui.add_child(lower)
+ lower.add_theme_stylebox_override("panel",_style(Color("#342e38"),Color("#514654")))
+ var toolbar_margin=MarginContainer.new();toolbar_margin.add_theme_constant_override("margin_left",8);toolbar_margin.add_theme_constant_override("margin_right",8);lower.add_child(toolbar_margin)
+ footer=HBoxContainer.new();footer.add_theme_constant_override("separation",5);toolbar_margin.add_child(footer)
+ plan_controls=HBoxContainer.new();footer.add_child(plan_controls);studio.build_tools(plan_controls)
+ inside_controls=HBoxContainer.new();footer.add_child(inside_controls)
  var tool_group=ButtonGroup.new()
- for pair in [["grab","Move"],["measure","Measure"],["wall","Partition"],["paint","Material"]]:
-  var t:String=pair[0];var tool_button=_button(pair[1],func():tool=t;measure_points.clear();_selection_outline();if t in ["measure","wall"]:set_view("top"),footer,true);tool_button.button_group=tool_group;tool_button.button_pressed=t==tool
- var palette=ColorPickerButton.new();palette.name="PaletteColor";palette.custom_minimum_size=Vector2(28,28);palette.color=Color("#b3b7ab");footer.add_child(palette)
- _button("Passage",_check_passage,footer);_button("Door sweep",_check_door,footer);_button("Store layout",_remember_a,footer);_button("Compare",func():compare_enabled=not compare_enabled;_selection_outline();if compare_enabled:_draw_comparison(),footer)
- var gap=Control.new();gap.size_flags_horizontal=Control.SIZE_EXPAND_FILL;footer.add_child(gap)
- snap_check=CheckBox.new();snap_check.text="Snap";snap_check.button_pressed=true;footer.add_child(snap_check);snap_check.toggled.connect(func(on:bool):snapping=on)
- collisions_check=CheckBox.new();collisions_check.text="Collision";collisions_check.button_pressed=true;footer.add_child(collisions_check);collisions_check.toggled.connect(func(on:bool):block_collisions=on)
- var sound=CheckBox.new();sound.text="Sound";sound.button_pressed=true;footer.add_child(sound);sound.toggled.connect(func(on:bool):sound_enabled=on)
- cut_button=_button("Cutaway",func():cutaway=not cutaway,footer,true);cut_button.button_pressed=true
- status=_label("",ui,12,Color("#d0d0d7"));status.set_anchors_preset(Control.PRESET_BOTTOM_LEFT);status.offset_left=18;status.offset_top=-29;status.offset_bottom=-6
- measure_label=_label("",ui,12,Color("#c4c4cc"));measure_label.position=Vector2(200,67)
- renderer_label=_label("",ui,10,Color("#85858f"));renderer_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT);renderer_label.offset_left=-520;renderer_label.offset_right=-18;renderer_label.offset_top=-27;renderer_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT;renderer_label.visible=false
- save_dialog=_file_dialog(FileDialog.FILE_MODE_SAVE_FILE,"Save scene",PackedStringArray(["*.kriv ; kriv scene"]));save_dialog.current_file="room.kriv";save_dialog.file_selected.connect(func(path:String):save_scene(path))
- open_dialog=_file_dialog(FileDialog.FILE_MODE_OPEN_FILE,"Open scene",PackedStringArray(["*.kriv,*.json ; kriv scene"]));open_dialog.file_selected.connect(open_scene)
+ for pair in [["grab","Move"],["paint","Paint"]]:
+  var t:String=pair[0];var tool_button=_button(pair[1],func():tool=t;measure_points.clear();_selection_outline(),inside_controls,true);tool_button.button_group=tool_group;tool_button.button_pressed=t==tool
+ var palette=ColorPickerButton.new();palette.name="PaletteColor";palette.custom_minimum_size=Vector2(25,25);palette.color=Color("#b3b7ab");inside_controls.add_child(palette)
+ cut_button=_button("Cutaway",func():cutaway=not cutaway,inside_controls,true);cut_button.button_pressed=true
+ var space=Control.new();space.size_flags_horizontal=Control.SIZE_EXPAND_FILL;footer.add_child(space)
+ var menu=MenuButton.new();menu.text="Tools";footer.add_child(menu)
+ var commands=menu.get_popup()
+ for item in [[0,"Passage (80 cm)"],[1,"First door sweep"],[2,"Undo"],[3,"Redo"],[4,"Numeric room editor…"],[5,"Windows…"],[6,"Store layout"],[7,"Show or hide comparison"],[8,"Sound on/off"]]:
+  commands.add_item(item[1],item[0])
+ commands.id_pressed.connect(func(id:int):
+  match id:
+   0:_check_passage()
+   1:_check_door()
+   2:undo()
+   3:redo()
+   4:_show_room()
+   5:_show_windows()
+   6:_remember_a()
+   7:
+    compare_enabled=not compare_enabled;_selection_outline()
+    if compare_enabled:_draw_comparison()
+   8:sound_enabled=not sound_enabled
+ )
+ var status_strip=PanelContainer.new();status_strip.set_anchors_preset(Control.PRESET_BOTTOM_WIDE);status_strip.offset_top=-31;ui.add_child(status_strip)
+ status_strip.add_theme_stylebox_override("panel",_style(Color("#2a252e"),Color("#49414e")))
+ var status_margin=MarginContainer.new();status_margin.add_theme_constant_override("margin_left",12);status_margin.add_theme_constant_override("margin_right",12);status_strip.add_child(status_margin)
+ var bottom=HBoxContainer.new();status_margin.add_child(bottom)
+ status=_label("",bottom,12,Color("#e0d2dc"));status.size_flags_horizontal=Control.SIZE_EXPAND_FILL;status.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS;status.clip_text=true
+ snap_check=CheckBox.new();snap_check.text="Snap";snap_check.button_pressed=true;bottom.add_child(snap_check);snap_check.toggled.connect(func(on:bool):snapping=on;studio.plan.snap_enabled=on)
+ collisions_check=CheckBox.new();collisions_check.text="Collision";collisions_check.button_pressed=true;bottom.add_child(collisions_check);collisions_check.toggled.connect(func(on:bool):block_collisions=on)
+ measure_label=_label("",ui,12,Color("#c4c4cc"));measure_label.hide()
+ save_dialog=_file_dialog(FileDialog.FILE_MODE_SAVE_FILE,"Save room",PackedStringArray(["*.kriv ; kriv room"]));save_dialog.current_file="room.kriv";save_dialog.file_selected.connect(func(path:String):save_scene(path))
+ open_dialog=_file_dialog(FileDialog.FILE_MODE_OPEN_FILE,"Open room",PackedStringArray(["*.kriv,*.json ; kriv room"]));open_dialog.file_selected.connect(open_scene)
  glb_dialog=_file_dialog(FileDialog.FILE_MODE_OPEN_FILE,"Import GLB",PackedStringArray(["*.glb ; GLB 2.0"]));glb_dialog.file_selected.connect(_prepare_import)
  _build_room_dialog();_build_import_dialog();_build_window_dialog()
 
 func _show_controls() -> void:
- var dialog=AcceptDialog.new();dialog.title="Controls";dialog.dialog_text="Add: drag from the furniture catalog into the room, or click a catalog item. Move: drag a furniture object. Right-drag: orbit or look. Wheel: zoom.\nNavigation gizmo: click an axis for an orthographic view; drag to orbit. I: isometric view. Y is vertical.\nWhile holding an object, wheel, Z/X or Q/E rotates by 15°. Alt enables free placement and 1° rotation.\nTab cycles camera views. F toggles a selected lamp.\nInside view: WASD moves; Shift walks faster. Escape cancels a move.\nMeasure: click two floor points. Partition: click two endpoints; Shift creates a solid wall.\nMaterial: choose a colour and click a surface.\nUse the inspector for exact metric position, size and angle. Select a wall beside the gap field and enter the clearance in metres.\nCtrl+Z: undo. Ctrl+Shift+Z: redo. Delete: remove selection.\nPassage checks an 80 cm route on a conservative grid. Door sweep checks all intermediate poses.\nGLB: embedded resources, separate roots, explicit metres per unit. All scenes stay local."
+ var dialog=AcceptDialog.new();dialog.title="Controls";dialog.dialog_text="Plan: click corners to draw a room, or click a wall to edit its length. Shift draws square edges. Scroll zooms at the pointer and right-drag pans.\nAdd: drag from the furniture catalog into the room, or click a catalog item. Move: drag a furniture object. Right-drag: orbit or look. Wheel: zoom.\nNavigation gizmo: click an axis for an orthographic view; drag to orbit. I: isometric view. Y is vertical.\nWhile holding an object, wheel, Z/X or Q/E rotates by 15°. Alt enables free placement and 1° rotation.\nKeys 1–3 switch between Plan, Room view and Inside. F toggles a selected lamp.\nInside view: WASD moves; Shift walks faster. Escape cancels a move.\nMeasure: click two floor points. Partition: click two endpoints; Shift creates a solid wall.\nMaterial: choose a colour and click a surface.\nUse the inspector for exact metric position, size and angle. Select a wall beside the gap field and enter the clearance in metres.\nCtrl+Z: undo. Ctrl+Shift+Z: redo. Delete: remove selection.\nPassage checks an 80 cm route on a conservative grid. Door sweep checks all intermediate poses.\nGLB: embedded resources, separate roots, explicit metres per unit. All scenes stay local."
  dialog.dialog_text+="\n\nRenderer: %s · %s" % [RenderingServer.get_current_rendering_method(),RenderingServer.get_video_adapter_name()]
  dialog.min_size=Vector2i(720,350);ui.add_child(dialog);dialog.confirmed.connect(dialog.queue_free);dialog.canceled.connect(dialog.queue_free);dialog.popup_centered()
 
 func _file_dialog(file_mode:FileDialog.FileMode,title:String,filters:PackedStringArray) -> FileDialog:
- var dialog=FileDialog.new();dialog.theme=ui.theme;dialog.title=title;dialog.file_mode=file_mode;dialog.access=FileDialog.ACCESS_FILESYSTEM;dialog.filters=filters;dialog.min_size=Vector2i(720,500);ui.add_child(dialog);return dialog
+ var dialog=FileDialog.new();dialog.theme=ui.theme;dialog.title=title;dialog.file_mode=file_mode;dialog.access=FileDialog.ACCESS_FILESYSTEM;dialog.filters=filters;dialog.use_native_dialog=not qa_running;dialog.min_size=Vector2i(650,450);ui.add_child(dialog);return dialog
 func _update_ui() -> void:
  if title_label==null:return
- title_label.text="%s · %.2f m²" % [doc.name,Model.area(doc.room.points)]
- title_label.tooltip_text="Area inside the outline at wall centre lines. Wall thickness and partitions are not deducted."
+ title_label.text=doc.name
+ title_label.tooltip_text=doc.name
+ _update_document_identity()
  object_list.clear()
  var invalid:int=0
  for o in doc.objects:
@@ -627,16 +797,20 @@ func _update_ui() -> void:
 func _update_inspector() -> void:
  if inspector==null:return
  var o=_object();inspector.visible=not o.is_empty()
- _layout_scene()
+ studio.update_selection()
  if o.is_empty():return
  inspector_name.text=o.name
  var light_action=ui.find_child("LightAction",true,false) as Button
- if light_action!=null:light_action.visible=o.kind=="lamp"
+ if light_action!=null:
+  light_action.visible=o.kind=="lamp"
+  light_action.text="Turn off" if o.get("on",false) else "Turn on"
+ lamp_controls.visible=o.kind=="lamp"
+ lamp_brightness.set_value_no_signal(float(o.get("brightness",1.0))*100)
  var picker=ui.find_child("SelectionColor",true,false) as ColorPickerButton
  if picker!=null:picker.color=Color(o.color)
  for key in fields:fields[key].set_value_no_signal(float(o[key]))
  var errors=Model.issues(doc,o);validation_label.text="Clear" if errors.is_empty() else "Collision: "+", ".join(errors)
- validation_label.add_theme_color_override("font_color",Color("#a9ca9a") if errors.is_empty() else Color("#ec9a73"))
+ validation_label.add_theme_color_override("font_color",Color("#c8b9d2") if errors.is_empty() else Color("#ec9a73"))
  if gap_wall.item_count!=doc.room.points.size():
   var previous=gap_wall.selected;gap_wall.clear()
   for i in doc.room.points.size():gap_wall.add_item("Wall %d gap" % [i+1])
@@ -819,15 +993,16 @@ func _do_import() -> bool:
  if JSON.stringify(next).to_utf8_buffer().size()>40000000:_message("Scene exceeds 40 MB. Remove unused imports or use smaller GLBs.");return false
  doc=next;selected=doc.objects.back().id;commit();import_dialog.hide();_message("Imported %d separate objects · scale %.3f" % [added,scale]);return true
 
-func _build_door_leaf(angle:float=0) -> void:
- for child in architecture.get_children():
-  if child.get_meta("role","")=="door":architecture.remove_child(child);child.queue_free()
- if doc.room.doors.is_empty():return
- var door:Dictionary=doc.room.doors[0];var leaf=Model.door_geometry(doc.room,door,angle)
- var body=solid_box(architecture,Vector3(leaf.w,leaf.h,leaf.d),Vector3(leaf.x,leaf.h*0.5,leaf.z),"#96714b","door",deg_to_rad(float(leaf.angle)),int(door.wall));walls.append(body)
- var trim=Furniture.box(body,Vector3(float(leaf.w)-0.12,float(leaf.h)-0.20,0.010),Vector3(0,0,0.023),"#ac8c5d",1,Vector3.ZERO,0.01)
- trim.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
- Furniture.cylinder(body,0.025,0.025,0.10,Vector3(float(leaf.w)*0.36,0.03,0.075),"#b3a37b",3).rotation.x=PI*0.5
+func _build_door_leaf() -> void:
+ for wall in Model.walls(doc.room):
+  var door:Dictionary=wall.door
+  if door.is_empty():continue
+  var leaf:=Model.door_leaf(doc.room,int(wall.index),door,float(door.get("angle",0)))
+  var body:=solid_box(architecture,Vector3(leaf.w,leaf.h,leaf.d),Vector3(leaf.x,leaf.h*0.5,leaf.z),"#96714b","door",deg_to_rad(float(leaf.angle)),int(wall.index))
+  walls.append(body)
+  var trim:=Furniture.box(body,Vector3(float(leaf.w)-0.12,float(leaf.h)-0.20,0.010),Vector3(0,0,0.023),"#ac8c5d",1,Vector3.ZERO,0.01)
+  trim.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+  Furniture.cylinder(body,0.025,0.025,0.10,Vector3(float(leaf.w)*0.36,0.03,0.075),"#b3a37b",3).rotation.x=PI*0.5
 func _check_door() -> Dictionary:
  var result=Model.door_sweep(doc)
  if doc.room.doors.is_empty():_message("No exterior door is defined");return result
@@ -977,8 +1152,8 @@ func native_review() -> void:
   if o.kind=="sofa":select(o.id);break
  await get_tree().create_timer(0.5).timeout
  await _capture_native("native-selected.png")
- var controls=get_viewport().get_texture().get_image().get_region(Rect2i(1140,75,288,400));controls.resize(576,800,Image.INTERPOLATE_NEAREST);controls.save_png(evidence_root.path_join("native-controls.png"))
- var dock_clear=scene_container.get_global_rect().end.x<=inspector.global_position.x
+ var controls=get_viewport().get_texture().get_image().get_region(Rect2i(Vector2i(room_inspector.position),Vector2i(286,400)));controls.resize(576,800,Image.INTERPOLATE_NEAREST);controls.save_png(evidence_root.path_join("native-controls.png"))
+ var dock_clear=scene_container.get_global_rect().end.x<=room_inspector.global_position.x
  save_dialog.popup_centered_ratio(0.65);await get_tree().create_timer(0.15).timeout;await _capture_native("native-save-dialog.png");save_dialog.hide()
  var unchanged=JSON.stringify(doc)
  _require(_prepare_import("res://assets/furniture-cm.bin"),"review import dialog")
@@ -1013,10 +1188,10 @@ func _build_windows() -> void:
   Furniture.box(node,Vector3(width+0.19,0.105,0.045),Vector3(0,height+0.045,thickness*0.5+0.025),casing,1,Vector3.ZERO,0.012)
   Furniture.box(node,Vector3(width+0.25,0.055,thickness+0.24),Vector3(0,-0.0275,0.07),casing,1,Vector3.ZERO,0.012)
   Furniture.box(node,Vector3(width+0.11,0.07,0.035),Vector3(0,-0.09,thickness*0.5+0.03),casing,1,Vector3.ZERO,0.008)
-  var sky=MeshInstance3D.new();var quad=QuadMesh.new();quad.size=Vector2(width+0.25,height+0.25);sky.mesh=quad;sky.position=Vector3(0,height*0.5,-0.34);var sky_mat=StandardMaterial3D.new();sky_mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED;sky_mat.albedo_color=Color("#d5e1dc");sky_mat.cull_mode=BaseMaterial3D.CULL_DISABLED;sky.material_override=sky_mat;sky.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF;node.add_child(sky)
+  var sky=MeshInstance3D.new();var quad=QuadMesh.new();quad.size=Vector2(width+0.25,height+0.25);sky.mesh=quad;sky.position=Vector3(0,height*0.5,-0.34);var sky_mat=StandardMaterial3D.new();sky_mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED;sky_mat.albedo_color=[Color("#d5e1dc"),Color("#afb9c9"),Color("#323958")][clampi(int(doc.room.get("lighting",0)),0,2)];sky_mat.cull_mode=BaseMaterial3D.CULL_DISABLED;sky.material_override=sky_mat;sky.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF;node.add_child(sky)
   _window_curtains(node,width,height)
   # Pale exterior bounce through real wall holes; no opaque billboard across them.
-  var bounce=OmniLight3D.new();bounce.position=Vector3(0,height*0.60,0);bounce.light_color=Color("#d7e8eb");bounce.light_energy=0.22;bounce.omni_range=2.5;bounce.shadow_enabled=true;node.add_child(bounce)
+  var bounce=OmniLight3D.new();bounce.position=Vector3(0,height*0.60,0);bounce.light_color=Color("#d7e8eb");bounce.light_energy=[0.22,0.18,0.018][clampi(int(doc.room.get("lighting",0)),0,2)];bounce.omni_range=2.5;bounce.shadow_enabled=true;node.add_child(bounce)
 
 func _build_window_dialog() -> void:
  window_dialog=Window.new();window_dialog.visible=false;window_dialog.theme=ui.theme;window_dialog.title="Window openings · metres";window_dialog.size=Vector2i(680,390);window_dialog.transient=true;window_dialog.exclusive=true;ui.add_child(window_dialog);window_dialog.close_requested.connect(window_dialog.hide)
@@ -1067,21 +1242,41 @@ func _build_scene_viewport() -> void:
    var routed=event.duplicate();routed.position+=scene_container.position;_unhandled_input(routed)
  )
  navigation=preload("res://src/navigation_gizmo.gd").new();navigation.camera=camera;ui.add_child(navigation);navigation.axis_activated.connect(_navigation_axis);navigation.orbit_started.connect(_navigation_start_orbit);navigation.orbit_dragged.connect(_navigation_drag)
+ studio.build_plan(ui)
  get_viewport().size_changed.connect(_layout_scene);_layout_scene()
 func _layout_scene() -> void:
  if scene_container==null:return
  var size=get_viewport().get_visible_rect().size
- scene_container.position=Vector2(195,94);scene_container.size=Vector2(maxf(100,size.x-207-(304 if inspector!=null and inspector.visible else 0)),maxf(100,size.y-190))
- if navigation!=null:navigation.position=scene_container.position+Vector2(scene_container.size.x-100,8)
-
- if scene_input!=null:scene_input.position=scene_container.position;scene_input.size=scene_container.size
+ scene_container.position=Vector2(205,98)
+ scene_container.size=Vector2(maxf(100,size.x-491),maxf(100,size.y-129))
+ var is_plan:=mode=="plan"
+ scene_viewport.render_target_update_mode=SubViewport.UPDATE_DISABLED if is_plan else SubViewport.UPDATE_ALWAYS
+ scene_container.visible=not is_plan
+ if navigation!=null:
+  navigation.position=scene_container.position+Vector2(scene_container.size.x-94,4)
+  navigation.visible=not is_plan
+ if scene_input!=null:
+  scene_input.position=scene_container.position
+  scene_input.size=scene_container.size
+  scene_input.visible=not is_plan
+ if studio.plan!=null:
+  studio.plan.position=scene_container.position
+  studio.plan.size=scene_container.size
+  studio.plan.visible=is_plan
 
 func _workshop_theme() -> Theme:
  var theme=Theme.new();theme.default_font_size=13
+ var fonts=SystemFont.new();fonts.font_names=PackedStringArray(["Inter","Noto Sans","DejaVu Sans"]);theme.default_font=fonts
  var empty=StyleBoxEmpty.new();empty.content_margin_left=6;empty.content_margin_right=6;empty.content_margin_top=4;empty.content_margin_bottom=4
- theme.set_stylebox("normal","Button",_command_face("command"));theme.set_stylebox("hover","Button",_command_face("hover"));theme.set_stylebox("pressed","Button",_command_face("pressed"));theme.set_stylebox("focus","Button",empty);theme.set_stylebox("disabled","Button",_style(Color("#303236"),Color.TRANSPARENT,0))
+ theme.set_stylebox("normal","Button",_style(Color("#38323d"),Color("#4c4151"),4))
+ theme.set_stylebox("hover","Button",_style(Color("#514458"),Color("#786580"),4))
+ theme.set_stylebox("pressed","Button",_style(Color("#665170"),Color("#a083aa"),4))
+ theme.set_stylebox("focus","Button",_style(Color.TRANSPARENT,Color("#c7a9d3"),4))
+ theme.set_stylebox("disabled","Button",_style(Color("#2d2931"),Color.TRANSPARENT,4))
+ for key in ["normal","hover","pressed","disabled","focus"]:
+  theme.set_stylebox(key,"OptionButton",theme.get_stylebox(key,"Button"))
  theme.set_color("font_color","Button",Color("#d4d6dc"));theme.set_color("font_pressed_color","Button",Color("#edf1f5"));theme.set_color("font_disabled_color","Button",Color("#787b84"))
- theme.set_stylebox("panel","PanelContainer",_style(Color("#26282d"),Color.TRANSPARENT,0));theme.set_stylebox("panel","PopupPanel",_style(Color("#282a30"),Color("#52565f"),0));theme.set_stylebox("panel","AcceptDialog",_style(Color("#282a30"),Color.TRANSPARENT,0))
+ theme.set_stylebox("panel","PanelContainer",_style(Color("#2b272f"),Color.TRANSPARENT,0));theme.set_stylebox("panel","PopupPanel",_style(Color("#282a30"),Color("#52565f"),0));theme.set_stylebox("panel","AcceptDialog",_style(Color("#282a30"),Color.TRANSPARENT,0))
  for key in ["embedded_border","embedded_unfocused_border"]:
   var frame=ThemeDB.get_default_theme().get_stylebox(key,"Window").duplicate() as StyleBoxFlat
   frame.bg_color=Color("#292c32");frame.border_color=Color("#515862");frame.set_corner_radius_all(0);theme.set_stylebox(key,"Window",frame)
@@ -1154,9 +1349,6 @@ func _window_curtains(parent:Node3D,width:float,height:float) -> void:
      st.set_uv(Vector2(u,v));st.add_vertex(Vector3(x,y+sin(u*TAU*3)*0.008*v,z))
   st.generate_normals();var cloth=MeshInstance3D.new();cloth.mesh=st.commit();var mat=StandardMaterial3D.new();mat.albedo_color=Color("#c9c5ae");mat.roughness=0.94;mat.cull_mode=BaseMaterial3D.CULL_DISABLED;cloth.material_override=mat;parent.add_child(cloth)
 
-func _command_face(kind:String) -> StyleBoxTexture:
- var style=StyleBoxTexture.new();style.texture=load("res://assets/ui/"+kind+".svg");style.texture_margin_left=5;style.texture_margin_right=5;style.texture_margin_top=5;style.texture_margin_bottom=5;style.content_margin_left=8;style.content_margin_right=8;style.content_margin_top=3;style.content_margin_bottom=3;return style
-
 func _navigation_axis(direction:Vector3) -> void:
  axis_view=direction
  set_view("top" if direction==Vector3.UP else "axis")
@@ -1224,7 +1416,7 @@ func _gap_smoke() -> void:
  await _capture_native("native-exact-gap.png")
 
 func _catalog_begin(kind:String) -> Dictionary:
- if dragging:return {}
+ if dragging or (mode=="plan" and studio.plan.tool!="select"):return {}
  _catalog_end();catalog_candidate=Model.make_object(kind);catalog_preview=Furniture.create(catalog_candidate);catalog_preview.name="CatalogPreview";add_child(catalog_preview);catalog_preview.visible=false
  catalog_guides=Node3D.new();add_child(catalog_guides);catalog_was_dragging=false;orbiting=false;_clear(guides);_tone(520)
  return {"kriv_kind":kind}
@@ -1232,12 +1424,22 @@ func _catalog_update(point:Vector2) -> void:
  if catalog_candidate.is_empty():return
  catalog_pointer=point;catalog_valid=false
  if not scene_container.get_global_rect().has_point(point):
-  catalog_preview.visible=false;_clear(catalog_guides);_message("Drop in the room");return
+  catalog_preview.visible=false;_clear(catalog_guides);_message("Drop in the room")
+  studio.plan.preview={}
+  studio.plan.queue_redraw()
+  return
  var placement=_placement_at(point,catalog_candidate,catalog_free)
  if placement.is_empty():catalog_preview.visible=false;return
  catalog_candidate=placement.object;var errors=Model.issues(doc,catalog_candidate);catalog_valid=not block_collisions or errors.is_empty()
+ if mode=="plan":
+  catalog_preview.hide()
+  studio.plan.preview=catalog_candidate
+  studio.plan.preview_valid=catalog_valid
+  studio.plan.queue_redraw()
+  _message("%s · %.2f × %.2f m" % [placement.label,catalog_candidate.w,catalog_candidate.d] if catalog_valid else "Blocked by "+", ".join(errors))
+  return
  catalog_preview.visible=true;catalog_preview.position=Vector3(catalog_candidate.x,float(catalog_candidate.y)+0.065,catalog_candidate.z);catalog_preview.rotation.y=deg_to_rad(float(catalog_candidate.angle))
- _clear(catalog_guides);var color=Color("#c7d9a3") if catalog_valid else Color("#ef806a");var cs=Model.corners(catalog_candidate);var y=float(catalog_candidate.y)+0.025
+ _clear(catalog_guides);var color=Color("#d4b8ea") if catalog_valid else Color("#ef806a");var cs=Model.corners(catalog_candidate);var y=float(catalog_candidate.y)+0.025
  for i in 4:_line(Vector3(cs[i].x,y,cs[i].y),Vector3(cs[(i+1)%4].x,y,cs[(i+1)%4].y),color,0.012,catalog_guides)
  var centre=Vector3(catalog_candidate.x,y,catalog_candidate.z);_line(centre-Vector3(0.09,0,0),centre+Vector3(0.09,0,0),color,0.008,catalog_guides);_line(centre-Vector3(0,0,0.09),centre+Vector3(0,0,0.09),color,0.008,catalog_guides)
  _message("%s · %.2f × %.2f m" % [placement.label,catalog_candidate.w,catalog_candidate.d] if catalog_valid else "Blocked by "+", ".join(errors))
@@ -1253,6 +1455,7 @@ func _catalog_end() -> void:
  if is_instance_valid(catalog_preview):catalog_preview.queue_free()
  if is_instance_valid(catalog_guides):catalog_guides.queue_free()
  catalog_candidate={};catalog_valid=false;catalog_was_dragging=false
+ if studio.plan!=null:studio.plan.preview={};studio.plan.queue_redraw()
  if guides!=null:_selection_outline()
 func _catalog_record() -> void:
  if DisplayServer.get_name()=="headless":return
@@ -1322,12 +1525,12 @@ func _outline_smoke() -> void:
  room_fields.door_wall.value=1;room_fields.door_offset.value=1.0
  var points:Array=[[0,0],[4,0],[4,2],[3,2],[3,3],[0,3]]
  _require(create_room(4,3,2.7,points),"create L outline fixture")
- _require(is_equal_approx(Model.area(doc.room.points),11.0) and title_label.text.contains("11.00"),"outline geometry and area label initially 11.00 square metres")
+ _require(is_equal_approx(Model.area(doc.room.points),11.0),"outline geometry and area label initially 11.00 square metres")
  _show_room();wall_edit.select(2);_refresh_wall_editor()
  await _native_enter_spin(wall_fields.z1,"1.80");await _native_enter_spin(wall_fields.z2,"1.80")
  _require(room_area.text.contains("10.80"),"numeric wall edits update draft area")
  _require(_update_room_geometry(),"apply notch wall from Z2.00 to1.80")
- room_dialog.hide();_require(is_equal_approx(Model.area(doc.room.points),10.8) and title_label.text.contains("10.80"),"geometry and visible area update to10.80")
+ room_dialog.hide();_require(is_equal_approx(Model.area(doc.room.points),10.8),"geometry and visible area update to10.80")
  _require(is_equal_approx(Model.v(doc.room.points[3]).distance_to(Model.v(doc.room.points[4])),1.2) and dimension_labels.get_node("Wall3").text=="1.20 m","associated plan length updates to1.20m")
  undo();_require(is_equal_approx(Model.area(doc.room.points),11.0) and dimension_labels.get_node("Wall3").text=="1.00 m","undo restores area and associated wall length")
  redo();_require(is_equal_approx(Model.area(doc.room.points),10.8) and dimension_labels.get_node("Wall3").text=="1.20 m","redo updates area and associated wall length")
@@ -1364,3 +1567,7 @@ func _catalog_logic_smoke() -> void:
  _interact();var id=selected;_require(_object().on,"catalog logical light interaction")
  _require(save_scene("user://headless-catalog.kriv",false) and open_scene("user://headless-catalog.kriv"),"catalog logical save/open")
  select(id);_require(_object().on,"catalog logical light state persists")
+
+func _studio_scenario() -> void:
+ var scenario=preload("res://tools/qa/studio_scenario.gd").new()
+ await scenario.run(self)

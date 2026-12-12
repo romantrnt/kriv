@@ -4,15 +4,15 @@
 
 Draw a room from measurements, set finished wall dimensions and openings, arrange furniture, check clearances, and render the result.
 
-[Published Linux release](https://github.com/romantrnt/kriv/releases/tag/v0.4.2-alpha) · [Qt preview build and controls](qt/README.md) · [Room file format](docs/FORMAT.md)
+[Download the Qt preview for Linux x86-64](https://github.com/romantrnt/kriv/releases/download/v0.5-qt-preview.3/kriv-0.5-qt-preview.3-linux-x86_64.zip) · [Release notes](https://github.com/romantrnt/kriv/releases/tag/v0.5-qt-preview.3) · [Installation and controls](qt/README.md) · [Room file format](docs/FORMAT.md)
 
 ![Plan view with measured walls and furniture in the Qt preview](docs/qt/plan.png)
 
 ## Build and run the Qt preview
 
-The Qt preview is the next desktop version of kriv under review. It runs on Linux x86-64 with Qt Widgets and OpenGL 3.3 for the 3D views. The packaged preview uses the system Qt runtime and its X11 or Wayland platform plugin.
+The Qt prerelease runs on Linux x86-64 with Qt Widgets and OpenGL 3.3 for 3D views. The downloadable build was tested with Qt 6.11.2 on X11 and Wayland. It uses a compatible system Qt runtime and the corresponding platform plugin.
 
-From a checkout of the Qt candidate, install CMake 3.21+, Ninja, a C++20 compiler and the Qt 6 development packages for Widgets, OpenGL Widgets, SVG and Test. Then run:
+To build from source, install CMake 3.21+, Ninja, a C++20 compiler and the Qt 6 development packages for Widgets, OpenGL Widgets, SVG and Test. Then run:
 
 ```sh
 cmake -S qt -B build/qt -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -20,7 +20,7 @@ cmake --build build/qt --parallel 4
 ./build/qt/kriv-qt
 ```
 
-From the review archive, extract the files to one folder and run `./run.sh` or `./run.sh living-room.kriv`. Use `./run.sh --verify ./evidence` to run the acceptance scenario and capture the native window. See [installation and controls](qt/README.md) for the full workflow.
+Extract the download to one folder and run `./run.sh` or `./run.sh living-room.kriv`. Use `./run.sh --verify ./evidence` to run the acceptance scenario and capture the native window. See [installation and controls](qt/README.md) for the full workflow.
 
 ## From a drawing to a rendered room
 
@@ -34,7 +34,7 @@ From the review archive, extract the files to one folder and run `./run.sh` or `
 
 [Viewport and panels](docs/qt/viewport-panels.png) · [Solid 3D](docs/qt/solid.png) · [Door sweep](docs/qt/door-sweep.png) · [Qt format support and limits](qt/README.md#format-and-blender)
 
-## Published version
+## Earlier Godot release
 
 [Download v0.4.2-alpha for Linux x86-64](https://github.com/romantrnt/kriv/releases/download/v0.4.2-alpha/KRIV-Room-0.4.2-alpha-linux-x86_64.zip). Extract the archive and run `./run.sh` with the executable and PCK beside it. This release uses Godot. Its existing controls, platform requirements, and examples are described in [the published release guide](docs/RELEASE-0.4.2.md).
 

@@ -1,0 +1,48 @@
+#include "window.hpp"
+#include <QApplication>
+#include <QCommandLineParser>
+#include <QSurfaceFormat>
+#include <QTimer>
+
+int main(int argc,char **argv) {
+    QSurfaceFormat format;
+    format.setRenderableType(QSurfaceFormat::OpenGL);
+    format.setVersion(3,3);
+    format.setProfile(QSurfaceFormat::CoreProfile);
+    format.setDepthBufferSize(24);
+    format.setSamples(4);
+    QSurfaceFormat::setDefaultFormat(format);
+    QApplication application(argc,argv);
+    application.setApplicationName("kriv");
+    application.setOrganizationName("kriv");
+    application.setApplicationDisplayName("kriv");
+    QCommandLineParser parser;
+    parser.setApplicationDescription("Native room planning");
+    parser.addHelpOption();
+    parser.addPositionalArgument("room","A version 1 .kriv room");
+    const QCommandLineOption verify("verify","Run the packaged Qt acceptance scenario and capture real frames.","directory");
+    parser.addOption(verify);
+    const QCommandLineOption roundtrip("roundtrip-to","Open and save a copy for format verification.","room");
+    parser.addOption(roundtrip);
+    parser.process(application);
+    if (parser.isSet(roundtrip)) {
+        const auto paths=parser.positionalArguments();
+        kriv::Document document;
+        QString error;
+        if (paths.size()!=1 || paths.first()==parser.value(roundtrip) ||
+            !document.load(paths.first(),&error) || !document.save(parser.value(roundtrip),&error)) {
+            qCritical().noquote()<< (error.isEmpty()?"Specify a source room and a distinct destination.":error);
+            return 1;
+        }
+        return 0;
+    }
+    kriv::Window window;
+    auto paths=parser.positionalArguments();
+    if (!window.openPath(paths.isEmpty()?":/assets/demo.kriv":paths.first())) return 1;
+    window.show();
+    if (parser.isSet(verify)) {
+        const auto evidence=parser.value(verify);
+        QTimer::singleShot(180,&window,[&application,&window,evidence]{application.exit(kriv::runSmoke(window,evidence));});
+    }
+    return application.exec();
+}

@@ -1,0 +1,67 @@
+#pragma once
+#include <QColor>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QObject>
+#include <QPainterPath>
+#include <QPolygonF>
+#include <QUndoStack>
+
+namespace kriv {
+struct CatalogItem { const char *kind; const char *label; double width, depth, height; const char *color; };
+const QVector<CatalogItem> &catalog();
+QPointF point(const QJsonValue &value);
+QJsonArray jsonPoint(QPointF value);
+QPolygonF outline(const QJsonObject &room);
+QPolygonF footprint(const QJsonObject &item, double clearance = 0.0);
+QPolygonF insideOutline(const QJsonObject &room);
+QLineF insideEdge(const QJsonObject &room, int edge);
+double area(const QPolygonF &polygon);
+double finishedArea(const QJsonObject &room);
+QPainterPath polygonPath(const QPolygonF &polygon);
+
+class Document final : public QObject {
+    Q_OBJECT
+public:
+    explicit Document(QObject *parent = nullptr);
+    const QJsonObject &data() const { return m_data; }
+    QJsonObject room() const { return m_data.value("room").toObject(); }
+    QJsonArray objects() const { return m_data.value("objects").toArray(); }
+    QJsonObject selectedObject() const;
+    QString selection() const { return m_selected; }
+    QString path() const { return m_path; }
+    QString name() const { return m_data.value("name").toString(); }
+    QUndoStack undo;
+    bool dirty() const { return !undo.isClean(); }
+
+    bool load(const QString &path, QString *error);
+    bool save(const QString &path, QString *error);
+    bool newRoom(const QPolygonF &points, QString *error);
+    bool resizeWall(int edge, double insideMetres, QString *error);
+    bool addPartition(QPointF a,QPointF b,QString *error);
+    bool setThickness(double metres, QString *error);
+    void select(const QString &id);
+    QString objectAt(QPointF world) const;
+    QJsonObject candidate(const QString &kind, QPointF position) const;
+    QJsonObject moved(QPointF position) const;
+    bool fits(const QJsonObject &item, QString *reason = nullptr) const;
+    bool place(const QJsonObject &item);
+    bool move(const QJsonObject &item);
+    void removeSelection();
+    void setLighting(int preset);
+
+signals:
+    void changed();
+    void replaced();
+    void selectionChanged();
+
+private:
+    friend class Edit;
+    bool editRoom(QJsonObject next, const QString &label, QString *reason);
+    void edit(QJsonObject next, const QString &label, QString nextSelection);
+    void apply(const QJsonObject &state, const QString &selection);
+    QString m_path;
+    QString m_selected;
+    QJsonObject m_data;
+};
+}

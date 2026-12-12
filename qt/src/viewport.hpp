@@ -1,0 +1,65 @@
+#pragma once
+#include "document.hpp"
+#include <QElapsedTimer>
+#include <QMatrix4x4>
+#include <QOpenGLBuffer>
+#include <QOpenGLFunctions_3_3_Core>
+#include <QOpenGLShaderProgram>
+#include <QOpenGLVertexArrayObject>
+#include <QOpenGLWidget>
+#include <optional>
+
+class QMimeData;
+namespace kriv {
+struct Vertex { float x,y,z,nx,ny,nz,r,g,b,material; };
+struct Batch { int first,count; QLineF wall; bool exterior; };
+class Viewport final : public QOpenGLWidget, protected QOpenGLFunctions_3_3_Core {
+    Q_OBJECT
+public:
+    explicit Viewport(Document &document,QWidget *parent=nullptr);
+    ~Viewport() override;
+    void setRendered(bool rendered);
+    void fit();
+    bool ready() const { return m_ready; }
+    QString gpu() const { return m_gpu; }
+    double cpuPaintMs() const { return m_cpuPaintMs; }
+    qsizetype vertexCount() const { return m_vertices.size(); }
+    QVector3D cameraPosition() const { return m_eye; }
+signals:
+    void notice(const QString &message);
+protected:
+    void initializeGL() override;
+    void paintGL() override;
+    void mousePressEvent(QMouseEvent *) override;
+    void mouseMoveEvent(QMouseEvent *) override;
+    void mouseReleaseEvent(QMouseEvent *) override;
+    void wheelEvent(QWheelEvent *) override;
+    void dragEnterEvent(QDragEnterEvent *) override;
+    void dragMoveEvent(QDragMoveEvent *) override;
+    void dragLeaveEvent(QDragLeaveEvent *) override;
+    void dropEvent(QDropEvent *) override;
+private:
+    void rebuild();
+    void initializeShadow();
+    void drawScene(bool shadow);
+    void paintSelection();
+    QPointF project(QVector3D v) const;
+    std::optional<QPointF> floorPoint(QPointF screen) const;
+    void previewFurniture(const QMimeData *mime,QPointF screen);
+    Document &m_document;
+    QHash<QString,QVector<Vertex>> m_catalog;
+    QVector<Vertex> m_vertices;
+    QVector<Batch> m_batches;
+    QOpenGLBuffer m_buffer;
+    QOpenGLVertexArrayObject m_array;
+    QOpenGLShaderProgram m_program,m_depth;
+    GLuint m_shadowFramebuffer=0,m_shadowTexture=0;
+    QString m_gpu;
+    bool m_ready=false,m_uploaded=false,m_rendered=true,m_orbit=false,m_panning=false;
+    double m_yaw=.64,m_pitch=.54,m_zoom=1.0,m_cpuPaintMs=0.0;
+    QMatrix4x4 m_projection;
+    QVector3D m_eye,m_target;
+    QPointF m_last,m_press;
+    QJsonObject m_preview;
+};
+}

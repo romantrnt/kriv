@@ -1,0 +1,64 @@
+#pragma once
+#include "document.hpp"
+#include "drafting.hpp"
+#include <QHash>
+#include <QWidget>
+
+class QDoubleSpinBox;
+class QMimeData;
+class QPainter;
+namespace kriv {
+inline constexpr auto FurnitureMime = "application/x-kriv-catalog";
+class Plan final : public QWidget {
+    Q_OBJECT
+public:
+    explicit Plan(Document &document, QWidget *parent = nullptr);
+    QPointF fromWorld(QPointF point) const;
+    QPointF toWorld(QPointF point) const;
+    QRectF dimensionRect(int edge) const { return m_labels.value(edge); }
+    void fit();
+    void drawRoom(bool enabled);
+    void drawPartition();
+    void showGrid(bool enabled);
+    QDoubleSpinBox *editor() const { return m_editor; }
+signals:
+    void notice(const QString &message);
+    void coordinate(QPointF metres);
+    void sketchReady(const QPolygonF &points);
+    void sketchCanceled();
+protected:
+    void paintEvent(QPaintEvent *) override;
+    void resizeEvent(QResizeEvent *) override;
+    void mousePressEvent(QMouseEvent *) override;
+    void mouseMoveEvent(QMouseEvent *) override;
+    void mouseReleaseEvent(QMouseEvent *) override;
+    void mouseDoubleClickEvent(QMouseEvent *) override;
+    void wheelEvent(QWheelEvent *) override;
+    void keyPressEvent(QKeyEvent *) override;
+    void dragEnterEvent(QDragEnterEvent *) override;
+    void dragMoveEvent(QDragMoveEvent *) override;
+    void dragLeaveEvent(QDragLeaveEvent *) override;
+    void dropEvent(QDropEvent *) override;
+private:
+    QPointF snap(QPointF position, Qt::KeyboardModifiers modifiers);
+    void paintGrid(QPainter &painter) const;
+    void paintRoom(QPainter &painter);
+    void paintRulers(QPainter &painter) const;
+    void paintItem(QPainter &painter, const QJsonObject &item, bool preview = false);
+    void paintDimension(QPainter &painter, QLineF edge, QPointF offset, const QString &label, int wall);
+    void editDimension(int wall);
+    void finishSketch();
+    void dragPreview(const QMimeData *data, QPointF position);
+    Document &m_document;
+    double m_scale = 100.0;
+    QPointF m_centre, m_pointer, m_last, m_press, m_moveOffset;
+    bool m_fit = true, m_grid = true, m_drawing = false, m_panning = false, m_moving = false;
+    bool m_dragCatalog = false, m_partition = false;
+    int m_wall = -1;
+    QPolygonF m_sketch;
+    QHash<int,QRectF> m_labels;
+    QJsonObject m_preview;
+    QDoubleSpinBox *m_editor = nullptr;
+    std::optional<drafting::Hit> m_snap;
+};
+}

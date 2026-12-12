@@ -81,7 +81,7 @@ var evidence_root:String="user://evidence"
 
 func _ready() -> void:
  TranslationServer.set_locale("en")
- get_window().title="KRIV Room"
+ get_window().title="kriv"
  RenderingServer.set_default_clear_color(Color("#202227"))
  randomize()
  for arg in OS.get_cmdline_user_args():
@@ -334,6 +334,7 @@ func _unhandled_input(event:InputEvent) -> void:
   elif event.keycode in [KEY_E,KEY_X]:_rotate_selected(1 if event.alt_pressed else 15)
   elif event.keycode==KEY_TAB:set_view("top" if mode=="orbit" else ("walk" if mode=="top" else "orbit"))
   elif event.keycode==KEY_F:_interact()
+  elif event.keycode==KEY_I:_navigation_axis(Vector3.ONE.normalized())
   elif event.keycode==KEY_DELETE:_delete_selected()
   elif event.keycode in [KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN]:
    var o=_object().duplicate(true)
@@ -490,7 +491,7 @@ func _build_ui() -> void:
  ui.theme=theme
  var header=PanelContainer.new();header.set_anchors_preset(Control.PRESET_TOP_WIDE);header.offset_left=12;header.offset_right=-12;header.offset_top=12;header.offset_bottom=52;ui.add_child(header)
  var row=HBoxContainer.new();row.add_theme_constant_override("separation",6);header.add_child(row)
- _label("KRIV / ROOM",row,17);_button("Room",_show_room,row);_button("Windows",_show_windows,row);_button("Import",func():glb_dialog.popup_centered_ratio(0.68),row);_button("Open",func():open_dialog.popup_centered_ratio(0.68),row);_button("Save",func():save_dialog.popup_centered_ratio(0.68),row)
+ _label("kriv",row,17);_button("Room",_show_room,row);_button("Windows",_show_windows,row);_button("Import",func():glb_dialog.popup_centered_ratio(0.68),row);_button("Open",func():open_dialog.popup_centered_ratio(0.68),row);_button("Save",func():save_dialog.popup_centered_ratio(0.68),row)
  var space=Control.new();space.size_flags_horizontal=Control.SIZE_EXPAND_FILL;row.add_child(space)
  title_label=_label(doc.name,row,13,Color("#b3b3bb"))
  for pair in [["orbit","Room view"],["top","Plan"],["walk","Inside"]]:
@@ -498,7 +499,7 @@ func _build_ui() -> void:
  _button("Help",_show_controls,row)
  var left=PanelContainer.new();left.position=Vector2(12,75);ui.add_child(left)
  var catalog=VBoxContainer.new();catalog.custom_minimum_size.x=150;catalog.add_theme_constant_override("separation",2);left.add_child(catalog)
- _label("FURNITURE",catalog,11,Color("#a9a9b2"))
+ _label("Furniture",catalog,11,Color("#a9a9b2"))
  var catalog_scroll=ScrollContainer.new();catalog_scroll.custom_minimum_size=Vector2(158,365);catalog.add_child(catalog_scroll)
  var inventory=VBoxContainer.new();inventory.size_flags_horizontal=Control.SIZE_EXPAND_FILL;catalog_scroll.add_child(inventory)
  for c in Model.CATALOG:
@@ -512,12 +513,12 @@ func _build_ui() -> void:
  inspector=PanelContainer.new();inspector.set_anchors_preset(Control.PRESET_TOP_RIGHT);inspector.offset_left=-300;inspector.offset_right=-12;inspector.offset_top=75;ui.add_child(inspector)
  var detail=VBoxContainer.new();detail.custom_minimum_size.x=236;detail.add_theme_constant_override("separation",7);inspector.add_child(detail)
  var selected_row=HBoxContainer.new();detail.add_child(selected_row);inspector_name=_label("Object",selected_row,17);inspector_name.size_flags_horizontal=Control.SIZE_EXPAND_FILL;_button("×",func():select(""),selected_row)
- _label("Position · m",detail,11,Color("#a9a9b0"));var position_row=HBoxContainer.new();detail.add_child(position_row)
+ _label("Position (m)",detail,11,Color("#a9a9b0"));var position_row=HBoxContainer.new();detail.add_child(position_row)
  for key in ["x","y","z"]:
   var field=_spin(position_row,key,0,0 if key=="y" else -50,6 if key=="y" else 50);field.prefix=key.to_upper()
- _label("Dimensions · m",detail,11,Color("#a9a9b0"));var dimension_row=HBoxContainer.new();detail.add_child(dimension_row)
+ _label("Dimensions (m)",detail,11,Color("#a9a9b0"));var dimension_row=HBoxContainer.new();detail.add_child(dimension_row)
  for key in ["w","h","d"]:
-  var field=_spin(dimension_row,key,1,0.01,30);field.prefix=key.to_upper()
+  var field=_spin(dimension_row,key,1,0.01,30);field.prefix=key
  var angle_row=HBoxContainer.new();detail.add_child(angle_row);_label("Angle °",angle_row,12);_spin(angle_row,"angle",0,-36000,36000,1);_button("+15°",func():_rotate_selected(15),angle_row)
  _button("Apply transform",_apply_fields,detail)
  validation_label=_label("",detail,12);validation_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;validation_label.custom_minimum_size.x=236
@@ -531,7 +532,7 @@ func _build_ui() -> void:
  for pair in [["grab","Move"],["measure","Measure"],["wall","Partition"],["paint","Material"]]:
   var t:String=pair[0];var tool_button=_button(pair[1],func():tool=t;measure_points.clear();_selection_outline();if t in ["measure","wall"]:set_view("top"),footer,true);tool_button.button_group=tool_group;tool_button.button_pressed=t==tool
  var palette=ColorPickerButton.new();palette.name="PaletteColor";palette.custom_minimum_size=Vector2(28,28);palette.color=Color("#b3b7ab");footer.add_child(palette)
- _button("Passage",_check_passage,footer);_button("Door sweep",_check_door,footer);_button("Store A",_remember_a,footer);_button("A/B",func():compare_enabled=not compare_enabled;_selection_outline();if compare_enabled:_draw_comparison(),footer)
+ _button("Passage",_check_passage,footer);_button("Door sweep",_check_door,footer);_button("Store layout",_remember_a,footer);_button("Compare",func():compare_enabled=not compare_enabled;_selection_outline();if compare_enabled:_draw_comparison(),footer)
  var gap=Control.new();gap.size_flags_horizontal=Control.SIZE_EXPAND_FILL;footer.add_child(gap)
  snap_check=CheckBox.new();snap_check.text="Snap";snap_check.button_pressed=true;footer.add_child(snap_check);snap_check.toggled.connect(func(on:bool):snapping=on)
  collisions_check=CheckBox.new();collisions_check.text="Collision";collisions_check.button_pressed=true;footer.add_child(collisions_check);collisions_check.toggled.connect(func(on:bool):block_collisions=on)
@@ -540,13 +541,13 @@ func _build_ui() -> void:
  status=_label("",ui,12,Color("#d0d0d7"));status.set_anchors_preset(Control.PRESET_BOTTOM_LEFT);status.offset_left=18;status.offset_top=-29;status.offset_bottom=-6
  measure_label=_label("",ui,12,Color("#c4c4cc"));measure_label.position=Vector2(200,67)
  renderer_label=_label("",ui,10,Color("#85858f"));renderer_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT);renderer_label.offset_left=-520;renderer_label.offset_right=-18;renderer_label.offset_top=-27;renderer_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT;renderer_label.visible=false
- save_dialog=_file_dialog(FileDialog.FILE_MODE_SAVE_FILE,"Save scene",PackedStringArray(["*.kriv ; KRIV Room"]));save_dialog.current_file="room.kriv";save_dialog.file_selected.connect(func(path:String):save_scene(path))
- open_dialog=_file_dialog(FileDialog.FILE_MODE_OPEN_FILE,"Open scene",PackedStringArray(["*.kriv,*.json ; KRIV Room"]));open_dialog.file_selected.connect(open_scene)
+ save_dialog=_file_dialog(FileDialog.FILE_MODE_SAVE_FILE,"Save scene",PackedStringArray(["*.kriv ; kriv scene"]));save_dialog.current_file="room.kriv";save_dialog.file_selected.connect(func(path:String):save_scene(path))
+ open_dialog=_file_dialog(FileDialog.FILE_MODE_OPEN_FILE,"Open scene",PackedStringArray(["*.kriv,*.json ; kriv scene"]));open_dialog.file_selected.connect(open_scene)
  glb_dialog=_file_dialog(FileDialog.FILE_MODE_OPEN_FILE,"Import GLB",PackedStringArray(["*.glb ; GLB 2.0"]));glb_dialog.file_selected.connect(_prepare_import)
  _build_room_dialog();_build_import_dialog();_build_window_dialog()
 
 func _show_controls() -> void:
- var dialog=AcceptDialog.new();dialog.title="Help / Controls";dialog.dialog_text="Move: drag a furniture object. Right-drag: orbit or look. Wheel: zoom.\nNavigation gizmo: click an axis for an orthographic view; drag to orbit. Y is vertical.\nWhile holding an object, wheel, Z/X or Q/E rotates by 15°. Alt enables free placement and 1° rotation.\nTab cycles camera views. F toggles a selected lamp.\nInside view: WASD moves; Shift walks faster. Escape cancels a move.\nMeasure: click two floor points. Partition: click two endpoints; Shift creates a solid wall.\nMaterial: choose a colour and click a surface.\nUse the inspector for exact metric position, size and angle.\nCtrl+Z / Ctrl+Shift+Z: undo / redo. Delete: remove selection.\nPassage checks an 80 cm route on a conservative grid. Door sweep checks all intermediate poses.\nGLB: embedded resources, separate roots, explicit metres per unit. All scenes stay local."
+ var dialog=AcceptDialog.new();dialog.title="Controls";dialog.dialog_text="Move: drag a furniture object. Right-drag: orbit or look. Wheel: zoom.\nNavigation gizmo: click an axis for an orthographic view; drag to orbit. I: isometric view. Y is vertical.\nWhile holding an object, wheel, Z/X or Q/E rotates by 15°. Alt enables free placement and 1° rotation.\nTab cycles camera views. F toggles a selected lamp.\nInside view: WASD moves; Shift walks faster. Escape cancels a move.\nMeasure: click two floor points. Partition: click two endpoints; Shift creates a solid wall.\nMaterial: choose a colour and click a surface.\nUse the inspector for exact metric position, size and angle.\nCtrl+Z: undo. Ctrl+Shift+Z: redo. Delete: remove selection.\nPassage checks an 80 cm route on a conservative grid. Door sweep checks all intermediate poses.\nGLB: embedded resources, separate roots, explicit metres per unit. All scenes stay local."
  dialog.dialog_text+="\n\nRenderer: %s · %s" % [RenderingServer.get_current_rendering_method(),RenderingServer.get_video_adapter_name()]
  dialog.min_size=Vector2i(720,350);ui.add_child(dialog);dialog.confirmed.connect(dialog.queue_free);dialog.canceled.connect(dialog.queue_free);dialog.popup_centered()
 
@@ -831,6 +832,7 @@ func _capture_native(filename:String) -> void:
 
 func native_review() -> void:
  await get_tree().create_timer(3.0).timeout
+ select("");await get_tree().process_frame;await get_tree().process_frame
  await _capture_native("native-cold-start.png")
  await RenderingServer.frame_post_draw
  scene_viewport.get_texture().get_image().save_png(evidence_root.path_join("native-room.png"))
@@ -847,6 +849,7 @@ func native_review() -> void:
  await _capture_native("native-import-dialog.png");import_dialog.hide()
  _require(not _prepare_import("res://assets/demo.kriv") and JSON.stringify(doc)==unchanged,"review failed import preserves scene")
  await _capture_native("native-import-error.png")
+ _navigation_axis(Vector3.ONE.normalized());await get_tree().process_frame;await _capture_native("native-isometric.png")
  _navigation_axis(Vector3.RIGHT);await get_tree().process_frame;await _capture_native("native-axis-x.png");set_view("orbit",true)
  var saved=save_scene("user://review-scene.kriv")
  await _capture_native("native-saved.png")
@@ -1027,6 +1030,8 @@ func _navigation_smoke() -> void:
   orbit_yaw=0.64;orbit_pitch=0.47;set_view("orbit",true);await get_tree().process_frame
   _navigation_event(navigation.point_for(direction));await get_tree().process_frame
   _require(camera.projection==Camera3D.PROJECTION_ORTHOGONAL and camera.global_basis.z.dot(direction)>0.999,"gizmo click axis "+str(direction))
+ var iso=InputEventKey.new();iso.keycode=KEY_I;iso.pressed=true;get_viewport().push_input(iso,true);await get_tree().process_frame
+ _require(camera.projection==Camera3D.PROJECTION_ORTHOGONAL and camera.global_basis.z.dot(Vector3.ONE.normalized())>0.999,"isometric shortcut uses an orthographic diagonal view")
  _require(JSON.stringify(doc)==original and selected==previous and not dragging,"gizmo never picks or moves furniture")
  _navigation_axis(Vector3.BACK);await get_tree().process_frame
  _require(camera.unproject_position(focus+Vector3.RIGHT).x>camera.unproject_position(focus).x and camera.unproject_position(focus+Vector3.UP).y<camera.unproject_position(focus).y,"front view X right and Y up")

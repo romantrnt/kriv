@@ -1,8 +1,8 @@
 # Verification
 
-Release: 0.4.0-alpha. Godot 4.7.2.stable.official.ed1daf0bf, Linux x86_64, X11, Vulkan 1.4.351 Forward+, NVIDIA GeForce RTX 2060. The actual exported binary reports `debug_build:false`, title `KRIV Room`. Automated runs used a 45 FPS cap and Dummy audio.
+Release: 0.4.0-alpha. Godot 4.7.2.stable.official.ed1daf0bf, Linux x86_64, X11, Vulkan 1.4.351 Forward+, NVIDIA GeForce RTX 2060. The actual exported binary reports `debug_build:false`, title `kriv`. Automated runs used a 45 FPS cap and Dummy audio.
 
-The exported executable's normal main scene passed 77 assertions, including real viewport mouse press/motion/release and physics picking. The scenario covers room creation, sofa/table placement, snapping/rotation, physical and visually hidden wall collision, exact sizes and A/B, a 1 m ruler, 80 cm passage, support height, undo/redo and save/open.
+The exported executable's normal main scene passed 78 assertions, including real viewport mouse press/motion/release and physics picking. The scenario covers room creation, sofa/table placement, snapping/rotation, physical and visually hidden wall collision, exact sizes and A/B, a 1 m ruler, 80 cm passage, support height, undo/redo and save/open.
 
 The product scenario creates a six-vertex irregular room, adds/edits/deletes/undoes a window, rejects overlapping openings without altering the document, and casts native physics rays through the window void and into the sill/lintel. It saves and reopens the room, rejects a malformed GLB, imports a valid model afterwards, deletes the source model and reopens its embedded copy. A complete room/window GLB in centimetres restores a 1.4 m window width and .85m sill.
 
@@ -23,3 +23,5 @@ On the packaged Linux executable, use `./run.sh -- --smoke --evidence-dir=/tmp/k
 CI runs the model and scenario on Ubuntu 24.04 with a checksum-pinned official Godot download. Subjective mouse feel/audio, arbitrary large GLBs, long sessions, gamepad, other GPUs, Windows and macOS are unverified. The lighting is Godot SSAO/SSIL and original materials, not another engine's renderer. Camera parameters are independent tuning, not measured parity with a proprietary game.
 
 The original navigation gizmo is synchronised with the camera. Native input tests click all six signed axes, check X-right/Y-up in front view and X-right/minus-Z-up in Plan, drag from Plan into Room view, and leave Inside correctly. Gizmo input cannot pick or move furniture. Godot coordinates remain Y-up; the floor is X/Z. Behaviour was informed by the official Blender 4.5 navigation source; no GPL code or Blender asset was copied. The control styles use original SVG/Theme resources, with compact 24px commands, distinct numeric fields and 14px checkboxes.
+
+The isometric preset uses an orthographic diagonal view (I in Controls). The six signed-axis tests and right/up projection checks are separate. Clicking an already aligned centre to flip to its opposite is not yet implemented; reverse endpoints can be selected from an oblique view.

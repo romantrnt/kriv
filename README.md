@@ -1,10 +1,10 @@
-# KRIV Room
+# kriv
 
 [![Headless checks](https://github.com/romantrnt/kriv/actions/workflows/check.yml/badge.svg)](https://github.com/romantrnt/kriv/actions/workflows/check.yml) [![MIT](https://img.shields.io/badge/license-MIT-637582?style=flat-square)](LICENSE)
 
 A native interior layout editor for rooms and furniture in metres. Built with Godot 4.
 
-![KRIV Room running on Linux](docs/images/workspace.png)
+![kriv running on Linux](docs/images/workspace.png)
 
 ## What works
 
@@ -18,7 +18,7 @@ All demonstration models, textures, icons and sound are original. Project files 
 
 ## Run on Linux
 
-Download the **Linux x86_64 alpha** from [Releases](https://github.com/romantrnt/kriv/releases). Extract it, keep the executable and PCK together, then run:
+Download the [**Linux x86_64 alpha**](https://github.com/romantrnt/kriv/releases/download/v0.4.0-alpha/KRIV-Room-0.4.0-alpha-linux-x86_64.zip). [Release notes](https://github.com/romantrnt/kriv/releases/tag/v0.4.0-alpha). Extract it, keep the executable and PCK together, then run:
 
 ```sh
 chmod +x KRIV-Room.x86_64 run.sh
@@ -41,7 +41,7 @@ It writes the executable and PCK under `build/` and restores the original export
 
 ## Verification and limits
 
-**Alpha 0.4.0**. The UI is still under active review. The final native release passed 77 assertions on Linux: closed/irregular rooms, real window geometry, furniture input and collision, measurements, door sweep, undo/redo, import failure recovery and embedded save/open. Cold-start, selected-object, Import and Save states were inspected on the GPU. CI checks model and scenario behaviour headlessly; it does not certify graphics. [Verification](docs/VERIFICATION.md).
+**Alpha 0.4.0**. The UI is still under active review. The final native release passed 78 assertions on Linux: closed/irregular rooms, real window geometry, furniture input and collision, measurements, door sweep, undo/redo, import failure recovery and embedded save/open. Cold-start, selected-object, Import and Save states were inspected on the GPU. CI checks model and scenario behaviour headlessly; it does not certify graphics. [Verification](docs/VERIFICATION.md).
 
 One floor, one ceiling height, up to 24 outline vertices, straight partitions and rectangular exterior windows/doors. Furniture collision uses oriented boxes and conservatively fills mesh gaps. Passage checking is approximate, not a building-code assessment. Merged GLBs are not automatically split into semantic furniture. Supported objects do not yet follow a moving table. Gamepad, listening tests, long-session usability and large imports need more work. No exact parity with another game's camera or interaction timing is claimed.
 

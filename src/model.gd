@@ -1,4 +1,4 @@
-class_name KRIVModel
+class_name KrivModel
 extends RefCounted
 
 const CATALOG = [
@@ -106,7 +106,7 @@ static func wall_boxes(room:Dictionary) -> Array:
  return result
 static func issues(doc:Dictionary,o:Dictionary) -> Array:
  var result:Array=[];var room:Dictionary=doc.room;var poly=polygon(room.points);var cs=corners(o)
- if float(o.y)<-0.0001 or float(o.y)+float(o.h)>float(room.height)+0.001:result.append("Floor / ceiling")
+ if float(o.y)<-0.0001 or float(o.y)+float(o.h)>float(room.height)+0.001:result.append("Floor or ceiling")
  for p in cs:
   if not Geometry2D.is_point_in_polygon(p,poly):result.append("Outside the room");break
  for i in cs.size():
@@ -116,7 +116,7 @@ static func issues(doc:Dictionary,o:Dictionary) -> Array:
  if not o.get("solid",true):return result
  for w in wall_boxes(room):
   if float(o.y)<float(w.y)+float(w.h)-0.0001 and float(o.y)+float(o.h)>float(w.y)+0.0001 and overlap(o,w):
-   result.append("Wall / opening");break
+   result.append("Wall or opening");break
  for other in doc.objects:
   if other.id==o.id or not other.get("solid",true):continue
   if float(o.y)<float(other.y)+float(other.h)-0.0001 and float(o.y)+float(o.h)>float(other.y)+0.0001 and overlap(o,other):result.append(other.name)
@@ -220,7 +220,7 @@ static func validate_room(room:Dictionary) -> String:
    if float(d.offset)-float(d.width)*0.5<0.05 or float(d.offset)+float(d.width)*0.5>length-0.05:return "Door extends beyond the wall"
  return ""
 static func validate(doc:Dictionary) -> String:
- if doc.get("version",0)!=1 or doc.get("units","")!="m":return "Expected KRIV v1 in metres"
+ if doc.get("version",0)!=1 or doc.get("units","")!="m":return "Expected a version 1 scene in metres"
  if not doc.has_all(["room","objects","assets","name"]):return "Incomplete document"
  var error=validate_room(doc.room)
  if not error.is_empty():return error

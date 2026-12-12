@@ -1,4 +1,4 @@
-class_name KRIVFurniture
+class_name KrivFurniture
 extends RefCounted
 const SURFACE=preload("res://src/surface.gdshader")
 static var materials:Dictionary={}

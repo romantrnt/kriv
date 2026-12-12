@@ -2,6 +2,8 @@
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QFileInfo>
+#include <QScreen>
+#include <algorithm>
 #include <QSurfaceFormat>
 #include <QTimer>
 
@@ -15,11 +17,13 @@ int main(int argc,char **argv) {
     QSurfaceFormat::setDefaultFormat(format);
     QApplication application(argc,argv);
     application.setApplicationName("kriv");
+    application.setApplicationVersion("0.5-qt-preview.2");
     application.setOrganizationName("kriv");
     application.setApplicationDisplayName("kriv");
     QCommandLineParser parser;
     parser.setApplicationDescription("Native room planning");
     parser.addHelpOption();
+    parser.addVersionOption();
     parser.addPositionalArgument("room","A version 1 .kriv room");
     const QCommandLineOption verify("verify","Run the packaged Qt acceptance scenario and capture real frames.","directory");
     parser.addOption(verify);
@@ -41,6 +45,11 @@ int main(int argc,char **argv) {
     kriv::Window window;
     auto paths=parser.positionalArguments();
     if (!window.openPath(paths.isEmpty()?":/assets/demo.kriv":paths.first())) return 1;
+    const auto desktop=window.screen()->availableGeometry();
+    // Wayland output geometry may include the compositor panel and titlebar.
+    if (desktop.isValid())
+        window.resize(window.size().boundedTo(desktop.size()-QSize(24,104)));
+    if (!parser.isSet(verify)) window.enableRecovery(paths.isEmpty());
     window.show();
     if (parser.isSet(verify)) {
         const auto evidence=parser.value(verify);

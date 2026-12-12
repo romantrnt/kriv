@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=kriv
+Comment=Draw rooms, place furniture and render interiors
+Exec=kriv-qt %f
+Icon=kriv-mark
+Terminal=false
+Categories=Graphics;3DGraphics;Engineering;

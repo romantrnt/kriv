@@ -3,21 +3,57 @@
 blender -b -t 6 --python-exit-code 1 --python tools/render_in_blender.py -- --input room.glb --output room.png
 """
 import argparse
+import importlib.util
+import json
+import struct
 from pathlib import Path
 import sys
 
 import bpy
 
 
+def attach_light_nodes(path, scene):
+    """Build the editable Blender light nodes declared in a kriv GLB's room metadata."""
+    with path.open("rb") as source:
+        header = source.read(20)
+        if len(header) != 20:
+            return
+        magic, version, _, length, chunk = struct.unpack("<4sIII4s", header)
+        if magic != b"glTF" or version != 2 or chunk != b"JSON" or length > 4_000_000:
+            return
+        data = json.loads(source.read(length))
+    scenes = data.get("scenes", [])
+    index = data.get("scene", 0)
+    if not 0 <= index < len(scenes):
+        return
+    room = scenes[index].get("extras", {}).get("krivRoom", {})
+    graph = room.get("lightGraph")
+    key = scene.objects.get("Daylight")
+    if not graph or key is None or key.type != "LIGHT":
+        return
+    beside_renderer = Path(__file__).with_name("edit_light_in_blender.py")
+    source_tree = Path(__file__).parent.parent / "qt" / "tools" / beside_renderer.name
+    bridge = beside_renderer if beside_renderer.is_file() else source_tree
+    spec = importlib.util.spec_from_file_location("kriv_blender_editor", bridge)
+    editor = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(editor)
+    key.data.use_nodes = True
+    editor.create_tree(key.data.node_tree, graph)
+    print(f"Built {len(key.data.node_tree.nodes)} native Blender light nodes from kriv", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--light-nodes", action="store_true", help="Rebuild the key light as a Blender node tree")
     parser.add_argument("--engine", choices=("workbench", "materials"), default="workbench")
     options = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(options.input.resolve()))
     scene = bpy.context.scene
+    if options.light_nodes:
+        attach_light_nodes(options.input, scene)
     cameras = [obj for obj in scene.objects if obj.type == "CAMERA"]
     if not cameras:
         raise RuntimeError("The GLB needs a camera exported by kriv")

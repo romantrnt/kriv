@@ -11,3 +11,6 @@ The kriv mascot in docs/readme/mascot.svg and assets/branding/kriv.png is an ori
 CADCraft-derived drafting code in src/cadcraft_drafting.gd: copyright (c) 2026 ArtCraft Team and the CADCraft contributors. MIT, selected from the upstream MIT OR Apache-2.0 terms. See licenses/CADCraft-MIT.txt and docs/WORKBENCH.md for the source files, exact commit, and upstream NOTICE. No CADCraft branding or DWG dependencies are included.
 
 The optional Blender script operates through a separately installed Blender executable and standard glTF. kriv does not ship Blender source or binaries.
+
+
+The Qt candidate uses system Qt libraries. The repository does not distribute those libraries in the Qt preview archive. The CADCraft attribution listed above also applies to `qt/src/drafting.hpp`. The Blender Python tool runs in a separately installed Blender through its public API and contains no copied Blender source.

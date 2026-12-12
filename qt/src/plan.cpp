@@ -52,7 +52,12 @@ Plan::Plan(Document &document,QWidget *parent) : QWidget(parent),m_document(docu
     setAcceptDrops(true);
     setFocusPolicy(Qt::StrongFocus);
     setMouseTracking(true);
-    connect(&document,&Document::changed,this,qOverload<>(&Plan::update));
+    connect(&document,&Document::changed,this,[this] {
+        m_doorCheck={};
+        m_passage={};
+        m_roomPreview={};
+        if (m_fit) fit(); else update();
+    });
     connect(&document,&Document::selectionChanged,this,qOverload<>(&Plan::update));
     connect(&document,&Document::replaced,this,[this] { m_wall=-1; fit(); });
 }
@@ -76,6 +81,7 @@ void Plan::showGrid(bool enabled) { m_grid=enabled; update(); }
 void Plan::drawRoom(bool enabled) {
     m_drawing=enabled;
     m_partition=false;
+    m_openingTool=-1;
     m_sketch.clear();
     m_snap.reset();
     m_preview={};
@@ -201,10 +207,13 @@ void Plan::paintDimension(QPainter &p,QLineF edge,QPointF offset,const QString &
         p.drawLine(a+normal*4.0,line.first+normal*5.0);
         p.drawLine(b+normal*4.0,line.last+normal*5.0);
     }
-    const auto slash=unit(QPointF(1,-1))*4;
-    p.drawLine(line.first-slash,line.first+slash);
-    p.drawLine(line.last-slash,line.last+slash);
     for (const auto &stroke : line.lines) p.drawLine(stroke);
+    const auto axis=unit(line.last-line.first);
+    p.setPen(Qt::NoPen);
+    p.setBrush(color);
+    p.drawPolygon(architecturalTick(line.first,axis,9));
+    p.drawPolygon(architecturalTick(line.last,axis,9));
+    p.setPen(color);
     const QSizeF size(metrics.horizontalAdvance(label)+10,metrics.height()+4);
     const QRectF text(line.caption-QPointF(size.width(),size.height())*.5,size);
     p.fillRect(text,paper);
@@ -230,59 +239,64 @@ void Plan::paintRoom(QPainter &p) {
             paintItem(p,item);
     }
     const auto thickness=room.value("thickness").toDouble();
-    auto paintWall=[&](const QLineF &edge,const QJsonObject &door,bool picked,bool isExterior,int index) {
+    if (!m_passage.reachable.isEmpty()) {
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(49,132,110,84));
+        const auto size=m_passage.spacing*m_scale;
+        for (const auto &cell : m_passage.reachable) {
+            const auto pixel=fromWorld(cell);
+            p.drawRect(QRectF(pixel-QPointF(size*.45,size*.45),QSizeF(size*.90,size*.90)));
+        }
+    }
+    for (int wall=0;wall<walls.size()+room.value("partitions").toArray().size();++wall) {
+        const auto edge=wallAxis(room,wall);
         const auto a=edge.p1(), b=edge.p2();
         const auto axis=unit(b-a);
-        const auto color=picked?activeInk:ink;
+        const auto color=wall==m_wall?activeInk:ink;
         p.setPen(QPen(color,std::max(2.0,m_scale*thickness),Qt::SolidLine,Qt::SquareCap));
-        if (door.isEmpty()) {
-            p.drawLine(fromWorld(a),fromWorld(b));
-        } else {
-            const auto width=door.value("width").toDouble();
-            const auto hinge=a+axis*(door.value("offset").toDouble()-width*.5);
-            const auto end=hinge+axis*width;
-            p.setPen(QPen(color,std::max(2.0,m_scale*thickness),Qt::SolidLine,Qt::FlatCap));
-            p.drawLine(fromWorld(a),fromWorld(hinge));
-            p.drawLine(fromWorld(end),fromWorld(b));
-            const auto open=isExterior?-outward(walls,edge):perpendicular(axis);
-            QPolygonF arc;
-            for (int i=0;i<=24;++i) {
-                const auto angle=std::numbers::pi*.5*i/24.0;
-                arc.append(fromWorld(hinge+(axis*std::cos(angle)+open*std::sin(angle))*width));
+        p.drawLine(fromWorld(a),fromWorld(b));
+        for (const auto &opening : roomOpenings(room,wall)) {
+            const auto &data=opening.data;
+            const auto width=data.value("width").toDouble();
+            const auto start=a+axis*(data.value("offset").toDouble()-width*.5);
+            const auto end=start+axis*width;
+            const auto openingPixels=std::max(2.0,m_scale*thickness);
+            p.setPen(QPen(opening.ref.window?QColor("#81a4ab"):floorColour,openingPixels,Qt::SolidLine,Qt::FlatCap));
+            p.drawLine(fromWorld(start),fromWorld(end));
+            p.setPen(QPen(opening.ref.window?floorColour:QColor("#655d4f"),1));
+            if (opening.ref.window) {
+                p.drawLine(fromWorld(start),fromWorld(end));
+                continue;
             }
-            p.setPen(QPen(QColor("#655d4f"),1));
+            QPolygonF arc;
+            QPointF hinge;
+            for (int i=0;i<=24;++i) arc.append(fromWorld(doorTip(room,opening,i*90.0/24,&hinge)));
             p.drawPolyline(arc);
-            const auto pose=std::clamp(door.value("angle").toDouble(),0.0,90.0)*std::numbers::pi/180.0;
-            p.drawLine(fromWorld(hinge),fromWorld(hinge+(axis*std::cos(pose)+open*std::sin(pose))*width));
+            const auto pose=std::clamp(data.value("angle").toDouble(),0.0,90.0);
+            p.drawLine(fromWorld(hinge),fromWorld(doorTip(room,opening,pose)));
         }
-        if (!isExterior) return;
-        for (const auto &value : room.value("windows").toArray()) {
-            const auto w=value.toObject();
-            if (w.value("wall").toInt()!=index) continue;
-            const auto mid=w.value("offset").toDouble(), half=w.value("width").toDouble()*.5;
-            const QLineF window(fromWorld(a+axis*(mid-half)),fromWorld(a+axis*(mid+half)));
-            p.setPen(QPen(QColor("#81a4ab"),std::max(2.0,thickness*m_scale-3),Qt::SolidLine,Qt::FlatCap));
-            p.drawLine(window);
-            p.setPen(QPen(floorColour,1));
-            p.drawLine(window);
-        }
-    };
-    for (int i=0;i<walls.size();++i) {
-        QJsonObject door;
-        for (const auto &value : room.value("doors").toArray())
-            if (value.toObject().value("wall").toInt()==i) door=value.toObject();
-        const QLineF edge(walls[i],walls[(i+1)%walls.size()]);
-        paintWall(edge,door,m_wall==i,true,i);
     }
-    for (const auto &value : room.value("partitions").toArray()) {
-        const auto part=value.toObject();
-        paintWall({point(part.value("a")),point(part.value("b"))},part.value("door").toObject(),false,false,-1);
+    if (m_doorCheck.exists) {
+        p.setPen(QPen(m_doorCheck.blockedBy.isEmpty()?QColor("#167467"):QColor("#ae492a"),3,Qt::SolidLine,Qt::RoundCap));
+        p.drawLine(fromWorld(m_doorCheck.hinge),fromWorld(m_doorCheck.leaf));
+        p.setBrush(Qt::NoBrush);
+        p.drawEllipse(fromWorld(m_doorCheck.leaf),4,4);
     }
     for (int i=0;i<walls.size();++i) {
         const QLineF axis(walls[i],walls[(i+1)%walls.size()]);
         const auto edge=insideEdge(room,i);
         paintDimension(p,edge,outward(walls,axis)*(thickness*m_scale+20.0),
                        QString::number(qRound64(edge.length()*1000)),i);
+    }
+    const auto section=room.value("section").toObject();
+    if (section.value("enabled").toBool()) {
+        const auto bounds=walls.boundingRect().adjusted(-.3,-.3,.3,.3);
+        const auto offset=section.value("offset").toDouble();
+        const bool z=section.value("axis").toInt()==1;
+        const QPointF a=z?QPointF(bounds.left(),offset):QPointF(offset,bounds.top());
+        const QPointF b=z?QPointF(bounds.right(),offset):QPointF(offset,bounds.bottom());
+        p.setPen(QPen(QColor("#804b6d"),2,Qt::DashDotLine));
+        p.drawLine(fromWorld(a),fromWorld(b));
     }
     if (!m_preview.isEmpty()) paintItem(p,m_preview,true);
 }
@@ -295,6 +309,15 @@ void Plan::paintEvent(QPaintEvent *) {
     paintGrid(p);
     m_labels.clear();
     if (!m_drawing || m_partition) paintRoom(p);
+    if (!m_roomPreview.isEmpty()) {
+        p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(QColor("#237268"),2,Qt::DashLine));
+        const auto count=outline(m_roomPreview).size()+m_roomPreview.value("partitions").toArray().size();
+        for (int i=0;i<count;++i) {
+            const auto line=wallAxis(m_roomPreview,i);
+            p.drawLine(fromWorld(line.p1()),fromWorld(line.p2()));
+        }
+    }
     if (m_drawing && !m_sketch.isEmpty()) {
         QPolygonF points;
         for (const auto &value : m_sketch) points.append(fromWorld(value));
@@ -344,6 +367,37 @@ QPointF Plan::snap(QPointF position,Qt::KeyboardModifiers modifiers) {
     if (m_snap && (m_sketch.isEmpty() || length(m_snap->point-m_sketch.last())>.01)) return m_snap->point;
     return gridSnap(position,.1);
 }
+int Plan::nearestWall(QPointF at) const {
+    const auto room=m_document.room();
+    const int walls=outline(room).size()+room.value("partitions").toArray().size();
+    auto limit=std::max(room.value("thickness").toDouble()*.5,12.0/m_scale);
+    int chosen=-1;
+    for (int i=0;i<walls;++i) {
+        const auto distance=length(closest(wallAxis(room,i),at)-at);
+        if (distance<=limit) { chosen=i; limit=distance; }
+    }
+    return chosen;
+}
+void Plan::armOpening(bool window) {
+    drawRoom(false);
+    m_openingTool=window?1:0;
+    setCursor(Qt::CrossCursor);
+    emit notice(window?"Click an exterior wall to place a window.":"Click a wall to place a door.");
+}
+void Plan::showDoorCheck(DoorCheck result) {
+    m_doorCheck=std::move(result);
+    m_passage={};
+    update();
+}
+void Plan::showRoomPreview(QJsonObject room) {
+    m_roomPreview=std::move(room);
+    update();
+}
+void Plan::showPassage(PassageCheck result) {
+    m_passage=std::move(result);
+    m_doorCheck={};
+    update();
+}
 void Plan::mousePressEvent(QMouseEvent *e) {
     const auto pixel=e->position();
     m_press=pixel;
@@ -353,6 +407,25 @@ void Plan::mousePressEvent(QMouseEvent *e) {
     }
     if (e->button()!=Qt::LeftButton) return;
     auto world=toWorld(pixel);
+    if (m_openingTool>=0) {
+        const auto room=m_document.room();
+        const int wall=nearestWall(world);
+        if (wall<0 || (m_openingTool==1 && wall>=outline(room).size())) {
+            emit notice("Click the centre line of an eligible wall.");
+            return;
+        }
+        const auto axis=wallAxis(room,wall);
+        if (axis.length()<.35) { emit notice("Choose a wall at least 350 mm long."); return; }
+        const bool window=m_openingTool==1;
+        const auto width=std::min(window?1.2:.9,axis.length()-.10);
+        const auto offset=std::clamp(length(closest(axis,world)-axis.p1()),width*.5+.05,axis.length()-width*.5-.05);
+        m_openingTool=-1;
+        m_wall=wall;
+        unsetCursor();
+        emit openingEdit({wall,-1,window},{{"width",width},{"offset",offset},{"height",window?1.10:2.05},
+                                          {"sill",window?.90:0.0}});
+        return;
+    }
     if (m_drawing) {
         if (m_sketch.size()>=3 && length(fromWorld(m_sketch.first())-pixel)<13) { finishSketch(); return; }
         world=snap(world,e->modifiers());
@@ -383,13 +456,8 @@ void Plan::mousePressEvent(QMouseEvent *e) {
         const auto item=m_document.selectedObject();
         m_moveOffset=QPointF(item.value("x").toDouble(),item.value("z").toDouble())-world;
     } else {
-        const auto walls=outline(m_document.room());
-        auto limit=std::max(m_document.room().value("thickness").toDouble()*.5,9.0/m_scale);
-        for (int i=0;i<walls.size();++i) {
-            const auto distance=length(closest({walls[i],walls[(i+1)%walls.size()]},world)-world);
-            if (distance<=limit) { m_wall=i; limit=distance; }
-        }
-        if (m_wall>=0) emit notice("Enter or click the dimension to edit the finished wall length.");
+        m_wall=nearestWall(world);
+        if (m_wall>=0) emit notice("Click a dimension to edit its length. Double-click an opening to edit it.");
     }
     update();
 }
@@ -419,7 +487,20 @@ void Plan::mouseReleaseEvent(QMouseEvent *e) {
     }
 }
 void Plan::mouseDoubleClickEvent(QMouseEvent *e) {
-    if (!m_drawing && m_wall>=0 && e->button()==Qt::LeftButton) editDimension(m_wall);
+    if (m_drawing || m_openingTool>=0 || e->button()!=Qt::LeftButton) return;
+    const auto here=toWorld(e->position());
+    const auto wall=nearestWall(here);
+    if (wall<0) return;
+    const auto room=m_document.room();
+    const auto axis=wallAxis(room,wall);
+    const auto along=length(closest(axis,here)-axis.p1());
+    for (const auto &opening : roomOpenings(room,wall)) {
+        if (std::abs(along-opening.data.value("offset").toDouble())<=opening.data.value("width").toDouble()*.5) {
+            emit openingEdit(opening.ref,opening.data);
+            return;
+        }
+    }
+    editDimension(wall);
 }
 void Plan::wheelEvent(QWheelEvent *e) {
     const auto point=e->position();
@@ -430,8 +511,8 @@ void Plan::wheelEvent(QWheelEvent *e) {
 }
 void Plan::keyPressEvent(QKeyEvent *e) {
     if (e->key()==Qt::Key_Escape) {
-        if (m_drawing) { drawRoom(false); emit sketchCanceled(); }
-        else { m_document.select({}); m_wall=-1; m_preview={}; update(); }
+        if (m_drawing || m_openingTool>=0) { drawRoom(false); emit sketchCanceled(); }
+        else { m_document.select({}); m_wall=-1; m_preview={}; m_doorCheck={}; m_passage={}; update(); }
     } else if (e->key()==Qt::Key_Return || e->key()==Qt::Key_Enter) {
         if (m_drawing && !m_partition) finishSketch();
         else if (m_wall>=0) editDimension(m_wall);
@@ -501,7 +582,11 @@ void Plan::dragLeaveEvent(QDragLeaveEvent *) { m_dragCatalog=false; m_preview={}
 void Plan::dropEvent(QDropEvent *e) {
     if (m_dragCatalog && e->mimeData()->hasFormat(FurnitureMime)) {
         dragPreview(e->mimeData(),e->position());
-        if (m_document.place(m_preview)) e->acceptProposedAction();
+        if (m_document.place(m_preview)) {
+            e->acceptProposedAction();
+            setFocus(Qt::MouseFocusReason);
+            emit notice("Placed "+m_preview.value("name").toString()+".");
+        }
     }
     m_dragCatalog=false; m_preview={}; update();
 }

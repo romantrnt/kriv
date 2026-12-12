@@ -1,6 +1,7 @@
 #include "window.hpp"
 #include "plan.hpp"
 #include "viewport.hpp"
+
 #include <QActionGroup>
 #include <QApplication>
 #include <QCloseEvent>
@@ -115,10 +116,10 @@ QIcon toolIcon(Glyph glyph) {
 
 Window::Window(QWidget *parent) : QMainWindow(parent),m_document(this) {
     setObjectName("kriv");
-    setWindowIcon(QIcon(":/assets/branding/kriv.png"));
+    setWindowIcon(QIcon(":/assets/branding/kriv-mark.svg"));
     setDockOptions(AnimatedDocks|AllowTabbedDocks);
     resize(1260,820);
-    setMinimumSize(680,460);
+    setMinimumSize(620,420);
     m_plan=new Plan(m_document,this);
     m_viewport=new Viewport(m_document,this);
     m_stack=new QStackedWidget(this);
@@ -148,8 +149,10 @@ Window::Window(QWidget *parent) : QMainWindow(parent),m_document(this) {
             statusBar()->showMessage("Outline closed.",2400);
         } else statusBar()->showMessage(error,4500);
     });
+    connect(m_plan,&Plan::openingEdit,this,&Window::editOpening);
     connect(m_plan,&Plan::sketchCanceled,this,[this]{m_selectAction->setChecked(true);});
     connect(&m_document,&Document::changed,this,&Window::setSummary);
+    connect(&m_document,&Document::replaced,this,[this] {m_graphWatching=false;});
     connect(&m_document,&Document::selectionChanged,this,&Window::updateProperties);
     connect(&m_document.undo,&QUndoStack::cleanChanged,this,[this]{setWindowModified(m_document.dirty());});
 }
@@ -158,6 +161,7 @@ void Window::actions() {
     auto *edit=menuBar()->addMenu("&Edit");
     auto *view=menuBar()->addMenu("&View");
     auto *insert=menuBar()->addMenu("&Insert");
+    auto *checks=menuBar()->addMenu("&Check");
     auto *help=menuBar()->addMenu("&Help");
     m_toolbar=addToolBar("Tools");
     m_toolbar->setObjectName("tools");
@@ -170,6 +174,9 @@ void Window::actions() {
     file->addAction("&Save",QKeySequence::Save,this,[this]{save();});
     file->addAction("Save &As…",QKeySequence::SaveAs,this,[this]{save(true);});
     file->addSeparator();
+    file->addAction("Import furniture GLB…",this,&Window::importFurniture);
+    file->addAction("Export Blender scene…",this,&Window::exportBlender);
+    file->addSeparator();
     auto *example=file->addAction("Open &example",this,[this]{openPath(":/assets/demo.kriv");});
     example->setObjectName("open-example");
     file->addSeparator();
@@ -177,8 +184,10 @@ void Window::actions() {
     auto *undo=m_document.undo.createUndoAction(this,"&Undo");
     auto *redo=m_document.undo.createRedoAction(this,"&Redo");
     undo->setShortcuts(QKeySequence::Undo); redo->setShortcuts(QKeySequence::Redo);
+    undo->setObjectName("edit-undo"); redo->setObjectName("edit-redo");
     edit->addAction(undo); edit->addAction(redo);
     edit->addSeparator();
+    edit->addAction("Exact transform…",QKeySequence("T"),this,&Window::transformFurniture);
     edit->addAction("Delete furniture",QKeySequence::Delete,&m_document,&Document::removeSelection);
 
     auto *group=new QActionGroup(this);
@@ -196,6 +205,17 @@ void Window::actions() {
     connect(m_selectAction,&QAction::triggered,this,[this]{m_plan->drawRoom(false);});
     connect(m_drawAction,&QAction::triggered,this,[this]{startSketch(false);});
     connect(m_partitionAction,&QAction::triggered,this,[this]{startSketch(true);});
+
+    insert->addSeparator();
+    auto *door=insert->addAction("Door opening",QKeySequence("O"),this,[this]{setViewMode(ViewMode::Plan);m_plan->armOpening(false);});
+    door->setObjectName("insert-door");
+    insert->addAction("Window opening",QKeySequence("Shift+O"),this,[this]{setViewMode(ViewMode::Plan);m_plan->armOpening(true);});
+    auto *measure=insert->addAction("Assign measurement…",QKeySequence("M"),this,&Window::assignMeasurement);
+    measure->setObjectName("assign-measurement");
+    auto *sweep=checks->addAction("Door sweep",QKeySequence("Shift+D"),this,&Window::showDoorSweep);
+    sweep->setObjectName("check-door-sweep");
+    auto *passage=checks->addAction("Passage width…",QKeySequence("Shift+P"),this,&Window::showWalkable);
+    passage->setObjectName("check-passage");
 
     m_toolbar->addSeparator();
     auto *fit=m_toolbar->addAction(toolIcon(Glyph::Fit),"Fit room",this,[this]{m_plan->fit();m_viewport->fit();});
@@ -228,13 +248,16 @@ void Window::actions() {
     properties->setText("Properties"); properties->setIcon(toolIcon(Glyph::Properties)); properties->setShortcut(QKeySequence("I"));
     m_toolbar->addAction(library); m_toolbar->addAction(properties);
     view->addAction(library); view->addAction(properties);
+    auto *section=view->addAction("Section plane…",QKeySequence("Shift+C"),this,&Window::editSection);
+    section->setObjectName("section-plane");
+    view->addAction("Lighting graph in Blender…",QKeySequence("Shift+L"),this,&Window::openLightGraph);
     help->addAction("Controls",this,[this] {
         QMessageBox::information(this,"kriv controls",
             "1 / 2 / 3 change view. F fits the room among all three views.\n"
             "Plan: scroll to zoom, right or middle drag to pan. Click a dimension to edit in millimetres.\n"
             "D draws a room. P draws a partition. Shift holds the sketch square. Enter closes a room.\n"
             "L opens furniture. Drag furniture directly onto either canvas. I opens properties.\n"
-            "3D: right drag orbits, middle drag pans and the wheel zooms.");
+            "3D: click to select, left drag moves furniture, right drag orbits, middle drag pans.");
     });
 }
 void Window::buildLibrary() {
@@ -311,6 +334,7 @@ bool Window::openPath(const QString &path) {
         QMessageBox::warning(this,"Open room",error);
         return false;
     }
+    removeRecovery();
     m_lastOpenMs=timer.elapsed();
     m_plan->drawRoom(false);
     m_selectAction->setChecked(true);
@@ -328,6 +352,7 @@ bool Window::savePath(const QString &path) {
         QMessageBox::warning(this,"Save room",error);
         return false;
     }
+    removeRecovery();
     m_lastSaveMs=timer.elapsed();
     statusBar()->showMessage("Saved "+QFileInfo(path).fileName(),3200);
     return true;
@@ -347,7 +372,7 @@ bool Window::canReplace() {
     return choice==QMessageBox::Discard || (choice==QMessageBox::Save && save());
 }
 void Window::closeEvent(QCloseEvent *event) {
-    if (canReplace()) event->accept(); else event->ignore();
+    if (canReplace()) { removeRecovery(); event->accept(); } else event->ignore();
 }
 void Window::setViewMode(ViewMode mode) {
     m_mode=mode;

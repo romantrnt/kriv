@@ -3,9 +3,11 @@
 // Copyright (c) 2026 ArtCraft Team and the CADCraft contributors.
 // C++ adaptation of CADCraft 8273ef22d6170d81c2aeec8bcf5d53d9f8c02ff0:
 // engine/src/snap.rs (grid_snap, finish, snap_score), render/src/dim/linear.rs
-// (aligned feet, text fit and line breaks), ui-egui/src/canvas/grid.rs (adaptive).
+// (aligned feet, text fit and line breaks), dim/arrowheads.rs (ArchTick),
+// ui-egui/src/canvas/grid.rs (adaptive).
 #include <QLineF>
 #include <QSizeF>
+#include <QPolygonF>
 #include <QVector>
 #include <algorithm>
 #include <cmath>
@@ -88,6 +90,14 @@ inline std::optional<Hit> objectSnap(const QVector<QLineF> &lines, QPointF curso
     if (best) return best;
     if (foot) return foot;
     return nearest;
+}
+
+inline QPolygonF architecturalTick(QPointF tip,QPointF axis,double size) {
+    auto direction=axis+perpendicular(axis);
+    if (direction.x() < -1e-12 || (std::abs(direction.x())<=1e-12 && direction.y()<0)) direction=-direction;
+    const auto t=unit(direction)*(size*.5);
+    const auto w=unit(perpendicular(t))*(size/16.0);
+    return {tip-t-w,tip+t-w,tip+t+w,tip-t+w};
 }
 
 struct Dimension {

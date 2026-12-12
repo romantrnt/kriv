@@ -1,4 +1,5 @@
 #pragma once
+#include "room_tools.hpp"
 #include <QColor>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -34,11 +35,14 @@ public:
     QUndoStack undo;
     bool dirty() const { return !undo.isClean(); }
 
+    bool recover(const QString &snapshot,QString *error);
     bool load(const QString &path, QString *error);
     bool save(const QString &path, QString *error);
     bool newRoom(const QPolygonF &points, QString *error);
+    QJsonObject previewLength(int edge,double insideMetres,QString *error) const;
     bool resizeWall(int edge, double insideMetres, QString *error);
     bool addPartition(QPointF a,QPointF b,QString *error);
+    bool setOpening(OpeningRef ref,const QJsonObject &opening,QString *reason);
     bool setThickness(double metres, QString *error);
     void select(const QString &id);
     QString objectAt(QPointF world) const;
@@ -47,8 +51,11 @@ public:
     bool fits(const QJsonObject &item, QString *reason = nullptr) const;
     bool place(const QJsonObject &item);
     bool move(const QJsonObject &item);
+    bool addImported(const QByteArray &bytes,int node,double metresPerUnit,QString *reason);
     void removeSelection();
+    void setSection(bool enabled,int axis,double offset);
     void setLighting(int preset);
+    bool setLightGraph(const QJsonObject &graph);
 
 signals:
     void changed();
@@ -57,6 +64,7 @@ signals:
 
 private:
     friend class Edit;
+    bool checkRoomEdit(const QJsonObject &next,QString *reason) const;
     bool editRoom(QJsonObject next, const QString &label, QString *reason);
     void edit(QJsonObject next, const QString &label, QString nextSelection);
     void apply(const QJsonObject &state, const QString &selection);

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="kriv moving box">
+  <path d="M12 23 30 13 54 23 51 49 30 58 13 49Z" fill="#d5ae75"/>
+  <path d="m12 23 18 8v27l-17-9z" fill="#bb8957"/>
+  <path d="m30 31 24-8-3 26-21 9z" fill="#edd19d"/>
+  <path d="m12 23 18 8 24-8M30 31v27m-18-35 18-10 24 10-3 26-21 9-17-9z" fill="none" stroke="#322d28" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="m25 16 14 9 1 12 7-3-1-12-13-8z" fill="#9b5738" stroke="#322d28" stroke-width="1.8" stroke-linejoin="round"/>
+  <path d="m35 45 9-3m-9 7 6-2M7 36l-3 1m52 1 4-3" fill="none" stroke="#322d28" stroke-width="2" stroke-linecap="round"/>
+</svg>

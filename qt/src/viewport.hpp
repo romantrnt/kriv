@@ -1,5 +1,6 @@
 #pragma once
 #include "document.hpp"
+#include "glb.hpp"
 #include <QElapsedTimer>
 #include <QMatrix4x4>
 #include <QOpenGLBuffer>
@@ -11,8 +12,13 @@
 
 class QMimeData;
 namespace kriv {
-struct Vertex { float x,y,z,nx,ny,nz,r,g,b,material; };
-struct Batch { int first,count; QLineF wall; bool exterior; };
+struct Batch {
+    int first,count;
+    QLineF wall={};
+    bool exterior=false;
+    QString object={};
+    QVector3D minimum={},maximum={};
+};
 class Viewport final : public QOpenGLWidget, protected QOpenGLFunctions_3_3_Core {
     Q_OBJECT
 public:
@@ -25,6 +31,8 @@ public:
     double cpuPaintMs() const { return m_cpuPaintMs; }
     qsizetype vertexCount() const { return m_vertices.size(); }
     QVector3D cameraPosition() const { return m_eye; }
+    QPointF project(QVector3D v) const;
+    bool exportBlender(const QString &path,QString *error);
 signals:
     void notice(const QString &message);
 protected:
@@ -34,6 +42,7 @@ protected:
     void mouseMoveEvent(QMouseEvent *) override;
     void mouseReleaseEvent(QMouseEvent *) override;
     void wheelEvent(QWheelEvent *) override;
+    void keyPressEvent(QKeyEvent *) override;
     void dragEnterEvent(QDragEnterEvent *) override;
     void dragMoveEvent(QDragMoveEvent *) override;
     void dragLeaveEvent(QDragLeaveEvent *) override;
@@ -42,12 +51,18 @@ private:
     void rebuild();
     void initializeShadow();
     void drawScene(bool shadow);
+    bool hidden(const Batch &batch) const;
     void paintSelection();
-    QPointF project(QVector3D v) const;
-    std::optional<QPointF> floorPoint(QPointF screen) const;
+    struct Ray { QVector3D origin, direction; };
+    std::optional<Ray> rayAt(QPointF screen) const;
+    std::optional<QPointF> floorPoint(QPointF screen,float level=0) const;
+    QString objectAt(QPointF screen) const;
+    void clearGesture();
     void previewFurniture(const QMimeData *mime,QPointF screen);
     Document &m_document;
     QHash<QString,QVector<Vertex>> m_catalog;
+    QHash<QString,QVector<GlbRoot>> m_imported;
+    QJsonObject m_assets;
     QVector<Vertex> m_vertices;
     QVector<Batch> m_batches;
     QOpenGLBuffer m_buffer;
@@ -59,7 +74,10 @@ private:
     double m_yaw=.64,m_pitch=.54,m_zoom=1.0,m_cpuPaintMs=0.0;
     QMatrix4x4 m_projection;
     QVector3D m_eye,m_target;
-    QPointF m_last,m_press;
+    QPointF m_last,m_press,m_grabOffset;
+    QString m_grabbed;
+    float m_support=0;
+    bool m_moving=false;
     QJsonObject m_preview;
 };
 }

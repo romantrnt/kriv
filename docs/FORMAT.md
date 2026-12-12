@@ -1,5 +1,7 @@
 # Scene and import format
 
+## Version 1 documents
+
 `.kriv` is UTF-8 JSON: `version:1`, `units:"m"`, `name`, `room`, `objects`, `assets` and optional `reference`.
 
 `room.points` is a closed floor outline expressed as `[[x,z],...]`; repeat of the first point is unnecessary. Height and wall thickness are in metres. Doors specify wall index (zero-based), centre offset from that wall's starting vertex, width and height. Partitions have `a`/`b` endpoints and an optional door.
@@ -8,7 +10,7 @@ Optional `room.windows` entries contain `wall`, `offset`, `width`, `sill` and `h
 
 Objects use independent IDs, names, kind, x/y/z, width/height/depth as w/h/d, yaw in degrees and a colour. Imported objects reference embedded base64 GLB data in `assets`. Source paths are not needed to reopen a project. User names are preserved.
 
-## GLB 2.0
+## Godot GLB 2.0 workflow
 
 Self-contained GLB files up to 20 MB are supported. Root nodes become separate objects; external image/buffer URIs are rejected. Specify metres per unit: 1 for metres, .01 for centimetres, .001 for millimetres.
 
@@ -21,3 +23,12 @@ The outline vertices are wall centre lines. Plan derives finished lengths from t
 Optional `room.lighting` selects afternoon (0), overcast (1) or after dark (2). Lamps accept optional `brightness` (0–2) and `on` (boolean). Earlier documents use afternoon and full lamp brightness by default.
 
 Wall measurement import supports a plain number in millimetres, a string such as `4150 mm`, or JSON with a numeric `millimetres` field. The editor captures which wall and reference the value targets and validates that target when the reading is staged.
+
+
+## Qt preview extensions
+
+The Qt preview reads version 1 documents and preserves fields it does not edit. Existing embedded `assets` map string IDs to the complete base64 GLB. An imported object uses `asset` and zero-based scene-root `node` to locate its mesh. The renderer applies the node hierarchy and fits the mesh to the object's stored dimensions. The preview imports one furniture root at a time and exports GLB scene metadata for external Blender tools.
+
+Optional `room.lightGraph` stores `nodes` and `links`. Every node has a unique `id`, a `kind` of `source`, `gain`, `temperature` or `output`, editor coordinates `x` and `y`, a `gain` and a `kelvin` value. `links` maps each downstream node ID to its upstream ID. The reserved `links.color` entry links the output colour to a temperature node. The graph has a single `output` and rejects loops. Missing graph data uses the standard key light.
+
+Optional `room.section` stores `enabled`, `axis` (0 for X, 1 for Z) and an `offset` in metres. The section clips the live 3D view. The standard GLB export contains the full room. Recovery snapshots are separate, atomic copies in the application's local-data directory.

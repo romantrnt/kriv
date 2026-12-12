@@ -20,12 +20,18 @@ public:
     void drawRoom(bool enabled);
     void drawPartition();
     void showGrid(bool enabled);
+    void armOpening(bool window);
+    int selectedWall() const { return m_wall; }
+    void showDoorCheck(DoorCheck result);
+    void showRoomPreview(QJsonObject room);
+    void showPassage(PassageCheck result);
     QDoubleSpinBox *editor() const { return m_editor; }
 signals:
     void notice(const QString &message);
     void coordinate(QPointF metres);
     void sketchReady(const QPolygonF &points);
     void sketchCanceled();
+    void openingEdit(OpeningRef reference,const QJsonObject &value);
 protected:
     void paintEvent(QPaintEvent *) override;
     void resizeEvent(QResizeEvent *) override;
@@ -46,6 +52,7 @@ private:
     void paintRulers(QPainter &painter) const;
     void paintItem(QPainter &painter, const QJsonObject &item, bool preview = false);
     void paintDimension(QPainter &painter, QLineF edge, QPointF offset, const QString &label, int wall);
+    int nearestWall(QPointF at) const;
     void editDimension(int wall);
     void finishSketch();
     void dragPreview(const QMimeData *data, QPointF position);
@@ -54,10 +61,12 @@ private:
     QPointF m_centre, m_pointer, m_last, m_press, m_moveOffset;
     bool m_fit = true, m_grid = true, m_drawing = false, m_panning = false, m_moving = false;
     bool m_dragCatalog = false, m_partition = false;
-    int m_wall = -1;
+    int m_wall = -1, m_openingTool = -1;
+    DoorCheck m_doorCheck;
+    PassageCheck m_passage;
     QPolygonF m_sketch;
     QHash<int,QRectF> m_labels;
-    QJsonObject m_preview;
+    QJsonObject m_preview,m_roomPreview;
     QDoubleSpinBox *m_editor = nullptr;
     std::optional<drafting::Hit> m_snap;
 };

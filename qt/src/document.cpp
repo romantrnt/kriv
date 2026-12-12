@@ -1,5 +1,8 @@
 #include "document.hpp"
 #include "drafting.hpp"
+#include "glb.hpp"
+#include "light_graph.hpp"
+#include <QCryptographicHash>
 #include <QFile>
 #include <QJsonDocument>
 #include <QSaveFile>
@@ -208,6 +211,12 @@ bool Document::load(const QString &path, QString *error) {
     emit replaced();
     return true;
 }
+bool Document::recover(const QString &snapshot,QString *error) {
+    if (!load(snapshot,error)) return false;
+    m_path.clear();
+    undo.resetClean();
+    return true;
+}
 bool Document::save(const QString &path, QString *error) {
     if (!validDocument(m_data,error)) return false;
     const auto bytes=QJsonDocument(m_data).toJson(QJsonDocument::Indented);
@@ -244,6 +253,57 @@ bool Document::newRoom(const QPolygonF &points,QString *error) {
     emit replaced();
     return true;
 }
+// Version 1 rooms store endpoints in world space. Resolve joins on the
+// original outline before testing the edited geometry.
+static QPointF followWall(QPointF endpoint,const QPolygonF &before,const QPolygonF &after) {
+    constexpr double joinTolerance=.001;
+    for (int i=0;i<before.size();++i)
+        if (length(endpoint-before[i])<=joinTolerance) return after[i];
+
+    double distance=joinTolerance;
+    QPointF result=endpoint;
+    for (int i=0;i<before.size();++i) {
+        const auto next=(i+1)%before.size();
+        const QLineF original(before[i],before[next]), moved(after[i],after[next]);
+        const auto projection=closest(original,endpoint);
+        const auto gap=length(projection-endpoint);
+        if (gap>=distance) continue;
+        distance=gap;
+        if (original==moved) {
+            result=endpoint;
+            continue;
+        }
+        // Keep the position along an unchanged end of a lengthened wall.
+        // A translated or rotated wall carries the join along the segment.
+        if (before[i]==after[i]) {
+            result=moved.p1()+unit(moved.p2()-moved.p1())*std::min(moved.length(),length(projection-original.p1()));
+        } else if (before[next]==after[next]) {
+            result=moved.p2()+unit(moved.p1()-moved.p2())*std::min(moved.length(),length(projection-original.p2()));
+        } else {
+            result=moved.pointAt(length(projection-original.p1())/original.length());
+        }
+    }
+    return result;
+}
+static bool partitionInside(const QPolygonF &shell,const QLineF &span) {
+    QVector<double> breaks{0,1};
+    for (int i=0;i<shell.size();++i) {
+        QPointF crossing;
+        if (span.intersects({shell[i],shell[(i+1)%shell.size()]},&crossing)==QLineF::BoundedIntersection)
+            breaks.append(length(crossing-span.p1())/span.length());
+    }
+    std::sort(breaks.begin(),breaks.end());
+    for (int i=1;i<breaks.size();++i) {
+        if (breaks[i]-breaks[i-1]<1.0e-8) continue;
+        const auto here=span.pointAt((breaks[i]+breaks[i-1])*.5);
+        if (shell.containsPoint(here,Qt::OddEvenFill)) continue;
+        bool onBoundary=false;
+        for (int j=0;j<shell.size();++j)
+            onBoundary |= length(closest({shell[j],shell[(j+1)%shell.size()]},here)-here)<1.0e-7;
+        if (!onBoundary) return false;
+    }
+    return true;
+}
 static QJsonObject shiftedRoom(const QJsonObject &room,int edge,double displacement) {
     auto coordinates=room.value("points").toArray();
     const auto count=coordinates.size();
@@ -259,22 +319,46 @@ static QJsonObject shiftedRoom(const QJsonObject &room,int edge,double displacem
         coordinates.replace(following,jsonPoint(c+shift));
     auto next=room;
     next.insert("points",coordinates);
+    const auto before=outline(room), after=outline(next);
+    auto partitions=room.value("partitions").toArray();
+    for (int i=0;i<partitions.size();++i) {
+        auto partition=partitions[i].toObject();
+        for (const auto *key : {"a","b"}) {
+            const auto endpoint=point(partition.value(key));
+            const auto attached=followWall(endpoint,before,after);
+            if (attached!=endpoint) partition.insert(key,jsonPoint(attached));
+        }
+        partitions.replace(i,partition);
+    }
+    if (room.contains("partitions")) next.insert("partitions",partitions);
     return next;
 }
-bool Document::resizeWall(int edge,double metres,QString *error) {
+QJsonObject Document::previewLength(int edge,double metres,QString *error) const {
     const auto current=room();
     const auto original=outline(current);
-    if (edge<0 || edge>=original.size() || !std::isfinite(metres) || metres<.2 || metres>60)
-        return fail(error,"Enter a finished wall length between 200 and 60,000 mm.");
+    if (edge<0 || edge>=original.size() || !std::isfinite(metres) || metres<.2 || metres>60) {
+        fail(error,"Enter a finished wall length between 200 and 60,000 mm.");
+        return {};
+    }
     double displacement=0;
-    for (int i=0; i<18; ++i) {
+    for (int i=0;i<18;++i) {
         auto trial=shiftedRoom(current,edge,displacement);
         const auto difference=metres-insideEdge(trial,edge).length();
-        if (std::abs(difference)<.00001) return editRoom(trial,"Set wall length",error);
+        if (std::abs(difference)<.00001) return checkRoomEdit(trial,error)?trial:QJsonObject{};
         displacement+=difference;
         if (QLineF(original[edge],original[(edge+1)%original.size()]).length()+displacement<.20) break;
     }
-    return fail(error,"That length does not fit the adjacent walls.");
+    fail(error,"That length does not fit the adjacent walls.");
+    return {};
+}
+bool Document::resizeWall(int edge,double metres,QString *error) {
+    const auto next=previewLength(edge,metres,error);
+    return !next.isEmpty() && editRoom(next,"Set wall length",error);
+}
+bool Document::setOpening(OpeningRef ref,const QJsonObject &opening,QString *reason) {
+    auto next=room();
+    if (!updateOpening(next,ref,opening,reason)) return false;
+    return editRoom(next,opening.isEmpty()?"Remove opening":"Edit opening",reason);
 }
 bool Document::setThickness(double metres,QString *error) {
     auto next=room();
@@ -306,24 +390,26 @@ bool Document::addPartition(QPointF a,QPointF b,QString *error) {
     const auto shell=outline(next);
     const QLineF span(a,b);
     if (span.length()<.1999) return fail(error,"A partition must be at least 200 mm long.");
-    const int samples=std::ceil(span.length()/.025);
-    for (int i=0;i<=samples;++i) {
-        const auto here=span.pointAt(double(i)/samples);
-        if (shell.containsPoint(here,Qt::OddEvenFill)) continue;
-        bool touchesPerimeter=false;
-        for (int edge=0;edge<shell.size();++edge) {
-            const QLineF perimeter(shell[edge],shell[(edge+1)%shell.size()]);
-            touchesPerimeter |= length(closest(perimeter,here)-here)<.006;
-        }
-        if (!touchesPerimeter) return fail(error,"A partition must stay inside the room outline.");
-    }
+    if (!partitionInside(shell,span)) return fail(error,"A partition must stay inside the room outline.");
     auto parts=next.value("partitions").toArray();
     parts.append(QJsonObject{{"a",jsonPoint(a)},{"b",jsonPoint(b)}});
     next.insert("partitions",parts);
     return editRoom(next,"Draw partition",error);
 }
-bool Document::editRoom(QJsonObject next,const QString &label,QString *reason) {
+bool Document::checkRoomEdit(const QJsonObject &next,QString *reason) const {
     if (!validRoom(next,reason)) return false;
+    const auto nextOutline=outline(next);
+    if (next.value("points")!=room().value("points") || next.value("partitions")!=room().value("partitions")) {
+        for (const auto &value : next.value("partitions").toArray()) {
+            const auto part=value.toObject();
+            const QLineF span(point(part.value("a")),point(part.value("b")));
+            if (span.length()<.1999 || !partitionInside(nextOutline,span))
+                return fail(reason,"The edit would leave a partition beyond the room outline.");
+            const auto door=part.value("door").toObject();
+            if (!door.isEmpty() && door.value("offset").toDouble()+door.value("width").toDouble()*.5>span.length()-.05)
+                return fail(reason,"The edit would leave a door beyond its partition.");
+        }
+    }
     const auto updatedFloor=polygonPath(insideOutline(next));
     const auto previousFloor=polygonPath(insideOutline(room()));
     const auto addedWalls=partitionWalls(next).subtracted(partitionWalls(room()));
@@ -337,6 +423,10 @@ bool Document::editRoom(QJsonObject next,const QString &label,QString *reason) {
             occupied.intersected(addedWalls).toFillPolygon().size()>2)
             return fail(reason,"The new wall would cross "+item.value("name").toString()+".");
     }
+    return true;
+}
+bool Document::editRoom(QJsonObject next,const QString &label,QString *reason) {
+    if (!checkRoomEdit(next,reason)) return false;
     auto state=data();
     state.insert("room",next);
     edit(state,label,selection());
@@ -429,6 +519,48 @@ bool Document::move(const QJsonObject &item) {
     }
     return false;
 }
+bool Document::addImported(const QByteArray &bytes,int node,double scale,QString *reason) {
+    const auto roots=readGlb(bytes,reason);
+    if (node<0 || node>=roots.size() || roots[node].mesh.isEmpty() || roots[node].architecture)
+        return fail(reason,"Choose a GLB mesh for furniture.");
+    if (objects().size()>=300 || !std::isfinite(scale) || scale<.001 || scale>1000)
+        return fail(reason,"This import exceeds the object limit or scale range.");
+    const auto &root=roots[node];
+    const auto extents=(root.maximum-root.minimum)*scale;
+    if (extents.x()>30 || extents.y()>30 || extents.z()>30)
+        return fail(reason,"Set the source scale so the furniture is below 30 metres in each dimension.");
+    const auto asset=QString::fromLatin1(QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex());
+    const auto id=QUuid::createUuid().toString(QUuid::WithoutBraces);
+    QJsonObject furniture{{"id",id},{"kind","import"},{"name",root.name},{"asset",asset},{"node",node},
+                          {"w",std::max(.001f,extents.x())},{"d",std::max(.001f,extents.z())},
+                          {"h",std::max(.001f,extents.y())},{"color","#9d8870"},{"y",0},{"angle",0},{"solid",true},{"on",false}};
+    const auto bounds=insideOutline(room()).boundingRect();
+    const auto centre=gridSnap(bounds.center(),.1);
+    auto placeAt=[&](QPointF p) {
+        furniture.insert("x",p.x()); furniture.insert("z",p.y());
+        return fits(furniture);
+    };
+    auto found=placeAt(centre);
+    for (int ring=1;!found && ring<=std::ceil(std::max(bounds.width(),bounds.height())*5);++ring) {
+        for (int offset=-ring;!found && offset<=ring;++offset) {
+            for (const auto &point : {QPointF(ring,offset),QPointF(-ring,offset),QPointF(offset,ring),QPointF(offset,-ring)}) {
+                if (const auto to=centre+point*.1; bounds.contains(to) && placeAt(to)) { found=true; break; }
+            }
+        }
+    }
+    if (!found) return fail(reason,"No clear position for this model. Try a smaller import scale.");
+    auto next=data();
+    auto assets=next.value("assets").toObject();
+    assets.insert(asset,QString::fromLatin1(bytes.toBase64()));
+    next.insert("assets",assets);
+    auto items=objects();
+    items.append(furniture);
+    next.insert("objects",items);
+    if (QJsonDocument(next).toJson(QJsonDocument::Compact).size()>39'500'000)
+        return fail(reason,"This import would exceed the 40 MB document limit.");
+    edit(next,"Import embedded furniture",id);
+    return true;
+}
 void Document::removeSelection() {
     if (m_selected.isEmpty()) return;
     QJsonArray list;
@@ -437,6 +569,20 @@ void Document::removeSelection() {
     auto next=data();
     next.insert("objects",list);
     edit(next,"Delete furniture",{});
+}
+void Document::setSection(bool enabled,int axis,double offset) {
+    auto state=data(), settings=room();
+    settings.insert("section",QJsonObject{{"enabled",enabled},{"axis",axis==1?1:0},{"offset",offset}});
+    state.insert("room",settings);
+    edit(state,"Set section plane",selection());
+}
+bool Document::setLightGraph(const QJsonObject &graph) {
+    if (!validLightGraph(graph)) return false;
+    auto current=data(), plan=room();
+    plan.insert("lightGraph",graph);
+    current.insert("room",plan);
+    edit(current,"Edit light graph",selection());
+    return true;
 }
 void Document::setLighting(int preset) {
     auto next=data(), properties=room();

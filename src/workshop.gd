@@ -21,7 +21,7 @@ var measure_points:Array=[]
 var camera:Camera3D
 var orbit_yaw:float=0.64
 var orbit_pitch:float=0.47
-var orbit_radius:float=10.5
+var orbit_radius:float=9.2
 var focus=Vector3(0,0.8,0)
 var look_yaw:float=0.0
 var look_pitch:float=0.0
@@ -46,6 +46,8 @@ var inspector:PanelContainer
 var inspector_name:Label
 var validation_label:Label
 var offset_label:Label
+var gap_wall:OptionButton
+var gap_value:SpinBox
 var comparison_label:Label
 var object_list:ItemList
 var fields:Dictionary={}
@@ -82,6 +84,7 @@ var evidence_root:String="user://evidence"
 func _ready() -> void:
  TranslationServer.set_locale("en")
  get_window().title="kriv"
+ DisplayServer.set_icon((load("res://assets/branding/kriv.png") as Texture2D).get_image())
  RenderingServer.set_default_clear_color(Color("#202227"))
  randomize()
  for arg in OS.get_cmdline_user_args():
@@ -99,18 +102,19 @@ func _ready() -> void:
  set_view("orbit",true)
  if OS.get_cmdline_user_args().has("--smoke"):call_deferred("native_smoke")
  if OS.get_cmdline_user_args().has("--review"):call_deferred("native_review")
+ if OS.get_cmdline_user_args().has("--icon-probe"):call_deferred("native_icon_probe")
 
 func _build_environment() -> void:
  var world=WorldEnvironment.new();var environment=Environment.new()
  environment.background_mode=Environment.BG_COLOR;environment.background_color=Color("#28282b")
- environment.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR;environment.ambient_light_color=Color("#b5ced0");environment.ambient_light_energy=0.68
+ environment.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR;environment.ambient_light_color=Color("#b5ced0");environment.ambient_light_energy=0.50
  environment.tonemap_mode=Environment.TONE_MAPPER_FILMIC
  if RenderingServer.get_current_rendering_method()=="forward_plus":
-  environment.ssao_enabled=true;environment.ssao_radius=0.65;environment.ssao_intensity=1.3
-  environment.ssil_enabled=true;environment.ssil_intensity=0.55
+  environment.ssao_enabled=true;environment.ssao_radius=0.35;environment.ssao_intensity=1.05
+  environment.ssil_enabled=true;environment.ssil_intensity=0.40
  world.environment=environment;add_child(world)
- var sun=DirectionalLight3D.new();sun.name="Late afternoon";sun.rotation_degrees=Vector3(-49,-28,0);sun.light_color=Color("#ffe5bc");sun.light_energy=1.9;sun.shadow_enabled=true;sun.directional_shadow_max_distance=30;sun.shadow_bias=0.04;sun.shadow_normal_bias=0.28;sun.light_angular_distance=0.7;add_child(sun)
- var fill=DirectionalLight3D.new();fill.rotation_degrees=Vector3(-25,145,0);fill.light_color=Color("#a9c3d4");fill.light_energy=0.42;add_child(fill)
+ var sun=DirectionalLight3D.new();sun.name="Late afternoon";sun.rotation_degrees=Vector3(-49,-28,0);sun.light_color=Color("#ffe5bc");sun.light_energy=1.55;sun.shadow_enabled=true;sun.directional_shadow_max_distance=30;sun.shadow_bias=0.04;sun.shadow_normal_bias=0.28;sun.light_angular_distance=1.8;add_child(sun)
+ var fill=DirectionalLight3D.new();fill.rotation_degrees=Vector3(-25,145,0);fill.light_color=Color("#a9c3d4");fill.light_energy=0.20;add_child(fill)
  camera=Camera3D.new();camera.fov=62;camera.keep_aspect=Camera3D.KEEP_WIDTH;camera.near=0.05;camera.far=100;add_child(camera);camera.current=true
  architecture=Node3D.new();architecture.name="CompleteArchitecture";add_child(architecture)
  items=Node3D.new();items.name="SeparateFurniture";add_child(items)
@@ -150,6 +154,8 @@ func rebuild() -> void:
   if float(w.y)==0:
    var trim=Furniture.box(body,Vector3(w.w,0.085,w.d+0.016),Vector3(0,-w.h*0.5+0.0425,0),"#c7bea1",1,Vector3.ZERO,0.003)
    trim.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+  if is_equal_approx(float(w.y)+float(w.h),float(room.height)):
+   Furniture.box(body,Vector3(w.w,0.05,w.d+0.055),Vector3(0,w.h*0.5-0.03,0),"#cfc8b8",0,Vector3.ZERO,0.008)
  for w in Model.walls(room):
   if not w.door.is_empty():
    var a=Model.v(w.a);var b=Model.v(w.b);var direction=(b-a).normalized();var p=a+direction*float(w.door.offset)
@@ -347,7 +353,7 @@ func _begin_drag(screen:Vector2) -> void:
  var o=_object();var point=_floor_point(screen,float(o.y))
  if point==null:return
  before_drag=doc.duplicate(true);drag_offset=Vector2(float(o.x)-point.x,float(o.z)-point.z);dragging=true;orbiting=false;_tone(520)
- _message("Picked up")
+ _selection_outline();_message("Picked up")
 func _drag_to(screen:Vector2,free:bool=false) -> void:
  var o=_object();if o.is_empty():return
  var p=_floor_point(screen);if p==null:return
@@ -358,6 +364,8 @@ func _drag_to(screen:Vector2,free:bool=false) -> void:
    height=float(support.y)+float(support.h);p=_floor_point(screen,height)
  var next=o.duplicate(true);next.x=p.x+drag_offset.x;next.z=p.z+drag_offset.y;next.y=height
  var label="Free"
+ var blocked=false
+ var block_reason="Collision"
  if height>0:
   var support=_object(hit.collider.get_meta("id"))
   for corner in Model.corners(next):
@@ -366,14 +374,18 @@ func _drag_to(screen:Vector2,free:bool=false) -> void:
  if snapping and not free:
   var result=Model.snap(doc,next,grid);next=result.object;label=result.label
  if block_collisions:
-  next=Model.sweep(doc,o,next)
+  var proposed=next.duplicate(true);next=Model.sweep(doc,o,next)
+  blocked=Vector2(next.x,next.z).distance_to(Vector2(proposed.x,proposed.z))>0.003
+  if blocked:
+   var errors=Model.issues(doc,proposed)
+   block_reason="Blocked by "+(", ".join(errors) if not errors.is_empty() else "obstacle along move")
   if not Model.issues(doc,next).is_empty():_message("Collision blocked");return
  _replace_object(next);_sync_item(next);_update_inspector();_selection_outline()
- _message("%s · X %.2f / Y %.2f / Z %.2f m" % [label,next.x,next.y,next.z])
+ _message(block_reason if blocked else "%s · X %.2f · Y %.2f · Z %.2f m" % [label,next.x,next.y,next.z])
 func _end_drag(cancelled:bool) -> void:
  dragging=false
  if cancelled:doc=before_drag;rebuild();_message("Move cancelled")
- elif JSON.stringify(doc)!=JSON.stringify(before_drag):commit();_tone(280);_message("Placed · dimensions and clearance checked")
+ elif JSON.stringify(doc)!=JSON.stringify(before_drag):commit();_tone(280);_message("Placed")
 func _replace_object(next:Dictionary) -> void:
  for i in doc.objects.size():
   if doc.objects[i].id==next.id:doc.objects[i]=next;return
@@ -400,6 +412,9 @@ func _selection_outline() -> void:
  var color=Color("#f17a54") if not Model.issues(doc,o).is_empty() else Color("#c7d9a3")
  var cs=Model.corners(o)
  for i in 4:_line(Vector3(cs[i].x,float(o.y)+0.025,cs[i].y),Vector3(cs[(i+1)%4].x,float(o.y)+0.025,cs[(i+1)%4].y),color,0.012)
+ if dragging:
+  var centre=Vector3(o.x,float(o.y)+0.026,o.z)
+  _line(centre-Vector3(0.09,0,0),centre+Vector3(0.09,0,0),color,0.008);_line(centre-Vector3(0,0,0.09),centre+Vector3(0,0,0.09),color,0.008)
 func _line(a:Vector3,b:Vector3,color:Color,width:float=0.008) -> void:
  var mesh=MeshInstance3D.new();var cylinder=CylinderMesh.new();cylinder.top_radius=width;cylinder.bottom_radius=width;cylinder.height=a.distance_to(b);cylinder.radial_segments=8;mesh.mesh=cylinder
  var mat=StandardMaterial3D.new();mat.albedo_color=color;mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED;mesh.material_override=mat;guides.add_child(mesh);mesh.position=(a+b)*0.5
@@ -522,6 +537,9 @@ func _build_ui() -> void:
  var angle_row=HBoxContainer.new();detail.add_child(angle_row);_label("Angle °",angle_row,12);_spin(angle_row,"angle",0,-36000,36000,1);_button("+15°",func():_rotate_selected(15),angle_row)
  _button("Apply transform",_apply_fields,detail)
  validation_label=_label("",detail,12);validation_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;validation_label.custom_minimum_size.x=236
+ var gap_row=HBoxContainer.new();detail.add_child(gap_row)
+ gap_wall=OptionButton.new();gap_wall.custom_minimum_size=Vector2(100,24);gap_wall.tooltip_text="Wall for perpendicular clearance";gap_row.add_child(gap_wall);gap_wall.item_selected.connect(func(_index:int):_update_inspector())
+ gap_value=SpinBox.new();gap_value.min_value=0;gap_value.max_value=50;gap_value.step=0.01;gap_value.suffix="m";gap_value.custom_minimum_size=Vector2(110,24);gap_value.size_flags_horizontal=Control.SIZE_EXPAND_FILL;gap_value.get_line_edit().alignment=HORIZONTAL_ALIGNMENT_CENTER;gap_value.tooltip_text="Gap from the object footprint to the inner wall face";gap_row.add_child(gap_value);gap_value.value_changed.connect(_set_wall_gap)
  offset_label=_label("",detail,12,Color("#b8b8c0"));offset_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  var item_actions=HBoxContainer.new();detail.add_child(item_actions);_button("Duplicate",_duplicate_selected,item_actions);_button("Delete",_delete_selected,item_actions);var light_action=_button("Light",_interact,item_actions);light_action.name="LightAction"
  var material_row=HBoxContainer.new();detail.add_child(material_row);_label("Material",material_row,12);var item_color=ColorPickerButton.new();item_color.name="SelectionColor";item_color.custom_minimum_size=Vector2(44,28);material_row.add_child(item_color);item_color.color_changed.connect(func(color:Color):var o=_object();if not o.is_empty():o.color="#"+color.to_html(false);o["override"]=true;commit())
@@ -547,7 +565,7 @@ func _build_ui() -> void:
  _build_room_dialog();_build_import_dialog();_build_window_dialog()
 
 func _show_controls() -> void:
- var dialog=AcceptDialog.new();dialog.title="Controls";dialog.dialog_text="Move: drag a furniture object. Right-drag: orbit or look. Wheel: zoom.\nNavigation gizmo: click an axis for an orthographic view; drag to orbit. I: isometric view. Y is vertical.\nWhile holding an object, wheel, Z/X or Q/E rotates by 15°. Alt enables free placement and 1° rotation.\nTab cycles camera views. F toggles a selected lamp.\nInside view: WASD moves; Shift walks faster. Escape cancels a move.\nMeasure: click two floor points. Partition: click two endpoints; Shift creates a solid wall.\nMaterial: choose a colour and click a surface.\nUse the inspector for exact metric position, size and angle.\nCtrl+Z: undo. Ctrl+Shift+Z: redo. Delete: remove selection.\nPassage checks an 80 cm route on a conservative grid. Door sweep checks all intermediate poses.\nGLB: embedded resources, separate roots, explicit metres per unit. All scenes stay local."
+ var dialog=AcceptDialog.new();dialog.title="Controls";dialog.dialog_text="Move: drag a furniture object. Right-drag: orbit or look. Wheel: zoom.\nNavigation gizmo: click an axis for an orthographic view; drag to orbit. I: isometric view. Y is vertical.\nWhile holding an object, wheel, Z/X or Q/E rotates by 15°. Alt enables free placement and 1° rotation.\nTab cycles camera views. F toggles a selected lamp.\nInside view: WASD moves; Shift walks faster. Escape cancels a move.\nMeasure: click two floor points. Partition: click two endpoints; Shift creates a solid wall.\nMaterial: choose a colour and click a surface.\nUse the inspector for exact metric position, size and angle. Select a wall beside the gap field and enter the clearance in metres.\nCtrl+Z: undo. Ctrl+Shift+Z: redo. Delete: remove selection.\nPassage checks an 80 cm route on a conservative grid. Door sweep checks all intermediate poses.\nGLB: embedded resources, separate roots, explicit metres per unit. All scenes stay local."
  dialog.dialog_text+="\n\nRenderer: %s · %s" % [RenderingServer.get_current_rendering_method(),RenderingServer.get_video_adapter_name()]
  dialog.min_size=Vector2i(720,350);ui.add_child(dialog);dialog.confirmed.connect(dialog.queue_free);dialog.canceled.connect(dialog.queue_free);dialog.popup_centered()
 
@@ -576,9 +594,18 @@ func _update_inspector() -> void:
  for key in fields:fields[key].set_value_no_signal(float(o[key]))
  var errors=Model.issues(doc,o);validation_label.text="Clear" if errors.is_empty() else "Collision: "+", ".join(errors)
  validation_label.add_theme_color_override("font_color",Color("#a9ca9a") if errors.is_empty() else Color("#ec9a73"))
- var offsets=Model.offsets(doc,o);var parts:Array=[]
+ if gap_wall.item_count!=doc.room.points.size():
+  var previous=gap_wall.selected;gap_wall.clear()
+  for i in doc.room.points.size():gap_wall.add_item("Wall %d gap" % [i+1])
+  gap_wall.select(clampi(previous,0,gap_wall.item_count-1))
+ var offsets=Model.offsets(doc,o);gap_value.set_value_no_signal(float(offsets[gap_wall.selected]));var parts:Array=[]
  for i in offsets.size():parts.append("Wall %d: %.2f m" % [i+1,offsets[i]])
  offset_label.text="  ·  ".join(parts)
+func _set_wall_gap(value:float) -> void:
+ var o=_object();if o.is_empty():return
+ var result=Model.with_wall_gap(doc,o,gap_wall.selected,value)
+ if not result.error.is_empty():_message(result.error);_tone(110);_update_inspector();return
+ if _apply_object(result.object):_message("Wall %d gap: %.2f m" % [gap_wall.selected+1,value])
 func _apply_fields() -> void:
  var o=_object().duplicate(true);if o.is_empty():return
  for key in fields:o[key]=fields[key].value
@@ -747,6 +774,15 @@ func native_smoke() -> void:
  var release=InputEventMouseButton.new();release.button_index=MOUSE_BUTTON_LEFT;release.pressed=false;release.position=motion.position;release.global_position=motion.position;get_viewport().push_input(release,true)
  await get_tree().process_frame
  _require(not dragging and absf(float(_object().x)-original_x)>0.05,"native mouse input moves, snaps and releases sofa")
+ var undo_count=undo_stack.size();var after_drag=JSON.stringify(_object());undo();_require(is_equal_approx(float(_object().x),original_x) and undo_stack.size()==undo_count-1,"one undo restores complete mouse drag");redo();_require(JSON.stringify(_object())==after_drag,"redo restores complete mouse drag")
+ await get_tree().physics_frame
+ var cancelled_doc=JSON.stringify(doc);picked=_window_point(camera.unproject_position(Vector3(float(_object().x),float(_object().y)+0.4,float(_object().z))))
+ press.position=picked;press.global_position=picked;get_viewport().push_input(press,true);await get_tree().process_frame
+ motion.position=picked+Vector2(35,-12);motion.global_position=motion.position;get_viewport().push_input(motion,true);await get_tree().process_frame
+ _require(dragging and guides.get_child_count()>=6,"held furniture has footprint and support point before release")
+ var escape=InputEventKey.new();escape.keycode=KEY_ESCAPE;escape.pressed=true;get_viewport().push_input(escape,true);await get_tree().process_frame
+ _require(not dragging and JSON.stringify(doc)==cancelled_doc,"Escape cancels unfinished mouse grab without changing scene")
+ release.position=motion.position;release.global_position=release.position;get_viewport().push_input(release,true)
  var bad=_object().duplicate(true);bad.x=2.95
  _require(not _apply_object(bad),"wall collision is rejected")
  cutaway=true
@@ -775,6 +811,7 @@ func native_smoke() -> void:
  _require(save_scene("user://native-import.kriv"),"save embedded GLB")
  doc=Model.demo();rebuild();_require(open_scene("user://native-import.kriv"),"open embedded GLB without source file")
  _require(doc.assets.size()==1,"embedded GLB asset retained")
+ await _gap_smoke()
  _require(create_room(6,5,2.7),"clear current room before complete GLB import")
  _require(_prepare_import("res://assets/complete-room.bin"),"load complete-room GLB")
  import_scale.value=1.0;import_scene.button_pressed=true
@@ -801,7 +838,7 @@ func native_smoke() -> void:
  var case_file=FileAccess.open(evidence_root.path_join("door-sweep-case.json"),FileAccess.WRITE);case_file.store_string(JSON.stringify(door_case,"  "));case_file.close()
  save_scene(evidence_root.path_join("native-door-clear.kriv"),false)
  # Return to own full synthetic room for the native visual demonstration.
- doc=Model.demo();selected="";committed=doc.duplicate(true);focus=Vector3(0,0.8,0);orbit_radius=10.5;rebuild();set_view("orbit",true)
+ doc=Model.demo();selected="";committed=doc.duplicate(true);focus=Vector3(0,0.8,0);orbit_radius=9.2;rebuild();set_view("orbit",true)
  await get_tree().process_frame
  await get_tree().process_frame
  if DisplayServer.get_name()!="headless":
@@ -851,6 +888,10 @@ func native_review() -> void:
  await _capture_native("native-import-error.png")
  _navigation_axis(Vector3.ONE.normalized());await get_tree().process_frame;await _capture_native("native-isometric.png")
  _navigation_axis(Vector3.RIGHT);await get_tree().process_frame;await _capture_native("native-axis-x.png");set_view("orbit",true)
+ var full_focus=focus;var full_radius=orbit_radius;var full_pitch=orbit_pitch
+ select("");focus=Vector3(-1.25,0.9,0.25);orbit_radius=5.6;orbit_pitch=0.39;set_view("orbit",true);await get_tree().create_timer(0.5).timeout;await _capture_native("native-corner.png");scene_viewport.get_texture().get_image().save_png(evidence_root.path_join("native-corner-3d.png"))
+ focus=Vector3(1.2,1.0,-1.3);orbit_radius=4.8;set_view("orbit",true);await get_tree().create_timer(0.5).timeout;await _capture_native("native-desk.png")
+ focus=full_focus;orbit_radius=full_radius;orbit_pitch=full_pitch;set_view("orbit",true)
  var saved=save_scene("user://review-scene.kriv")
  await _capture_native("native-saved.png")
  var report={"display":DisplayServer.get_name(),"renderer":RenderingServer.get_current_rendering_method(),"gpu":RenderingServer.get_video_adapter_name(),"selected":selected,"english_ui":true,"debug_build":OS.is_debug_build(),"window_title":get_window().title,"camera_fov_axis":"horizontal","camera_fov":camera.fov,"camera_pitch_degrees":rad_to_deg(orbit_pitch),"start_viewport_aspect":start_aspect,"selected_viewport_aspect":float(scene_viewport.size.x)/scene_viewport.size.y,"inspector_outside_scene":dock_clear,"save_completed":saved,"failures":clean_error_count}
@@ -862,16 +903,21 @@ func _build_windows() -> void:
  for window in doc.room.get("windows",[]):
   var wall:Dictionary=Model.walls(doc.room)[int(window.wall)];var a=Model.v(wall.a);var direction=(Model.v(wall.b)-a).normalized();var mid=a+direction*float(window.offset)
   var node=Node3D.new();node.name="WindowOpening";node.position=Vector3(mid.x,float(window.sill),mid.y);node.rotation.y=-direction.angle();architecture.add_child(node);window_visuals.append({"node":node,"wall":window.wall})
-  var width=float(window.width);var height=float(window.height);var frame="#e2d4b6";var thickness=float(doc.room.thickness)
+  var width=float(window.width);var height=float(window.height);var frame=str(window.get("frameColor","#e2d4b6"));var casing=str(window.get("trimColor","#d4c8b1"));var thickness=float(doc.room.thickness)
   for x in [-width*0.5,width*0.5]:Furniture.box(node,Vector3(0.055,height+0.09,thickness+0.055),Vector3(x,height*0.5,0),frame,1,Vector3.ZERO,0.009)
   for y in [0,height]:Furniture.box(node,Vector3(width+0.08,0.055,thickness+0.055),Vector3(0,y,0),frame,1,Vector3.ZERO,0.009)
   Furniture.box(node,Vector3(0.04,height,0.055),Vector3(0,height*0.5,0),frame,1,Vector3.ZERO,0.006)
-  Furniture.box(node,Vector3(width,0.035,0.05),Vector3(0,height*0.64,0),frame,1,Vector3.ZERO,0.005)
-  Furniture.box(node,Vector3(width+0.16,0.045,thickness+0.22),Vector3(0,-0.025,0),"#c2a37b",1,Vector3.ZERO,0.012)
+  if window.get("crossbar",true):Furniture.box(node,Vector3(width,0.035,0.05),Vector3(0,height*0.64,0),frame,1,Vector3.ZERO,0.005)
+  for x in [-width*0.5-0.045,width*0.5+0.045]:
+   Furniture.box(node,Vector3(0.105,height+0.20,0.045),Vector3(x,height*0.5,thickness*0.5+0.025),casing,1,Vector3.ZERO,0.012)
+   Furniture.box(node,Vector3(0.018,height+0.18,0.014),Vector3(x+signf(x)*0.025,height*0.5,thickness*0.5+0.055),frame,1,Vector3.ZERO,0.005)
+  Furniture.box(node,Vector3(width+0.19,0.105,0.045),Vector3(0,height+0.045,thickness*0.5+0.025),casing,1,Vector3.ZERO,0.012)
+  Furniture.box(node,Vector3(width+0.25,0.055,thickness+0.24),Vector3(0,-0.0275,0.07),casing,1,Vector3.ZERO,0.012)
+  Furniture.box(node,Vector3(width+0.11,0.07,0.035),Vector3(0,-0.09,thickness*0.5+0.03),casing,1,Vector3.ZERO,0.008)
   var sky=MeshInstance3D.new();var quad=QuadMesh.new();quad.size=Vector2(width+0.25,height+0.25);sky.mesh=quad;sky.position=Vector3(0,height*0.5,-0.34);var sky_mat=StandardMaterial3D.new();sky_mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED;sky_mat.albedo_color=Color("#d5e1dc");sky_mat.cull_mode=BaseMaterial3D.CULL_DISABLED;sky.material_override=sky_mat;sky.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF;node.add_child(sky)
   _window_curtains(node,width,height)
   # Pale exterior bounce through real wall holes; no opaque billboard across them.
-  var bounce=OmniLight3D.new();bounce.position=Vector3(0,height*0.60,0);bounce.light_color=Color("#d7e8eb");bounce.light_energy=0.32;bounce.omni_range=2.5;bounce.shadow_enabled=true;node.add_child(bounce)
+  var bounce=OmniLight3D.new();bounce.position=Vector3(0,height*0.60,0);bounce.light_color=Color("#d7e8eb");bounce.light_energy=0.22;bounce.omni_range=2.5;bounce.shadow_enabled=true;node.add_child(bounce)
 
 func _build_window_dialog() -> void:
  window_dialog=Window.new();window_dialog.visible=false;window_dialog.theme=ui.theme;window_dialog.title="Window openings · metres";window_dialog.size=Vector2i(680,390);window_dialog.transient=true;window_dialog.exclusive=true;ui.add_child(window_dialog);window_dialog.close_requested.connect(window_dialog.hide)
@@ -915,7 +961,7 @@ func _window_point(point:Vector2) -> Vector2:
 func _build_scene_viewport() -> void:
  var layer=CanvasLayer.new();layer.layer=-1;add_child(layer)
  scene_container=SubViewportContainer.new();scene_container.stretch=true;scene_container.mouse_filter=Control.MOUSE_FILTER_STOP;layer.add_child(scene_container)
- scene_viewport=SubViewport.new();scene_viewport.world_3d=get_world_3d();scene_viewport.render_target_update_mode=SubViewport.UPDATE_ALWAYS;scene_viewport.msaa_3d=Viewport.MSAA_4X;scene_container.add_child(scene_viewport);camera.reparent(scene_viewport);camera.current=true
+ scene_viewport=SubViewport.new();scene_viewport.world_3d=get_world_3d();scene_viewport.render_target_update_mode=SubViewport.UPDATE_ALWAYS;scene_viewport.msaa_3d=Viewport.MSAA_4X;scene_viewport.use_taa=RenderingServer.get_current_rendering_method()=="forward_plus";scene_container.add_child(scene_viewport);camera.reparent(scene_viewport);camera.current=true
  scene_container.gui_input.connect(func(event:InputEvent):
   if event is InputEventMouseButton and event.pressed:
    var routed=event.duplicate();routed.position+=scene_container.position;_unhandled_input(routed)
@@ -1043,3 +1089,36 @@ func _navigation_smoke() -> void:
  _navigation_event(navigation.point_for(Vector3.RIGHT));await get_tree().process_frame
  _require(mode=="axis" and camera.global_basis.z.dot(Vector3.RIGHT)>0.999,"gizmo axis click exits Inside correctly")
  orbit_yaw=0.64;orbit_pitch=0.47;set_view("orbit",true)
+
+func native_icon_probe() -> void:
+ await get_tree().process_frame
+ var file=FileAccess.open(evidence_root.path_join("window-icon.json"),FileAccess.WRITE)
+ file.store_string(JSON.stringify({"window_id":DisplayServer.window_get_native_handle(DisplayServer.WINDOW_HANDLE),"pid":OS.get_process_id(),"display":DisplayServer.get_name(),"icon_size":(load("res://assets/branding/kriv.png") as Texture2D).get_size(),"title":get_window().title,"debug_build":OS.is_debug_build()}));file.close()
+ await get_tree().create_timer(12).timeout
+ get_tree().quit()
+
+func _gap_smoke() -> void:
+ var imported:Dictionary={}
+ for o in doc.objects:
+  if o.kind=="import":imported=o;break
+ _require(not imported.is_empty(),"imported furniture available for precise gap input")
+ if imported.is_empty():return
+ select(imported.id)
+ var chosen:int=-1
+ for wall in doc.room.points.size():
+  var candidate=Model.with_wall_gap(doc,imported,wall,0.23)
+  if candidate.error.is_empty():chosen=wall;break
+ _require(chosen>=0,"imported footprint has a valid wall clearance target")
+ if chosen<0:return
+ gap_wall.select(chosen);_update_inspector();var before=doc.duplicate(true);var undo_count=undo_stack.size()
+ gap_value.get_line_edit().grab_focus();gap_value.get_line_edit().text="0.23"
+ var enter=InputEventKey.new();enter.keycode=KEY_ENTER;enter.physical_keycode=KEY_ENTER;enter.pressed=true;get_viewport().push_input(enter,true);await get_tree().process_frame
+ enter.pressed=false;get_viewport().push_input(enter,true);gap_value.get_line_edit().release_focus();await get_tree().process_frame
+ _require(absf(float(Model.offsets(doc,_object())[chosen])-0.23)<0.001,"keyboard commits exact 23cm wall gap for imported GLB")
+ _require(undo_stack.size()==undo_count+1,"numeric wall gap is one logical undo action")
+ var after=doc.duplicate(true);undo();_require(JSON.stringify(doc)==JSON.stringify(before),"undo restores previous imported furniture position");redo()
+ _require(JSON.stringify(doc)==JSON.stringify(after),"redo restores exact wall gap")
+ _require(save_scene("user://precise-gap.kriv",false) and open_scene("user://precise-gap.kriv"),"save/open precisely placed embedded furniture")
+ select(imported.id);_require(absf(float(Model.offsets(doc,_object())[chosen])-0.23)<0.001,"exact gap survives save/open")
+ var unchanged=JSON.stringify(doc);gap_wall.select(chosen);_set_wall_gap(49.0);_require(JSON.stringify(doc)==unchanged,"invalid exact gap leaves document unchanged")
+ await _capture_native("native-exact-gap.png")

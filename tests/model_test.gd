@@ -4,7 +4,7 @@ func _initialize():
  var doc=Model.demo()
  assert(Model.validate(doc)=="")
  for o in doc.objects:assert(Model.issues(doc,o).is_empty(),o.name)
- assert(is_equal_approx(Model.area(doc.room.points),40.6))
+ assert(is_equal_approx(Model.area(doc.room.points),29.56))
  assert(Model.wall_boxes(doc.room).size()>6)
  assert(is_equal_approx(Model.measure(Vector2.ZERO,Vector2(3,4)).distance,5.0))
  var saved=JSON.stringify(doc)

@@ -9,18 +9,18 @@ static func material(color:String,kind:int=0) -> ShaderMaterial:
  return materials[key]
 static func rounded_mesh(size:Vector3,radius:float=0.035) -> ArrayMesh:
  var st=SurfaceTool.new();st.begin(Mesh.PRIMITIVE_TRIANGLES)
- var r=minf(radius,minf(size.x,minf(size.y,size.z))*0.22);var half=size*0.5;var inner=half-Vector3.ONE*r
+ var r=minf(radius,minf(size.x,minf(size.y,size.z))*0.45);var half=size*0.5;var inner=half-Vector3.ONE*r
  var axes=[ [Vector3.RIGHT,Vector3.BACK,Vector3.UP], [Vector3.LEFT,Vector3.FORWARD,Vector3.UP], [Vector3.UP,Vector3.RIGHT,Vector3.BACK], [Vector3.DOWN,Vector3.RIGHT,Vector3.FORWARD], [Vector3.BACK,Vector3.LEFT,Vector3.UP], [Vector3.FORWARD,Vector3.RIGHT,Vector3.UP] ]
- var steps:int=5
  for face in axes:
-  var normal:Vector3=face[0];var u:Vector3=face[1];var v:Vector3=face[2]
-  for iy in steps:
-   for ix in steps:
-    var uv:Array=[Vector2(float(ix)/steps,float(iy)/steps),Vector2(float(ix+1)/steps,float(iy)/steps),Vector2(float(ix+1)/steps,float(iy+1)/steps),Vector2(float(ix)/steps,float(iy+1)/steps)]
-    for index in [0,2,1,0,3,2]:
-     var p:Vector3=normal*half+u*half*(uv[index].x*2.0-1.0)+v*half*(uv[index].y*2.0-1.0)
-     var q=Vector3(clampf(p.x,-inner.x,inner.x),clampf(p.y,-inner.y,inner.y),clampf(p.z,-inner.z,inner.z))
-     var n=(p-q).normalized();st.set_normal(n);st.set_uv(uv[index]);st.add_vertex(q+n*r)
+  var normal:Vector3=face[0];var u:Vector3=face[1];var v:Vector3=face[2];var hu=absf(u.dot(half));var hv=absf(v.dot(half))
+  var us=[-hu,-hu+r*0.5858,-hu+r,0.0,hu-r,hu-r*0.5858,hu]
+  var vs=[-hv,-hv+r*0.5858,-hv+r,0.0,hv-r,hv-r*0.5858,hv]
+  for iy in 6:
+   for ix in 6:
+    for delta in [Vector2i(0,0),Vector2i(1,1),Vector2i(1,0),Vector2i(0,0),Vector2i(0,1),Vector2i(1,1)]:
+     var x:float=us[ix+delta.x];var y:float=vs[iy+delta.y];var p:Vector3=normal*half+u*x+v*y
+     var q=Vector3(clampf(p.x,-inner.x,inner.x),clampf(p.y,-inner.y,inner.y),clampf(p.z,-inner.z,inner.z));var n=(p-q).normalized()
+     st.set_normal(n);st.set_uv(Vector2(x/(2*hu)+0.5,y/(2*hv)+0.5));st.add_vertex(q+n*r)
  return st.commit()
 static func box(parent:Node3D,size:Vector3,pos:Vector3,color:String,kind:int=0,rotation:Vector3=Vector3.ZERO,radius:float=0.025) -> MeshInstance3D:
  var node=MeshInstance3D.new();node.mesh=rounded_mesh(size,radius);node.material_override=material(color,kind);node.position=pos;node.rotation=rotation;parent.add_child(node);return node
@@ -46,9 +46,9 @@ static func create(o:Dictionary) -> Node3D:
    for p in [Vector2(-0.43,-0.22),Vector2(0.43,-0.22),Vector2(0,0.24)]:box(root,Vector3(0.045,0.37,0.055),Vector3(p.x,0.185,p.y),wood,1,Vector3(0.02,0,-p.x*0.12))
   "chair":
    box(root,Vector3(0.64,0.15,0.60),Vector3(0,0.35,0),c,2,Vector3.ZERO,0.07)
-   cushion(root,Vector3(0.70,0.24,0.66),Vector3(0,0.45,0.03),c)
-   cushion(root,Vector3(0.69,0.65,0.24),Vector3(0,0.59,-0.25),c,Vector3(-0.12,0,0.02))
-   for x in [-0.33,0.33]:cushion(root,Vector3(0.19,0.35,0.72),Vector3(x,0.51,0.0),c,Vector3(0.04,0,-x*0.03))
+   box(root,Vector3(0.70,0.22,0.66),Vector3(0,0.45,0.03),c,2,Vector3.ZERO,0.09)
+   box(root,Vector3(0.69,0.65,0.18),Vector3(0,0.59,-0.25),c,2,Vector3(-0.12,0,0.02),0.08)
+   for x in [-0.33,0.33]:box(root,Vector3(0.16,0.30,0.72),Vector3(x,0.51,0.0),c,2,Vector3(0.04,0,-x*0.03),0.07)
    for x in [-0.25,0.25]:
     for z in [-0.24,0.24]:box(root,Vector3(0.045,0.27,0.05),Vector3(x,0.135,z),wood,1,Vector3(0.03,0,-x*0.14))
   "desk":
@@ -122,8 +122,7 @@ static func create(o:Dictionary) -> Node3D:
     var a=i*2.399;var leaf=MeshInstance3D.new();var mesh=SphereMesh.new();mesh.height=0.45;mesh.radius=0.16;leaf.mesh=mesh;leaf.material_override=material(c);leaf.scale=Vector3(0.65,1,0.30);leaf.position=Vector3(cos(a)*0.21,0.60+i*0.055,sin(a)*0.21);leaf.rotation=Vector3(0.4,a,cos(a)*0.65);root.add_child(leaf)
     cylinder(root,0.008,0.01,0.75,Vector3(cos(a)*0.055,0.62,sin(a)*0.055),"#4e6040")
   "rug":
-   box(root,Vector3(2.4,0.014,1.7),Vector3(0,0.007,0),c,2,Vector3.ZERO,0.005)
-   for i in 13:box(root,Vector3(0.065,0.0015,1.68),Vector3(-1.1+i*0.18,0.015,0),"#bb9d6d" if i%2 else "#6c7573",2,Vector3.ZERO,0.0001)
+   box(root,Vector3(2.4,0.014,1.7),Vector3(0,0.007,0),c,5,Vector3.ZERO,0.005)
   _:
    box(root,Vector3(float(o.w),float(o.h),float(o.d)),Vector3(0,float(o.h)*0.5,0),c,1)
  var aabb=bounds(root)

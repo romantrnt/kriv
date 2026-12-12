@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=kriv
+Comment=Plan rooms and arrange furniture
+Exec=kriv
+Icon=kriv
+Terminal=false
+Categories=Graphics;3DGraphics;
+StartupNotify=true
+StartupWMClass=kriv

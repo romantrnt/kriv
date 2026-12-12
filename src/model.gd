@@ -31,9 +31,6 @@ static func make_object(kind:String,x:float=0,z:float=0) -> Dictionary:
  return {}
 static func demo() -> Dictionary:
  var doc:Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://assets/demo.kriv"))
- doc.name="Living room"
- doc.room.wallColor="#b3b7ab"
- doc.room.floorColor="#795537"
  return doc
 static func v(p:Array) -> Vector2:
  return Vector2(float(p[0]),float(p[1]))
@@ -168,6 +165,18 @@ static func offsets(doc:Dictionary,o:Dictionary) -> Array:
    distance=minf(distance,b.distance_to(Geometry2D.get_closest_point_to_segment(b,cs[i],cs[(i+1)%4])))
   result.append(maxf(0,distance-float(doc.room.thickness)*0.5))
  return result
+static func with_wall_gap(doc:Dictionary,o:Dictionary,index:int,gap:float) -> Dictionary:
+ if index<0 or index>=doc.room.points.size() or gap<0:return {"error":"Choose a wall and a non-negative gap"}
+ var wall:Dictionary=walls(doc.room)[index];var a=v(wall.a);var b=v(wall.b);var direction=(b-a).normalized();var normal=Vector2(-direction.y,direction.x)
+ if not Geometry2D.is_point_in_polygon((a+b)*0.5+normal*0.01,polygon(doc.room.points)):normal=-normal
+ var nearest:float=INF
+ for point in corners(o):nearest=minf(nearest,(point-a).dot(normal))
+ var delta=gap+float(doc.room.thickness)*0.5-nearest
+ var next:Dictionary=o.duplicate(true);next.x=float(o.x)+normal.x*delta;next.z=float(o.z)+normal.y*delta
+ if absf(float(offsets(doc,next)[index])-gap)>0.001:return {"error":"Object is beyond this wall. Choose another wall"}
+ var errors=issues(doc,next)
+ if not errors.is_empty():return {"error":"Blocked by "+", ".join(errors)}
+ return {"object":next,"error":""}
 static func measure(a:Vector2,b:Vector2) -> Dictionary:
  return {"distance":a.distance_to(b),"dx":b.x-a.x,"dz":b.y-a.y,"angle":rad_to_deg((b-a).angle())}
 static func validate_room(room:Dictionary) -> String:

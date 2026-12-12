@@ -1,0 +1,34 @@
+name: Headless checks
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GODOT_VERSION: 4.7.2
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install checksum-pinned official Godot
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/godot"
+          cd "$RUNNER_TEMP/godot"
+          curl --fail --location --retry 3 -o godot.zip "https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          echo '9aa00f7a605200940bce3027a567b782f49bd8e940dd06ae9e987bd65aee1b1467edd56ed84fcdcbdd44354bf613bdbb4e5d2913e925850368e150c59ed54c65  godot.zip' | sha512sum --check -
+          unzip -q godot.zip
+          mv "Godot_v${GODOT_VERSION}-stable_linux.x86_64" godot
+          chmod +x godot
+          echo "$RUNNER_TEMP/godot" >> "$GITHUB_PATH"
+      - name: Import project
+        run: godot --headless --path . --editor --import --quit
+      - name: Metric model checks
+        run: godot --headless --path . --script tests/model_test.gd
+      - name: Main-scene product scenario
+        env:
+          XDG_DATA_HOME: ${{ runner.temp }}/kriv-data
+          XDG_CACHE_HOME: ${{ runner.temp }}/kriv-cache
+        run: godot --headless --path . -- --smoke --evidence-dir=${{ runner.temp }}/kriv-evidence

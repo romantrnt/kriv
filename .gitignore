@@ -1,0 +1,12 @@
+.godot/
+.tools/
+build/
+evidence/
+private-scenes/
+imports/
+*.kriv
+!assets/demo.kriv
+*.log
+*.tmp
+*.zip
+__pycache__/

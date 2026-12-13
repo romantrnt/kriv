@@ -539,6 +539,7 @@ void Window::buildLibrary() {
     details->setObjectName("catalog-details");
     details->setTextFormat(Qt::PlainText);
     details->setWordWrap(true);
+    details->setMinimumHeight(details->fontMetrics().lineSpacing()*3+4);
     auto *place=new QPushButton("Place",content);
     place->setObjectName("catalog-place");
     auto filter=[this,search] {

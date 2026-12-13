@@ -752,8 +752,13 @@ bool Document::fits(const QJsonObject &item,QString *reason) const {
     if (hasRoom && !isCad(item) && top>shell.value("height").toDouble()+.000001)
         return fail(reason,"The item would extend through the ceiling.");
     if (!item.value("solid").toBool(true)) return true;
-    if (base<shell.value("height").toDouble() && shape.intersects(partitionWalls(shell)))
-        return fail(reason,"The item crosses a partition.");
+    if (base<shell.value("height").toDouble()) {
+        const auto walls=partitionWalls(shell);
+        // A path whose fill rule was initialized can still carry only a
+        // MoveTo at the origin. An empty partition must never block placement.
+        if (!walls.isEmpty() && shape.intersects(walls))
+            return fail(reason,"The item crosses a partition.");
+    }
     for (const auto &value : objects()) {
         const auto other=value.toObject();
         if (item.value("id")==other.value("id") || !other.value("solid").toBool(true)) continue;

@@ -1,0 +1,149 @@
+{
+  "assets": {},
+  "name": "Dimensioned mounting bracket",
+  "objects": [
+    {
+      "angle": 0,
+      "cad": {
+        "depth": 80,
+        "height": 15,
+        "holes": [
+          {
+            "centered": false,
+            "diameter": 12,
+            "x": 22,
+            "z": 54
+          }
+        ],
+        "profile": [
+          [
+            0,
+            0
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            0.4375
+          ],
+          [
+            0.4583333333333333,
+            0.4375
+          ],
+          [
+            0.4583333333333333,
+            1
+          ],
+          [
+            0,
+            1
+          ]
+        ],
+        "width": 120,
+        "sketch": {
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              120,
+              0
+            ],
+            [
+              120,
+              35
+            ],
+            [
+              55,
+              35
+            ],
+            [
+              55,
+              80
+            ],
+            [
+              0,
+              80
+            ]
+          ],
+          "constraints": [
+            {
+              "type": "horizontal",
+              "a": 0
+            },
+            {
+              "type": "vertical",
+              "a": 1
+            },
+            {
+              "type": "horizontal",
+              "a": 2
+            },
+            {
+              "type": "vertical",
+              "a": 3
+            },
+            {
+              "type": "horizontal",
+              "a": 4
+            },
+            {
+              "type": "vertical",
+              "a": 5
+            },
+            {
+              "type": "fix",
+              "a": 0,
+              "x": 0,
+              "y": 0
+            },
+            {
+              "type": "length",
+              "a": 0,
+              "x": 120
+            },
+            {
+              "type": "length",
+              "a": 1,
+              "x": 35
+            },
+            {
+              "type": "length",
+              "a": 3,
+              "x": 45
+            },
+            {
+              "type": "length",
+              "a": 4,
+              "x": 55
+            }
+          ]
+        }
+      },
+      "color": "#7499a6",
+      "d": 0.07999999821186066,
+      "h": 0.015,
+      "id": "example-bracket",
+      "kind": "cad",
+      "name": "Dimensioned mounting bracket",
+      "solid": true,
+      "w": 0.11999999731779099,
+      "x": 0.0600000013411045,
+      "y": 0,
+      "z": 0.04000000089406967
+    }
+  ],
+  "room": {
+    "doors": [],
+    "height": 2.7,
+    "partitions": [],
+    "points": [],
+    "thickness": 0.2,
+    "windows": []
+  },
+  "units": "m",
+  "version": 3
+}

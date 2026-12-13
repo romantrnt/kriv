@@ -1,5 +1,6 @@
 #include "document.hpp"
 #include "cad.hpp"
+#include "sketch.hpp"
 #include "drafting.hpp"
 #include "glb.hpp"
 #include "light_graph.hpp"
@@ -169,12 +170,12 @@ static bool validRoom(const QJsonObject &room, QString *error) {
 }
 static bool validDocument(const QJsonObject &json, QString *error) {
     const int version=json.value("version").toInt();
-    if ((version!=1 && version!=2) || json.value("units").toString()!="m" ||
+    if ((version<1 || version>3) || json.value("units").toString()!="m" ||
         !json.value("name").isString() || !json.value("room").isObject() ||
         !json.value("objects").isArray() || !json.value("assets").isObject())
-        return fail(error,"Expected a version 1 or 2 .kriv document in metres.");
+        return fail(error,"Expected a version 1–3 .kriv document in metres.");
     const auto room=json.value("room").toObject();
-    if (version==2 && room.value("points").isArray() && room.value("points").toArray().isEmpty()) {
+    if (version>=2 && room.value("points").isArray() && room.value("points").toArray().isEmpty()) {
         for (const auto *feature : {"doors","windows","partitions"})
             if (!room.value(feature).toArray().isEmpty()) return fail(error,"A scene without walls cannot contain openings or partitions.");
     } else if (!validRoom(room,error)) return false;
@@ -195,8 +196,14 @@ static bool validDocument(const QJsonObject &json, QString *error) {
             if (item.value(field).toDouble()<=0 || item.value(field).toDouble()>30)
                 return fail(error,"An object has invalid dimensions.");
         if (isCad(item)) {
-            if (version!=2 || !item.value("cad").isObject())
-                return fail(error,"CAD geometry requires a version 2 .kriv document.");
+            if (version<2 || !item.value("cad").isObject())
+                return fail(error,"CAD geometry requires a version 2 or later .kriv document.");
+            const auto cad=item.value("cad").toObject();
+            if (version<3 && cad.contains("sketch"))
+                return fail(error,"Sketch constraints require a version 3 .kriv document.");
+            for (const auto &hole : cad.value("holes").toArray())
+                if (version<3 && hole.toObject().contains("suppressed"))
+                    return fail(error,"Suppressed features require a version 3 .kriv document.");
             const auto geometry=evaluateCad(item.value("cad").toObject(),error);
             if (!geometry) return false;
             const auto size=geometry->sizeMm;
@@ -297,7 +304,11 @@ bool Document::storeCad(QJsonObject item,const QString &operation,QString *error
         list.replace(index,item);
     }
     auto next=data();
-    next.insert("version",2);
+    const auto cad=item.value("cad").toObject();
+    bool needsVersion3=cad.contains("sketch");
+    for (const auto &hole : cad.value("holes").toArray())
+        needsVersion3|=hole.toObject().contains("suppressed");
+    next.insert("version",std::max(next.value("version").toInt(),needsVersion3?3:2));
     next.insert("objects",list);
     if (QJsonDocument(next).toJson(QJsonDocument::Compact).size()>39'500'000)
         return fail(error,"The edit would exceed the 40 MB document limit.");
@@ -312,11 +323,59 @@ bool Document::addProfile(const QPolygonF &points,QString *error) {
                      {"color","#7499a6"},{"cad",parameters},{"x",centre.x()},{"z",centre.y()},
                      {"y",0},{"angle",0}},"Draw profile",error);
 }
+bool Document::editSketch(const QString &id,const QJsonArray &constraints,QString *error) {
+    for (const auto &value : objects()) {
+        auto item=value.toObject();
+        auto cad=item.value("cad").toObject();
+        if (!isCad(item) || item.value("id")!=id || !cad.contains("profile")) continue;
+        const auto previous=cad.value("sketch").toObject();
+        const auto seed=previous.isEmpty()?profileMm(cad):readSketchPoints(previous.value("points").toArray());
+        const auto solved=solveSketch(seed,constraints,error);
+        if (!solved) return false;
+        const auto bounds=solved->points.boundingRect();
+        if (bounds.width()<.5 || bounds.height()<.5 || bounds.width()>30000 || bounds.height()>30000)
+            return fail(error,"The solved profile must fit between 0.5 and 30,000 mm on both axes.");
+        const auto oldOrigin=seed.boundingRect().topLeft();
+        const auto newOrigin=bounds.topLeft();
+        const auto centre=cadToWorld(item,bounds.center()-oldOrigin);
+        item.insert("x",centre.x());
+        item.insert("z",centre.y());
+        QJsonArray normalized,holes;
+        for (const auto &p : solved->points) {
+            const auto local=p-newOrigin;
+            normalized.append(QJsonArray{local.x()/bounds.width(),local.y()/bounds.height()});
+        }
+        for (const auto &value : cad.value("holes").toArray()) {
+            auto hole=value.toObject();
+            if (!hole.value("centered").toBool()) {
+                const auto position=holeCentre(cad,hole)+oldOrigin-newOrigin;
+                hole.insert("x",position.x());
+                hole.insert("z",position.y());
+            }
+            holes.append(hole);
+        }
+        cad.insert("width",bounds.width());
+        cad.insert("depth",bounds.height());
+        cad.insert("profile",normalized);
+        cad.insert("holes",holes);
+        cad.insert("sketch",QJsonObject{{"points",writeSketchPoints(solved->points)},{"constraints",constraints}});
+        if (cad==item.value("cad").toObject()) return true;
+        item.insert("cad",cad);
+        return storeCad(item,"Edit sketch constraints",error);
+    }
+    return fail(error,"Select an editable sketch.");
+}
 bool Document::editCad(const QString &id,const QJsonObject &parameters,const QString &operation,QString *error) {
     for (const auto &value : objects()) {
         auto item=value.toObject();
         if (isCad(item) && item.value("id")==id) {
-            if (parameters.contains("profile")) {
+            const auto old=item.value("cad").toObject();
+            if (old.contains("sketch")) {
+                for (const auto *key : {"profile","width","depth","sketch"})
+                    if (parameters.value(key)!=old.value(key))
+                        return fail(error,"Edit this profile in Sketch constraints.");
+            }
+            if (parameters.contains("profile") && !old.contains("sketch")) {
                 const auto centre=cadToWorld(item,{parameters.value("width").toDouble()*.5,
                                                    parameters.value("depth").toDouble()*.5});
                 item.insert("x",centre.x());
@@ -344,7 +403,7 @@ bool Document::newRoom(const QPolygonF &points,QString *error) {
                            {"doors",QJsonArray{}},{"windows",QJsonArray{}},{"partitions",QJsonArray{}},
                            {"wallColor","#d4c9b7"},{"floorColor","#9a7355"}};
     if (!validRoom(room,error)) return false;
-    if (data().value("version").toInt()==2 && outline(this->room()).isEmpty()) {
+    if (data().value("version").toInt()>=2 && outline(this->room()).isEmpty()) {
         auto next=data();
         auto shell=room;
         const auto light=this->room();

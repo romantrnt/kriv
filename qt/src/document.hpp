@@ -41,6 +41,7 @@ public:
     bool save(const QString &path, QString *error);
     void newModel();
     bool addProfile(const QPolygonF &points,QString *error);
+    bool editSketch(const QString &id,const QJsonArray &constraints,QString *error);
     bool editCad(const QString &id,const QJsonObject &parameters,const QString &operation,QString *error);
     bool importStep(const QByteArray &bytes,const QString &name,QString *error);
     bool newRoom(const QPolygonF &points, QString *error);

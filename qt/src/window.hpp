@@ -78,6 +78,8 @@ private:
     void addCadActions(QMenu *file,QMenu *insert);
     void extrudeProfile();
     void editCadHole(int index=-1);
+    void editSketchConstraints();
+    void editSelectedFeature();
     void openStep();
     void writeStep();
     QWidget *buildCadProperties();
@@ -95,12 +97,13 @@ private:
     QDockWidget *m_library=nullptr,*m_properties=nullptr,*m_outliner=nullptr;
     QTreeWidget *m_sceneTree=nullptr;
     QTreeWidgetItem *m_roomBranch=nullptr,*m_furnitureBranch=nullptr,*m_bodyBranch=nullptr,*m_viewsBranch=nullptr;
+    QAction *m_constraintsAction=nullptr;
     QWidget *m_cadPane=nullptr;
     QTreeWidget *m_features=nullptr;
     QFormLayout *m_cadForm=nullptr;
     QLabel *m_cadStats=nullptr;
     QHash<QString,QDoubleSpinBox *> m_cadFields;
-    QPushButton *m_holeEditButton=nullptr;
+    QPushButton *m_featureEditButton=nullptr;
     QAction *m_extrudeAction=nullptr,*m_holeAction=nullptr,*m_stepExport=nullptr;
     QTabWidget *m_propertiesTabs=nullptr;
     QString m_inspectedId;
@@ -127,4 +130,5 @@ private:
 
 int runSmoke(Window &window,const QString &evidence);
 int runCadSmoke(Window &window,const QString &evidence);
+int runSketchSmoke(Window &window,const QString &evidence);
 }

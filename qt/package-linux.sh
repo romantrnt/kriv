@@ -6,11 +6,29 @@ if [ "$#" -lt 2 ] || [ "$#" -gt 3 ]; then
 fi
 source_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 output_dir=$2
-cmake -S "$source_dir" -B "$1" -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build "$1" --parallel "${3:-4}"
+mkdir -p "$1"
+build_dir=$(CDPATH= cd -- "$1" && pwd)
+dependency_dir="$build_dir/third-party"
+eigen=eigen3_3.4.0.orig.tar.bz2
+eigen_sha=b4c198460eba6f28d34894e3a5710998818515104d6e74e5cc331ce31e46e626
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
-cmake --install "$1" --prefix "$scratch/payload"
+mkdir -p "$dependency_dir"
+if [ -n "${KRIV_EIGEN_SOURCE:-}" ]; then
+    cp "$KRIV_EIGEN_SOURCE" "$scratch/$eigen"
+elif [ -r "$dependency_dir/$eigen" ]; then
+    cp "$dependency_dir/$eigen" "$scratch/$eigen"
+else
+    curl --fail --silent --show-error --location "https://deb.debian.org/debian/pool/main/e/eigen3/$eigen" -o "$scratch/$eigen"
+fi
+(cd "$scratch" && printf '%s  %s\n' "$eigen_sha" "$eigen" | sha256sum -c)
+install -m644 "$scratch/$eigen" "$dependency_dir/$eigen"
+tar -xjf "$scratch/$eigen" -C "$dependency_dir"
+cmake -S "$source_dir" -B "$build_dir" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DKRIV_EIGEN_SOURCE_DIR="$dependency_dir/eigen-3.4.0"
+cmake --build "$build_dir" --parallel "${3:-2}"
+cmake --install "$build_dir" --prefix "$scratch/payload"
+install -Dm644 "$scratch/$eigen" "$scratch/payload/sources/$eigen"
 if [ -n "${KRIV_OCCT_BUNDLE:-}" ]; then
     dependency_root=$(CDPATH= cd -- "$KRIV_OCCT_BUNDLE" && pwd)
     runtime="$dependency_root/prefix/usr/lib"

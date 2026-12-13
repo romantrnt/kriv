@@ -208,11 +208,32 @@ void Plan::paintItem(QPainter &p,const QJsonObject &item,bool preview) {
         p.drawPath(screen.map(objectFootprint(item)));
         const auto cad=item.value("cad").toObject();
         if (picked && !cad.value("profile").toArray().isEmpty() && shape.boundingRect().width()>38) {
-            const auto w=cad.value("width").toDouble(),d=cad.value("depth").toDouble();
-            const auto a=cadToWorld(item,{0,0}),b=cadToWorld(item,{w,0}),c=cadToWorld(item,{0,d});
-            const QLineF width(a,b), depth(a,c);
-            paintDimension(p,width,-perpendicular(unit(b-a))*24,QString::number(w,'f',1)+" mm",-3);
-            paintDimension(p,depth,perpendicular(unit(c-a))*24,QString::number(d,'f',1)+" mm",-4);
+            if (cad.contains("sketch")) {
+                const auto points=profileMm(cad);
+                double winding=0;
+                for (int i=0;i<points.size();++i) {
+                    const auto a=points[i],b=points[(i+1)%points.size()];
+                    winding+=a.x()*b.y()-b.x()*a.y();
+                }
+                const auto constraints=cad.value("sketch").toObject().value("constraints").toArray();
+                for (int i=0;i<constraints.size();++i) {
+                    const auto dimension=constraints[i].toObject();
+                    if (dimension.value("type")!="length") continue;
+                    const int index=dimension.value("a").toInt();
+                    if (index<0 || index>=points.size()) continue;
+                    const auto a=cadToWorld(item,points[index]),b=cadToWorld(item,points[(index+1)%points.size()]);
+                    const QLineF edge(a,b);
+                    if (edge.length()*m_scale<28) continue;
+                    const auto offset=perpendicular(unit(b-a))*(winding<0?20:-20);
+                    paintDimension(p,edge,offset,QString::number(dimension.value("x").toDouble(),'g',7)+" mm",-100-i);
+                }
+            } else {
+                const auto w=cad.value("width").toDouble(),d=cad.value("depth").toDouble();
+                const auto a=cadToWorld(item,{0,0}),b=cadToWorld(item,{w,0}),c=cadToWorld(item,{0,d});
+                const QLineF width(a,b), depth(a,c);
+                paintDimension(p,width,-perpendicular(unit(b-a))*24,QString::number(w,'f',1)+" mm",-3);
+                paintDimension(p,depth,perpendicular(unit(c-a))*24,QString::number(d,'f',1)+" mm",-4);
+            }
             if (!item.value("solid").toBool()) {
                 p.setBrush(activeInk);
                 for (const auto &corner : shape) p.drawEllipse(corner,3.5,3.5);
@@ -592,19 +613,23 @@ void Plan::editDimension(int wall) {
     const auto mark=m_labels.value(wall);
     if (mark.isNull()) return;
     if (m_editor) { m_editor->hide(); m_editor->deleteLater(); }
-    const bool profile=wall<=-3;
+    const bool profile=wall<=-3, driving=wall<=-100;
     const auto item=m_document.selectedObject();
     const auto cad=item.value("cad").toObject();
+    const auto constraints=cad.value("sketch").toObject().value("constraints").toArray();
+    const int constraint=-100-wall;
     const QString axis=wall==-3?"width":"depth";
     if (profile && !cad.contains(axis)) return;
+    if (driving && (constraint>=constraints.size() || constraints[constraint].toObject().value("type")!="length")) return;
     if (!profile) m_wall=wall;
     auto *entry=new WallEditor(this);
     m_editor=entry;
     entry->setObjectName("inline-dimension");
-    entry->setAccessibleName(profile?QString("Profile ")+axis:"Finished wall length");
-    entry->setRange(profile?.5:200,profile?30000:60000);
-    entry->setDecimals(profile?2:1);
-    entry->setValue(profile?cad.value(axis).toDouble():insideEdge(m_document.room(),wall).length()*1000);
+    entry->setAccessibleName(driving?"Driving length":profile?QString("Profile ")+axis:"Finished wall length");
+    entry->setRange(driving?.02:profile?.5:200,profile && !driving?30000:60000);
+    entry->setDecimals(driving?6:profile?2:1);
+    entry->setValue(driving?constraints[constraint].toObject().value("x").toDouble():
+                    profile?cad.value(axis).toDouble():insideEdge(m_document.room(),wall).length()*1000);
     entry->setSuffix(" mm");
     entry->setFrame(true);
     entry->setKeyboardTracking(false);
@@ -615,14 +640,23 @@ void Plan::editDimension(int wall) {
     entry->show();
     entry->setFocus();
     entry->selectAll();
-    entry->apply=[this,entry,wall,profile,axis,id=item.value("id").toString()] {
+    entry->apply=[this,entry,wall,profile,driving,constraint,axis,id=item.value("id").toString()] {
         QString error;
         bool applied=false;
         if (profile) {
             auto next=m_document.selectedObject().value("cad").toObject();
             if (m_document.selection()!=id) { emit notice("Select the sketch before editing its dimension."); return; }
-            next.insert(axis,entry->value());
-            applied=m_document.editCad(id,next,"Set profile dimension",&error);
+            if (driving) {
+                auto list=next.value("sketch").toObject().value("constraints").toArray();
+                if (constraint>=list.size()) { emit notice("Reopen the driving dimension."); return; }
+                auto length=list[constraint].toObject();
+                length.insert("x",entry->value());
+                list.replace(constraint,length);
+                applied=m_document.editSketch(id,list,&error);
+            } else {
+                next.insert(axis,entry->value());
+                applied=m_document.editCad(id,next,"Set profile dimension",&error);
+            }
         } else applied=m_document.resizeWall(wall,entry->value()/1000,&error);
         if (!applied) { emit notice(error); return; }
         m_editor=nullptr;

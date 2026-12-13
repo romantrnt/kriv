@@ -79,6 +79,9 @@ void Window::addCadActions(QMenu *file,QMenu *insert) {
         m_plan->drawProfile();
     });
     profile->setObjectName("draw-profile");
+    m_constraintsAction=insert->addAction("Sketch constraints…",QKeySequence("K"),this,&Window::editSketchConstraints);
+    m_constraintsAction->setObjectName("edit-sketch-constraints");
+    m_constraintsAction->setEnabled(false);
     m_extrudeAction=insert->addAction(icon("box"),"Extrude profile…",QKeySequence("E"),this,&Window::extrudeProfile);
     m_extrudeAction->setObjectName("extrude-profile");
     m_holeAction=insert->addAction(icon("circle-dot"),"Through hole…",QKeySequence("H"),this,[this]{editCadHole();});
@@ -138,8 +141,13 @@ void Window::editCadHole(int index) {
     dialog.setWindowTitle(index<0?"Add through hole":"Edit through hole");
     auto *layout=new QFormLayout(&dialog);
     auto *diameter=millimetres(&dialog,"hole-diameter",current.value("diameter").toDouble(10));
-    auto *x=millimetres(&dialog,"hole-x",0,0);
-    auto *z=millimetres(&dialog,"hole-z",0,0);
+    const double minimum=cad.contains("sketch")?-60000:0;
+    auto *x=millimetres(&dialog,"hole-x",0,minimum);
+    auto *z=millimetres(&dialog,"hole-z",0,minimum);
+    if (cad.contains("sketch")) {
+        x->setMaximum(60000);
+        z->setMaximum(60000);
+    }
     x->setDecimals(3);
     z->setDecimals(3);
     auto *centered=new QCheckBox("Follow profile centre",&dialog);
@@ -187,6 +195,17 @@ void Window::editCadHole(int index) {
         dialog.accept();
     };
     if (index>=0) {
+        const bool suppressed=current.value("suppressed").toBool();
+        auto *toggle=buttons->addButton(suppressed?"Resume hole":"Suppress hole",QDialogButtonBox::ActionRole);
+        toggle->setObjectName("toggle-through-hole");
+        connect(toggle,&QPushButton::clicked,&dialog,[&,suppressed]{
+            auto staged=holes;
+            auto next=current;
+            if (suppressed) next.remove("suppressed");
+            else next.insert("suppressed",true);
+            staged.replace(index,next);
+            commit(staged,QString("Through hole %1 %2.").arg(index+1).arg(suppressed?"resumed":"suppressed"));
+        });
         auto *remove=buttons->addButton("Remove hole",QDialogButtonBox::DestructiveRole);
         connect(remove,&QPushButton::clicked,&dialog,[&]{
             auto staged=holes;
@@ -200,8 +219,9 @@ void Window::editCadHole(int index) {
         QPointF position(x->value()==displayedPosition.x()?exactPosition.x():x->value(),
                          z->value()==displayedPosition.y()?exactPosition.y():z->value());
         if (centered->isChecked()) position=centre;
-        const QJsonObject next{{"diameter",diameter->value()},{"x",position.x()},{"z",position.y()},
+        QJsonObject next{{"diameter",diameter->value()},{"x",position.x()},{"z",position.y()},
                                {"centered",centered->isChecked()}};
+        if (current.value("suppressed").toBool()) next.insert("suppressed",true);
         auto staged=holes;
         if (index<0) staged.append(next);
         else staged.replace(index,next);
@@ -257,14 +277,16 @@ QWidget *Window::buildCadProperties() {
     m_features->header()->setMinimumSectionSize(0);
     m_features->header()->setSectionResizeMode(0,QHeaderView::ResizeToContents);
     m_features->header()->setSectionResizeMode(1,QHeaderView::Stretch);
-    m_features->setToolTip("Double-click a through hole to edit or remove it.");
+    m_features->setToolTip("Double-click a feature to edit its parameters.");
     layout->addWidget(m_features);
-    auto selectedHole=[this]{ const auto *row=m_features->currentItem(); return row?row->data(0,Qt::UserRole).toInt():-1; };
-    m_holeEditButton=new QPushButton("Edit hole…",box);
-    layout->addWidget(m_holeEditButton);
-    connect(m_holeEditButton,&QPushButton::clicked,this,[this,selectedHole]{const int i=selectedHole();if (i>=0) editCadHole(i);});
-    connect(m_features,&QTreeWidget::currentItemChanged,this,[this,selectedHole]{m_holeEditButton->setVisible(selectedHole()>=0);});
-    connect(m_features,&QTreeWidget::itemDoubleClicked,this,[this,selectedHole]{const int i=selectedHole();if (i>=0) editCadHole(i);});
+    m_featureEditButton=new QPushButton("Edit feature…",box);
+    m_featureEditButton->setObjectName("edit-selected-feature");
+    layout->addWidget(m_featureEditButton);
+    connect(m_featureEditButton,&QPushButton::clicked,this,&Window::editSelectedFeature);
+    connect(m_features,&QTreeWidget::currentItemChanged,this,[this](const QTreeWidgetItem *row) {
+        m_featureEditButton->setVisible(row && row->data(0,Qt::UserRole).toInt()!=-3);
+    });
+    connect(m_features,&QTreeWidget::itemDoubleClicked,this,&Window::editSelectedFeature);
     m_cadForm=new QFormLayout;
     m_cadForm->setContentsMargins(0,0,0,0);
     for (const auto &key : {QString("width"),QString("depth"),QString("height")}) {
@@ -302,6 +324,15 @@ QWidget *Window::buildCadProperties() {
     return box;
 }
 
+void Window::editSelectedFeature() {
+    const auto *row=m_features->currentItem();
+    if (!row) return;
+    const int feature=row->data(0,Qt::UserRole).toInt();
+    if (feature==-1) editSketchConstraints();
+    else if (feature==-2) extrudeProfile();
+    else if (feature>=0) editCadHole(feature);
+}
+
 void Window::refreshCadProperties(const QJsonObject &item) {
     if (!m_cadPane) return;
     const auto cad=item.value("cad").toObject();
@@ -309,34 +340,42 @@ void Window::refreshCadProperties(const QJsonObject &item) {
     m_cadPane->setVisible(body);
     if (m_extrudeAction) m_extrudeAction->setEnabled(profile);
     if (m_holeAction) m_holeAction->setEnabled(profile && solid);
+    if (m_constraintsAction) m_constraintsAction->setEnabled(profile);
     if (m_stepExport) m_stepExport->setEnabled(solid);
     if (!body) return;
 
     auto *previous=m_features->currentItem();
-    const int selected=previous?previous->data(0,Qt::UserRole).toInt():-1;
+    const int selected=previous?previous->data(0,Qt::UserRole).toInt():-3;
     const QSignalBlocker tree(m_features);
     m_features->clear();
-    auto addRow=[&](const QString &name,const QString &value,int hole=-1) {
+    auto addRow=[&](const QString &name,const QString &value,int feature) {
         auto *entry=new QTreeWidgetItem(m_features,{name,value});
         entry->setToolTip(0,name+" · "+value);
-        entry->setData(0,Qt::UserRole,hole);
-        if (hole==selected && hole>=0) m_features->setCurrentItem(entry);
+        entry->setData(0,Qt::UserRole,feature);
+        if (feature==selected && feature!=-3) m_features->setCurrentItem(entry);
     };
     if (profile) {
-        addRow("Sketch",QString("%1 corners").arg(cad.value("profile").toArray().size()));
-        if (solid) addRow("Extrude",QString("%1 mm").arg(cad.value("height").toDouble()));
+        const auto sketch=cad.value("sketch").toObject();
+        const auto summary=sketch.isEmpty()?QString("%1 corners").arg(cad.value("profile").toArray().size()):
+            QString("%1 constraints").arg(sketch.value("constraints").toArray().size());
+        addRow("Sketch",summary,-1);
+        if (solid) addRow("Extrude",QString("%1 mm").arg(cad.value("height").toDouble()),-2);
         const auto holes=cad.value("holes").toArray();
-        for (int i=0;i<holes.size();++i)
-            addRow(QString("Through hole %1").arg(i+1),QString("⌀%1").arg(holes[i].toObject().value("diameter").toDouble()),i);
-        m_holeEditButton->setVisible(selected>=0 && selected<holes.size());
+        for (int i=0;i<holes.size();++i) {
+            const auto hole=holes[i].toObject();
+            const auto value=hole.value("suppressed").toBool()?QString("Suppressed"):QString("⌀%1").arg(hole.value("diameter").toDouble());
+            addRow(QString("Through hole %1").arg(i+1),value,i);
+        }
+        m_featureEditButton->setVisible(m_features->currentItem()!=nullptr);
     } else {
-        addRow("Imported STEP","Solid");
-        m_holeEditButton->hide();
+        addRow("Imported STEP","Solid",-3);
+        m_featureEditButton->hide();
     }
     m_features->setFixedHeight(std::clamp(m_features->topLevelItemCount(),1,5)*(m_features->fontMetrics().height()+4)+4);
     for (auto i=m_cadFields.constBegin();i!=m_cadFields.constEnd();++i) {
         const QSignalBlocker field(i.value());
         m_cadForm->setRowVisible(i.value(),profile && (i.key()!="height" || solid));
+        i.value()->setReadOnly(cad.contains("sketch") && i.key()!="height");
         i.value()->setValue(cad.value(i.key()).toDouble());
     }
     const auto shape=evaluateCad(cad);

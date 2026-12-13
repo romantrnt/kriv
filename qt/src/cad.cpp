@@ -1,4 +1,5 @@
 #include "cad.hpp"
+#include "sketch.hpp"
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepBndLib.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
@@ -126,6 +127,23 @@ Shape build(const QJsonObject &cad) {
             throw std::runtime_error("The sketch contains an invalid coordinate.");
     }
     auto positions=profileMm(cad);
+    if (cad.contains("sketch")) {
+        const auto sketch=cad.value("sketch").toObject();
+        const auto seed=readSketchPoints(sketch.value("points").toArray());
+        if (!sketch.value("constraints").isArray() || seed.size()!=positions.size())
+            throw std::runtime_error("The sketch definition is incomplete.");
+        QString error;
+        const auto solved=solveSketch(seed,sketch.value("constraints").toArray(),&error);
+        if (!solved) throw std::runtime_error(error.toStdString());
+        const auto bounds=seed.boundingRect();
+        for (qsizetype i=0;i<positions.size();++i)
+            if (QLineF(seed[i],solved->points[i]).length()>1e-4 ||
+                QLineF(seed[i]-bounds.topLeft(),positions[i]).length()>1e-4)
+                throw std::runtime_error("Saved sketch coordinates do not match their constraints or profile.");
+        if (std::abs(bounds.width()-cad.value("width").toDouble())>1e-4 ||
+            std::abs(bounds.height()-cad.value("depth").toDouble())>1e-4)
+            throw std::runtime_error("Saved sketch bounds do not match the solved profile.");
+    }
     if (std::abs(signedArea(positions))<.05) throw std::runtime_error("The sketch has no area.");
     if (signedArea(positions)<0) std::reverse(positions.begin(),positions.end());
     const auto edges=closedEdges(positions);
@@ -151,12 +169,17 @@ Shape build(const QJsonObject &cad) {
     QList<QPair<QPointF,double>> circles;
     for (const auto &raw : holes) {
         const auto hole=raw.toObject();
-        number(hole,"x",0,30000);
-        number(hole,"z",0,30000);
+        const auto min=cad.contains("sketch")?-60000:0;
+        const auto max=cad.contains("sketch")?60000:30000;
+        number(hole,"x",min,max);
+        number(hole,"z",min,max);
+        if (hole.contains("suppressed") && !hole.value("suppressed").isBool())
+            throw std::runtime_error("Invalid feature suppression state.");
         if (hole.contains("centered") && !hole.value("centered").isBool())
             throw std::runtime_error("Hole placement is invalid.");
         const auto position=holeCentre(cad,hole);
         const auto radius=number(hole,"diameter",.5,30000)*.5;
+        if (hole.value("suppressed").toBool()) continue;
         if (!positions.containsPoint(position,Qt::OddEvenFill) ||
             std::any_of(edges.begin(),edges.end(),[&](QLineF edge){return distanceTo(position,edge)<=radius+tolerance;}))
             throw std::runtime_error("A through hole would cross the profile boundary.");
@@ -291,6 +314,7 @@ QPainterPath cadPlanFootprint(const QJsonObject &item) {
     footprint.closeSubpath();
     for (const auto &entry : cad.value("holes").toArray()) {
         const auto hole=entry.toObject();
+        if (hole.value("suppressed").toBool()) continue;
         const auto radius=hole.value("diameter").toDouble()*.0005;
         footprint.addEllipse(cadToWorld(item,holeCentre(cad,hole)),radius,radius);
     }

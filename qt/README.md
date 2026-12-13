@@ -10,13 +10,15 @@ Extract the ZIP, then start kriv from that directory.
 ./run.sh light-graph-room.kriv
 ./run.sh cad-plate.kriv
 ./run.sh cad-angle.kriv
+./run.sh cad-constrained.kriv
+./run.sh mixed-constrained.kriv
 ./run.sh --version
 ./run.sh --revision
 ```
 
 The binary uses the system Qt runtime and XCB or Wayland platform plugin. It was built on Arch Linux with the Qt version in `BUILD.txt`. Use a compatible Qt runtime, glibc and C++ runtime. Solid and Rendered use OpenGL 3.3 core. The ZIP includes synthetic room and CAD examples, build records, Blender scripts and the applicable licenses. The review ZIP carries replaceable Open CASCADE 7.9.3 libraries under `lib/` and their source and build recipe under `sources/`. The launcher resolves the bundled libraries. Point `KRIV_OCCT_LIBRARY_DIR` at an ABI-compatible build to substitute them. The regular source-build ZIP uses Open CASCADE from the system.
 
-A source build uses CMake 3.21+, Ninja, a C++20 compiler, OpenGL headers Qt 6.4+ development packages for Widgets, OpenGL Widgets, SVG and Test, and Open CASCADE development libraries for modeling and STEP. From the source checkout, use the same command as the CI workflow to create a complete ZIP.
+A source build uses CMake 3.21+, Ninja, a C++20 compiler, OpenGL headers, Boost development headers, Qt 6.4+ development packages for Widgets, OpenGL Widgets, SVG and Test, and Open CASCADE development libraries for modeling and STEP. From the source checkout, use the same packaging command as the CI workflow. It downloads a checksum-pinned Eigen 3.4.0 source archive. Set `KRIV_EIGEN_SOURCE` to its local path for an offline build.
 
 ```sh
 ./qt/package-linux.sh build/qt dist
@@ -26,16 +28,15 @@ The staged archive is `dist/kriv-qt-linux-x86_64.zip`.
 
 ## Desktop menu entry
 
-`kriv.desktop` is an installation template. Running from the archive uses `./run.sh`. For a system OCCT install, install the binary, icon and desktop file from the extracted directory.
+`kriv.desktop` is an installation template. Running from the archive uses `./run.sh`. Keep the extracted binary and its library together. Install the icon and desktop file from the extracted directory.
 
 ```sh
 data_dir="${XDG_DATA_HOME:-$HOME/.local/share}"
-install -Dm755 kriv-qt "$HOME/.local/bin/kriv-qt"
 install -Dm644 kriv-mark.svg "$data_dir/icons/hicolor/scalable/apps/kriv-mark.svg"
 install -Dm644 kriv.desktop "$data_dir/applications/kriv.desktop"
 ```
 
-The desktop entry resolves `kriv-qt` through the desktop session's PATH and `kriv-mark` through the icon theme. If the session omits `$HOME/.local/bin`, edit the installed desktop file to use the absolute executable path in `Exec=`, keeping `%f` as its argument. To launch the bundle with its OCCT libraries, keep the extracted directory and set `Exec=` to the absolute path of its `run.sh`, followed by `%f`.
+Set `Exec=` in the installed desktop file to the absolute path of this archive's `run.sh`, followed by `%f`. The desktop entry resolves `kriv-mark` through the icon theme.
 
 ## Controls
 
@@ -48,7 +49,7 @@ The desktop entry resolves `kriv-qt` through the desktop session's PATH and `kri
 
 ## CAD
 
-Start with [the CAD workflow](../docs/CAD.md). In the extracted ZIP the guide is also available as `docs/CAD.md`. The Plan, scene, selection and history are shared with room objects. `cad-plate.kriv` opens on a 100 × 40 × 8 mm solid with a centred Ø10 mm bore. `cad-angle.kriv` opens on a finished concave bracket. For the complete 80-to-100 mm construction exercise, start with an empty model.
+Start with [the CAD workflow](../docs/CAD.md). In the extracted ZIP the guide is also available as `docs/CAD.md`. The Plan, scene, selection and history are shared with room objects. `cad-plate.kriv` opens on a 100 × 40 × 8 mm solid with a centred Ø10 mm bore. `cad-angle.kriv` opens on a finished concave bracket. For the complete 80-to-100 mm construction exercise, start with an empty model. Open `cad-constrained.kriv` for a six-edge profile with independently editable driving dimensions and a suppressible bore. `mixed-constrained.kriv` opens the bracket and a measured studio in one document. See [the sketch verification route](../docs/SKETCH.md).
 
 ## Reused source and assets
 

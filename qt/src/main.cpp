@@ -32,6 +32,8 @@ int main(int argc,char **argv) {
     parser.addOption(verify);
     const QCommandLineOption verifyCad("verify-cad","Run the native CAD acceptance scenario and save evidence.","directory");
     parser.addOption(verifyCad);
+    const QCommandLineOption verifySketch("verify-sketch","Run the native sketch and rebuild acceptance scenario.","directory");
+    parser.addOption(verifySketch);
     const QCommandLineOption roundtrip("roundtrip-to","Open and save a copy for format verification.","room");
     parser.addOption(roundtrip);
     parser.process(application);
@@ -55,7 +57,7 @@ int main(int argc,char **argv) {
     // Wayland output geometry may include the compositor panel and titlebar.
     if (desktop.isValid())
         window.resize(window.size().boundedTo(desktop.size()-QSize(24,104)));
-    if (!parser.isSet(verify) && !parser.isSet(verifyCad)) window.enableRecovery(paths.isEmpty());
+    if (!parser.isSet(verify) && !parser.isSet(verifyCad) && !parser.isSet(verifySketch)) window.enableRecovery(paths.isEmpty());
     window.show();
     if (parser.isSet(verify)) {
         const auto evidence=parser.value(verify);
@@ -64,6 +66,12 @@ int main(int argc,char **argv) {
     if (parser.isSet(verifyCad)) {
         const auto evidence=parser.value(verifyCad);
         QTimer::singleShot(180,&window,[&application,&window,evidence]{application.exit(kriv::runCadSmoke(window,evidence));});
+    }
+    if (parser.isSet(verifySketch)) {
+        const auto evidence=parser.value(verifySketch);
+        QTimer::singleShot(180,&window,[&application,&window,evidence]{
+            application.exit(kriv::runSketchSmoke(window,evidence));
+        });
     }
     return application.exec();
 }

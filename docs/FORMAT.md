@@ -45,3 +45,12 @@ A CAD object has `kind:"cad"`, the usual world placement and colour fields, and 
 - A STEP reference instead stores the original base64 file in `cad.step`. The document keeps its editable placement and colour and reconstructs its exact boundary representation from those bytes.
 
 Open CASCADE rebuilds the profile, prism and cylindrical cuts and verifies the B-rep before the document commits. The 3D viewport and GLB use tessellation. Plan derives imported STEP coverage from the same mesh, with microscopic vertex welding to close numerical seams. STEP carries the B-rep. Feature specifications survive save/reopen, and the current editing session shares one Undo stack with other scene objects.
+
+## Version 3 sketch constraints
+
+Version 3 extends the existing scene document. It is required when an authored body uses `cad.sketch` or a hole has a Boolean `suppressed` field. Version 1 and 2 documents retain their version until an operation needs the new fields.
+
+- `cad.sketch.points` is the last solved profile in millimetres in a stable local sketch frame. `constraints` is an ordered array of at most 96 rows. Edge `i` joins vertex `i` to vertex `(i+1) modulo n`. Indices are zero-based.
+- A row has `type` and `a`. `horizontal` and `vertical` address the edge. `length` adds its positive driving value `x`. `parallel`, `perpendicular` and `equal` specify a second edge `b`. `fix` addresses a vertex and stores its sketch-frame coordinates as `x` and `y`.
+- `width`, `depth` and `profile` retain their version 2 shapes as the derived geometry cache. The reader checks that this cache and the solved points match the driving constraints. The stable sketch frame preserves world placement through changes to the bounding box. Fixed holes keep their position in that frame. Centred holes follow the current bounding box.
+- A suppressed hole retains its parameters and position in the feature list. Solids and Plan exclude that cut until it is resumed. The prospective sketch and active feature chain must evaluate and pass collision checks before a single Undo entry is committed.

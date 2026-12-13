@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 project(kriv-qt LANGUAGES CXX)
-set(KRIV_VERSION "0.6-cad-candidate.2")
+set(KRIV_VERSION "0.6-cad-candidate.3")
 find_package(Git QUIET)
 if(Git_FOUND)
     execute_process(COMMAND ${GIT_EXECUTABLE} rev-parse HEAD
@@ -28,12 +28,19 @@ endforeach()
 file(STRINGS "${KRIV_OCCT_INCLUDE}/Standard_Version.hxx" KRIV_OCCT_VERSION_LINE REGEX "^#define +OCC_VERSION_COMPLETE ")
 string(REGEX MATCH "[0-9]+[.][0-9]+[.][0-9]+" KRIV_OCCT_VERSION "${KRIV_OCCT_VERSION_LINE}")
 
+add_subdirectory(third_party/planegcs)
+file(STRINGS "${PLANGCS_BOOST_INCLUDE}/boost/version.hpp" KRIV_BOOST_DEFINE REGEX "^#define BOOST_LIB_VERSION ")
+string(REGEX MATCH "[0-9]+_[0-9]+" KRIV_BOOST_VERSION "${KRIV_BOOST_DEFINE}")
+string(REPLACE "_" "." KRIV_BOOST_VERSION "${KRIV_BOOST_VERSION}")
+
 qt_add_executable(kriv-qt
-    src/main.cpp src/document.cpp src/plan.cpp src/viewport.cpp src/window.cpp src/smoke.cpp src/room_tools.cpp src/editors.cpp src/recovery.cpp src/glb.cpp src/light_graph.cpp src/light_bridge.cpp src/panels.cpp src/cad.cpp src/cad_ui.cpp src/cad_smoke.cpp
+    src/main.cpp src/document.cpp src/plan.cpp src/viewport.cpp src/window.cpp src/smoke.cpp src/room_tools.cpp src/editors.cpp src/recovery.cpp src/glb.cpp src/light_graph.cpp src/light_bridge.cpp src/panels.cpp src/cad.cpp src/cad_ui.cpp src/cad_smoke.cpp src/sketch.cpp src/sketch_ui.cpp src/sketch_smoke.cpp
     src/document.hpp src/plan.hpp src/viewport.hpp src/window.hpp src/view_mode.hpp src/drafting.hpp src/cad.hpp
 )
 target_include_directories(kriv-qt SYSTEM PRIVATE "${KRIV_OCCT_INCLUDE}")
-target_link_libraries(kriv-qt PRIVATE ${KRIV_OCCT_LIBRARIES} Qt6::Widgets Qt6::OpenGLWidgets Qt6::OpenGL Qt6::Test Qt6::Svg)
+target_include_directories(kriv-qt PRIVATE third_party/planegcs)
+set_target_properties(kriv-qt PROPERTIES INSTALL_RPATH "$ORIGIN/lib")
+target_link_libraries(kriv-qt PRIVATE kriv-planegcs ${KRIV_OCCT_LIBRARIES} Qt6::Widgets Qt6::OpenGLWidgets Qt6::OpenGL Qt6::Test Qt6::Svg)
 target_compile_definitions(kriv-qt PRIVATE KRIV_VERSION="${KRIV_VERSION}" KRIV_REVISION="${KRIV_REVISION}")
 target_compile_options(kriv-qt PRIVATE -Wall -Wextra -Wpedantic)
 qt_add_resources(kriv-qt "defaults" PREFIX "/" BASE ".." FILES
@@ -51,6 +58,7 @@ install(TARGETS kriv-qt RUNTIME DESTINATION .)
 install(PROGRAMS run.sh DESTINATION .)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/README.md")
 file(READ README.md KRIV_ARCHIVE_README)
+string(REPLACE "../docs/SKETCH.md" "docs/SKETCH.md" KRIV_ARCHIVE_README "${KRIV_ARCHIVE_README}")
 string(REPLACE "../docs/CAD.md" "docs/CAD.md" KRIV_ARCHIVE_README "${KRIV_ARCHIVE_README}")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/README.md" CONTENT "${KRIV_ARCHIVE_README}")
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/README.md" ../LICENSE ../THIRD_PARTY_NOTICES.md DESTINATION .)
@@ -59,9 +67,11 @@ install(FILES ../assets/demo.kriv DESTINATION . RENAME living-room.kriv)
 install(FILES kriv.desktop ../assets/branding/kriv-mark.svg DESTINATION .)
 install(FILES tools/edit_light_in_blender.py ../tools/render_in_blender.py DESTINATION tools)
 install(FILES examples/measured-room.kriv examples/light-graph-room.kriv
-    examples/cad-plate.kriv examples/cad-angle.kriv DESTINATION .)
-install(FILES ../docs/CAD.md ../docs/FORMAT.md DESTINATION docs)
+    examples/cad-plate.kriv examples/cad-angle.kriv examples/cad-constrained.kriv examples/mixed-constrained.kriv DESTINATION .)
+install(DIRECTORY third_party/planegcs/ DESTINATION sources/planegcs)
+install(FILES third_party/planegcs/COPYING.LIB third_party/planegcs/Eigen-MPL-2.0.txt third_party/planegcs/Boost-1.0.txt DESTINATION licenses/planegcs)
+install(FILES ../docs/SKETCH.md ../docs/CAD.md ../docs/FORMAT.md DESTINATION docs)
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/REVISION.txt" CONTENT "${KRIV_REVISION}\n")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/BUILD.txt" CONTENT
-  "kriv ${KRIV_VERSION}\nRevision ${KRIV_REVISION}\nPlatform ${CMAKE_SYSTEM_NAME} ${CMAKE_SYSTEM_PROCESSOR}\nQt ${Qt6_VERSION}\nOCCT ${KRIV_OCCT_VERSION}\nCompiler ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}\n")
+  "kriv ${KRIV_VERSION}\nRevision ${KRIV_REVISION}\nPlatform ${CMAKE_SYSTEM_NAME} ${CMAKE_SYSTEM_PROCESSOR}\nQt ${Qt6_VERSION}\nOCCT ${KRIV_OCCT_VERSION}\nPlaneGCS FreeCAD 1.1.1 0108fd4b4850cc46e625b60e53cea7a7bbe69f8d\nEigen 3.4.0\nBoost headers ${KRIV_BOOST_VERSION}\nCompiler ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}\n")
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/REVISION.txt" "${CMAKE_CURRENT_BINARY_DIR}/BUILD.txt" DESTINATION .)

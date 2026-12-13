@@ -100,6 +100,7 @@ public:
     bool bindMotionParent(const QString &id,const QString &parentId);
     bool toggleMotion(const QString &id);
     void setLighting(int preset);
+    bool setInteriorLighting(bool enabled,QString *error=nullptr);
     bool setWallFill(WallFace face,const QColor &color,QString *error);
     bool addWallStroke(WallFace face,const QJsonObject &stroke,QString *error);
     bool setLightGraph(const QJsonObject &graph);

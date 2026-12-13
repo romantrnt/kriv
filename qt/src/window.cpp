@@ -538,6 +538,11 @@ void Window::actions() {
     fit->setObjectName("frame-room");
     fit->setShortcut(QKeySequence("F"));
     view->addAction(fit);
+    auto *eye=view->addAction(tr("Eye level"),this,[this]{setViewMode(ViewMode::Rendered);m_viewport->eyeLevel();});eye->setObjectName("eye-level");
+    auto *interior=view->addAction(tr("Interior lighting"));interior->setObjectName("interior-lighting");interior->setCheckable(true);
+    connect(interior,&QAction::triggered,this,[this](bool enabled){QString error;if(m_document.setInteriorLighting(enabled,&error))setViewMode(ViewMode::Rendered);else statusBar()->showMessage(error,4500);});
+    connect(&m_document,&Document::changed,this,[this,interior]{const QSignalBlocker guard(interior);interior->setChecked(m_document.room().value("renderStyle")=="interior");interior->setEnabled(!outline(m_document.room()).isEmpty());});
+
     auto *frameSelection=view->addAction(tr("Frame selection"),QKeySequence("."),this,[this] {
         if (m_mode==ViewMode::Plan) m_plan->frameSelection();
         else m_viewport->frameSelection();
@@ -970,6 +975,7 @@ void Window::updatePlacementWarning() {
     m_placementWarning->setVisible(!warning.isEmpty());
 }
 void Window::renderImage() {
+    if(m_mode==ViewMode::Plan)setViewMode(ViewMode::Rendered);
     if (!m_finalRender) {
         m_finalRender=new FinalRenderDialog(*m_viewport,this);
         m_finalRender->setObjectName("final-render-dialog");

@@ -1,5 +1,6 @@
 #pragma once
 #include "document.hpp"
+#include "cycles_scene.hpp"
 #include "glb.hpp"
 #include "view_mode.hpp"
 #include "wall_paint.hpp"
@@ -34,6 +35,11 @@ public:
     void setShading(ViewMode mode);
     void fit();
     void frameSelection();
+    void eyeLevel(double height=1.25);
+    PhotoCamera photoCamera() const { return m_photoCamera; }
+    bool setPhotoCamera(const PhotoCamera &camera);
+    double focusDistance() const;
+    bool interiorLighting() const { return m_document.room().value("renderStyle").toString()=="interior"; }
     bool ready() const { return m_ready; }
     QString documentPath() const { return m_document.path(); }
     QString gpu() const { return m_gpu; }
@@ -99,6 +105,8 @@ private:
     double m_yaw=.64,m_pitch=.54,m_zoom=1.0,m_cpuPaintMs=0.0;
     QMatrix4x4 m_projection;
     QVector3D m_eye,m_target;
+    PhotoCamera m_photoCamera;
+    bool m_eyeLevel=false;
     QPointF m_last,m_press,m_grabOffset;
     QString m_grabbed,m_lightPress;
     float m_support=0;

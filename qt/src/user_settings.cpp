@@ -17,7 +17,7 @@ const QMap<QString,QVariant> &preferenceDefaults() {
         {"display/units","m"},{"display/precision",2},
         {"snapping/furnitureStepMm",100.0},{"snapping/captureRadius",11},
         {"recovery/idleMs",450},{"viewport/defaultMode","plan"},{"viewport/grid",true},{"viewport/datums",true},
-        {"render/width",1280},{"render/height",720},{"render/samples",64},{"render/threads",std::min(8,std::max(1,QThread::idealThreadCount()))},
+        {"render/width",1280},{"render/height",720},{"render/samples",256},{"render/threads",std::min(4,std::max(1,QThread::idealThreadCount()))},
         {"render/outputDirectory",QString()},{"render/fileName","kriv-render.png"}
     };return values;
 }

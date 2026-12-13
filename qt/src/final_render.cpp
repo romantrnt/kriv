@@ -1,8 +1,12 @@
 #include "user_settings.hpp"
 #include "final_render.hpp"
 #include "cycles_display.hpp"
+#include "render_colour.hpp"
 #include "viewport.hpp"
 #include <QCloseEvent>
+#include <QCheckBox>
+#include <QDoubleSpinBox>
+#include <QToolButton>
 #include <QCoreApplication>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -39,13 +43,18 @@ constexpr qsizetype logLimit=16*1024;
 
 class ImageReadTask final : public QThread {
 public:
-    ImageReadTask(std::shared_ptr<QTemporaryDir> directory,QSize size,bool linear)
-        : m_directory(std::move(directory)),m_size(size),m_linear(linear) {}
+    ImageReadTask(std::shared_ptr<QTemporaryDir> directory,QSize size,bool linear,bool interior)
+        : m_directory(std::move(directory)),m_size(size),m_linear(linear),m_interior(interior) {}
     QImage image;
     QString error;
 private:
     void run() override {
         const auto directory=std::move(m_directory);
+        if(m_interior) {
+            image=readInteriorExr(directory->filePath("frame.exr"),m_size,&error);
+            if(error.isEmpty() && (image.isNull() || !image.save(directory->filePath("display.png"),"PNG")))error="Could not prepare the interior display frame.";
+            return;
+        }
         QImageReader reader(directory->filePath("frame.png"),"png");
         reader.setAutoDetectImageFormat(false);
         if (reader.size()!=m_size) {
@@ -65,7 +74,7 @@ private:
     }
     std::shared_ptr<QTemporaryDir> m_directory;
     QSize m_size;
-    bool m_linear;
+    bool m_linear,m_interior;
 };
 }
 
@@ -74,7 +83,7 @@ FinalRenderDialog::FinalRenderDialog(Viewport &viewport,QWidget *parent)
     setWindowTitle(tr("Final render"));
     resize(720,640);
     auto *layout=new QVBoxLayout(this);
-    layout->addWidget(new QLabel(tr("Cycles runs locally on the CPU"),this));
+    auto *backend=new QLabel(tr("Cycles runs locally on the CPU"),this);
 
     auto *form=new QFormLayout;
     form->setRowWrapPolicy(QFormLayout::WrapLongRows);
@@ -104,11 +113,24 @@ FinalRenderDialog::FinalRenderDialog(Viewport &viewport,QWidget *parent)
     m_samples=spin("render-samples",1,4096,int(preferenceNumber("render/samples",1,4096)));
     const int threads=std::max(1,QThread::idealThreadCount());
     m_threads=spin("render-threads",1,threads,int(preferenceNumber("render/threads",1,threads)));
-    form->addRow(tr("&Width"),m_width);
-    form->addRow(tr("&Height"),m_height);
-    form->addRow(tr("&Samples"),m_samples);
-    form->addRow(tr("CPU &threads"),m_threads);
     layout->addLayout(form);
+    m_advancedToggle=new QToolButton(this);m_advancedToggle->setObjectName("render-advanced-toggle");
+    m_advancedToggle->setText(tr("Advanced"));m_advancedToggle->setCheckable(true);m_advancedToggle->setArrowType(Qt::RightArrow);m_advancedToggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    layout->addWidget(m_advancedToggle,0,Qt::AlignLeft);
+    m_advanced=new QWidget(this);m_advanced->setObjectName("render-advanced-panel");auto *details=new QFormLayout(m_advanced);details->setContentsMargins(0,0,0,0);details->setRowWrapPolicy(QFormLayout::WrapLongRows);
+    details->addRow(backend);details->addRow(tr("&Width"),m_width);details->addRow(tr("&Height"),m_height);details->addRow(tr("&Samples"),m_samples);details->addRow(tr("CPU &threads"),m_threads);
+    auto number=[this](const char *name,double low,double high,double value,int decimals){auto *field=new QDoubleSpinBox(m_advanced);field->setObjectName(name);field->setRange(low,high);field->setDecimals(decimals);field->setValue(value);field->setKeyboardTracking(false);return field;};
+    const auto photo=m_viewport.photoCamera();
+    m_fov=number("photo-fov",15,100,photo.fieldOfView,1);m_fov->setSuffix(tr(" °"));details->addRow(tr("Field of view"),m_fov);
+    auto *eyeRow=new QHBoxLayout;auto *height=number("photo-eye-height",200,10000,1250,0);height->setSuffix(tr(" mm"));auto *eye=new QPushButton(tr("Eye level"),m_advanced);eye->setObjectName("photo-eye-level");eyeRow->addWidget(height);eyeRow->addWidget(eye);details->addRow(tr("Eye height"),eyeRow);connect(eye,&QPushButton::clicked,this,[this,height]{m_viewport.eyeLevel(height->value()/1000);});
+    m_dof=new QCheckBox(tr("Depth of field"),m_advanced);m_dof->setObjectName("photo-dof");m_dof->setChecked(photo.fStop>0);details->addRow(m_dof);
+    m_focus=number("photo-focus",50,1000000,photo.focusDistance*1000,1);m_focus->setSuffix(tr(" mm"));auto *focusRow=new QHBoxLayout;focusRow->addWidget(m_focus);auto *target=new QPushButton(tr("Focus target"),m_advanced);target->setObjectName("photo-focus-target");focusRow->addWidget(target);details->addRow(tr("Focus distance"),focusRow);
+    m_aperture=number("photo-aperture",.7,32,photo.fStop>0?photo.fStop:2.8,1);details->addRow(tr("f-stop"),m_aperture);
+    const auto changed=[this]{m_focus->setEnabled(m_dof->isChecked());m_aperture->setEnabled(m_dof->isChecked());m_viewport.setPhotoCamera({m_fov->value(),m_focus->value()/1000,m_dof->isChecked()?m_aperture->value():0});};
+    connect(m_fov,&QDoubleSpinBox::editingFinished,this,changed);connect(m_focus,&QDoubleSpinBox::editingFinished,this,changed);connect(m_aperture,&QDoubleSpinBox::editingFinished,this,changed);connect(m_dof,&QCheckBox::toggled,this,changed);
+    connect(target,&QPushButton::clicked,this,[this,changed]{m_focus->setValue(m_viewport.focusDistance()*1000);changed();});changed();
+    layout->addWidget(m_advanced);m_advanced->hide();
+    connect(m_advancedToggle,&QToolButton::toggled,this,[this](bool open){m_advanced->setVisible(open);m_advancedToggle->setArrowType(open?Qt::DownArrow:Qt::RightArrow);});
 
     m_preview=new QLabel(tr("The finished image appears here."),this);
     m_preview->setObjectName("render-preview");
@@ -191,6 +213,7 @@ FinalRenderDialog::~FinalRenderDialog() {
 }
 
 void FinalRenderDialog::setControlsEnabled(bool enabled) {
+    m_advanced->setEnabled(enabled);m_advancedToggle->setEnabled(enabled);
     m_output->setEnabled(enabled);
     m_browse->setEnabled(enabled);
     for (auto *field:{m_width,m_height,m_samples,m_threads}) field->setEnabled(enabled);
@@ -208,6 +231,7 @@ void FinalRenderDialog::start() {
     m_details->clear();
     m_details->hide();
     m_image={};
+    if(!m_viewport.setPhotoCamera({m_fov->value(),m_focus->value()/1000,m_dof->isChecked()?m_aperture->value():0})){finish(false,tr("Invalid camera settings."));return;}
     m_preview->clear();
     m_preview->setText(tr("Rendering…"));
     setControlsEnabled(false);
@@ -263,6 +287,7 @@ void FinalRenderDialog::start() {
 #ifdef Q_OS_WIN
     if (qEnvironmentVariableIsEmpty("KRIV_CYCLES_RUNTIME")) runtime += ".exe";
 #endif
+    m_interior=m_viewport.interiorLighting();
     const auto encoding=qEnvironmentVariable("KRIV_CYCLES_PNG_ENCODING","linear");
     if(encoding!="linear" && encoding!="srgb"){finish(false,tr("KRIV_CYCLES_PNG_ENCODING must be linear or srgb."));return;}
     m_linearPng=encoding=="linear";
@@ -298,7 +323,7 @@ void FinalRenderDialog::start() {
     process->setProgram(executable.absoluteFilePath());
     process->setArguments({"--background","--device","CPU","--samples",QString::number(m_samples->value()),
                            "--threads",QString::number(m_threads->value()),"--width",QString::number(m_size.width()),
-                           "--height",QString::number(m_size.height()),"--output",m_directory->filePath("frame.png"),scene});
+                           "--height",QString::number(m_size.height()),"--output",m_directory->filePath(m_interior?"frame.exr":"frame.png"),scene});
     connect(process,&QProcess::readyReadStandardOutput,this,[this,process] { readOutput(process); });
     connect(process,&QProcess::started,this,[this,process] {
         if (m_process!=process || !m_running) return;
@@ -330,7 +355,7 @@ void FinalRenderDialog::readOutput(QProcess *process) {
 
 void FinalRenderDialog::readImage() {
     m_status->setText(tr("Reading rendered PNG…"));
-    auto *reader=new ImageReadTask(m_directory,m_size,m_linearPng);
+    auto *reader=new ImageReadTask(m_directory,m_size,m_linearPng,m_interior);
     m_imageReader=reader;
     const auto run=m_run;
     connect(reader,&QThread::finished,this,[this,reader,run] {

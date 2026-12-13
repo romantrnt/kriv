@@ -179,6 +179,7 @@ static bool validPoint(const QJsonValue &value) {
            std::abs(pair[0].toDouble()) <= 30.0 && std::abs(pair[1].toDouble()) <= 30.0;
 }
 static bool validRoom(const QJsonObject &room, QString *error) {
+    if(room.contains("renderStyle") && (!room.value("renderStyle").isString() || (room.value("renderStyle")!="standard" && room.value("renderStyle")!="interior")))return fail(error,"Unknown room rendering style.");
     if(!walllayers::validate(room,error))return false;
     const auto entries = room.value("points").toArray();
     if (entries.size()<3 || entries.size()>24)
@@ -240,6 +241,7 @@ static bool validDocument(const QJsonObject &json, QString *error) {
     if (!datums::validate(json,error)) return false;
     if(!walllayers::validate(json.value("room").toObject(),error) || !areazones::validate(json.value("room").toObject(),error))return false;
     if(!json.value("room").toObject().value("areaZones").toArray().isEmpty() && version<5)return fail(error,"Area zones require a version 5 .kriv document.");
+    if(json.value("room").toObject().contains("renderStyle") && version<5)return fail(error,"Interior lighting requires a version 5 .kriv document.");
     if(walllayers::enabled(json.value("room").toObject()) && version<5)return fail(error,"Wall layers require a version 5 .kriv document.");
     const auto room=json.value("room").toObject();
     if (version>=2 && room.value("points").isArray() && room.value("points").toArray().isEmpty()) {
@@ -1223,6 +1225,12 @@ bool Document::addWallStroke(WallFace face,const QJsonObject &stroke,QString *er
     layers.replace(layers.size()-1,layer);
     finish.insert("layers",layers);
     return commitWallFinish(face,finish,"Paint wall stroke",error);
+}
+bool Document::setInteriorLighting(bool enabled,QString *error) {
+    if(outline(room()).isEmpty())return fail(error,"Create or open a room before changing its lighting style.");
+    auto properties=room();if(enabled)properties.insert("renderStyle","interior");else properties.remove("renderStyle");
+    auto next=data();next.insert("room",properties);if(enabled)next.insert("version",std::max(5,next.value("version").toInt()));
+    edit(next,"Change lighting style",selection());return true;
 }
 void Document::setLighting(int preset) {
     auto next=data(), properties=room();

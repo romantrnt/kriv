@@ -30,6 +30,8 @@ endforeach()
 file(STRINGS "${KRIV_OCCT_INCLUDE}/Standard_Version.hxx" KRIV_OCCT_VERSION_LINE REGEX "^#define +OCC_VERSION_COMPLETE ")
 string(REGEX MATCH "[0-9]+[.][0-9]+[.][0-9]+" KRIV_OCCT_VERSION "${KRIV_OCCT_VERSION_LINE}")
 
+find_package(OpenColorIO CONFIG REQUIRED)
+find_package(OpenImageIO CONFIG REQUIRED)
 find_package(Threads REQUIRED)
 function(kriv_add_qtnodes)
     set(BUILD_TESTING OFF)
@@ -63,14 +65,14 @@ set_target_properties(kriv-cadcraft PROPERTIES IMPORTED_LOCATION "${KRIV_CADCRAF
 add_dependencies(kriv-cadcraft kriv-cadcraft-build)
 
 qt_add_executable(kriv-qt
-    src/user_settings.cpp src/preferences_dialog.cpp src/preferences_smoke.cpp src/workspace_release_smoke.cpp src/workspace_smoke.cpp src/workspace_ui.cpp src/ui_preferences.cpp src/ui_preferences.hpp src/ui_icons.cpp src/ui_icons.hpp src/ui_smoke.cpp src/ui_smoke.hpp
+    src/photo_smoke.cpp src/photo_smoke.hpp src/user_settings.cpp src/preferences_dialog.cpp src/preferences_smoke.cpp src/workspace_release_smoke.cpp src/workspace_smoke.cpp src/workspace_ui.cpp src/ui_preferences.cpp src/ui_preferences.hpp src/ui_icons.cpp src/ui_icons.hpp src/ui_smoke.cpp src/ui_smoke.hpp
     src/area_zones.cpp src/document_area_zones.cpp src/area_zones_smoke.cpp src/area_zones.hpp
     src/wall_layers.cpp src/document_layers.cpp src/wall_layers_ui.cpp src/wall_layers_smoke.cpp
     src/wall_layers.hpp src/wall_layers_ui.hpp src/wall_layers_smoke.hpp
     src/datums.cpp src/document_datums.cpp src/datums_ui.cpp src/datums_smoke.cpp
     src/datums.hpp src/datums_ui.hpp src/datums_smoke.hpp
     src/wall_paint.cpp src/wall_paint_smoke.cpp
-    src/cycles_scene.cpp src/render_smoke.cpp src/final_render.cpp src/final_render.hpp src/main.cpp src/document.cpp src/plan.cpp src/viewport.cpp src/window.cpp src/smoke.cpp src/room_tools.cpp src/editors.cpp src/recovery.cpp src/glb.cpp src/floor_material.cpp src/light_graph.cpp src/light_bridge.cpp src/panels.cpp src/cad.cpp src/cad_ui.cpp src/cad_smoke.cpp src/sketch.cpp src/sketch_ui.cpp src/sketch_smoke.cpp
+    src/cycles_scene.cpp src/render_smoke.cpp src/final_render.cpp src/render_colour.cpp src/render_colour.hpp src/final_render.hpp src/main.cpp src/document.cpp src/plan.cpp src/viewport.cpp src/window.cpp src/smoke.cpp src/room_tools.cpp src/editors.cpp src/recovery.cpp src/glb.cpp src/floor_material.cpp src/light_graph.cpp src/light_bridge.cpp src/panels.cpp src/cad.cpp src/cad_ui.cpp src/cad_smoke.cpp src/sketch.cpp src/sketch_ui.cpp src/sketch_smoke.cpp
     src/cadcraft.cpp src/cadcraft_document.cpp src/cadcraft_ui.cpp src/cadcraft_smoke.cpp
     src/light_graph_editor.cpp src/light_graph_editor.hpp src/light_graph_visual.cpp src/light_graph_visual.hpp src/light_graph_smoke.cpp
     src/document.hpp src/plan.hpp src/viewport.hpp src/window.hpp src/view_mode.hpp src/drafting.hpp src/cad.hpp
@@ -81,7 +83,7 @@ qt_add_resources(kriv-qt "interface-style" PREFIX "/interface" BASE "src" FILES 
 target_include_directories(kriv-qt SYSTEM PRIVATE "${KRIV_OCCT_INCLUDE}")
 target_include_directories(kriv-qt PRIVATE third_party/planegcs)
 set_target_properties(kriv-qt PROPERTIES INSTALL_RPATH "$ORIGIN/lib")
-target_link_libraries(kriv-qt PRIVATE QtNodes::QtNodes kriv-planegcs kriv_krita_triangle kriv_krita_hud kriv-cadcraft ${CMAKE_DL_LIBS} Threads::Threads ${KRIV_OCCT_LIBRARIES} Qt6::Widgets Qt6::OpenGLWidgets Qt6::OpenGL Qt6::Test Qt6::Svg)
+target_link_libraries(kriv-qt PRIVATE OpenColorIO::OpenColorIO OpenImageIO::OpenImageIO QtNodes::QtNodes kriv-planegcs kriv_krita_triangle kriv_krita_hud kriv-cadcraft ${CMAKE_DL_LIBS} Threads::Threads ${KRIV_OCCT_LIBRARIES} Qt6::Widgets Qt6::OpenGLWidgets Qt6::OpenGL Qt6::Test Qt6::Svg)
 set_property(SOURCE src/main.cpp src/light_graph_smoke.cpp APPEND PROPERTY COMPILE_DEFINITIONS KRIV_VERSION="${KRIV_VERSION}" KRIV_REVISION="${KRIV_REVISION}")
 if(MSVC)
     target_compile_options(kriv-qt PRIVATE /W4 /utf-8)
@@ -152,6 +154,8 @@ if(BUILD_TESTING)
     target_link_libraries(kriv-cycles-tests PRIVATE Qt6::Gui)
     target_compile_options(kriv-cycles-tests PRIVATE -Wall -Wextra -Wpedantic)
     add_test(NAME standalone-cycles COMMAND kriv-cycles-tests "${CMAKE_CURRENT_BINARY_DIR}/cycles-test-evidence")
+    add_test(NAME photo-camera COMMAND kriv-qt --test-photo-camera "${CMAKE_CURRENT_BINARY_DIR}/photo-test-evidence")
+    set_tests_properties(photo-camera PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     add_test(NAME construction-datums
         COMMAND kriv-qt --test-datums "${CMAKE_CURRENT_BINARY_DIR}/test-evidence/datums")
     set_tests_properties(construction-datums PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

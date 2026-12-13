@@ -1,4 +1,5 @@
 #include "window.hpp"
+#include "photo_smoke.hpp"
 #include "wall_layers_smoke.hpp"
 #include "area_zones_smoke.hpp"
 #include "datums_smoke.hpp"
@@ -64,7 +65,10 @@ int main(int argc,char **argv) {
     parser.addOption(verifyLight);
     const QCommandLineOption roundtrip("roundtrip-to","Open and save a copy for format verification.","room");
     parser.addOption(roundtrip);
+    const QCommandLineOption photoTest("test-photo-camera","Verify physical camera and scene-linear colour.","directory");parser.addOption(photoTest);
+    const QCommandLineOption photoVerify("verify-interior","Verify the public scene, interior profile and focus through native controls.","directory");parser.addOption(photoVerify);
     parser.process(application);
+    if(parser.isSet(photoTest))return kriv::runPhotoTests(parser.value(photoTest));
     if (parser.isSet(revision)) { puts(KRIV_REVISION); return 0; }
     if (parser.isSet(testAreas)) return kriv::runAreaZoneTests(parser.value(testAreas));
     if (parser.isSet(testLayers)) return kriv::runWallLayerTests(parser.value(testLayers));
@@ -89,7 +93,7 @@ int main(int argc,char **argv) {
     if (desktop.isValid())
         window.resize(window.size().boundedTo(desktop.size()-QSize(24,104)));
     if (!parser.isSet(verify) && !parser.isSet(verifyCad) && !parser.isSet(verifySketch)
-        && !parser.isSet(verifyLight) && !parser.isSet(verifyRender) && !parser.isSet(verifyPaint) && !parser.isSet(verifyDatums) && !parser.isSet(verifyCadcraft) && !parser.isSet(verifyLayers) && !parser.isSet(integration)) {
+        && !parser.isSet(verifyLight) && !parser.isSet(verifyRender) && !parser.isSet(verifyPaint) && !parser.isSet(verifyDatums) && !parser.isSet(verifyCadcraft) && !parser.isSet(verifyLayers) && !parser.isSet(integration) && !parser.isSet(photoVerify)) {
         window.restoreWorkspace();
         if(!parser.isSet(verifyInterface)&&!parser.isSet(verifyWorkspace))window.enableRecovery();
     }
@@ -147,5 +151,6 @@ int main(int argc,char **argv) {
         QTimer::singleShot(180,&window,[&application,&window,evidence]{application.exit(kriv::runWallLayerSmoke(window,evidence));});
     }
     if(parser.isSet(integration)){const auto evidence=parser.value(integration);QTimer::singleShot(180,&window,[&application,&window,evidence]{application.exit(kriv::runLayerIntegrationSmoke(window,evidence));});}
+    if(parser.isSet(photoVerify)){const auto out=parser.value(photoVerify);QTimer::singleShot(180,&window,[&application,&window,out]{application.exit(kriv::runInteriorSmoke(window,out));});}
     return application.exec();
 }

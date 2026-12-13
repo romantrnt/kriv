@@ -85,6 +85,7 @@ void Window::buildWorkspaceShell() {
     auto *nav=new QMenu(m_editorHeader);
     for(auto *a:top)if(a->shortcut()==QKeySequence("F"))nav->addAction(a);
     if(auto *a=findChild<QAction *>("frame-selection"))nav->addAction(a);
+    if(auto *a=findChild<QAction *>("eye-level"))nav->addAction(a);
     m_editorHeader->addWidget(popupButton(tr("View"),nav,m_editorHeader));
     auto *overlay=new QMenu(m_editorHeader);overlay->setObjectName("overlay-options");
     for(const auto *id:{"show-grid","show-datums","section-plane"})if(auto *a=findChild<QAction *>(id))overlay->addAction(a);
@@ -102,6 +103,7 @@ void Window::buildWorkspaceShell() {
     headerLayout->addWidget(m_editorHeader,1);headerLayout->addWidget(m_shadingControls,0,Qt::AlignRight);
     if(auto *options=m_shadingControls->findChild<QToolButton *>("viewport-shading-settings")) {
         auto *menu=options->menu();menu->addSeparator();
+        if(auto *a=findChild<QAction *>("interior-lighting"))menu->addAction(a);
         auto *panel=new QWidget(menu);auto *form=new QVBoxLayout(panel);form->setContentsMargins(10,8,10,8);
         auto *title=new QLabel(tr("Scene lighting"),panel);title->setProperty("sectionHeading",true);form->addWidget(title);
         auto *preset=new QComboBox(panel);preset->setObjectName("shading-lighting");preset->addItems({tr("Daylight"),tr("Overcast"),tr("Evening")});

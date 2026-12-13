@@ -420,8 +420,15 @@ void furniture(QVector<Vertex> &mesh,const QHash<QString,QVector<Vertex>> &catal
         const auto p=anchor+rotation.rotatedVector({v.x*size.x(),v.y*size.y(),v.z*size.z()});
         const auto normal=rotation.rotatedVector({v.nx/size.x(),v.ny/size.y(),v.nz/size.z()}).normalized();
         auto rgb=overrideColor?tint:QVector3D(v.r,v.g,v.b);
-        const auto surface=kind=="rug"?4.0f:(lampOn && v.material==2.0f?2.0f:5.0f);
+        const bool fabric=!imported && (kind=="sofa" || kind=="chair" || kind=="bed") && std::max({rgb.x(),rgb.y(),rgb.z()})>.1f;
+        const auto surface=kind=="rug"?4.0f:(lampOn && v.material==2.0f?2.0f:fabric?7.0f:5.0f);
         auto placed=vertex(p,normal,rgb,surface);
+        if(!imported && (fabric || surface==2.0f)) {
+            if(surface==2.0f){placed.u=std::atan2(v.z,v.x)/float(2*std::acos(-1.))+.5f;placed.v=v.y;}
+            else if(std::abs(v.ny)>.6f){placed.u=v.x;placed.v=v.z;}
+            else if(std::abs(v.nz)>std::abs(v.nx)){placed.u=v.x;placed.v=v.y;}
+            else {placed.u=v.z;placed.v=v.y;}
+        }
         if (imported && !overrideColor) {
             placed.u=v.u;
             placed.v=v.v;
@@ -579,6 +586,7 @@ Viewport::Viewport(Document &document,QWidget *parent)
         clearGesture();
         m_wallFace={};
         if (m_wallPalette) m_wallPalette->hide();
+        m_eyeLevel=false;
         m_pitch=outline(m_document.room()).isEmpty()?.96:.54;
         fit();
     });
@@ -610,6 +618,8 @@ double Viewport::sceneSpan() const {
     return std::max({double(size.x()),double(size.y()),double(size.z()),.008});
 }
 void Viewport::fit() {
+    if(m_eyeLevel)m_pitch=.54;
+    m_eyeLevel=false;
     m_frameSpan=0;
     const auto shell=outline(m_document.room());
     m_target=position(shell.boundingRect().center(),m_document.room().value("height").toDouble()*.31);
@@ -639,6 +649,20 @@ void Viewport::frameSelection() {
         update();
         return;
     }
+}
+void Viewport::eyeLevel(double height) {
+    if(!std::isfinite(height) || height<.2 || height>10)return;
+    const auto shell=outline(m_document.room());if(shell.isEmpty())return;
+    m_eyeLevel=true;m_frameSpan=0;m_target=position(shell.boundingRect().center(),height);m_pitch=0;m_zoom=.20;update();
+}
+bool Viewport::setPhotoCamera(const PhotoCamera &camera) {
+    if(!std::isfinite(camera.fieldOfView) || camera.fieldOfView<15 || camera.fieldOfView>100 || !std::isfinite(camera.focusDistance) || camera.focusDistance<.05 || camera.focusDistance>1000 || !std::isfinite(camera.fStop) || (camera.fStop!=0 && (camera.fStop<.7 || camera.fStop>32)))return false;
+    m_photoCamera=camera;update();return true;
+}
+double Viewport::focusDistance() const {
+    auto target=m_target;const auto id=m_document.selection();
+    if(!id.isEmpty())for(const auto &batch:m_batches)if(batch.object==id){target=(batch.minimum+batch.maximum)*.5f;break;}
+    return std::max(.05,double(QVector3D::dotProduct(target-m_eye,(m_target-m_eye).normalized())));
 }
 void Viewport::initializeGL() {
     if (!initializeOpenGLFunctions()) { emit notice("OpenGL 3.3 is required for the 3D viewport."); return; }
@@ -927,7 +951,7 @@ bool Viewport::exportScene(const QString &path,QString *error,const QSize &cycle
                 {"y",p[1].toDouble()},{"z",p[2].toDouble()},{"h",0},
                 {"brightness",std::clamp(light.value("energy").toDouble(),0.,100.)/1.1}});
         }
-        return saveCycles(path,vertices,parts,m_surfaces,room,emitters,camera.inverted(),cyclesSize,error);
+        return saveCycles(path,vertices,parts,m_surfaces,room,emitters,camera.inverted(),cyclesSize,error,m_photoCamera);
     }
     return saveGlb(path,vertices,parts,m_surfaces,room,items,camera.inverted(),error);
 }
@@ -1039,7 +1063,7 @@ void Viewport::paintGL() {
     m_eye=m_target+offset*radius;
     QMatrix4x4 view,perspective,lightView,lightProject;
     view.lookAt(m_eye,m_target,{0,1,0});
-    perspective.perspective(44.0f,float(width())/std::max(1,height()),float(std::min(.035,framing*.025)),400.0f);
+    perspective.perspective(float(m_photoCamera.fieldOfView),float(width())/std::max(1,height()),float(std::min(.035,framing*.025)),400.0f);
     m_projection=perspective*view;
     const QVector3D lightDirection=QVector3D(-.48f,.82f,-.43f).normalized();
     const auto lightTarget=shell.isEmpty()?m_target:position(bounds.center(),.7f);

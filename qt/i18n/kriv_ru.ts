@@ -393,6 +393,42 @@
             <source>KRIV_CYCLES_PNG_ENCODING must be linear or srgb.</source>
             <translation>Значение KRIV_CYCLES_PNG_ENCODING должно быть linear или srgb.</translation>
         </message>
+        <message>
+            <source>Eye level</source>
+            <translation>На уровне глаз</translation>
+        </message>
+        <message>
+            <source>Advanced</source>
+            <translation>Дополнительно</translation>
+        </message>
+        <message>
+            <source>Field of view</source>
+            <translation>Поле зрения</translation>
+        </message>
+        <message>
+            <source>Eye height</source>
+            <translation>Высота камеры</translation>
+        </message>
+        <message>
+            <source>Depth of field</source>
+            <translation>Глубина резкости</translation>
+        </message>
+        <message>
+            <source>Focus target</source>
+            <translation>Фокус на объекте</translation>
+        </message>
+        <message>
+            <source>Focus distance</source>
+            <translation>Расстояние фокуса</translation>
+        </message>
+        <message>
+            <source>f-stop</source>
+            <translation>Диафрагма</translation>
+        </message>
+        <message>
+            <source>Invalid camera settings.</source>
+            <translation>Недопустимые параметры камеры.</translation>
+        </message>
     </context>
     <context>
         <name>kriv::PreferencesDialog</name>
@@ -1539,6 +1575,14 @@ Ceiling: %1 m</source>
 Ceiling: %1</source>
             <translation>
 Потолок: %1</translation>
+        </message>
+        <message>
+            <source>Interior lighting</source>
+            <translation>Интерьерное освещение</translation>
+        </message>
+        <message>
+            <source>Eye level</source>
+            <translation>На уровне глаз</translation>
         </message>
     </context>
     <context>

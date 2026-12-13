@@ -6,6 +6,9 @@
 #include <memory>
 
 class QCloseEvent;
+class QCheckBox;
+class QDoubleSpinBox;
+class QToolButton;
 class QFile;
 class QLabel;
 class QLineEdit;
@@ -47,6 +50,10 @@ private:
     Viewport &m_viewport;
     QLineEdit *m_output;
     QSpinBox *m_width,*m_height,*m_samples,*m_threads;
+    QWidget *m_advanced=nullptr;
+    QToolButton *m_advancedToggle=nullptr;
+    QCheckBox *m_dof=nullptr;
+    QDoubleSpinBox *m_fov=nullptr,*m_focus=nullptr,*m_aperture=nullptr;
     QPushButton *m_browse,*m_start,*m_cancel;
     QLabel *m_status,*m_preview;
     QProgressBar *m_progress;
@@ -62,7 +69,7 @@ private:
     QByteArray m_log;
     quint64 m_run=0;
     qint64 m_copied=0;
-    bool m_linearPng=true;
+    bool m_linearPng=true,m_interior=false;
     bool m_running=false,m_cancelled=false,m_closeWhenFinished=false;
     int m_closeResult=Rejected;
 };

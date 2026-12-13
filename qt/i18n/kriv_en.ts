@@ -1,4 +1,5 @@
-<?xml version='1.0' encoding='utf-8'?>
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
 <TS version="2.1" language="en_US" sourcelanguage="en_US">
     <context>
         <name>kriv::Window</name>
@@ -21,7 +22,7 @@
             <source>Lighting nodes…</source>
             <translation>Lighting nodes…</translation>
         </message>
-            <message>
+        <message>
             <source>Wall layers…</source>
             <translation>Wall layers…</translation>
         </message>
@@ -43,7 +44,15 @@ Ceiling: %1 m</translation>
             <source>Evening</source>
             <translation>Evening</translation>
         </message>
-</context>
+        <message>
+            <source>Interior lighting</source>
+            <translation>Interior lighting</translation>
+        </message>
+        <message>
+            <source>Eye level</source>
+            <translation>Eye level</translation>
+        </message>
+    </context>
     <context>
         <name>kriv::LightGraphEditor</name>
         <message>
@@ -293,7 +302,7 @@ Temperature: %2 K</translation>
             <source>Unable to save the PNG: </source>
             <translation>Unable to save the PNG: </translation>
         </message>
-            <message>
+        <message>
             <source>Unable to prepare the display PNG.</source>
             <translation>Unable to prepare the display PNG.</translation>
         </message>
@@ -301,7 +310,43 @@ Temperature: %2 K</translation>
             <source>KRIV_CYCLES_PNG_ENCODING must be linear or srgb.</source>
             <translation>KRIV_CYCLES_PNG_ENCODING must be linear or srgb.</translation>
         </message>
-</context>
+        <message>
+            <source>Eye level</source>
+            <translation>Eye level</translation>
+        </message>
+        <message>
+            <source>Advanced</source>
+            <translation>Advanced</translation>
+        </message>
+        <message>
+            <source>Field of view</source>
+            <translation>Field of view</translation>
+        </message>
+        <message>
+            <source>Eye height</source>
+            <translation>Eye height</translation>
+        </message>
+        <message>
+            <source>Depth of field</source>
+            <translation>Depth of field</translation>
+        </message>
+        <message>
+            <source>Focus target</source>
+            <translation>Focus target</translation>
+        </message>
+        <message>
+            <source>Focus distance</source>
+            <translation>Focus distance</translation>
+        </message>
+        <message>
+            <source>f-stop</source>
+            <translation>f-stop</translation>
+        </message>
+        <message>
+            <source>Invalid camera settings.</source>
+            <translation>Invalid camera settings.</translation>
+        </message>
+    </context>
     <context>
         <name>kriv::AreaZones</name>
         <message>

@@ -132,6 +132,7 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         require(window.savePath(out.filePath("edited-public-example.kriv")),"edited public example saved separately");
         {
             click("final-render");auto *dialog=window.findChild<FinalRenderDialog *>("final-render-dialog");require(dialog&&dialog->isVisible(),"ordinary render button opens native renderer");
+            if(auto *advanced=dialog->findChild<QToolButton *>("render-advanced-toggle")){QTest::mouseClick(advanced,Qt::LeftButton);QTest::qWait(40);}
             dialog->findChild<QLineEdit *>("render-output")->setText(out.absoluteFilePath("Workspace frame.png"));
             dialog->findChild<QSpinBox *>("render-width")->setValue(320);dialog->findChild<QSpinBox *>("render-height")->setValue(200);
             if(large)require(dialog->windowTitle()==QString::fromUtf8("Получить изображение")&&dialog->findChild<QPushButton *>("render-start")->text()==QString::fromUtf8("&Получить кадр"),"Russian PNG dialog uses embedded translations");

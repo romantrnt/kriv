@@ -36,7 +36,7 @@ jobs:
           find "$RUNNER_TEMP/bundle" -name '*.zip'
           unzip -q "$(find "$RUNNER_TEMP/bundle" -name 'kriv-qt-linux-x86_64.zip' -print -quit)" -d "$RUNNER_TEMP/launch"
           cd "$RUNNER_TEMP/launch"
-          test "$(./run.sh --revision)" = "9a5e2156110d6466931f2efd636dee126cc9d171"
+          test "$(QT_QPA_PLATFORM=offscreen ./run.sh --revision)" = "9a5e2156110d6466931f2efd636dee126cc9d171"
           xvfb-run -a -s '-screen 0 2304x1600x24' bash -eux <<'SCENARIOS'
             failed=0
             startup() (

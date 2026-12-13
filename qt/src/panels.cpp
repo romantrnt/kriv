@@ -19,9 +19,11 @@
 #include <QStatusBar>
 #include <QStyle>
 #include <QTabWidget>
+#include <QTabBar>
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
+#include <algorithm>
 
 namespace kriv {
 namespace {
@@ -46,6 +48,21 @@ public:
 private:bool m_folder;
 };
 QIcon sceneSymbol(bool folder) {return QIcon(new SceneSymbolEngine(folder));}
+class IconContextBar final : public QTabBar {
+public:
+    explicit IconContextBar(QWidget *parent):QTabBar(parent){setExpanding(false);setDrawBase(false);}
+protected:
+    QSize tabSizeHint(int) const override {
+        // A vertical, icon-only cell must not inherit horizontal text-tab spacing.
+        const int side=std::max(30,iconSize().expandedTo(QSize(18,18)).height()+12);
+        return {side,side};
+    }
+    QSize minimumTabSizeHint(int index) const override {return tabSizeHint(index);}
+};
+class PropertyTabs final : public QTabWidget {
+public:
+    explicit PropertyTabs(QWidget *parent):QTabWidget(parent){setTabBar(new IconContextBar(this));}
+};
 QWidget *section(QVBoxLayout *parent,const QString &title,const char *name) {
     auto *heading=new QToolButton;
     heading->setText(title);
@@ -70,7 +87,9 @@ QVBoxLayout *tab(QTabWidget *tabs,const QString &label) {
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setWidgetResizable(true);
     auto *body=new QWidget(scroll);
+    body->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
     auto *layout=new QVBoxLayout(body);
+    layout->setSizeConstraint(QLayout::SetNoConstraint);
     layout->setContentsMargins(9,7,9,9);
     layout->setSpacing(7);
     scroll->setWidget(body);
@@ -83,7 +102,7 @@ void Window::buildProperties() {
     m_properties=new QDockWidget(tr("Properties"),this);
     m_properties->setObjectName("properties");
     m_properties->setAllowedAreas(Qt::LeftDockWidgetArea|Qt::RightDockWidgetArea);
-    m_propertiesTabs=new QTabWidget(m_properties);
+    m_propertiesTabs=new PropertyTabs(m_properties);
     m_propertiesTabs->setObjectName("properties-tabs");
     m_propertiesTabs->setMinimumWidth(218);
 
@@ -250,12 +269,12 @@ void Window::updateProperties() {
         else if (m_propertiesTabs->currentIndex()!=2) m_propertiesTabs->setCurrentIndex(outline(room).isEmpty()?2:0);
         m_inspectedId=id;
     }
-    m_roomMetrics->setText(tr("%1 m² finished\nCeiling %2 m")
+    m_roomMetrics->setText(tr("%L1 m² finished\nCeiling %L2 m")
         .arg(finishedArea(room),0,'f',2).arg(room.value("height").toDouble(),0,'f',2));
     if (!selected.isEmpty()) {
-        m_inspectorName->setText(selected.value("name").toString());
+        m_inspectorName->setText(objectLabel(selected));
         m_inspectorDetails->setVisible(!isCad(selected));
-        m_inspectorDetails->setText(tr("%1 × %2 m")
+        m_inspectorDetails->setText(tr("%L1 × %L2 m")
             .arg(selected.value("w").toDouble(),0,'f',2).arg(selected.value("d").toDouble(),0,'f',2));
         for (auto i=m_transformFields.constBegin();i!=m_transformFields.constEnd();++i) {
             const QSignalBlocker field(i.value());
@@ -353,7 +372,7 @@ void Window::rebuildOutliner() {
     QJsonArray items;
     for (auto value : m_document.objects()) {
         const auto item=value.toObject();
-        QJsonObject row{{"id",item.value("id")},{"name",item.value("name")},{"kind",item.value("kind")}};
+        QJsonObject row{{"id",item.value("id")},{"name",objectLabel(item)},{"rawName",item.value("name")},{"kind",item.value("kind")}};
         if (isCad(item)) {
             const auto cad=item.value("cad").toObject();
             row.insert("profile",cad.contains("profile"));
@@ -379,7 +398,8 @@ void Window::rebuildOutliner() {
         auto *branch=item.value("kind")=="drafting"?m_draftBranch:
             isCad(item) && !item.value("roomPlaced").toBool()?m_bodyBranch:m_furnitureBranch;
         auto *row=new QTreeWidgetItem(branch,{item.value("name").toString()});
-        row->setData(0,Qt::UserRole,item.value("id"));
+        row->setData(0,Qt::UserRole,item.value("id").toString());
+        row->setData(0,Qt::UserRole+1,item.value("rawName").toString());
         const auto kind=item.value("kind").toString();
         const auto icon=kind=="drafting"?paletteIcon(":/assets/icons/tabler/polygon.svg"):
             isCad(item) || kind=="import"?paletteIcon(":/assets/icons/tabler/box.svg"):QIcon(":/assets/icons/"+kind+".svg");
@@ -387,7 +407,7 @@ void Window::rebuildOutliner() {
         if (isCad(item)) {
             auto add=[&](const QString &feature) {
                 auto *child=new QTreeWidgetItem(row,{feature});
-                child->setData(0,Qt::UserRole,item.value("id"));
+                child->setData(0,Qt::UserRole,item.value("id").toString());
             };
             if (item.value("profile").toBool()) {
                 add(tr("Sketch"));
@@ -409,7 +429,7 @@ void Window::filterSceneTree() {
     if(!m_sceneTree)return;
     const auto query=m_sceneQuery.trimmed();
     const auto match=[&](auto &&self,QTreeWidgetItem *item,bool inherited)->bool {
-        const bool own=inherited||item->text(0).contains(query,Qt::CaseInsensitive);
+        const bool own=inherited||item->text(0).contains(query,Qt::CaseInsensitive)||item->data(0,Qt::UserRole+1).toString().contains(query,Qt::CaseInsensitive);
         bool child=false;for(int i=0;i<item->childCount();++i)child=self(self,item->child(i),own)||child;
         const bool empty=(item==m_bodyBranch||item==m_draftBranch||item==m_furnitureBranch)&&item->childCount()==0;
         const bool missingRoom=item==m_roomBranch&&outline(m_document.room()).isEmpty();

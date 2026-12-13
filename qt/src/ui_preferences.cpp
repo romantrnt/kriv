@@ -1,5 +1,6 @@
 #include "ui_preferences.hpp"
 #include <QApplication>
+#include <QCoreApplication>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -62,7 +63,7 @@ UiPreferences::UiPreferences(QApplication &application):QObject(&application),m_
     QLocale::setDefault(QLocale(language));
     m_translationsLoaded=m_translation.load(":/i18n/kriv_"+language+".qm");
     if(m_translationsLoaded)application.installTranslator(&m_translation);
-    if(language=="ru"&&m_qtTranslation.load("qtbase_ru",QLibraryInfo::path(QLibraryInfo::TranslationsPath)))
+    if(language=="ru"&&(m_qtTranslation.load("qtbase_ru",QCoreApplication::applicationDirPath()+"/translations")||m_qtTranslation.load("qtbase_ru",QLibraryInfo::path(QLibraryInfo::TranslationsPath))))
         application.installTranslator(&m_qtTranslation);
     applyTheme(m_theme);
 #if QT_VERSION >= QT_VERSION_CHECK(6,5,0)

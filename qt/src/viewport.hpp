@@ -78,6 +78,7 @@ private:
     std::optional<SurfaceHit> pick(QPointF screen) const;
     void sampleWallStroke(QPointF screen);
     void clearGesture();
+    bool directLight(const QString &id) const;
     void previewFurniture(const QMimeData *mime,QPointF screen);
     Document &m_document;
     QHash<QString,QVector<Vertex>> m_catalog;
@@ -99,7 +100,7 @@ private:
     QMatrix4x4 m_projection;
     QVector3D m_eye,m_target;
     QPointF m_last,m_press,m_grabOffset;
-    QString m_grabbed;
+    QString m_grabbed,m_lightPress;
     float m_support=0;
     bool m_moving=false;
     QJsonObject m_preview;

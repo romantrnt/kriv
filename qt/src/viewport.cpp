@@ -1273,10 +1273,19 @@ void Viewport::sampleWallStroke(QPointF screen) {
     m_breakStroke=false;
     update();
 }
+bool Viewport::directLight(const QString &id) const {
+    if(id.isEmpty()||!m_document.plannerPlacement())return false;
+    for(const auto &value:m_document.data().value("motions").toArray()) {
+        const auto binding=value.toObject();
+        if(binding.value("id")==id&&binding.value("type")=="light")return true;
+    }
+    return false;
+}
 void Viewport::mouseDoubleClickEvent(QMouseEvent *e) {
     if (!m_wallPainting && e->button()==Qt::LeftButton) {
         const auto hit=pick(e->position());
         const QString target=hit?hit->batch->object:QString{};
+        if(directLight(target)) {mousePressEvent(e);e->accept();return;}
         if (m_document.toggleMotion(target)) {
             clearGesture();
             e->accept();
@@ -1286,6 +1295,7 @@ void Viewport::mouseDoubleClickEvent(QMouseEvent *e) {
     QOpenGLWidget::mouseDoubleClickEvent(e);
 }
 void Viewport::mousePressEvent(QMouseEvent *e) {
+    m_lightPress.clear();
     m_press=m_last=e->position();
     m_orbit=e->button()==Qt::RightButton;
     m_panning=e->button()==Qt::MiddleButton;
@@ -1306,7 +1316,11 @@ void Viewport::mousePressEvent(QMouseEvent *e) {
         }
         return;
     }
-    m_document.select(hit?hit->batch->object:QString{});
+    const auto target=hit?hit->batch->object:QString{};
+    if(!(e->modifiers()&Qt::AltModifier)&&directLight(target)) {
+        m_lightPress=target;e->accept();return;
+    }
+    m_document.select(target);
     const auto item=m_document.selectedObject();
     m_support=float(item.value("y").toDouble());
     if (const auto hit=floorPoint(m_press,m_support); !item.isEmpty() && hit) {
@@ -1319,6 +1333,13 @@ void Viewport::mouseMoveEvent(QMouseEvent *e) {
     if (m_painting && (e->buttons()&Qt::LeftButton)) {
         sampleWallStroke(location);
         return;
+    }
+    if(!m_lightPress.isEmpty()&&length(location-m_press)>=QApplication::startDragDistance()) {
+        const auto target=m_lightPress;m_lightPress.clear();m_document.select(target);
+        const auto item=m_document.selectedObject();m_support=float(item.value("y").toDouble());
+        if(const auto hit=floorPoint(m_press,m_support);!item.isEmpty()&&hit) {
+            m_grabbed=target;m_grabOffset=QPointF(item.value("x").toDouble(),item.value("z").toDouble())-*hit;
+        }
     }
     if (m_orbit) {
         const auto delta=location-m_last;
@@ -1341,6 +1362,13 @@ void Viewport::mouseMoveEvent(QMouseEvent *e) {
     m_last=location;
 }
 void Viewport::mouseReleaseEvent(QMouseEvent *e) {
+    if(e->button()==Qt::LeftButton&&!m_lightPress.isEmpty()) {
+        const auto target=m_lightPress;
+        if(length(e->position()-m_press)<QApplication::startDragDistance()) {
+            if(!m_document.toggleMotion(target))emit notice(tr("Could not switch this light."));
+        }
+        clearGesture();e->accept();return;
+    }
     if (e->button()==Qt::LeftButton && m_painting && !m_stroke.isEmpty()) {
         sampleWallStroke(e->position());
         QString error;
@@ -1356,7 +1384,7 @@ void Viewport::mouseReleaseEvent(QMouseEvent *e) {
     clearGesture();
 }
 void Viewport::clearGesture() {
-    m_grabbed.clear();
+    m_grabbed.clear();m_lightPress.clear();
     m_preview={};
     m_orbit=m_panning=m_moving=m_painting=m_breakStroke=false;
     m_stroke={};

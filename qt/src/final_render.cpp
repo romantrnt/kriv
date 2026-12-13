@@ -47,14 +47,14 @@ private:
         QImageReader reader(directory->filePath("frame.png"),"png");
         reader.setAutoDetectImageFormat(false);
         if (reader.size()!=m_size) {
-            error="Cycles did not produce a PNG with the requested dimensions.";
+            error=QCoreApplication::translate("RenderErrors","Cycles did not produce a PNG with the requested dimensions.");
             return;
         }
         image=reader.read();
-        if (image.isNull()) error="Unable to decode the rendered PNG: "+reader.errorString();
+        if (image.isNull()) error=QCoreApplication::translate("RenderErrors","Unable to decode the rendered PNG: %1").arg(reader.errorString());
         else if (image.size()!=m_size) {
             image={};
-            error="The decoded PNG dimensions do not match the requested size.";
+            error=QCoreApplication::translate("RenderErrors","The decoded PNG dimensions do not match the requested size.");
         }
     }
     std::shared_ptr<QTemporaryDir> m_directory;
@@ -64,22 +64,23 @@ private:
 
 FinalRenderDialog::FinalRenderDialog(Viewport &viewport,QWidget *parent)
     : QDialog(parent),m_viewport(viewport) {
-    setWindowTitle("Final render");
+    setWindowTitle(tr("Final render"));
     resize(720,640);
     auto *layout=new QVBoxLayout(this);
-    layout->addWidget(new QLabel("Cycles runs locally on the CPU",this));
+    layout->addWidget(new QLabel(tr("Cycles runs locally on the CPU"),this));
 
     auto *form=new QFormLayout;
+    form->setRowWrapPolicy(QFormLayout::WrapLongRows);
     auto *outputRow=new QHBoxLayout;
     auto directory=QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
     if (directory.isEmpty() || !QDir(directory).exists()) directory=QDir::homePath();
     m_output=new QLineEdit(QDir(directory).filePath("kriv-render.png"),this);
     m_output->setObjectName("render-output");
-    m_browse=new QPushButton("Browse…",this);
+    m_browse=new QPushButton(tr("Browse…"),this);
     m_browse->setAutoDefault(false);
     outputRow->addWidget(m_output,1);
     outputRow->addWidget(m_browse);
-    auto *outputLabel=new QLabel("&PNG output",this);
+    auto *outputLabel=new QLabel(tr("&PNG output"),this);
     outputLabel->setBuddy(m_output);
     form->addRow(outputLabel,outputRow);
     auto spin=[this](const char *name,int minimum,int maximum,int value) {
@@ -91,27 +92,27 @@ FinalRenderDialog::FinalRenderDialog(Viewport &viewport,QWidget *parent)
     };
     m_width=spin("render-width",32,8192,1280);
     m_height=spin("render-height",32,8192,720);
-    m_width->setSuffix(" px");
-    m_height->setSuffix(" px");
+    m_width->setSuffix(tr(" px"));
+    m_height->setSuffix(tr(" px"));
     m_samples=spin("render-samples",1,4096,64);
     const int threads=std::max(1,QThread::idealThreadCount());
     m_threads=spin("render-threads",1,threads,std::min(8,threads));
-    form->addRow("&Width",m_width);
-    form->addRow("&Height",m_height);
-    form->addRow("&Samples",m_samples);
-    form->addRow("CPU &threads",m_threads);
+    form->addRow(tr("&Width"),m_width);
+    form->addRow(tr("&Height"),m_height);
+    form->addRow(tr("&Samples"),m_samples);
+    form->addRow(tr("CPU &threads"),m_threads);
     layout->addLayout(form);
 
-    m_preview=new QLabel("The finished image appears here.",this);
+    m_preview=new QLabel(tr("The finished image appears here."),this);
     m_preview->setObjectName("render-preview");
-    m_preview->setAccessibleName("Rendered image preview");
+    m_preview->setAccessibleName(tr("Rendered image preview"));
     m_preview->setAlignment(Qt::AlignCenter);
     m_preview->setWordWrap(true);
     m_preview->setFrameShape(QFrame::StyledPanel);
     m_preview->setMinimumSize(320,180);
     m_preview->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Expanding);
     layout->addWidget(m_preview,1);
-    m_status=new QLabel("Choose a PNG destination, then render the current view.",this);
+    m_status=new QLabel(tr("Choose a PNG destination, then render the current view."),this);
     m_status->setObjectName("render-status");
     m_status->setTextFormat(Qt::PlainText);
     m_status->setWordWrap(true);
@@ -125,32 +126,33 @@ FinalRenderDialog::FinalRenderDialog(Viewport &viewport,QWidget *parent)
     layout->addWidget(m_progress);
     m_details=new QPlainTextEdit(this);
     m_details->setObjectName("render-details");
-    m_details->setAccessibleName("Renderer diagnostics");
+    m_details->setAccessibleName(tr("Renderer diagnostics"));
     m_details->setReadOnly(true);
     m_details->setMaximumHeight(120);
     m_details->hide();
     layout->addWidget(m_details);
 
     auto *buttons=new QDialogButtonBox(QDialogButtonBox::Close,this);
-    m_start=buttons->addButton("&Render",QDialogButtonBox::ActionRole);
+    m_start=buttons->addButton(tr("&Render"),QDialogButtonBox::ActionRole);
     m_start->setObjectName("render-start");
     m_start->setDefault(true);
-    m_cancel=buttons->addButton("Cancel render",QDialogButtonBox::ActionRole);
+    m_cancel=buttons->addButton(tr("Cancel render"),QDialogButtonBox::ActionRole);
     m_cancel->setObjectName("render-cancel");
     m_cancel->setAutoDefault(false);
     m_cancel->setEnabled(false);
     buttons->button(QDialogButtonBox::Close)->setAutoDefault(false);
+    buttons->button(QDialogButtonBox::Close)->setText(tr("Close"));
     layout->addWidget(buttons);
     connect(buttons,&QDialogButtonBox::rejected,this,&FinalRenderDialog::reject);
     connect(m_start,&QPushButton::clicked,this,&FinalRenderDialog::start);
     connect(m_cancel,&QPushButton::clicked,this,&FinalRenderDialog::cancel);
     connect(m_browse,&QPushButton::clicked,this,[this] {
-        auto path=QFileDialog::getSaveFileName(this,"Save rendered image",m_output->text(),"PNG image (*.png)");
+        auto path=QFileDialog::getSaveFileName(this,tr("Save rendered image"),m_output->text(),tr("PNG image (*.png)"));
         if (path.isEmpty()) return;
         if (QFileInfo(path).suffix().isEmpty()) path+=".png";
         m_output->setText(path);
     });
-    m_output->setAccessibleName("PNG output");
+    m_output->setAccessibleName(tr("PNG output"));
     QWidget::setTabOrder(m_output,m_browse);
     QWidget::setTabOrder(m_browse,m_width);
     QWidget::setTabOrder(m_width,m_height);
@@ -200,21 +202,21 @@ void FinalRenderDialog::start() {
     m_details->hide();
     m_image={};
     m_preview->clear();
-    m_preview->setText("Rendering…");
+    m_preview->setText(tr("Rendering…"));
     setControlsEnabled(false);
     m_progress->setRange(0,0);
-    m_status->setText("Preparing scene…");
+    m_status->setText(tr("Preparing scene…"));
     auto destination=m_output->text().trimmed();
     if (destination.isEmpty()) {
-        finish(false,"Choose a PNG output file before rendering.");
+        finish(false,tr("Choose a PNG output file before rendering."));
         return;
     }
     if (QFileInfo(destination).isSymLink()) {
-        finish(false,"Choose a PNG output file that is not a symbolic link.");
+        finish(false,tr("Choose a PNG output file that is not a symbolic link."));
         return;
     }
     if (QFileInfo(destination).isDir()) {
-        finish(false,"Choose a PNG output file, not a directory.");
+        finish(false,tr("Choose a PNG output file, not a directory."));
         return;
     }
     if (QFileInfo(destination).suffix().isEmpty()) {
@@ -223,7 +225,7 @@ void FinalRenderDialog::start() {
     }
     const QFileInfo output(destination);
     if (output.suffix().compare("png",Qt::CaseInsensitive)!=0 || output.isDir() || output.isSymLink()) {
-        finish(false,"Choose a PNG output file ending in .png.");
+        finish(false,tr("Choose a PNG output file ending in .png."));
         return;
     }
     m_destination=output.absoluteFilePath();
@@ -233,18 +235,18 @@ void FinalRenderDialog::start() {
         const auto canonicalSource=source.canonicalFilePath();
         if (QDir::cleanPath(m_destination)==QDir::cleanPath(source.absoluteFilePath()) ||
             (!canonicalSource.isEmpty() && output.canonicalFilePath()==canonicalSource)) {
-            finish(false,"The PNG output cannot replace the current document. Choose another file.");
+            finish(false,tr("The PNG output cannot replace the current document. Choose another file."));
             return;
         }
     }
     if (output.exists()) {
         const auto run=m_run;
-        const auto answer=QMessageBox::question(this,"Replace PNG?",
-            "Replace the existing PNG?\n"+m_destination,QMessageBox::Yes|QMessageBox::No,QMessageBox::No);
+        const auto answer=QMessageBox::question(this,tr("Replace PNG?"),
+            tr("Replace the existing PNG?\n%1").arg(m_destination),QMessageBox::Yes|QMessageBox::No,QMessageBox::No);
         if (!m_running || m_run!=run) return;
         if (answer!=QMessageBox::Yes) {
             m_cancelled=true;
-            finish(false,"Render cancelled. The existing PNG was not changed.");
+            finish(false,tr("Render cancelled. The existing PNG was not changed."));
             return;
         }
     }
@@ -256,18 +258,18 @@ void FinalRenderDialog::start() {
 #endif
     const QFileInfo executable(runtime);
     if (!executable.isAbsolute() || !executable.isFile() || !executable.isExecutable()) {
-        finish(false,"Cycles runtime is missing or is not an absolute executable: "+runtime);
+        finish(false,tr("Cycles runtime is missing or is not an absolute executable: %1").arg(runtime));
         return;
     }
     m_directory=std::make_shared<QTemporaryDir>(QDir::tempPath()+"/kriv-render-XXXXXX");
     if (!m_directory->isValid()) {
-        finish(false,"Unable to create a temporary render directory: "+m_directory->errorString());
+        finish(false,tr("Unable to create a temporary render directory: %1").arg(m_directory->errorString()));
         return;
     }
     QString error;
     const auto scene=m_directory->filePath("scene.xml");
     if (!m_viewport.exportCycles(scene,m_size,&error)) {
-        finish(false,error.isEmpty()?"Unable to export the current view for Cycles.":error);
+        finish(false,error.isEmpty()?tr("Unable to export the current view for Cycles."):error);
         return;
     }
     auto *process=new QProcess(this);
@@ -291,20 +293,20 @@ void FinalRenderDialog::start() {
     connect(process,&QProcess::started,this,[this,process] {
         if (m_process!=process || !m_running) return;
         if (m_cancelled) process->terminate();
-        else m_status->setText("Rendering on CPU…");
+        else m_status->setText(tr("Rendering on CPU…"));
     });
     connect(process,&QProcess::errorOccurred,this,[this,process](QProcess::ProcessError error) {
         if (m_process!=process || !m_running || error!=QProcess::FailedToStart) return;
-        finish(false,m_cancelled?"Render cancelled.":"Cycles could not start: "+process->errorString());
+        finish(false,m_cancelled?tr("Render cancelled."):tr("Cycles could not start: %1").arg(process->errorString()));
     });
     connect(process,&QProcess::finished,this,[this,process](int code,QProcess::ExitStatus status) {
         if (m_process!=process || !m_running) return;
         readOutput(process);
         m_process=nullptr;
         process->deleteLater();
-        if (m_cancelled) finish(false,"Render cancelled.");
+        if (m_cancelled) finish(false,tr("Render cancelled."));
         else if (status!=QProcess::NormalExit || code!=0)
-            finish(false,QString("Cycles failed (exit code %1).").arg(code));
+            finish(false,tr("Cycles failed (exit code %1).").arg(code));
         else readImage();
     });
     process->start();
@@ -317,7 +319,7 @@ void FinalRenderDialog::readOutput(QProcess *process) {
 }
 
 void FinalRenderDialog::readImage() {
-    m_status->setText("Reading rendered PNG…");
+    m_status->setText(tr("Reading rendered PNG…"));
     auto *reader=new ImageReadTask(m_directory,m_size);
     m_imageReader=reader;
     const auto run=m_run;
@@ -325,7 +327,7 @@ void FinalRenderDialog::readImage() {
         if (!m_running || m_run!=run || m_imageReader!=reader) return;
         m_imageReader=nullptr;
         if (m_cancelled) {
-            finish(false,"Render cancelled.");
+            finish(false,tr("Render cancelled."));
             return;
         }
         if (!reader->error.isEmpty()) {
@@ -338,15 +340,15 @@ void FinalRenderDialog::readImage() {
         m_saved=std::make_unique<QSaveFile>(m_destination);
         m_saved->setDirectWriteFallback(false);
         if (!m_rendered->open(QIODevice::ReadOnly)) {
-            finish(false,"Unable to read the rendered PNG: "+m_rendered->errorString());
+            finish(false,tr("Unable to read the rendered PNG: %1").arg(m_rendered->errorString()));
             return;
         }
         if (!m_saved->open(QIODevice::WriteOnly)) {
-            finish(false,"Unable to save the PNG: "+m_saved->errorString());
+            finish(false,tr("Unable to save the PNG: %1").arg(m_saved->errorString()));
             return;
         }
         m_copied=0;
-        m_status->setText("Saving PNG…");
+        m_status->setText(tr("Saving PNG…"));
         m_progress->setRange(0,1000);
         m_progress->setValue(0);
         QTimer::singleShot(0,this,[this,run] { copyImage(run); });
@@ -359,12 +361,12 @@ void FinalRenderDialog::copyImage(quint64 run) {
     if (!m_running || m_run!=run) return;
     const auto chunk=m_rendered->read(256*1024);
     if (m_rendered->error()!=QFile::NoError) {
-        finish(false,"Unable to read the rendered PNG: "+m_rendered->errorString());
+        finish(false,tr("Unable to read the rendered PNG: %1").arg(m_rendered->errorString()));
         return;
     }
     if (!chunk.isEmpty()) {
         if (m_saved->write(chunk)!=chunk.size()) {
-            finish(false,"Unable to save the PNG: "+m_saved->errorString());
+            finish(false,tr("Unable to save the PNG: %1").arg(m_saved->errorString()));
             return;
         }
         m_copied+=chunk.size();
@@ -373,20 +375,20 @@ void FinalRenderDialog::copyImage(quint64 run) {
         return;
     }
     if (!m_saved->commit()) {
-        finish(false,"Unable to finish saving the PNG: "+m_saved->errorString());
+        finish(false,tr("Unable to finish saving the PNG: %1").arg(m_saved->errorString()));
         return;
     }
-    finish(true,"Saved PNG: "+m_destination);
+    finish(true,tr("Saved PNG: %1").arg(m_destination));
 }
 
 void FinalRenderDialog::cancel() {
     if (!m_running || m_cancelled) return;
     m_cancelled=true;
     m_cancel->setEnabled(false);
-    m_status->setText("Cancelling render…");
+    m_status->setText(tr("Cancelling render…"));
     if (m_imageReader) return;
     if (!m_process || m_process->state()==QProcess::NotRunning) {
-        finish(false,"Render cancelled.");
+        finish(false,tr("Render cancelled."));
         return;
     }
     m_process->terminate();
@@ -418,7 +420,7 @@ void FinalRenderDialog::finish(bool success,const QString &message) {
     m_progress->setRange(0,1);
     m_progress->setValue(success?1:0);
     m_status->setText(message);
-    if (m_image.isNull()) m_preview->setText(m_cancelled?"Render cancelled.":"No rendered image.");
+    if (m_image.isNull()) m_preview->setText(m_cancelled?tr("Render cancelled."):tr("No rendered image."));
     if (!success && !m_cancelled && !m_log.trimmed().isEmpty()) {
         m_details->setPlainText(QString::fromLocal8Bit(m_log));
         m_details->moveCursor(QTextCursor::End);

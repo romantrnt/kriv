@@ -6,7 +6,7 @@ This branch starts at `94db2e6`. It keeps the kriv document, CADCraft controller
 
 The native workspace bar selects Planning, Modeling or Materials in the same document. The editor header owns view navigation, actual plan overlay actions, placement policy and shading modes. Its lighting popup uses the same document lighting controller as Properties. Grid and construction-axis controls are enabled for Plan only. Planner snapping/fit checks and free placement remain distinct existing modes.
 
-Labelled tools stay open above the furniture library. Scene search and branch filters operate on the existing tree without deleting objects. Properties use an editor-local context rail. Printable canvas shortcuts yield to native text, number and search fields. The wall-paint palette opens only during active wall painting, and its native controls change the actual colour, diameter and opacity.
+Labelled tools have their own scroll region above a resizable furniture library. Scene search and branch filters operate on the existing tree without deleting objects. Properties use an editor-local context rail. Printable canvas shortcuts yield to native text, number and search fields. The wall-paint palette opens only during active wall painting, and its native controls change the actual colour, diameter and opacity.
 
 ## Pinned upstream references and code boundaries
 
@@ -30,6 +30,18 @@ The GPL HUD component makes a distributed combined candidate subject to GPL-3.0-
 
 ## Verification scope
 
-`kriv-qt --verify-workspace <directory> assets/demo.kriv` uses the ordinary entry and actual Qt input events on the public synthetic room. It edits a room dimension, selects an object, changes workspace and material, checks native popups, saves a distinct copy and obtains one real CPU-rendered PNG inside kriv. At 200% the same path is checked without duplicating the CPU render. Screenshots are real widget captures, not mockups.
+`kriv-qt --verify-workspace <directory> assets/demo.kriv` uses the ordinary entry and actual Qt input events on the public synthetic room. It edits a room dimension, selects an object, changes workspace and material, checks native popups, saves a distinct copy and obtains one real CPU-rendered PNG inside kriv. At 200% the same path also checks the translated PNG dialog with a small CPU render. The 320×200, 8-sample image is a functional test only, not a public quality example. Screenshots are real widget captures, not mockups.
 
 Linux uses an isolated authenticated Xwayland session. The ordinary build has a local cache wrapper only in its ignored build folder: the existing CADCraft static library is reused after all three manifest/lock/adapter hashes match. No core source or ordinary Cargo build path is changed by that optimization. Windows runtime is not claimed. Advanced dialogs remain partly English; see INTERFACE.md for translation boundaries.
+
+## Release blocker follow-up
+
+The vertical Properties rail uses explicit square icon cells rather than an expanding horizontal-text-tab size hint. Standard property forms wrap labels above fields when space is limited; access stays vertical rather than clipping fields behind horizontal scrolling. The tools/library splitter keeps both areas reachable. Built-in furniture previews expose width, depth and height before placement; external models retain measured dimensions. Preview selection does not edit the scene or Undo.
+
+Default built-in object labels are translated for display, with raw document names retained. The legacy Table label is translated only for the matching shipped seed ID/kind/name. Scene search accepts both displayed and raw names. Area values use the same locale-aware two-decimal format in Properties and the status bar. The main PNG dialog, progress and user-facing failures use embedded Qt translations; renderer diagnostics remain technical output.
+
+In 3D planner placement, a single click on an object with an existing light motion binding toggles that binding without changing selection or camera. Alt-click selects it for editing; dragging and free placement retain ordinary editing. This does not create or repair light links. The focused public lamp fixture verifies on/off and pixels from one camera. It does not establish the private hall switch/lamp mapping.
+
+`qt/tools/qa-workspace.py` uses only public examples, a disposable profile and its own authenticated display. It also provides a separate 1280×800, 128-sample CPU frame of the same public geometry/materials, with document lighting configured from the existing light-graph example and no image postprocessing. The quality image must be visually reviewed separately from its completion result.
+
+`qt/bundle-local-linux.py` creates a new local Linux kit from the CMake install and the validated public 94db2e6 dependency template. Qt/plugins/translations, OCCT and Cycles are local to the kit. The launcher and ELF search paths must not require another checkout or `/mnt`. The recorded glibc baseline still limits Linux compatibility; Windows runtime is not claimed. Private apartments, HOZY data, personal profiles and launchers are excluded. The user's working build and shortcut are untouched.

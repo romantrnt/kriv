@@ -231,7 +231,9 @@ void Window::updateProperties() {
     const auto room=m_document.room();
     const auto selected=m_document.selectedObject();
     refreshCadProperties(selected);
-    const auto id=selected.value("id").toString();
+    const auto draft=m_document.selectedDrafting();
+    const auto id=draft.isEmpty()?selected.value("id").toString():draft.value("id").toString();
+    for (auto *field : m_transformFields) field->setEnabled(!selected.isEmpty());
     m_propertiesTabs->setTabVisible(0,!outline(room).isEmpty());
     m_propertiesTabs->setTabVisible(1,!id.isEmpty());
     if (id!=m_inspectedId) {
@@ -250,6 +252,11 @@ void Window::updateProperties() {
             const QSignalBlocker field(i.value());
             i.value()->setValue(selected.value(i.key()).toDouble()*(i.key()=="angle"?1:1000));
         }
+    }
+    if (!draft.isEmpty()) {
+        m_inspectorName->setText("Exact "+draft.value("type").toString());
+        m_inspectorDetails->setVisible(true);
+        m_inspectorDetails->setText("Plan drafting with CADCraft. Double-click its Outliner row to edit exact parameters. Delete removes it; Undo restores it.");
     }
     const bool materialAvailable=hasFurnitureMaterial(selected);
     m_materialPane->setVisible(materialAvailable);
@@ -282,6 +289,8 @@ void Window::buildOutliner() {
     m_roomBranch->setIcon(0,sceneSymbol(true));
     m_furnitureBranch=new QTreeWidgetItem(model,{"Furniture"});
     m_bodyBranch=new QTreeWidgetItem(model,{"CAD bodies"});
+    m_draftBranch=new QTreeWidgetItem(model,{"Exact drafting"});
+    m_draftBranch->setExpanded(true);
     m_bodyBranch->setIcon(0,sceneSymbol(false));
     m_furnitureBranch->setIcon(0,sceneSymbol(true));
     for (int i=0;i<4;++i) new QTreeWidgetItem(m_roomBranch);
@@ -290,6 +299,7 @@ void Window::buildOutliner() {
     m_bodyBranch->setExpanded(true);
     for (const auto &label : {"Plan","Perspective","Section…"}) new QTreeWidgetItem(m_viewsBranch,{label});
     connect(m_sceneTree,&QTreeWidget::itemDoubleClicked,this,[this](QTreeWidgetItem *item){
+        if (item->parent()==m_draftBranch) { m_document.select(item->data(0,Qt::UserRole).toString());editDraftingEntity();return; }
         if (item->parent()!=m_viewsBranch) return;
         const int index=m_viewsBranch->indexOfChild(item);
         setViewMode(index==0?ViewMode::Plan:m_last3D);
@@ -330,18 +340,26 @@ void Window::rebuildOutliner() {
         }
         items.append(row);
     }
+    for (const auto &entry : m_document.drafting()) {
+        const auto entity=entry.toObject();
+        items.append(QJsonObject{{"id",entity.value("id")},{"name",entity.value("type")},
+                                 {"kind","drafting"}});
+    }
     if (items==m_outlinerItems) return;
     m_outlinerItems=items;
     const QSignalBlocker block(m_sceneTree);
     qDeleteAll(m_furnitureBranch->takeChildren());
     qDeleteAll(m_bodyBranch->takeChildren());
+    qDeleteAll(m_draftBranch->takeChildren());
     for (const auto &entry : items) {
         const auto item=entry.toObject();
-        auto *branch=isCad(item) && !item.value("roomPlaced").toBool()?m_bodyBranch:m_furnitureBranch;
+        auto *branch=item.value("kind")=="drafting"?m_draftBranch:
+            isCad(item) && !item.value("roomPlaced").toBool()?m_bodyBranch:m_furnitureBranch;
         auto *row=new QTreeWidgetItem(branch,{item.value("name").toString()});
         row->setData(0,Qt::UserRole,item.value("id"));
         const auto kind=item.value("kind").toString();
-        const auto icon=isCad(item) || kind=="import"?QIcon(":/assets/icons/tabler/box.svg"):QIcon(":/assets/icons/"+kind+".svg");
+        const auto icon=kind=="drafting"?QIcon(":/assets/icons/tabler/polygon.svg"):
+            isCad(item) || kind=="import"?QIcon(":/assets/icons/tabler/box.svg"):QIcon(":/assets/icons/"+kind+".svg");
         row->setIcon(0,icon.isNull()?style()->standardIcon(QStyle::SP_FileIcon):icon);
         if (isCad(item)) {
             auto add=[&](const QString &feature) {
@@ -358,6 +376,8 @@ void Window::rebuildOutliner() {
     m_furnitureBranch->setText(0,QString("Furniture (%1)").arg(m_furnitureBranch->childCount()));
     m_bodyBranch->setText(0,QString("CAD bodies (%1)").arg(m_bodyBranch->childCount()));
     m_bodyBranch->setHidden(m_bodyBranch->childCount()==0);
+    m_draftBranch->setText(0,QString("Exact drafting (%1)").arg(m_draftBranch->childCount()));
+    m_draftBranch->setHidden(m_draftBranch->childCount()==0);
     syncOutliner();
 }
 
@@ -371,7 +391,7 @@ void Window::syncOutliner() {
     }
     const auto *current=m_sceneTree->currentItem();
     if (current && current->data(0,Qt::UserRole).toString()==id) return;
-    for (auto *branch : {m_furnitureBranch,m_bodyBranch}) for (int i=0;i<branch->childCount();++i) {
+    for (auto *branch : {m_furnitureBranch,m_bodyBranch,m_draftBranch}) for (int i=0;i<branch->childCount();++i) {
         auto *row=branch->child(i);
         if (row->data(0,Qt::UserRole).toString()!=id) continue;
         if (m_outliner->isVisible()) {

@@ -18,7 +18,7 @@ Extract the ZIP, then start kriv from that directory.
 
 The binary uses the system Qt runtime and XCB or Wayland platform plugin. It was built on Arch Linux with the Qt version in `BUILD.txt`. Use a compatible Qt runtime, glibc and C++ runtime. Solid and Rendered use OpenGL 3.3 core. The ZIP includes synthetic room and CAD examples, build records, Blender scripts and the applicable licenses. The review ZIP carries replaceable Open CASCADE 7.9.3 libraries under `lib/` and their source and build recipe under `sources/`. The launcher resolves the bundled libraries. Point `KRIV_OCCT_LIBRARY_DIR` at an ABI-compatible build to substitute them. The source-build ZIP produced by the Ubuntu CI recipe uses that system's Open CASCADE. The Arch-built ZIP uses the build host's Qt and system ABI. For another distribution, build a ZIP against that distribution's Qt, C++ runtime and OCCT. Check `BUILD.txt` before reusing a binary on another system.
 
-A source build uses CMake 3.21+, Ninja, a C++20 compiler, OpenGL headers, Boost development headers, Qt 6.4+ development packages for Widgets, OpenGL Widgets, SVG and Test, and Open CASCADE development libraries for modeling and STEP. From the source checkout, use the same packaging command as the CI workflow. It downloads a checksum-pinned Eigen 3.4.0 source archive. Set `KRIV_EIGEN_SOURCE` to its local path for an offline build.
+A source build additionally needs Rust/Cargo (tested with 1.99.0; upstream CADCraft declares 1.95). The first build fetches pinned public CADCraft crates; Cargo.lock fixes their versions. A source build uses CMake 3.21+, Ninja, a C++20 compiler, OpenGL headers, Boost development headers, Qt 6.4+ development packages for Widgets, OpenGL Widgets, SVG and Test, and Open CASCADE development libraries for modeling and STEP. From the source checkout, use the same packaging command as the CI workflow. It downloads a checksum-pinned Eigen 3.4.0 source archive. Set `KRIV_EIGEN_SOURCE` to its local path for an offline build.
 
 ```sh
 ./qt/package-linux.sh build/qt dist
@@ -51,13 +51,17 @@ Set `Exec=` in the installed desktop file to the absolute path of this archive's
 
 Use **File → Import furniture GLB** to import `woven-chair.glb` into the current room. Material Preview and Rendered show its embedded weave. Select the item and use **Properties → Item → Material** to adjust Colour multiplier and Roughness or restore the source finish. Save as `.kriv` to keep the source asset with the room. **File → Export Blender scene** carries the material, mapped image and current placement, along with the room's parquet texture. [Supported material subset](../docs/MATERIALS.md)
 
+## Exact drafting with CADCraft
+
+**Insert → Exact drafting** creates analytic circles/arcs, cubic splines and reference dimensions in the normal Plan. Use the same menu or double-click an Outliner row to edit exact parameters; click lines to select and use ordinary Delete/Undo/Save. [Controls, real upstream calls and limits](../docs/CADCRAFT.md). The new definitions require .kriv version 4.
+
 ## CAD
 
 Start with [the CAD workflow](../docs/CAD.md). **Place in room…** moves a selected solid onto the room floor while preserving its CAD features. In the extracted ZIP the guide is also available as `docs/CAD.md`. The Plan, scene, selection and history are shared with room objects. `cad-plate.kriv` opens on a 100 × 40 × 8 mm solid with a centred Ø10 mm bore. `cad-angle.kriv` opens on a finished concave bracket. For the complete 80-to-100 mm construction exercise, start with an empty model. Open `cad-constrained.kriv` for a six-edge profile with independently editable driving dimensions and a suppressible bore. `mixed-constrained.kriv` opens the bracket and a measured studio in one document. See [the sketch verification route](../docs/SKETCH.md).
 
 ## Reused source and assets
 
-The live Plan calls ports in `src/drafting.hpp`. The ports use the MIT option of CADCraft at `8273ef22d6170d81c2aeec8bcf5d53d9f8c02ff0`. The [upstream NOTICE](https://github.com/storytold/cadcraft/blob/8273ef22d6170d81c2aeec8bcf5d53d9f8c02ff0/NOTICE) covers the code. The MIT permission and copyright appear in `licenses/CADCraft-MIT.txt` in the archive. Source references:
+The new exact-drafting tools call the unmodified upstream Rust engine through `cadcraft/`; see [the integration](../docs/CADCRAFT.md). Existing room dimensions/grid still call the attributed ports in `src/drafting.hpp`. The ports use the MIT option of CADCraft at `8273ef22d6170d81c2aeec8bcf5d53d9f8c02ff0`. The [upstream NOTICE](https://github.com/storytold/cadcraft/blob/8273ef22d6170d81c2aeec8bcf5d53d9f8c02ff0/NOTICE) covers the code. The MIT permission and copyright appear in `licenses/CADCraft-MIT.txt` in the archive. Source references:
 
 - Orthogonal grid snap and geometric candidate ranking for endpoints, intersections, midpoints and projection. [engine/src/snap.rs](https://github.com/storytold/cadcraft/blob/8273ef22d6170d81c2aeec8bcf5d53d9f8c02ff0/crates/engine/src/snap.rs)
 - Projecting finished wall lengths onto dimension lines, fitting/detaching captions and breaking the line beneath the text. [render/src/dim/linear.rs](https://github.com/storytold/cadcraft/blob/8273ef22d6170d81c2aeec8bcf5d53d9f8c02ff0/crates/render/src/dim/linear.rs)

@@ -3,6 +3,7 @@
 #include "document.hpp"
 #include "wall_paint.hpp"
 #include "datums.hpp"
+#include "cadcraft.hpp"
 #include "cad.hpp"
 #include "sketch.hpp"
 #include "drafting.hpp"
@@ -277,6 +278,17 @@ static bool validDocument(const QJsonObject &json, QString *error) {
                 std::abs(item.value("d").toDouble()-size.z()/1000)>1e-6 ||
                 std::abs(item.value("h").toDouble()-std::max(.00002,double(size.y())/1000))>1e-6)
                 return fail(error,"The CAD body's dimensions do not match its features.");
+        }
+    }
+    if (json.contains("drafting")) {
+        if (version<4 || !json.value("drafting").isArray())
+            return fail(error,"Exact drafting requires a version 4 document and an entity array.");
+        const auto entities=json.value("drafting").toArray();
+        const auto reason=cadcraft::validate(entities);
+        if (!reason.isEmpty()) return fail(error,reason);
+        for (const auto &entry : entities) {
+            const auto id=entry.toObject().value("id").toString();
+            if (seen.contains(id)) return fail(error,"Drafting and scene objects must have distinct identities.");
         }
     }
     return true;
@@ -1137,6 +1149,12 @@ void Document::removeSelection() {
         if (raw.toObject().value("id").toString()!=m_selected) list.append(raw);
     auto next=data();
     next.insert("objects",list);
+    if (!selectedDrafting().isEmpty()) {
+        QJsonArray entities;
+        for (const auto &entry : drafting())
+            if (entry.toObject().value("id").toString()!=m_selected) entities.append(entry);
+        next.insert("drafting",entities);
+    }
     edit(next,"Delete selection",{});
 }
 void Document::setSection(bool enabled,int axis,double offset) {

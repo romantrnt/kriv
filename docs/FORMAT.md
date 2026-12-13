@@ -74,3 +74,14 @@ files without this field still open and save without an implicit upgrade.
 See [construction datums](DATUMS.md) for the schema, units, working-plane behaviour
 and compatibility tests. Earlier builds that only accept versions 1–3 cannot
 open version 4 files.
+
+## Version 4 exact drafting
+
+Version 4 adds optional `drafting`, an array of independent Plan entities with stable string `id` and `type`. Coordinates and radii are metres; angles are radians. Supported definitions are:
+
+- `circle`: `center:[x,y]`, positive `radius`.
+- `arc`: `center`, `radius`, `start`, `end`, with a nonzero sweep shorter than a turn.
+- `spline`: `control:[[x,y],...]` and `degree`; the adapter constructs the upstream clamped B-spline with unit weights.
+- `dimension`: two measured points `a`, `b` and dimension-line position `at`. It is an aligned reference annotation with labels in millimetres.
+
+These definitions remain analytic/control geometry; no display tessellation is saved as a substitute. Identities are unique across drafting and scene objects. The same validated document, Undo and recovery paths apply. See [CADCraft integration](CADCRAFT.md) for input/display budgets and unsupported geometry. Version 1–3 files keep their version until drafting is added.

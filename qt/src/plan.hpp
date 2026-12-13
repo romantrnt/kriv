@@ -60,6 +60,10 @@ public:
     QPointF toWorld(QPointF point) const;
     QRectF dimensionRect(int edge) const { return m_labels.value(edge); }
     void fit();
+    void drawCurve(const QString &type);
+    QString curveTool() const { return m_curveTool; }
+    std::optional<QPointF> curveSnap() const { return m_curveSnap; }
+    QString curveSelection() const { return m_document.selectedDrafting().value("id").toString(); }
     void frameSelection();
     void drawRoom(bool enabled);
     void drawPartition();
@@ -97,6 +101,12 @@ protected:
 private:
     QPointF snap(QPointF position, Qt::KeyboardModifiers modifiers);
     void paintConstructionAxes(QPainter &painter) const;
+    void curvePrompt();
+    QJsonObject curveCandidate(QPointF pointer) const;
+    QPointF snapCurve(QPointF position, Qt::KeyboardModifiers modifiers);
+    void curveClick(QPointF position, Qt::KeyboardModifiers modifiers);
+    void paintCurves(QPainter &painter);
+    void refreshCurves();
     void paintGrid(QPainter &painter) const;
     void paintRoom(QPainter &painter);
     void paintRulers(QPainter &painter) const;
@@ -121,5 +131,10 @@ private:
     std::optional<drafting::Hit> m_snap;
     std::optional<datums::Hit> m_datumSnap;
     bool m_datumsVisible=true;
+    QString m_curveTool,m_curveSnapName,m_curveError;
+    QPolygonF m_curvePoints;
+    std::optional<QPointF> m_curveSnap;
+    QJsonArray m_curveRender;
+    QRectF m_curveBounds;
 };
 }

@@ -16,7 +16,7 @@ The current desktop candidate adds constrained sketches, editable solids and STE
 
 The Qt prerelease runs on Linux x86-64 with Qt Widgets and OpenGL 3.3 for 3D views. The downloadable build was tested with Qt 6.11.2 on X11 and Wayland. It uses a compatible system Qt runtime and the corresponding platform plugin.
 
-To build from source, install CMake 3.21+, Ninja, a C++20 compiler, Eigen 3.4.0 and Boost development headers, the Open CASCADE modeling and STEP development libraries, and the Qt 6 development packages for Widgets, OpenGL Widgets, SVG and Test. Then run:
+To build from source, install CMake 3.21+, Ninja, a C++20 compiler, Eigen 3.4.0 and Boost development headers, the Open CASCADE modeling and STEP development libraries, and the Qt 6 development packages for Widgets, OpenGL Widgets, SVG and Test. The native CADCraft module also needs Rust and Cargo. See the [drafting guide](docs/CADCRAFT.md). Then run:
 
 ```sh
 cmake -S qt -B build/qt -G Ninja -DCMAKE_BUILD_TYPE=Release

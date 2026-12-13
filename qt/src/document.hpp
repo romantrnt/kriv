@@ -36,6 +36,10 @@ public:
     explicit Document(QObject *parent = nullptr);
     const QJsonObject &data() const { return m_data; }
     QJsonObject room() const { return m_data.value("room").toObject(); }
+    QJsonArray drafting() const { return m_data.value("drafting").toArray(); }
+    QJsonObject selectedDrafting() const;
+    bool addDrafting(QJsonObject entity,QString *error);
+    bool editDrafting(QJsonObject entity,QString *error);
     QJsonArray objects() const { return m_data.value("objects").toArray(); }
     QJsonObject selectedObject() const;
     QString selection() const { return m_selected; }

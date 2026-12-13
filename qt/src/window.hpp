@@ -85,6 +85,8 @@ private:
     void transformFurniture();
     void assignMeasurement();
     void addCadActions(QMenu *file,QMenu *insert);
+    void addDraftingActions(QMenu *insert);
+    void editDraftingEntity();
     void extrudeProfile();
     void editCadHole(int index=-1);
     void editSketchConstraints();
@@ -106,7 +108,7 @@ private:
     QAction *m_swapView=nullptr;
     QDockWidget *m_library=nullptr,*m_properties=nullptr,*m_outliner=nullptr;
     QTreeWidget *m_sceneTree=nullptr;
-    QTreeWidgetItem *m_roomBranch=nullptr,*m_furnitureBranch=nullptr,*m_bodyBranch=nullptr,*m_viewsBranch=nullptr;
+    QTreeWidgetItem *m_roomBranch=nullptr,*m_furnitureBranch=nullptr,*m_bodyBranch=nullptr,*m_viewsBranch=nullptr,*m_draftBranch=nullptr;
     QAction *m_constraintsAction=nullptr;
     QWidget *m_cadPane=nullptr;
     QTreeWidget *m_features=nullptr;
@@ -151,4 +153,5 @@ int runRenderSmoke(Window &window,const QString &evidence);
 int runCadSmoke(Window &window,const QString &evidence);
 int runSketchSmoke(Window &window,const QString &evidence);
 int runWallPaintSmoke(Window &window,const QString &evidence);
+int runCadcraftSmoke(Window &window,const QString &evidence);
 }

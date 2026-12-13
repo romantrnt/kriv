@@ -25,7 +25,7 @@ permissions:
 jobs:
   linux:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       QT_QPA_PLATFORM: xcb
       QT_FORCE_STDERR_LOGGING: '1'
@@ -36,10 +36,16 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential ca-certificates cmake git pkg-config ninja-build qt6-base-dev libqt6opengl6-dev qt6-svg-dev libocct-foundation-dev libocct-modeling-data-dev libocct-modeling-algorithms-dev libocct-data-exchange-dev libgl1-mesa-dri libboost-dev curl bzip2 xvfb xauth jq zip unzip
+      - name: Install pinned Rust toolchain for CADCraft
+        run: |
+          rustup toolchain install 1.99.0 --profile minimal
+          echo "RUSTUP_TOOLCHAIN=1.99.0" >> "$GITHUB_ENV"
       - name: Build and package the Linux preview
         run: |
           ./qt/package-linux.sh build/qt "${RUNNER_TEMP}/package" 2
           unzip -q "${RUNNER_TEMP}/package/kriv-qt-linux-x86_64.zip" -d "${RUNNER_TEMP}/unpacked"
+      - name: Check the upstream CADCraft bridge
+        run: CARGO_TARGET_DIR="$PWD/build/qt/cadcraft-target" cargo test --manifest-path qt/cadcraft/Cargo.toml --locked --release --jobs 2
       - name: Run the extracted desktop package
         shell: bash
         run: |
@@ -54,6 +60,7 @@ jobs:
             ./run.sh --verify "$RUNNER_TEMP/kriv-evidence"
             ./run.sh --verify-cad "$RUNNER_TEMP/kriv-cad-evidence"
             ./run.sh --verify-sketch "$RUNNER_TEMP/kriv-sketch-evidence"
+            ./run.sh --verify-cadcraft "$RUNNER_TEMP/kriv-cadcraft-evidence"
           '
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -63,4 +70,5 @@ jobs:
             ${{ runner.temp }}/kriv-evidence
             ${{ runner.temp }}/kriv-cad-evidence
             ${{ runner.temp }}/kriv-sketch-evidence
+            ${{ runner.temp }}/kriv-cadcraft-evidence
           if-no-files-found: error

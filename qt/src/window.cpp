@@ -616,6 +616,7 @@ void Window::actions() {
     });
     m_toolbar->addAction(brush);
     addCadActions(file,insert);
+    addDraftingActions(insert);
     help->addAction("Controls",this,[this] {
         QMessageBox::information(this,"kriv controls",
             "1 opens Plan, Ctrl+1 returns to 3D. Choose viewport shading at the top right. F fits the room.\n"
@@ -873,6 +874,7 @@ void Window::setSummary() {
     m_summary->setText(outline(m_document.room()).isEmpty()?QString{}:
                        QString("%1 m² finished").arg(filled,0,'f',2));
     m_objectCount->setText(objects);
+    m_objectCount->setToolTip(QString("%1 exact drafting entities").arg(m_document.drafting().size()));
     updateProperties();
     rebuildOutliner();
     updatePlacementWarning();

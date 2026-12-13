@@ -1,5 +1,6 @@
 #include "plan.hpp"
 #include "cad.hpp"
+#include "cadcraft.hpp"
 #include <QDoubleSpinBox>
 #include <QDragEnterEvent>
 #include <QKeyEvent>
@@ -59,13 +60,14 @@ Plan::Plan(Document &document,QWidget *parent) : QWidget(parent),m_document(docu
         m_doorCheck={};
         m_passage={};
         m_roomPreview={};
+        refreshCurves();
         if (m_fit) fit(); else update();
     });
     connect(&document,&Document::selectionChanged,this,[this] {
         cancelCadPlacement();
         update();
     });
-    connect(&document,&Document::replaced,this,[this] { m_wall=-1; fit(); });
+    connect(&document,&Document::replaced,this,[this] { drawRoom(false); m_wall=-1; fit(); });
 }
 QPointF Plan::fromWorld(QPointF value) const {
     return QPointF((width()+Ruler)*.5,(height()+Ruler)*.5)+(value-m_centre)*m_scale;
@@ -77,6 +79,7 @@ void Plan::fit() {
     m_fit=true;
     const auto shell=outline(m_document.room());
     auto bounds=shell.boundingRect();
+    if (!m_curveRender.isEmpty()) bounds=bounds.isEmpty()?m_curveBounds:bounds.united(m_curveBounds);
     if (!m_placingCad)
         for (const auto &entry : m_document.objects())
             bounds=bounds.united(objectFootprint(entry.toObject()).boundingRect());
@@ -115,6 +118,9 @@ void Plan::showConstructionAxes(bool enabled) {m_datumsVisible=enabled;m_datumSn
 void Plan::showGrid(bool enabled) { m_grid=enabled; update(); }
 void Plan::drawRoom(bool enabled) {
     m_drawing=enabled;
+    m_curveTool.clear();
+    m_curvePoints.clear();
+    m_curveSnap.reset();
     m_partition=m_profileTool=m_placingCad=false;
     m_openingTool=-1;
     m_sketch.clear();
@@ -468,6 +474,7 @@ void Plan::paintEvent(QPaintEvent *) {
             paintDimension(p,last,offset,QString::number(qRound64(last.length()*1000)),-2);
         }
     }
+    paintCurves(p);
     if (m_snap && m_drawing) {
         const auto pnt=fromWorld(m_snap->point);
         p.setPen(QPen(hintInk,1.4));
@@ -515,6 +522,11 @@ QPointF Plan::snap(QPointF position,Qt::KeyboardModifiers modifiers) {
     }
     const auto base=m_sketch.isEmpty()?std::optional<QPointF>{}:std::optional<QPointF>{m_sketch.last()};
     m_snap=objectSnap(lines,position,11.0/m_scale,base,m_partition);
+    if (!m_snap && !m_document.drafting().isEmpty()) {
+        const auto result=cadcraft::evaluate(m_document.drafting(),position,11.0/m_scale,true);
+        const auto hit=result.value("snap").toObject();
+        if (!hit.isEmpty()) m_snap=drafting::Hit{drafting::Snap::Nearest,point(hit.value("point"))};
+    }
     if (m_datumsVisible) {
         const auto datum=datums::snap(m_document.constructionAxes(),position,11.0/m_scale);
         const bool separated=datum && (m_sketch.isEmpty() ||
@@ -569,6 +581,7 @@ void Plan::mousePressEvent(QMouseEvent *e) {
     }
     if (e->button()!=Qt::LeftButton) return;
     auto world=toWorld(pixel);
+    if (!m_curveTool.isEmpty()) { curveClick(world,e->modifiers()); return; }
     if (m_placingCad) {
         const auto at=m_document.cadRoomPlacement(world);
         QString reason;
@@ -622,6 +635,15 @@ void Plan::mousePressEvent(QMouseEvent *e) {
         if ((m_sketch.isEmpty() || length(m_sketch.last()-world)>=(m_profileTool?.0005:.20)) && m_sketch.size()<(m_profileTool?32:24)) m_sketch.append(world);
         m_pointer=world; update(); return;
     }
+    const auto picked=cadcraft::evaluate(m_document.drafting(),world,8.0/m_scale,false).value("picked").toString();
+    if (!picked.isEmpty()) {
+        m_document.select(picked);
+        m_wall=-1;
+        m_moving=false;
+        emit notice(m_document.selectedDrafting().value("type").toString()+" selected. Delete removes it; Undo restores it.");
+        update();
+        return;
+    }
     for (auto i=m_labels.constBegin();i!=m_labels.constEnd();++i) {
         if (i.value().contains(pixel)) { editDimension(i.key()); return; }
     }
@@ -651,8 +673,13 @@ void Plan::mouseMoveEvent(QMouseEvent *e) {
         update();
         return;
     }
+    if (!m_curveTool.isEmpty()) {
+        m_pointer=snapCurve(world,e->modifiers());
+        update();
+        return;
+    }
     if (m_drawing) m_pointer=snap(world,e->modifiers());
-    if (!m_drawing && e->buttons().testFlag(Qt::LeftButton) && !m_document.selection().isEmpty() && length(pixel-m_press)>5.0) {
+    if (!m_drawing && e->buttons().testFlag(Qt::LeftButton) && !m_document.selectedObject().isEmpty() && length(pixel-m_press)>5.0) {
         m_moving=true;
         m_preview=m_document.moved(world+m_moveOffset);
     }
@@ -661,7 +688,7 @@ void Plan::mouseMoveEvent(QMouseEvent *e) {
 void Plan::mouseReleaseEvent(QMouseEvent *e) {
     if (m_panning) {
         m_panning=false;
-        setCursor(m_drawing || m_placingCad?Qt::CrossCursor:Qt::ArrowCursor);
+        setCursor(m_drawing || m_placingCad || !m_curveTool.isEmpty()?Qt::CrossCursor:Qt::ArrowCursor);
     }
     if (m_moving && e->button()==Qt::LeftButton) {
         QString error;
@@ -671,7 +698,7 @@ void Plan::mouseReleaseEvent(QMouseEvent *e) {
     }
 }
 void Plan::mouseDoubleClickEvent(QMouseEvent *e) {
-    if (m_drawing || m_placingCad || m_openingTool>=0 || e->button()!=Qt::LeftButton) return;
+    if (!m_curveTool.isEmpty() || m_drawing || m_placingCad || m_openingTool>=0 || e->button()!=Qt::LeftButton) return;
     const auto here=toWorld(e->position());
     const auto wall=nearestWall(here);
     if (wall<0) return;
@@ -695,7 +722,8 @@ void Plan::wheelEvent(QWheelEvent *e) {
 }
 void Plan::keyPressEvent(QKeyEvent *e) {
     if (e->key()==Qt::Key_Escape) {
-        if (m_placingCad) { cancelCadPlacement(); emit notice("CAD placement canceled."); }
+        if (!m_curveTool.isEmpty()) { drawRoom(false); emit notice("Exact drafting canceled."); }
+        else if (m_placingCad) { cancelCadPlacement(); emit notice("CAD placement canceled."); }
         else if (m_drawing || m_openingTool>=0) { drawRoom(false); emit sketchCanceled(); }
         else { m_document.select({}); m_wall=-1; m_preview={}; m_doorCheck={}; m_passage={}; update(); }
     } else if (e->key()==Qt::Key_Return || e->key()==Qt::Key_Enter) {

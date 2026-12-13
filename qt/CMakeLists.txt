@@ -29,22 +29,40 @@ endforeach()
 file(STRINGS "${KRIV_OCCT_INCLUDE}/Standard_Version.hxx" KRIV_OCCT_VERSION_LINE REGEX "^#define +OCC_VERSION_COMPLETE ")
 string(REGEX MATCH "[0-9]+[.][0-9]+[.][0-9]+" KRIV_OCCT_VERSION "${KRIV_OCCT_VERSION_LINE}")
 
+find_package(Threads REQUIRED)
 add_subdirectory(third_party/planegcs)
 file(STRINGS "${PLANGCS_BOOST_INCLUDE}/boost/version.hpp" KRIV_BOOST_DEFINE REGEX "^#define BOOST_LIB_VERSION ")
 string(REGEX MATCH "[0-9]+_[0-9]+" KRIV_BOOST_VERSION "${KRIV_BOOST_DEFINE}")
 string(REPLACE "_" "." KRIV_BOOST_VERSION "${KRIV_BOOST_VERSION}")
+
+# Build unmodified pinned CADCraft crates behind the small Qt C ABI adapter.
+find_program(KRIV_CARGO cargo REQUIRED)
+set(KRIV_CADCRAFT_TARGET "${CMAKE_CURRENT_BINARY_DIR}/cadcraft-target")
+set(KRIV_CADCRAFT_LIBRARY "${KRIV_CADCRAFT_TARGET}/release/${CMAKE_STATIC_LIBRARY_PREFIX}kriv_cadcraft${CMAKE_STATIC_LIBRARY_SUFFIX}")
+add_custom_command(OUTPUT "${KRIV_CADCRAFT_LIBRARY}"
+    COMMAND ${CMAKE_COMMAND} -E env "CARGO_TARGET_DIR=${KRIV_CADCRAFT_TARGET}"
+        "${KRIV_CARGO}" build --manifest-path "${CMAKE_CURRENT_SOURCE_DIR}/cadcraft/Cargo.toml"
+        --locked --release --jobs 2
+    DEPENDS cadcraft/Cargo.toml cadcraft/Cargo.lock cadcraft/src/lib.rs
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    COMMENT "Building pinned upstream CADCraft engine" VERBATIM)
+add_custom_target(kriv-cadcraft-build DEPENDS "${KRIV_CADCRAFT_LIBRARY}")
+add_library(kriv-cadcraft STATIC IMPORTED)
+set_target_properties(kriv-cadcraft PROPERTIES IMPORTED_LOCATION "${KRIV_CADCRAFT_LIBRARY}")
+add_dependencies(kriv-cadcraft kriv-cadcraft-build)
 
 qt_add_executable(kriv-qt
     src/datums.cpp src/document_datums.cpp src/datums_ui.cpp src/datums_smoke.cpp
     src/datums.hpp src/datums_ui.hpp src/datums_smoke.hpp
     src/wall_paint.cpp src/wall_paint_smoke.cpp
     src/cycles_scene.cpp src/render_smoke.cpp src/final_render.cpp src/final_render.hpp src/main.cpp src/document.cpp src/plan.cpp src/viewport.cpp src/window.cpp src/smoke.cpp src/room_tools.cpp src/editors.cpp src/recovery.cpp src/glb.cpp src/floor_material.cpp src/light_graph.cpp src/light_bridge.cpp src/panels.cpp src/cad.cpp src/cad_ui.cpp src/cad_smoke.cpp src/sketch.cpp src/sketch_ui.cpp src/sketch_smoke.cpp
+    src/cadcraft.cpp src/cadcraft_document.cpp src/cadcraft_ui.cpp src/cadcraft_smoke.cpp
     src/document.hpp src/plan.hpp src/viewport.hpp src/window.hpp src/view_mode.hpp src/drafting.hpp src/cad.hpp
 )
 target_include_directories(kriv-qt SYSTEM PRIVATE "${KRIV_OCCT_INCLUDE}")
 target_include_directories(kriv-qt PRIVATE third_party/planegcs)
 set_target_properties(kriv-qt PROPERTIES INSTALL_RPATH "$ORIGIN/lib")
-target_link_libraries(kriv-qt PRIVATE kriv-planegcs kriv_krita_triangle ${KRIV_OCCT_LIBRARIES} Qt6::Widgets Qt6::OpenGLWidgets Qt6::OpenGL Qt6::Test Qt6::Svg)
+target_link_libraries(kriv-qt PRIVATE kriv-planegcs kriv_krita_triangle kriv-cadcraft ${CMAKE_DL_LIBS} Threads::Threads ${KRIV_OCCT_LIBRARIES} Qt6::Widgets Qt6::OpenGLWidgets Qt6::OpenGL Qt6::Test Qt6::Svg)
 target_compile_definitions(kriv-qt PRIVATE KRIV_VERSION="${KRIV_VERSION}" KRIV_REVISION="${KRIV_REVISION}")
 if(MSVC)
     target_compile_options(kriv-qt PRIVATE /W4 /utf-8)
@@ -73,14 +91,19 @@ string(REPLACE "../docs/MATERIALS.md" "docs/MATERIALS.md" KRIV_ARCHIVE_README "$
 string(REPLACE "../docs/SKETCH.md" "docs/SKETCH.md" KRIV_ARCHIVE_README "${KRIV_ARCHIVE_README}")
 string(REPLACE "../docs/CAD.md" "docs/CAD.md" KRIV_ARCHIVE_README "${KRIV_ARCHIVE_README}")
 string(REPLACE "../docs/DATUMS.md" "docs/DATUMS.md" KRIV_ARCHIVE_README "${KRIV_ARCHIVE_README}")
+string(REPLACE "../docs/CADCRAFT.md" "docs/CADCRAFT.md" KRIV_ARCHIVE_README "${KRIV_ARCHIVE_README}")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/README.md" CONTENT "${KRIV_ARCHIVE_README}")
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/README.md" ../LICENSE ../THIRD_PARTY_NOTICES.md DESTINATION .)
 install(FILES ../licenses/CADCraft-MIT.txt ../licenses/Tabler-MIT.txt DESTINATION licenses)
+install(DIRECTORY ../licenses/cadcraft/ DESTINATION licenses/cadcraft)
+install(FILES cadcraft/Cargo.toml cadcraft/Cargo.lock cadcraft/cadcraft.h DESTINATION sources/cadcraft)
+install(FILES cadcraft/src/lib.rs DESTINATION sources/cadcraft/src)
 install(FILES ../assets/demo.kriv DESTINATION . RENAME living-room.kriv)
 install(FILES kriv.desktop ../assets/branding/kriv-mark.svg DESTINATION .)
 install(FILES tools/edit_light_in_blender.py ../tools/render_in_blender.py DESTINATION tools)
 install(FILES examples/woven-chair.glb examples/measured-room.kriv examples/light-graph-room.kriv
-    examples/cad-plate.kriv examples/cad-angle.kriv examples/cad-constrained.kriv examples/mixed-constrained.kriv DESTINATION .)
+    examples/cad-plate.kriv examples/cad-angle.kriv examples/cad-constrained.kriv examples/mixed-constrained.kriv
+    examples/cadcraft-curves.kriv DESTINATION .)
 install(DIRECTORY third_party/planegcs/ DESTINATION sources/planegcs)
 install(FILES third_party/planegcs/COPYING.LIB third_party/planegcs/Eigen-MPL-2.0.txt third_party/planegcs/Boost-1.0.txt DESTINATION licenses/planegcs)
 install(FILES ../tools/qa/make_material_chair.py DESTINATION tools)
@@ -89,7 +112,7 @@ file(READ ../docs/MATERIALS.md KRIV_ARCHIVE_MATERIALS)
 string(REPLACE "../tools/qa/make_material_chair.py" "../tools/make_material_chair.py" KRIV_ARCHIVE_MATERIALS "${KRIV_ARCHIVE_MATERIALS}")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/MATERIALS.md" CONTENT "${KRIV_ARCHIVE_MATERIALS}")
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/MATERIALS.md" DESTINATION docs)
-install(FILES ../docs/SKETCH.md ../docs/CAD.md ../docs/FORMAT.md ../docs/DATUMS.md DESTINATION docs)
+install(FILES ../docs/SKETCH.md ../docs/CAD.md ../docs/FORMAT.md ../docs/DATUMS.md ../docs/CADCRAFT.md DESTINATION docs)
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/REVISION.txt" CONTENT "${KRIV_REVISION}\n")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/BUILD.txt" CONTENT
   "kriv ${KRIV_VERSION}\nRevision ${KRIV_REVISION}\nPlatform ${CMAKE_SYSTEM_NAME} ${CMAKE_SYSTEM_PROCESSOR}\nQt ${Qt6_VERSION}\nOCCT ${KRIV_OCCT_VERSION}\nPlaneGCS FreeCAD 1.1.1 0108fd4b4850cc46e625b60e53cea7a7bbe69f8d\nEigen 3.4.0\nBoost headers ${KRIV_BOOST_VERSION}\nCompiler ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}\n")
@@ -104,6 +127,14 @@ if(BUILD_TESTING)
     add_test(NAME construction-datums
         COMMAND kriv-qt --test-datums "${CMAKE_CURRENT_BINARY_DIR}/test-evidence/datums")
     set_tests_properties(construction-datums PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    add_test(NAME cadcraft-upstream COMMAND ${CMAKE_COMMAND} -E env
+        "CARGO_TARGET_DIR=${KRIV_CADCRAFT_TARGET}"
+        "${KRIV_CARGO}" test --manifest-path "${CMAKE_CURRENT_SOURCE_DIR}/cadcraft/Cargo.toml"
+        --locked --release --jobs 2)
+    add_test(NAME cadcraft-native COMMAND kriv-qt --verify-cadcraft
+        "${CMAKE_CURRENT_BINARY_DIR}/evidence/cadcraft")
+    set_tests_properties(cadcraft-native PROPERTIES TIMEOUT 90
+        ENVIRONMENT "QT_QPA_PLATFORM=xcb;QT_LOGGING_RULES=*.info=true;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-user-data")
 endif()
 
 option(KRIV_PARENT_MOTION_TEST "Build the portable furniture motion regression" OFF)
@@ -111,9 +142,9 @@ if(KRIV_PARENT_MOTION_TEST)
     enable_testing()
     add_executable(kriv-parent-motion-test tests/parent_motion.cpp src/document.cpp src/document.hpp
         src/room_tools.cpp src/cad.cpp src/sketch.cpp src/glb.cpp src/light_graph.cpp
-        src/wall_paint.cpp src/datums.cpp src/document_datums.cpp)
+        src/wall_paint.cpp src/datums.cpp src/document_datums.cpp src/cadcraft.cpp src/cadcraft_document.cpp)
     set_target_properties(kriv-parent-motion-test PROPERTIES AUTOMOC ON)
     target_include_directories(kriv-parent-motion-test PRIVATE src third_party/planegcs "${KRIV_OCCT_INCLUDE}")
-    target_link_libraries(kriv-parent-motion-test PRIVATE kriv-planegcs ${KRIV_OCCT_LIBRARIES} Qt6::Widgets Qt6::OpenGL)
+    target_link_libraries(kriv-parent-motion-test PRIVATE kriv-planegcs kriv-cadcraft ${CMAKE_DL_LIBS} Threads::Threads ${KRIV_OCCT_LIBRARIES} Qt6::Widgets Qt6::OpenGL)
     add_test(NAME parent-motion COMMAND kriv-parent-motion-test)
 endif()

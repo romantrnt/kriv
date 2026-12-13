@@ -44,6 +44,8 @@ int main(int argc,char **argv) {
     const QCommandLineOption testDatums("test-datums","Test construction datum persistence and geometry without a window.","directory");
     const QCommandLineOption verifyDatums("verify-datums","Run the native construction datum editor and Plan acceptance scenario.","directory");
     parser.addOption(testDatums);parser.addOption(verifyDatums);
+    const QCommandLineOption verifyCadcraft("verify-cadcraft","Run upstream CADCraft native drafting acceptance.","directory");
+    parser.addOption(verifyCadcraft);
     const QCommandLineOption roundtrip("roundtrip-to","Open and save a copy for format verification.","room");
     parser.addOption(roundtrip);
     parser.process(application);
@@ -69,7 +71,7 @@ int main(int argc,char **argv) {
     if (desktop.isValid())
         window.resize(window.size().boundedTo(desktop.size()-QSize(24,104)));
     if (!parser.isSet(verify) && !parser.isSet(verifyCad) && !parser.isSet(verifySketch)
-        && !parser.isSet(verifyRender) && !parser.isSet(verifyPaint) && !parser.isSet(verifyDatums)) {
+        && !parser.isSet(verifyRender) && !parser.isSet(verifyPaint) && !parser.isSet(verifyDatums) && !parser.isSet(verifyCadcraft)) {
         window.restoreWorkspace();
         window.enableRecovery();
     }
@@ -103,6 +105,12 @@ int main(int argc,char **argv) {
     if (parser.isSet(verifyDatums)) {
         const auto evidence=parser.value(verifyDatums);
         QTimer::singleShot(180,&window,[&application,&window,evidence]{application.exit(kriv::runDatumSmoke(window,evidence));});
+    }
+    if (parser.isSet(verifyCadcraft)) {
+        const auto evidence=parser.value(verifyCadcraft);
+        QTimer::singleShot(180,&window,[&application,&window,evidence]{
+            application.exit(kriv::runCadcraftSmoke(window,evidence));
+        });
     }
     return application.exec();
 }

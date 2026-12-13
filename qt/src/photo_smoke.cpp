@@ -12,6 +12,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QCryptographicHash>
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QDir>
@@ -121,4 +122,33 @@ int runInteriorSmoke(Window &w,const QString &destination){
     QFile receipt(out.filePath("result.json"));require(receipt.open(QIODevice::WriteOnly),"native interior receipt writable");receipt.write(QJsonDocument(QJsonObject{{"passed",true},{"quick",quick},{"renderer",w.viewport()->gpu()},{"same_geometry",true},{"same_comparison_camera",true},{"physical_light_click",true},{"undo_save_reopen",true},{"advanced_focus",!qEnvironmentVariableIsSet("KRIV_INTERIOR_CAMERA_ONLY")},{"inside_camera_plan_route",true},{"inside_frame_selection_keeps_eye",true},{"final_backend","standalone Cycles CPU"},{"colour","scene-linear EXR to explicit OCIO ACES SDR"}}).toJson());return 0;
  }catch(const std::exception &e){qCritical().noquote()<<e.what();w.grab().save(QDir(destination).filePath("failure.png"));if(auto *dialog=w.findChild<FinalRenderDialog *>("final-render-dialog"))dialog->grab().save(QDir(destination).filePath("failure-dialog.png"));return 1;}
 }
+int runPhotoReview(Window &w,const QString &destination) {
+ try {
+    QDir out(destination);require(out.mkpath("."),"local photo output available");
+    const auto input=w.document().path();require(!input.isEmpty()&&!input.startsWith(":"),"photo review uses an explicitly opened local project");
+    const auto sourceHash=QCryptographicHash::hash(bytes(input),QCryptographicHash::Sha256);
+    auto coordinates=[](const QString &name){const auto values=qEnvironmentVariable(name.toUtf8()).split(',');require(values.size()==2,"camera coordinates contain two metres values");bool a=false,b=false;const QPointF p(values[0].toDouble(&a),values[1].toDouble(&b));require(a&&b&&std::isfinite(p.x())&&std::isfinite(p.y()),"camera coordinates are finite");return p;};
+    const auto eye=coordinates("KRIV_PHOTO_EYE"),aim=coordinates("KRIV_PHOTO_AIM");
+    const auto target=qEnvironmentVariable("KRIV_PHOTO_TARGET");QString error;
+    require(w.document().setInteriorLighting(true,&error),"interior lighting selected in memory only");
+    bool presetOk=false;const int preset=qEnvironmentVariableIntValue("KRIV_PHOTO_LIGHTING",&presetOk);if(presetOk)w.document().setLighting(std::clamp(preset,0,2));
+    auto *tabs=w.findChild<QTabBar *>("workspace-tabs");require(tabs,"ordinary workspaces available");QTest::mouseClick(tabs,Qt::LeftButton,{},tabs->tabRect(2).center());
+    auto menu=[&](const char *id){auto *action=w.findChild<QAction *>(id);require(action,"ordinary view action available");QToolButton *button=nullptr;for(auto *b:w.findChildren<QToolButton *>())if(b->isVisible()&&b->menu()&&b->menu()->actions().contains(action)){button=b;break;}require(button,"view action visible");bool used=false;QTimer::singleShot(60,button,[&]{auto *m=button->menu();if(m->isVisible()){used=true;QTest::mouseClick(m,Qt::LeftButton,{},m->actionGeometry(action).center());}m->close();});QTest::mouseClick(button,Qt::LeftButton);QTest::qWait(120);require(used,"actual camera menu used");};
+    menu("place-camera");w.plan()->fit();QTest::qWait(100);QTest::mouseClick(w.plan(),Qt::LeftButton,{},w.plan()->fromWorld(eye).toPoint());QTest::mouseClick(w.plan(),Qt::LeftButton,{},w.plan()->fromWorld(aim).toPoint());QTest::qWait(160);require(w.viewport()->insideCamera(),"plan clicks place an interior camera");
+    bool heightOk=false;const auto height=qEnvironmentVariable("KRIV_PHOTO_HEIGHT").toDouble(&heightOk);if(heightOk)w.viewport()->eyeLevel(height);
+    if(!target.isEmpty()){w.document().select(target);require(w.document().selection()==target,"photo target exists in the opened project");menu("frame-selection");}
+    auto lens=w.viewport()->photoCamera();bool fovOk=false;const double fov=qEnvironmentVariable("KRIV_PHOTO_FOV").toDouble(&fovOk);if(fovOk)lens.fieldOfView=fov;require(w.viewport()->setPhotoCamera(lens),"chosen optics are valid");
+    QTest::qWait(120);w.grab().save(out.filePath("composition-window.png"));w.viewport()->grabFramebuffer().save(out.filePath("composition-viewport.png"));
+    if(!qEnvironmentVariableIsSet("KRIV_PHOTO_VIEW_ONLY")) {
+        auto *action=w.findChild<QAction *>("final-render");QToolButton *button=nullptr;for(auto *b:w.findChildren<QToolButton *>())if(b->isVisible()&&b->defaultAction()==action){button=b;break;}require(button,"ordinary render button visible");QTest::mouseClick(button,Qt::LeftButton);QTest::qWait(80);auto *dialog=w.findChild<FinalRenderDialog *>("final-render-dialog");require(dialog&&dialog->isVisible(),"photo uses the ordinary Cycles dialog");
+        dialog->findChild<QLineEdit *>("render-output")->setText(out.absoluteFilePath("photo.png"));QTest::mouseClick(dialog->findChild<QToolButton *>("render-advanced-toggle"),Qt::LeftButton);QTest::qWait(40);
+        for(const auto &setting:{qMakePair("render-width","KRIV_PHOTO_WIDTH"),qMakePair("render-height","KRIV_PHOTO_PIXELS_Y"),qMakePair("render-samples","KRIV_PHOTO_SAMPLES"),qMakePair("render-threads","KRIV_PHOTO_THREADS")}) {bool ok=false;const int value=qEnvironmentVariableIntValue(setting.second,&ok);if(ok)dialog->findChild<QSpinBox *>(setting.first)->setValue(value);}
+        bool apertureOk=false;const auto aperture=qEnvironmentVariable("KRIV_PHOTO_FSTOP").toDouble(&apertureOk);if(apertureOk&&aperture>0){auto *dof=dialog->findChild<QCheckBox *>("photo-dof");if(!dof->isChecked())QTest::mouseClick(dof,Qt::LeftButton,{},QPoint(8,dof->height()/2));dialog->findChild<QDoubleSpinBox *>("photo-aperture")->setValue(aperture);QTest::mouseClick(dialog->findChild<QPushButton *>("photo-focus-target"),Qt::LeftButton);}
+        dialog->grab().save(out.filePath("render-settings.png"));QSignalSpy done(dialog,&FinalRenderDialog::completed);QTest::mouseClick(dialog->findChild<QPushButton *>("render-start"),Qt::LeftButton);require(until([&]{return !done.isEmpty();},7200000),"chosen detailed Cycles frame finishes");require(done[0][0].toBool(),qPrintable(dialog->findChild<QLabel *>("render-status")->text()));require(!QImage(out.filePath("photo.png")).isNull(),"unretouched native photo PNG is readable");dialog->grab().save(out.filePath("render-complete.png"));dialog->reject();
+    }
+    require(QCryptographicHash::hash(bytes(input),QCryptographicHash::Sha256)==sourceHash,"opened project file remains byte-for-byte unchanged");
+    QFile receipt(out.filePath("result.json"));require(receipt.open(QIODevice::WriteOnly),"local photo receipt writable");receipt.write(QJsonDocument(QJsonObject{{"passed",true},{"source_sha256",QString::fromLatin1(sourceHash.toHex())},{"source_unchanged",true},{"project_saved",false},{"camera_inside",true},{"renderer",w.viewport()->gpu()},{"final_backend","standalone Cycles CPU"}}).toJson());return 0;
+ }catch(const std::exception &e){qCritical().noquote()<<e.what();w.grab().save(QDir(destination).filePath("failure.png"));return 1;}
+}
+
 }

@@ -12,7 +12,7 @@ void Window::openLightGraph() {
         m_lightEditor=new LightGraphEditor(m_document,this);
         connect(m_lightEditor,&LightGraphEditor::frameObjectRequested,m_viewport,&Viewport::frameSelection);
         addDockWidget(Qt::BottomDockWidgetArea,m_lightEditor);
-        resizeDocks({m_lightEditor},{480},Qt::Vertical);
+        resizeDocks({m_lightEditor},{qBound(280,height()*42/100,480)},Qt::Vertical);
     }
     setCorner(Qt::BottomRightCorner,Qt::RightDockWidgetArea);
     setCorner(Qt::TopRightCorner,Qt::RightDockWidgetArea);

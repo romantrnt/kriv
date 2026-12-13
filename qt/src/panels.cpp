@@ -31,27 +31,7 @@
 
 namespace kriv {
 namespace {
-class SceneSymbolEngine final : public QIconEngine {
-public:
-    explicit SceneSymbolEngine(bool folder):m_folder(folder){}
-    QIconEngine *clone() const override {return new SceneSymbolEngine(m_folder);}
-    void paint(QPainter *painter,const QRect &rect,QIcon::Mode,QIcon::State) override {
-        painter->save();painter->translate(rect.topLeft());painter->scale(rect.width()/16.,rect.height()/16.);
-        auto &p=*painter;p.setRenderHint(QPainter::Antialiasing);
-        p.setPen(QPen(QApplication::palette().color(QPalette::Text),1.15,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
-        if(m_folder)p.drawPolyline(QPolygonF{{1.5,12},{1.5,4},{6,4},{7.8,6},{14.5,6},{14.5,12},{1.5,12}});
-        else {
-            p.drawPolyline(QPolygonF{{8,2.5},{13.5,5.5},{13.5,11},{8,14},{2.5,11},{2.5,5.5},{8,2.5}});
-            p.drawPolyline(QPolygonF{{2.5,5.5},{8,8.5},{13.5,5.5}});p.drawLine(QPointF(8,8.5),QPointF(8,14));
-        }
-        painter->restore();
-    }
-    QPixmap pixmap(const QSize &size,QIcon::Mode mode,QIcon::State state) override {
-        QPixmap result(size);result.fill(Qt::transparent);QPainter p(&result);paint(&p,QRect(QPoint(),size),mode,state);return result;
-    }
-private:bool m_folder;
-};
-QIcon sceneSymbol(bool folder) {return QIcon(new SceneSymbolEngine(folder));}
+
 class IconContextBar final : public QTabBar {
 public:
     explicit IconContextBar(QWidget *parent):QTabBar(parent){setExpanding(false);setDrawBase(false);}
@@ -252,7 +232,7 @@ void Window::buildProperties() {
     m_lighting->addItems({tr("Daylight"),tr("Overcast"),tr("Evening")});
     lightForm->addRow(tr("Preset"),m_lighting);
     auto *graph=new QPushButton(tr("Edit lighting nodes…"),light);
-    graph->setObjectName("open-light-graph-properties");
+    graph->setObjectName("open-light-graph-properties");graph->setIcon(outlineIcon("hierarchy-2"));
     lightForm->addRow(graph);
     connect(graph,&QPushButton::clicked,this,&Window::openLightGraph);
     lightTab->addStretch();
@@ -336,18 +316,25 @@ void Window::buildOutliner() {
     auto *model=new QTreeWidgetItem(m_sceneTree,{tr("Model")});
     m_viewsBranch=new QTreeWidgetItem(m_sceneTree,{tr("Views")});
     m_roomBranch=new QTreeWidgetItem(model,{tr("Room shell")});
-    m_roomBranch->setIcon(0,sceneSymbol(true));
+    m_roomBranch->setIcon(0,outlineIcon("wall"));
     m_furnitureBranch=new QTreeWidgetItem(model,{tr("Furniture")});
     m_bodyBranch=new QTreeWidgetItem(model,{tr("CAD bodies")});
     m_draftBranch=new QTreeWidgetItem(model,{tr("Exact drafting")});
     m_draftBranch->setExpanded(true);
-    m_bodyBranch->setIcon(0,sceneSymbol(false));
-    m_furnitureBranch->setIcon(0,sceneSymbol(true));
+    model->setIcon(0,outlineIcon("folders"));
+    m_viewsBranch->setIcon(0,outlineIcon("eye"));
+    m_draftBranch->setIcon(0,outlineIcon("ruler-measure"));
+    m_bodyBranch->setIcon(0,outlineIcon("box"));
+    m_furnitureBranch->setIcon(0,outlineIcon("sofa"));
     for (int i=0;i<4;++i) new QTreeWidgetItem(m_roomBranch);
     model->setExpanded(true);
     m_furnitureBranch->setExpanded(true);
     m_bodyBranch->setExpanded(true);
     for (const auto &label : {tr("Plan"),tr("Perspective"),tr("Section…")}) new QTreeWidgetItem(m_viewsBranch,{label});
+    const QString roomIcons[]={"wall","door","window","line"};
+    for(int i=0;i<4;++i)m_roomBranch->child(i)->setIcon(0,outlineIcon(roomIcons[i]));
+    const QString viewIcons[]={"layout-dashboard","cube","cut"};
+    for(int i=0;i<3;++i)m_viewsBranch->child(i)->setIcon(0,outlineIcon(viewIcons[i]));
     connect(m_sceneTree,&QTreeWidget::itemDoubleClicked,this,[this](QTreeWidgetItem *item){
         if (item->parent()==m_draftBranch) { m_document.select(item->data(0,Qt::UserRole).toString());editDraftingEntity();return; }
         if (item->parent()!=m_viewsBranch) return;
@@ -362,9 +349,9 @@ void Window::buildOutliner() {
     auto *browser=new QWidget(m_outliner);
     auto *browserLayout=new QVBoxLayout(browser);browserLayout->setContentsMargins(0,0,0,0);browserLayout->setSpacing(0);
     auto *header=new QWidget(browser);auto *headerLayout=new QHBoxLayout(header);headerLayout->setContentsMargins(6,4,6,4);
-    auto *search=new QLineEdit(header);search->setObjectName("scene-search");search->setPlaceholderText(tr("Search scene"));search->setClearButtonEnabled(true);
+    auto *search=new QLineEdit(header);search->setObjectName("scene-search");search->addAction(outlineIcon("search"),QLineEdit::LeadingPosition);search->setPlaceholderText(tr("Search scene"));search->setClearButtonEnabled(true);
     headerLayout->addWidget(search,1);
-    auto *filter=new QToolButton(header);filter->setText(tr("Filter"));filter->setObjectName("scene-filter");
+    auto *filter=new QToolButton(header);filter->setText(tr("Filter"));filter->setObjectName("scene-filter");filter->setIcon(outlineIcon("filter"));filter->setToolTip(tr("Filter"));
     auto *menu=new QMenu(filter);
     for(auto *branch:{m_roomBranch,m_furnitureBranch,m_bodyBranch,m_draftBranch,m_viewsBranch}) {
         auto *a=menu->addAction(branch->text(0));a->setCheckable(true);a->setChecked(true);
@@ -424,7 +411,7 @@ void Window::rebuildOutliner() {
         row->setData(0,Qt::UserRole+1,item.value("rawName").toString());
         const auto kind=item.value("kind").toString();
         const auto icon=kind=="drafting"?paletteIcon(":/assets/icons/tabler/polygon.svg"):
-            isCad(item) || kind=="import" || kind=="procedural"?paletteIcon(":/assets/icons/tabler/box.svg"):QIcon(":/assets/icons/"+kind+".svg");
+            isCad(item) || kind=="import" || kind=="procedural"?paletteIcon(":/assets/icons/tabler/box.svg"):furnitureIcon(kind);
         row->setIcon(0,icon.isNull()?style()->standardIcon(QStyle::SP_FileIcon):icon);
         if (isCad(item)) {
             auto add=[&](const QString &feature) {

@@ -119,6 +119,76 @@ qt_add_resources(kriv-qt "defaults" PREFIX "/" BASE ".." FILES
     ../assets/icons/desk.svg ../assets/icons/cabinet.svg ../assets/icons/side_table.svg
     ../assets/icons/stool.svg ../assets/icons/books.svg ../assets/icons/vase.svg
     ../assets/icons/radio.svg ../assets/icons/picture.svg ../assets/icons/block.svg
+    ../assets/icons/tabler/adjustments-horizontal.svg
+    ../assets/icons/tabler/archive.svg
+    ../assets/icons/tabler/armchair.svg
+    ../assets/icons/tabler/arrow-back-up.svg
+    ../assets/icons/tabler/arrow-forward-up.svg
+    ../assets/icons/tabler/arrows-move.svg
+    ../assets/icons/tabler/axis-x.svg
+    ../assets/icons/tabler/bed.svg
+    ../assets/icons/tabler/books.svg
+    ../assets/icons/tabler/bottle.svg
+    ../assets/icons/tabler/box-align-bottom.svg
+    ../assets/icons/tabler/bulb.svg
+    ../assets/icons/tabler/camera.svg
+    ../assets/icons/tabler/camera-off.svg
+    ../assets/icons/tabler/camera-plus.svg
+    ../assets/icons/tabler/circle.svg
+    ../assets/icons/tabler/circle-dotted.svg
+    ../assets/icons/tabler/cube.svg
+    ../assets/icons/tabler/cube-3d-sphere.svg
+    ../assets/icons/tabler/cube-plus.svg
+    ../assets/icons/tabler/cut.svg
+    ../assets/icons/tabler/desk.svg
+    ../assets/icons/tabler/device-floppy.svg
+    ../assets/icons/tabler/dimensions.svg
+    ../assets/icons/tabler/door.svg
+    ../assets/icons/tabler/door-enter.svg
+    ../assets/icons/tabler/door-exit.svg
+    ../assets/icons/tabler/eye.svg
+    ../assets/icons/tabler/file-3d.svg
+    ../assets/icons/tabler/file-export.svg
+    ../assets/icons/tabler/file-import.svg
+    ../assets/icons/tabler/file-pencil.svg
+    ../assets/icons/tabler/file-plus.svg
+    ../assets/icons/tabler/filter.svg
+    ../assets/icons/tabler/focus-2.svg
+    ../assets/icons/tabler/folder-open.svg
+    ../assets/icons/tabler/folders.svg
+    ../assets/icons/tabler/grid-4x4.svg
+    ../assets/icons/tabler/hand-stop.svg
+    ../assets/icons/tabler/hierarchy-2.svg
+    ../assets/icons/tabler/history.svg
+    ../assets/icons/tabler/keyboard.svg
+    ../assets/icons/tabler/lamp.svg
+    ../assets/icons/tabler/layout-dashboard.svg
+    ../assets/icons/tabler/layout-grid.svg
+    ../assets/icons/tabler/layout-sidebar.svg
+    ../assets/icons/tabler/line.svg
+    ../assets/icons/tabler/list-tree.svg
+    ../assets/icons/tabler/palette.svg
+    ../assets/icons/tabler/pencil.svg
+    ../assets/icons/tabler/photo.svg
+    ../assets/icons/tabler/plant.svg
+    ../assets/icons/tabler/pointer.svg
+    ../assets/icons/tabler/radio.svg
+    ../assets/icons/tabler/rectangle.svg
+    ../assets/icons/tabler/rotate-3d.svg
+    ../assets/icons/tabler/ruler-measure.svg
+    ../assets/icons/tabler/search.svg
+    ../assets/icons/tabler/settings.svg
+    ../assets/icons/tabler/sofa.svg
+    ../assets/icons/tabler/sphere.svg
+    ../assets/icons/tabler/stack-2.svg
+    ../assets/icons/tabler/sun.svg
+    ../assets/icons/tabler/transform.svg
+    ../assets/icons/tabler/trash.svg
+    ../assets/icons/tabler/vector-spline.svg
+    ../assets/icons/tabler/walk.svg
+    ../assets/icons/tabler/wall.svg
+    ../assets/icons/tabler/window.svg
+    ../assets/icons/tabler/zoom-scan.svg
     ../assets/icons/tabler/polygon.svg ../assets/icons/tabler/box.svg ../assets/icons/tabler/circle-dot.svg
 )
 qt_add_resources(kriv-qt "check-icon" PREFIX "/assets" BASE "assets" FILES assets/check-small.svg)
@@ -142,6 +212,7 @@ string(REPLACE "../docs/OBJECT_NODES.md" "docs/OBJECT_NODES.md" KRIV_ARCHIVE_REA
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/README.md" CONTENT "${KRIV_ARCHIVE_README}")
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/README.md" ../LICENSE ../THIRD_PARTY_NOTICES.md DESTINATION .)
 install(FILES ../licenses/CADCraft-MIT.txt ../licenses/Tabler-MIT.txt ../licenses/QtNodes-BSD-3-Clause.txt ../licenses/QtNodes-Lucide-ISC.txt DESTINATION licenses)
+install(FILES ../licenses/Tabler-SOURCES.md DESTINATION licenses)
 install(DIRECTORY ../licenses/krita-icons/ DESTINATION licenses/krita-icons)
 install(DIRECTORY ../assets/icons/krita/ DESTINATION licenses/krita-icons/artwork)
 install(DIRECTORY ../licenses/colour/ DESTINATION licenses/colour)

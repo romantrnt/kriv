@@ -1,3 +1,4 @@
+#include "ui_icons.hpp"
 #include "ui_preferences.hpp"
 #include "user_settings.hpp"
 #include "asset_library.hpp"
@@ -51,7 +52,9 @@ public:
         categories=new QListWidget(this);categories->setObjectName("preferences-categories");categories->setMinimumWidth(145);categories->setMaximumWidth(230);body->addWidget(categories);
         auto *scroll=new QScrollArea(this);scroll->setObjectName("preferences-content");scroll->setWidgetResizable(true);scroll->setFrameShape(QFrame::NoFrame);body->addWidget(scroll,1);
         auto *content=new QWidget(scroll);content->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);auto *pages=new QVBoxLayout(content);scroll->setWidget(content);
-        auto group=[&](const QString &title,const QString &scope){auto *box=new QGroupBox(title,content);auto *layout=new QVBoxLayout(box);auto *note=new QLabel(scope,box);note->setWordWrap(true);layout->addWidget(note);pages->addWidget(box);categories->addItem(title);groups.append({box,layout,{},title});return groups.size()-1;};
+        auto group=[&](const QString &title,const QString &scope){auto *box=new QGroupBox(title,content);auto *layout=new QVBoxLayout(box);auto *note=new QLabel(scope,box);note->setWordWrap(true);layout->addWidget(note);pages->addWidget(box);categories->addItem(title);
+            const QString symbols[]={"palette","rotate-3d","keyboard","ruler-measure","history","cube","camera","folders"};
+            if(groups.size()<8)categories->item(groups.size())->setIcon(outlineIcon(symbols[groups.size()]));groups.append({box,layout,{},title});return groups.size()-1;};
         auto row=[&](int section,const QString &label,QWidget *editor,const QString &key,std::function<QVariant()> get,std::function<void(QVariant)> set){
             auto *wrap=new QWidget(groups[section].widget);auto *form=new QFormLayout(wrap);form->setContentsMargins(0,5,0,5);form->setRowWrapPolicy(QFormLayout::WrapLongRows);form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);if(label.isEmpty())form->addRow(editor);else {auto *name=new QLabel(label,wrap);name->setWordWrap(true);name->setMinimumWidth(180);name->setMaximumWidth(240);name->setBuddy(editor);form->addRow(name,editor);}groups[section].layout->addWidget(wrap);
             if(!key.isEmpty()){editor->setObjectName("preference-"+key);set(userPreference(key));}

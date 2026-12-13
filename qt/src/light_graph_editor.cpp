@@ -202,11 +202,11 @@ struct LightGraphEditor::Impl {
         auto *toolbar=new QToolBar(body);toolbar->setObjectName("light-graph-toolbar");configureGraphHeader(toolbar);graphContext(toolbar,"lighting",[owner](const QString &key){owner->showDomain(key);});
         auto *undo=d.undo.createUndoAction(toolbar,LightGraphEditor::tr("Undo"));undo->setObjectName("light-graph-undo");toolbar->addAction(undo);
         auto *redo=d.undo.createRedoAction(toolbar,LightGraphEditor::tr("Redo"));redo->setObjectName("light-graph-redo");toolbar->addAction(redo);
-        undo->setIcon(QIcon::fromTheme("edit-undo",owner->style()->standardIcon(QStyle::SP_ArrowBack)));
-        redo->setIcon(QIcon::fromTheme("edit-redo",owner->style()->standardIcon(QStyle::SP_ArrowForward)));
+        undo->setIcon(outlineIcon("arrow-back-up"));
+        redo->setIcon(outlineIcon("arrow-forward-up"));
         for (auto *a:{undo,redo}) qobject_cast<QToolButton *>(toolbar->widgetForAction(a))->setToolButtonStyle(Qt::ToolButtonIconOnly);
         toolbar->addSeparator();
-        auto *addMenu=new QMenu(LightGraphEditor::tr("Add"),toolbar);auto *addButton=new QToolButton(toolbar);addButton->setObjectName("light-graph-add-menu");addButton->setText(LightGraphEditor::tr("Add"));addButton->setMenu(addMenu);addButton->setPopupMode(QToolButton::InstantPopup);toolbar->addWidget(addButton);
+        auto *addMenu=new QMenu(LightGraphEditor::tr("Add"),toolbar);auto *addButton=new QToolButton(toolbar);addButton->setObjectName("light-graph-add-menu");addButton->setText(LightGraphEditor::tr("Add"));addButton->setIcon(outlineIcon("plus"));addButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);addButton->setMenu(addMenu);addButton->setPopupMode(QToolButton::InstantPopup);toolbar->addWidget(addButton);
         for (const QString &kind:{QString("source"),QString("gain"),QString("temperature")}) {
             auto *a=addMenu->addAction(kind=="source"?LightGraphEditor::tr("Add source"):kind=="gain"?LightGraphEditor::tr("Add gain"):LightGraphEditor::tr("Add temperature"));
             a->setObjectName("light-graph-add-"+kind);
@@ -296,7 +296,7 @@ struct LightGraphEditor::Impl {
 };
 LightGraphEditor::LightGraphEditor(Document &document,QWidget *parent):QDockWidget(tr("Node editor"),parent),m(std::make_unique<Impl>(document,this)) {
     auto *hiddenTitle=new QWidget(this);hiddenTitle->setFixedHeight(0);setTitleBarWidget(hiddenTitle);
-    setObjectName("native-light-graph");setAllowedAreas(Qt::BottomDockWidgetArea|Qt::RightDockWidgetArea);setMinimumHeight(360);
+    setObjectName("native-light-graph");setAllowedAreas(Qt::BottomDockWidgetArea|Qt::RightDockWidgetArea);setMinimumHeight(260);
     QTimer::singleShot(0,this,&LightGraphEditor::frameGraph);
 }
 LightGraphEditor::~LightGraphEditor()=default;

@@ -86,7 +86,7 @@ protected:
         auto *icon=m_cache.object(path);
         if (!icon) {
             const auto image=catalogImage(path,QSize(112,84));
-            icon=new QIcon(image.isNull()?QIcon(":/assets/icons/tabler/box.svg"):QIcon(image));
+            icon=new QIcon(image.isNull()?outlineIcon("box"):QIcon(image));
             m_cache.insert(path,icon);
         }
         option->icon=*icon;
@@ -108,7 +108,7 @@ public:
         setUniformItemSizes(true);
         setItemDelegate(new CatalogThumbnails(this));
         for (const auto &entry : catalog()) {
-            auto *item=new QListWidgetItem(QIcon(":/assets/icons/"+QString(entry.kind)+".svg"),catalogLabel(entry.label),this);
+            auto *item=new QListWidgetItem(furnitureIcon(entry.kind),catalogLabel(entry.label),this);
             item->setData(BuiltInKind,entry.kind);
             item->setData(Category,QStringLiteral("Built-in"));
             item->setToolTip(tr("%1 × %2 × %3  (W × D × H)").arg(displayLength(entry.width),displayLength(entry.depth),displayLength(entry.height)));
@@ -166,7 +166,7 @@ private:
         setIconSize(QSize(52,39));
         QTimer::singleShot(0,this,[this]{setMinimumHeight(minimumSizeHint().height());});
         static_cast<CatalogThumbnails *>(itemDelegate())->clearCache();
-        const QIcon fallback(":/assets/icons/tabler/box.svg");
+        const auto fallback=outlineIcon("box");
         for (qsizetype i=0;i<m_assets.size();++i) {
             const auto &asset=m_assets[i];
             auto *item=new QListWidgetItem(fallback,asset.name,this);
@@ -232,100 +232,11 @@ private:
 
 namespace {
 enum class Glyph { Pointer, Outline, Partition, Fit, Library, Properties, Plan, Cube, Wireframe, Solid, Material, Rendered, Section, Move, Orbit, Pan, Grid };
-class ToolIconEngine final : public QIconEngine {
-public:
-    explicit ToolIconEngine(Glyph glyph):m_glyph(glyph){}
-    QIconEngine *clone() const override { return new ToolIconEngine(m_glyph); }
-    QPixmap pixmap(const QSize &size,QIcon::Mode mode,QIcon::State state) override { return scaledPixmap(size,mode,state,1); }
-    QPixmap scaledPixmap(const QSize &size,QIcon::Mode mode,QIcon::State state,qreal scale) override {
-        QPixmap result(size*scale);result.setDevicePixelRatio(scale);result.fill(Qt::transparent);
-        QPainter painter(&result);paint(&painter,QRect(QPoint(),size),mode,state);return result;
-    }
-    void paint(QPainter *painter,const QRect &rect,QIcon::Mode mode,QIcon::State state) override {
-        painter->save();painter->translate(rect.topLeft());painter->scale(rect.width()/24.0,rect.height()/24.0);
-        auto &p=*painter;
-            p.setRenderHint(QPainter::Antialiasing);
-            p.setPen(QPen(QApplication::palette().color(mode==QIcon::Disabled?QPalette::Disabled:QPalette::Active,
-                    state==QIcon::On&&UiPreferences::instance().theme()=="graphite"?QPalette::HighlightedText:QPalette::ButtonText),1.45,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
-            auto poly=[&](std::initializer_list<QPointF> points) { p.drawPolyline(QPolygonF(points)); };
-            switch (m_glyph) {
-            case Glyph::Move:
-                p.drawLine(4,12,20,12);p.drawLine(12,4,12,20);poly({{7,9},{4,12},{7,15}});poly({{17,9},{20,12},{17,15}});poly({{9,7},{12,4},{15,7}});break;
-            case Glyph::Orbit:
-                p.drawEllipse(QRectF(4,7,16,10));poly({{16,4},{20,8},{15,9}});p.drawLine(12,4,12,20);break;
-            case Glyph::Pan:
-                p.drawRoundedRect(QRectF(7,8,10,12),3,3);p.drawLine(8,8,8,4);p.drawLine(11,8,11,3);p.drawLine(14,8,14,4);poly({{7,13},{4,10},{3,12},{7,18}});break;
-            case Glyph::Grid:
-                for(int i:{5,12,19}){p.drawLine(i,5,i,19);p.drawLine(5,i,19,i);}break;
-            case Glyph::Pointer:
-                poly({{7,4},{7,18},{11,14},{15,19},{17,17},{13,12},{19,11},{7,4}});
-                break;
-            case Glyph::Outline:
-                poly({{5,18},{5,6},{18,6},{18,13},{13,13},{13,18},{5,18}});
-                for (const QPointF pt : {QPointF(5,6),QPointF(18,6),QPointF(13,18)})
-                    p.drawRect(QRectF(pt-QPointF(1,1),QSizeF(2,2)));
-                break;
-            case Glyph::Partition:
-                p.drawRect(QRectF(5,5,14,14)); p.drawLine(5,12,19,12); break;
-            case Glyph::Fit:
-                poly({{5,9},{5,5},{9,5}}); poly({{19,9},{19,5},{15,5}});
-                poly({{5,15},{5,19},{9,19}}); poly({{19,15},{19,19},{15,19}});
-                p.drawEllipse(QPointF(12,12),2.1,2.1);
-                break;
-            case Glyph::Library:
-                p.drawRect(QRectF(4,7,16,12)); p.drawLine(4,11,20,11); p.drawLine(10,14,14,14); break;
-            case Glyph::Properties:
-                p.drawLine(5,7,19,7); p.drawLine(5,12,19,12); p.drawLine(5,17,19,17);
-                p.setBrush(QApplication::palette().window());
-                p.drawEllipse(QPointF(9,7),1.9,1.9); p.drawEllipse(QPointF(15,12),1.9,1.9);
-                p.drawEllipse(QPointF(10,17),1.9,1.9);
-                break;
-            case Glyph::Plan:
-                poly({{5,5},{19,5},{19,19},{5,19},{5,5}}); poly({{13,5},{13,12},{19,12}}); break;
-            case Glyph::Cube:
-                poly({{12,4},{20,8.5},{20,16},{12,20.5},{4,16},{4,8.5},{12,4}});
-                poly({{4,8.5},{12,13},{20,8.5}}); p.drawLine(12,13,12,20);
-                break;
-            case Glyph::Wireframe:
-                p.drawEllipse(QRectF(4,4,16,16));
-                p.drawEllipse(QRectF(8.5,4,7,16));
-                p.drawEllipse(QRectF(4,9,16,6));
-                break;
-            case Glyph::Solid:
-                p.setBrush(p.pen().color());
-                p.drawEllipse(QRectF(4,4,16,16));
-                break;
-            case Glyph::Material: {
-                QPainterPath disc;
-                disc.addEllipse(QRectF(4,4,16,16));
-                p.save();
-                p.setClipPath(disc);
-                const auto foreground=p.pen().color();
-                p.setPen(Qt::NoPen);
-                for (int y=4;y<20;y+=4) for (int x=4;x<20;x+=4)
-                    if ((x/4+y/4)%2==0) p.fillRect(x,y,4,4,foreground);
-                p.restore();
-                p.drawPath(disc);
-                break;
-            }
-            case Glyph::Rendered: {
-                const auto rim=p.pen().color();
-                p.setBrush(rim);
-                p.drawEllipse(QRectF(4,4,16,16));
-                p.setBrush(Qt::NoBrush);
-                p.drawArc(QRectF(7,7,10,10),35*16,85*16);
-                break;
-            }
-            case Glyph::Section:
-                p.drawRect(QRectF(5,5,14,14));
-                p.drawLine(3,18,21,6);
-                break;
-            }
-        painter->restore();
-    }
-private:Glyph m_glyph;
-};
-QIcon toolIcon(Glyph glyph) {return QIcon(new ToolIconEngine(glyph));}
+QIcon toolIcon(Glyph glyph) {
+    static const char *const names[]={"pointer","polygon","wall","zoom-scan","sofa","adjustments-horizontal","layout-dashboard","cube","cube-3d-sphere","box","sphere","sun","cut","arrows-move","rotate-3d","hand-stop","grid-4x4"};
+    static_assert(std::size(names)==static_cast<int>(Glyph::Grid)+1);
+    return outlineIcon(names[static_cast<int>(glyph)]);
+}
 }
 
 Window::Window(QWidget *parent) : QMainWindow(parent),m_document(this) {
@@ -682,7 +593,7 @@ void Window::actions() {
     auto *geometryGraph=view->addAction(tr("Geometry nodes…"),this,[this]{openObjectGraph("geometry");});geometryGraph->setObjectName("open-geometry-graph");shadingOptions->addAction(geometryGraph);
     auto *outliner=m_outliner->toggleViewAction();
     outliner->setShortcut(QKeySequence("Alt+O"));
-    outliner->setIcon(toolIcon(Glyph::Outline));
+    outliner->setIcon(outlineIcon("list-tree"));
     outliner->setIconText(tr("Scene"));
     outliner->setToolTip(tr("Show or hide the scene tree (Alt+O)"));
     m_toolbar->addAction(outliner);
@@ -787,6 +698,7 @@ void Window::buildLibrary() {
     m_catalogCategory->addItem(tr("Built-in"),QStringLiteral("Built-in"));
     auto *search=new QLineEdit(content);
     search->setObjectName("catalog-search");
+    search->addAction(outlineIcon("search"),QLineEdit::LeadingPosition);
     search->setPlaceholderText(tr("Find furniture"));
     search->setClearButtonEnabled(true);
     m_catalog=new CatalogList(m_document,content);
@@ -798,7 +710,7 @@ void Window::buildLibrary() {
     details->setTextFormat(Qt::PlainText);
     details->setWordWrap(true);
     details->setMinimumHeight(details->fontMetrics().lineSpacing()*3+4);
-    auto *place=new QPushButton(tr("Place"),content);
+    auto *place=new QPushButton(outlineIcon("plus"),tr("Place"),content);
     place->setObjectName("catalog-place");
     auto filter=[this,search] {
         const auto words=search->text().simplified().split(' ',Qt::SkipEmptyParts);

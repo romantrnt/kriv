@@ -53,6 +53,19 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         auto frame=[&](const char *name){QTest::qWait(150);require(window.grab().save(out.filePath(name)),"actual Qt window captured");};
         auto click=[&](const char *id){auto *a=window.findChild<QAction *>(id);require(a,"existing action found");for(auto *b:window.findChildren<QToolButton *>())if(b->defaultAction()==a&&b->isVisible()){for(auto *p=b->parentWidget();p;p=p->parentWidget())if(auto *scroll=qobject_cast<QScrollArea *>(p))scroll->ensureWidgetVisible(b);QTest::qWait(60);require(b->visibleRegion().contains(b->rect().center()),"tool remains reachable by scrolling");QTest::mouseClick(b,Qt::LeftButton);QTest::qWait(100);return;}throw std::runtime_error("Action has no reachable visible tool button");};
         auto *tabs=window.findChild<QTabBar *>("workspace-tabs");require(tabs,"workspace tabs are native Qt controls");
+        auto visibleIcon=[](const QIcon &icon) {
+            const auto image=icon.pixmap(QSize(20,20),2.0).toImage();
+            int ink=0;
+            for(int y=0;y<image.height();++y)for(int x=0;x<image.width();++x)
+                ink+=qAlpha(image.pixel(x,y))>100;
+            return ink>12;
+        };
+        for(const auto *id:{"file-open","file-save","final-render","tool-select","tool-room",
+                            "exact-transform","view-wireframe","view-solid","view-material","view-rendered",
+                            "open-material-graph","open-geometry-graph","open-light-graph","paint-wall-side"}) {
+            auto *a=window.findChild<QAction *>(id);
+            require(a && visibleIcon(a->icon()),id);
+        }
         frame("01-planning.png");
         auto *search=window.findChild<QLineEdit *>("catalog-search");require(search,"library search remains available");
         const auto original=window.document().data();search->setFocus();QTest::keyClicks(search,"dvpq12345");

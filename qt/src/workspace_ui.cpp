@@ -1,3 +1,4 @@
+#include "ui_icons.hpp"
 #include "window.hpp"
 #include "plan.hpp"
 #include "viewport.hpp"
@@ -50,6 +51,50 @@ void Window::buildWorkspaceShell() {
     static const char *extraLabels[]={QT_TRANSLATE_NOOP("Workspace","&Motion"),QT_TRANSLATE_NOOP("Workspace","&Paint"),QT_TRANSLATE_NOOP("Workspace","Paint wall side"),QT_TRANSLATE_NOOP("Workspace","Wall palette…"),QT_TRANSLATE_NOOP("Workspace","Construction axes and levels…"),QT_TRANSLATE_NOOP("Workspace","Construction axes"),QT_TRANSLATE_NOOP("Workspace","Render image…"),QT_TRANSLATE_NOOP("Workspace","Remove a furniture library…"),QT_TRANSLATE_NOOP("Workspace","Exact drafting"),QT_TRANSLATE_NOOP("Workspace","Circle from centre and radius"),QT_TRANSLATE_NOOP("Workspace","Arc from centre and endpoints"),QT_TRANSLATE_NOOP("Workspace","Cubic spline from four control points"),QT_TRANSLATE_NOOP("Workspace","Aligned dimension from two points and an offset"),QT_TRANSLATE_NOOP("Workspace","Edit exact parameters…")};
     for(auto *a:findChildren<QAction *>())for(const auto *source:extraLabels)if(a->text()==QString::fromUtf8(source)){a->setText(QCoreApplication::translate("Workspace",source));break;}
     // All actions remain shared with their existing menus and controllers.
+    static const QPair<const char *,const char *> symbols[]={
+        {"file-new","file-plus"},
+        {"file-open","folder-open"},
+        {"file-save","device-floppy"},
+        {"file-save-as","file-pencil"},
+        {"open-furniture-library","folders"},
+        {"forget-furniture-library","trash"},
+        {"final-render","camera"},
+        {"edit-undo","arrow-back-up"},
+        {"edit-redo","arrow-forward-up"},
+        {"interface-preferences-action","settings"},
+        {"exact-transform","transform"},
+        {"edit-wall-layers","stack-2"},
+        {"edit-datums","axis-x"},
+        {"show-datums","axis-x"},
+        {"insert-door","door-enter"},
+        {"assign-measurement","ruler-measure"},
+        {"check-door-sweep","door-exit"},
+        {"check-passage","walk"},
+        {"save-camera-view","camera-plus"},
+        {"recall-camera-view","camera"},
+        {"remove-camera-view","camera-off"},
+        {"interior-lighting","bulb"},
+        {"frame-selection","focus-2"},
+        {"place-camera","camera"},
+        {"eye-level","eye"},
+        {"view-plan","layout-dashboard"},
+        {"open-light-graph","bulb"},
+        {"open-material-graph","palette"},
+        {"open-geometry-graph","hierarchy-2"},
+        {"draw-cadcraft-circle","circle"},
+        {"draw-cadcraft-arc","circle-dotted"},
+        {"draw-cadcraft-spline","vector-spline"},
+        {"draw-cadcraft-dimension","dimensions"},
+        {"edit-cadcraft-entity","pencil"},
+        {"new-empty-model","file-3d"},
+        {"import-step","file-import"},
+        {"export-step","file-export"},
+        {"edit-sketch-constraints","adjustments-horizontal"},
+        {"place-cad-in-room","box-align-bottom"},
+        {"open-example","layout-grid"},
+        {"toggle-viewport-tools","layout-sidebar"}
+    };
+    for(const auto &[id,name]:symbols)if(auto *action=findChild<QAction *>(id))action->setIcon(outlineIcon(name));
     const auto top=m_toolbar->actions();
     QAction *open=nullptr,*save=nullptr;
     for(auto *menu:menuBar()->actions())if(menu->menu())for(auto *a:menu->menu()->actions()) {
@@ -71,7 +116,7 @@ void Window::buildWorkspaceShell() {
     m_toolbar->addWidget(m_workspaces);
     auto *space=new QWidget(m_toolbar);space->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);m_toolbar->addWidget(space);
     if(auto *render=findChild<QAction *>("final-render"))m_toolbar->addAction(render);
-    m_toolbar->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    m_toolbar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     connect(m_workspaces,&QTabBar::currentChanged,this,[this](int i) {
         if(i!=2)if(auto *paint=findChild<QAction *>("paint-wall-side"))paint->setChecked(false);
         setViewMode(i==0?ViewMode::Plan:i==1?ViewMode::Solid:ViewMode::MaterialPreview);
@@ -156,7 +201,7 @@ void Window::buildWorkspaceShell() {
     inspectorLayout->setContentsMargins(0,0,0,0);inspectorLayout->setSpacing(0);
     auto *context=new QLabel(inspector);context->setObjectName("property-context");inspectorLayout->addWidget(context);
     const QStringList contexts={tr("Room"),tr("Item"),tr("Lighting")};
-    const QList<QIcon> contextIcons={m_drawAction->icon(),findChild<QAction *>("exact-transform")->icon(),m_modes[2]->icon()};
+    const QList<QIcon> contextIcons={m_drawAction->icon(),findChild<QAction *>("exact-transform")->icon(),outlineIcon("bulb")};
     m_propertiesTabs->setTabPosition(QTabWidget::West);m_propertiesTabs->tabBar()->setExpanding(false);m_propertiesTabs->tabBar()->setDrawBase(false);m_propertiesTabs->setIconSize({18,18});
     for(int i=0;i<contexts.size();++i){m_propertiesTabs->setTabToolTip(i,contexts[i]);m_propertiesTabs->setTabIcon(i,contextIcons[i]);m_propertiesTabs->setTabText(i,QString());}
     context->setText(contexts.value(m_propertiesTabs->currentIndex()));
@@ -168,12 +213,16 @@ void Window::buildWorkspaceShell() {
     auto *tools=new QWidget(m_library);tools->setObjectName("open-tools");
     auto *toolLayout=new QVBoxLayout(tools);toolLayout->setContentsMargins(0,0,0,6);toolLayout->setSpacing(1);
     auto heading=[&](const QString &text){auto *label=new QLabel(text,tools);label->setWordWrap(true);label->setProperty("sectionHeading",true);toolLayout->addWidget(label);};
-    auto add=[&](QAction *a){if(!a)return;if(a->icon().isNull()){QPixmap spacer(18,18);spacer.fill(Qt::transparent);a->setIcon(QIcon(spacer));}auto *b=actionButton(a,tools,true);if(a->objectName()=="exact-transform")b->setText(tr("Transform…"));if(a->objectName()=="create-hole")b->setText(tr("Hole…"));if(a->objectName()=="draw-cadcraft-circle")b->setText(tr("Circle"));if(a->objectName()=="draw-cadcraft-arc")b->setText(tr("Arc"));b->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);toolLayout->addWidget(b);};
+    auto add=[&](QAction *a){if(!a)return;auto *b=actionButton(a,tools,true);if(a->objectName()=="exact-transform")b->setText(tr("Transform…"));if(a->objectName()=="create-hole")b->setText(tr("Hole…"));if(a->objectName()=="draw-cadcraft-circle")b->setText(tr("Circle"));if(a->objectName()=="draw-cadcraft-arc")b->setText(tr("Arc"));b->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);toolLayout->addWidget(b);};
     heading(tr("Room and objects"));
     add(m_selectAction);add(m_drawAction);add(m_partitionAction);add(findChild<QAction *>("exact-transform"));
     heading(tr("CAD"));
     for(const auto *id:{"draw-cadcraft-circle","draw-cadcraft-arc","draw-profile","extrude-profile","create-hole"})add(findChild<QAction *>(id));
-    heading(tr("Surface"));add(findChild<QAction *>("paint-wall-side"));add(findChild<QAction *>("open-wall-palette"));
+    heading(tr("Surface"));
+    add(findChild<QAction *>("open-material-graph"));
+    add(findChild<QAction *>("open-geometry-graph"));
+    add(findChild<QAction *>("open-light-graph"));
+    add(findChild<QAction *>("paint-wall-side"));add(findChild<QAction *>("open-wall-palette"));
     if(libraryLayout) {
         auto *catalogue=m_library->widget();
         auto *split=new QSplitter(Qt::Vertical,m_library);split->setObjectName("tools-library-split");

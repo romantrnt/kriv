@@ -1,4 +1,5 @@
 #pragma once
+#include "ui_icons.hpp"
 #include <QComboBox>
 #include <QAction>
 #include <QCoreApplication>
@@ -25,7 +26,7 @@ inline QComboBox *graphContext(QToolBar *bar,QString domain,std::function<void(Q
     QObject::connect(context,&QComboBox::activated,bar,[context,changed](int i){changed(context->itemData(i).toString());});return context;
 }
 inline void graphIconAction(QToolBar *bar,QAction *action,QStyle::StandardPixmap icon) {
-    action->setIcon(bar->style()->standardIcon(icon));
+    action->setIcon(outlineIcon(icon==QStyle::SP_TrashIcon?"trash":"zoom-scan"));
     if(auto *button=qobject_cast<QToolButton *>(bar->widgetForAction(action)))button->setToolButtonStyle(Qt::ToolButtonIconOnly);
 }
 }

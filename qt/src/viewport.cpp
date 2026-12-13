@@ -472,6 +472,10 @@ uniform bool wireframe;
 uniform bool selectionLine;
 uniform bool cadStudioLighting;
 uniform int lighting;
+uniform float environmentKey;
+uniform float environmentAmbient;
+uniform float shadowRadius;
+uniform bool interiorLighting;
 uniform float keyGain;
 uniform vec3 keyTint;
 uniform vec4 section;
@@ -484,6 +488,11 @@ float sunlight(vec3 normal) {
  float bias=max(.00075,.0030*(1.0-dot(normal,lightDirection)));
  vec2 texel=1.0/vec2(textureSize(shadowDepth,0));
  float value=0.0;
+ if(interiorLighting) {
+   for(int i=-2;i<=2;++i) for(int j=-2;j<=2;++j)
+     value+=q.z-bias<=texture(shadowDepth,q.xy+vec2(i,j)*texel*shadowRadius).r?1.0:0.0;
+   return value/25.0;
+ }
  for(int i=-1;i<=1;++i) for(int j=-1;j<=1;++j)
    value+=q.z-bias<=texture(shadowDepth,q.xy+vec2(i,j)*texel*1.5).r?1.0:0.0;
  return value/9.0;
@@ -512,8 +521,8 @@ void main() {
    base*=.89+wave*.021*fade;
  }
  float lambert=max(dot(n,lightDirection),0.0);
- float key=rendered?keyGain*(lighting==2?.08:(lighting==1?.52:1.08)):.74;
- float ambient=rendered?(lighting==2?.18:(lighting==1?.61:.46)):.67;
+ float key=rendered?keyGain*environmentKey:.74;
+ float ambient=rendered?environmentAmbient:.67;
  vec3 fill=vec3(.68,.79,1.0)*(.14*max(dot(n,vec3(.56,.44,.69)),0.0));
  vec3 warm=rendered?keyTint:vec3(1.0,.97,.93);
  vec3 illuminated=base*(vec3(ambient)+warm*lambert*key*(.16+.84*sunlight(n))+fill);
@@ -1069,7 +1078,13 @@ void Viewport::paintGL() {
     const auto wireframe=m_shading==ViewMode::Wireframe;
     const auto lighting=sceneLighting?room.value("lighting").toInt():0;
     auto background=materials?QColor("#353633"):QColor("#323940");
-    if (sceneLighting && lighting==2) background=QColor("#242938");
+    const bool interior=sceneLighting && room.value("renderStyle").toString()=="interior";
+    const auto environment=sceneLightPreset(lighting,interior);
+    if(sceneLighting && lighting==2)background=QColor("#242938");
+    if(interior) {
+        const auto display=[](float v){return v<=.0031308f?12.92f*v:1.055f*std::pow(v,1.f/2.4f)-.055f;};
+        background=QColor::fromRgbF(display(environment.backdrop.x()),display(environment.backdrop.y()),display(environment.backdrop.z()));
+    }
     glClearColor(background.redF(),background.greenF(),background.blueF(),1.0f);
     glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_STENCIL_BUFFER_BIT);
     m_program.bind();
@@ -1084,6 +1099,10 @@ void Viewport::paintGL() {
     m_program.setUniformValue("cadStudioLighting",!sceneLighting);
     m_program.setUniformValue("wireframe",wireframe);
     m_program.setUniformValue("lighting",lighting);
+    m_program.setUniformValue("environmentKey",float(sceneLighting?environment.key:1.08));
+    m_program.setUniformValue("environmentAmbient",float(sceneLighting?environment.ambient:.46));
+    m_program.setUniformValue("interiorLighting",interior);
+    m_program.setUniformValue("shadowRadius",float(sceneLighting?environment.sunAngle*10:1.5));
     const auto light=sceneLighting?evaluateLightGraph(room):LightSettings{1,4700,{1,.97f,.91f}};
     m_program.setUniformValue("keyGain",float(light.gain));
     m_program.setUniformValue("keyTint",light.colour);

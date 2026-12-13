@@ -25,6 +25,21 @@ QVector3D tint(double kelvin) {
 }
 }
 
+SceneLightPreset sceneLightPreset(int index,bool interior) {
+    if(!interior) {
+        switch(std::clamp(index,0,2)) {
+        case 1:return {{.58f,.65f,.76f},{},.68,936,.05,.52,.61};
+        case 2:return {{.58f,.65f,.76f},{},.12,144,.05,.08,.18};
+        default:return {{.58f,.65f,.76f},{},.55,1944,.05,1.08,.46};
+        }
+    }
+    switch(std::clamp(index,0,2)) {
+    case 1: return {{.72f,.76f,.82f},{.075f,.10f,.12f},.95,550,.35,.35,.74};
+    case 2: return {{.32f,.42f,.64f},{.018f,.028f,.045f},.45,90,.20,.07,.26};
+    default:return {{.66f,.72f,.82f},{.095f,.14f,.16f},.85,1500,.14,.88,.62};
+    }
+}
+
 QJsonObject defaultLightGraph() {
     return {{"nodes",QJsonArray{node("source","source",0,0),node("gain","gain",320,0),
                               node("temperature","temperature",320,200),node("output","output",800,110)}},

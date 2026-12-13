@@ -236,7 +236,7 @@ void Window::buildProperties() {
     lightForm->setRowWrapPolicy(QFormLayout::WrapLongRows);
     m_lighting=new QComboBox(light);
     m_lighting->setObjectName("light-preset");
-    m_lighting->addItems({tr("Afternoon"),tr("Overcast"),tr("After dark")});
+    m_lighting->addItems({tr("Daylight"),tr("Overcast"),tr("Evening")});
     lightForm->addRow(tr("Preset"),m_lighting);
     auto *graph=new QPushButton(tr("Edit lighting nodes…"),light);
     graph->setObjectName("open-light-graph-properties");

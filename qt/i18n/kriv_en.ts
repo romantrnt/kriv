@@ -35,6 +35,14 @@ Ceiling: %1 m</translation>
             <source>Lighting graph active.</source>
             <translation>Lighting graph active.</translation>
         </message>
+        <message>
+            <source>Daylight</source>
+            <translation>Daylight</translation>
+        </message>
+        <message>
+            <source>Evening</source>
+            <translation>Evening</translation>
+        </message>
 </context>
     <context>
         <name>kriv::LightGraphEditor</name>

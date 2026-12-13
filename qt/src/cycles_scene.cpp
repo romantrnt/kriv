@@ -81,7 +81,9 @@ bool saveCycles(const QString &path,const QVector<Vertex> &vertices,const QVecto
     if (!output.open(QIODevice::WriteOnly)) return fail(error,output.errorString());
     QXmlStreamWriter xml(&output);
     xml.setAutoFormatting(true); xml.writeStartDocument(); xml.writeStartElement("cycles");
-    element(xml,"integrator",{{"max_bounce","8"},{"diffuse_bounce","4"},{"glossy_bounce","4"},{"transmission_bounce","8"}});
+    const bool interior=room.value("renderStyle").toString()=="interior";
+    if(interior)element(xml,"integrator",{{"max_bounce","8"},{"diffuse_bounce","4"},{"glossy_bounce","4"},{"transmission_bounce","8"},{"caustics_reflective","false"},{"caustics_refractive","false"}});
+    else element(xml,"integrator",{{"max_bounce","8"},{"diffuse_bounce","4"},{"glossy_bounce","4"},{"transmission_bounce","8"}});
     auto cyclesCamera=camera;
     cyclesCamera.scale(1,1,-1); // Cycles camera looks +Z; the Qt/glTF camera looks -Z.
     xml.writeStartElement("transform"); xml.writeAttribute("matrix",matrix(cyclesCamera));
@@ -91,10 +93,21 @@ bool saveCycles(const QString &path,const QVector<Vertex> &vertices,const QVecto
         {"type","perspective"},{"fov",number(fov)},{"nearclip","0.035"},{"farclip","400"}});
     xml.writeEndElement();
     const int preset=room.value("lighting").toInt();
+    const auto environment=sceneLightPreset(preset,interior);
     xml.writeStartElement("background");
-    element(xml,"background",{{"name","world"},{"color","0.58 0.65 0.76"},
-        {"strength",number(preset==2?.12:preset==1?.68:.55)}});
-    connect(xml,"world background","output surface"); xml.writeEndElement();
+    element(xml,"background",{{"name","world"},{"color",xyz(environment.worldColour)},
+        {"strength",number(environment.worldStrength)}});
+    if(interior) {
+    // A camera backdrop does not supply or remove illumination from the room.
+    element(xml,"background",{{"name","backdrop"},{"color",xyz(environment.backdrop)},{"strength","1"}});
+    element(xml,"light_path",{{"name","rays"}});
+    element(xml,"mix_closure",{{"name","world_display"}});
+    connect(xml,"world background","world_display closure1");
+    connect(xml,"backdrop background","world_display closure2");
+    connect(xml,"rays is_camera_ray","world_display fac");
+    connect(xml,"world_display closure","output surface");
+    } else connect(xml,"world background","output surface");
+    xml.writeEndElement();
     int material=0;
     for (auto it=groups.cbegin();it!=groups.cend();++it,++material) {
         const auto &group=it.value();
@@ -161,12 +174,12 @@ bool saveCycles(const QString &path,const QVector<Vertex> &vertices,const QVecto
     connect(xml,"emission emission","output surface"); xml.writeEndElement();
     xml.writeStartElement("state"); xml.writeAttribute("shader","light_emission");
     const auto key=evaluateLightGraph(room);
-    const double lux=preset==2?144:preset==1?936:1944;
+    const double lux=environment.sunLux;
     QMatrix4x4 sun;
     sun.rotate(QQuaternion::rotationTo({0,0,-1},{.48f,-.82f,.43f}));
     xml.writeStartElement("transform"); xml.writeAttribute("matrix",matrix(sun));
     element(xml,"light",{{"light_type","sun"},{"strength",xyz(key.colour*float(lux*key.gain/683))},
-        {"angle","0.05"},{"use_mis","true"}});
+        {"angle",number(environment.sunAngle)},{"use_mis","true"}});
     xml.writeEndElement();
     for (const auto &entry : objects) {
         const auto item=entry.toObject();
@@ -176,7 +189,7 @@ bool saveCycles(const QString &path,const QVector<Vertex> &vertices,const QVecto
         if (!finite(location) || !std::isfinite(power)) return fail(error,"The room contains an invalid light.");
         xml.writeStartElement("transform"); xml.writeAttribute("translate",xyz(location));
         element(xml,"light",{{"light_type","point"},{"strength",xyz(QVector3D(1,.72,.41)*std::max(0.f,power))},
-            {"radius","0.04"},{"normalize","true"},{"use_mis","true"}});
+            {"radius",interior?"0.10":"0.04"},{"normalize","true"},{"use_mis","true"}});
         xml.writeEndElement();
     }
     xml.writeEndElement(); xml.writeEndElement(); xml.writeEndDocument();

@@ -104,7 +104,7 @@ void Window::buildWorkspaceShell() {
         auto *menu=options->menu();menu->addSeparator();
         auto *panel=new QWidget(menu);auto *form=new QVBoxLayout(panel);form->setContentsMargins(10,8,10,8);
         auto *title=new QLabel(tr("Scene lighting"),panel);title->setProperty("sectionHeading",true);form->addWidget(title);
-        auto *preset=new QComboBox(panel);preset->setObjectName("shading-lighting");preset->addItems({tr("Afternoon"),tr("Overcast"),tr("After dark")});
+        auto *preset=new QComboBox(panel);preset->setObjectName("shading-lighting");preset->addItems({tr("Daylight"),tr("Overcast"),tr("Evening")});
         preset->setAccessibleName(tr("Scene lighting"));form->addWidget(preset);
         connect(preset,&QComboBox::activated,&m_document,&Document::setLighting);
         connect(menu,&QMenu::aboutToShow,this,[this,preset]{const QSignalBlocker guard(preset);preset->setCurrentIndex(m_lighting->currentIndex());});

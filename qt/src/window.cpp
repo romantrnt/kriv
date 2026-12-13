@@ -1,4 +1,5 @@
 #include "window.hpp"
+#include "ui_preferences.hpp"
 #include "asset_library.hpp"
 #include "cad.hpp"
 #include "final_render.hpp"
@@ -21,6 +22,7 @@
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QImageReader>
+#include <QIconEngine>
 #include <QMenu>
 #include <QLabel>
 #include <QInputDialog>
@@ -48,6 +50,13 @@
 namespace kriv {
 namespace {
 enum CatalogRole { BuiltInKind=Qt::UserRole, AssetIndex, Category, Tags, Thumbnail };
+QString catalogLabel(const QString &source) {
+    static const char *labels[]={QT_TRANSLATE_NOOP("Catalog","Sofa"),QT_TRANSLATE_NOOP("Catalog","Coffee table"),QT_TRANSLATE_NOOP("Catalog","Armchair"),QT_TRANSLATE_NOOP("Catalog","Bed"),QT_TRANSLATE_NOOP("Catalog","Bookshelf"),QT_TRANSLATE_NOOP("Catalog","Floor lamp"),QT_TRANSLATE_NOOP("Catalog","Plant"),QT_TRANSLATE_NOOP("Catalog","Rug"),QT_TRANSLATE_NOOP("Catalog","Desk"),QT_TRANSLATE_NOOP("Catalog","Sideboard"),QT_TRANSLATE_NOOP("Catalog","Side table"),QT_TRANSLATE_NOOP("Catalog","Stool"),QT_TRANSLATE_NOOP("Catalog","Books"),QT_TRANSLATE_NOOP("Catalog","Vase"),QT_TRANSLATE_NOOP("Catalog","Radio"),QT_TRANSLATE_NOOP("Catalog","Picture")};
+    for(const auto *label:labels)if(source==QString::fromUtf8(label))return QCoreApplication::translate("Catalog",label);
+    return source;
+}
+
+
 
 QPixmap catalogImage(const QString &path,QSize limit) {
     if (path.isEmpty()) return {};
@@ -83,6 +92,7 @@ private:
 }
 
 class CatalogList final : public QListWidget {
+    Q_OBJECT
 public:
     CatalogList(Document &document,QWidget *parent) : QListWidget(parent),m_document(document) {
         setDragEnabled(true);
@@ -92,10 +102,10 @@ public:
         setUniformItemSizes(true);
         setItemDelegate(new CatalogThumbnails(this));
         for (const auto &entry : catalog()) {
-            auto *item=new QListWidgetItem(QIcon(":/assets/icons/"+QString(entry.kind)+".svg"),entry.label,this);
+            auto *item=new QListWidgetItem(QIcon(":/assets/icons/"+QString(entry.kind)+".svg"),catalogLabel(entry.label),this);
             item->setData(BuiltInKind,entry.kind);
             item->setData(Category,QStringLiteral("Built-in"));
-            item->setToolTip(QString("%1 × %2 m").arg(entry.width,0,'f',2).arg(entry.depth,0,'f',2));
+            item->setToolTip(tr("%1 × %2 m").arg(entry.width,0,'f',2).arg(entry.depth,0,'f',2));
         }
         m_builtInCount=count();
     }
@@ -177,7 +187,7 @@ protected:
         if (item->data(AssetIndex).isValid()) {
             QString error;
             const auto *prepared=prepare(error);
-            if (!prepared) { QMessageBox::warning(this,"Furniture library",error); return; }
+            if (!prepared) { QMessageBox::warning(this,tr("Furniture library"),error); return; }
             data=new CatalogAssetDrag(*prepared);
         } else {
             data=new QMimeData;
@@ -203,19 +213,23 @@ private:
 
 namespace {
 enum class Glyph { Pointer, Outline, Partition, Fit, Library, Properties, Plan, Cube, Wireframe, Solid, Material, Rendered, Section };
-QIcon toolIcon(Glyph glyph) {
-    QIcon icon;
-    for (const auto mode : {QIcon::Normal,QIcon::Disabled}) {
-        for (const int scale : {1,2}) {
-            QPixmap pixmap(24*scale,24*scale);
-            pixmap.setDevicePixelRatio(scale);
-            pixmap.fill(Qt::transparent);
-            QPainter p(&pixmap);
+class ToolIconEngine final : public QIconEngine {
+public:
+    explicit ToolIconEngine(Glyph glyph):m_glyph(glyph){}
+    QIconEngine *clone() const override { return new ToolIconEngine(m_glyph); }
+    QPixmap pixmap(const QSize &size,QIcon::Mode mode,QIcon::State state) override { return scaledPixmap(size,mode,state,1); }
+    QPixmap scaledPixmap(const QSize &size,QIcon::Mode mode,QIcon::State state,qreal scale) override {
+        QPixmap result(size*scale);result.setDevicePixelRatio(scale);result.fill(Qt::transparent);
+        QPainter painter(&result);paint(&painter,QRect(QPoint(),size),mode,state);return result;
+    }
+    void paint(QPainter *painter,const QRect &rect,QIcon::Mode mode,QIcon::State state) override {
+        painter->save();painter->translate(rect.topLeft());painter->scale(rect.width()/24.0,rect.height()/24.0);
+        auto &p=*painter;
             p.setRenderHint(QPainter::Antialiasing);
-            p.setPen(QPen(QApplication::palette().color(mode==QIcon::Normal?QPalette::Active:QPalette::Disabled,
-                                                        QPalette::ButtonText),1.45,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+            p.setPen(QPen(QApplication::palette().color(mode==QIcon::Disabled?QPalette::Disabled:QPalette::Active,
+                    state==QIcon::On&&UiPreferences::instance().theme()=="graphite"?QPalette::HighlightedText:QPalette::ButtonText),1.45,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
             auto poly=[&](std::initializer_list<QPointF> points) { p.drawPolyline(QPolygonF(points)); };
-            switch (glyph) {
+            switch (m_glyph) {
             case Glyph::Pointer:
                 poly({{7,4},{7,18},{11,14},{15,19},{17,17},{13,12},{19,11},{7,4}});
                 break;
@@ -259,8 +273,8 @@ QIcon toolIcon(Glyph glyph) {
                 disc.addEllipse(QRectF(4,4,16,16));
                 p.save();
                 p.setClipPath(disc);
+                const auto foreground=p.pen().color();
                 p.setPen(Qt::NoPen);
-                const auto foreground=QApplication::palette().color(QPalette::ButtonText);
                 for (int y=4;y<20;y+=4) for (int x=4;x<20;x+=4)
                     if ((x/4+y/4)%2==0) p.fillRect(x,y,4,4,foreground);
                 p.restore();
@@ -269,13 +283,7 @@ QIcon toolIcon(Glyph glyph) {
             }
             case Glyph::Rendered: {
                 const auto rim=p.pen().color();
-                QRadialGradient sphere(QPointF(8.5,8),13.0);
-                sphere.setColorAt(0,rim);
-                sphere.setColorAt(.4,rim);
-                auto edge=rim;
-                edge.setAlphaF(.25);
-                sphere.setColorAt(1,edge);
-                p.setBrush(sphere);
+                p.setBrush(rim);
                 p.drawEllipse(QRectF(4,4,16,16));
                 p.setBrush(Qt::NoBrush);
                 p.drawArc(QRectF(7,7,10,10),35*16,85*16);
@@ -286,12 +294,11 @@ QIcon toolIcon(Glyph glyph) {
                 p.drawLine(3,18,21,6);
                 break;
             }
-            p.end();
-            icon.addPixmap(pixmap,mode);
-        }
+        painter->restore();
     }
-    return icon;
-}
+private:Glyph m_glyph;
+};
+QIcon toolIcon(Glyph glyph) {return QIcon(new ToolIconEngine(glyph));}
 }
 
 Window::Window(QWidget *parent) : QMainWindow(parent),m_document(this) {
@@ -340,7 +347,7 @@ Window::Window(QWidget *parent) : QMainWindow(parent),m_document(this) {
         if (m_document.newRoom(polygon,&error)) {
             m_plan->drawRoom(false);
             m_selectAction->setChecked(true);
-            statusBar()->showMessage("Outline closed.",2400);
+            statusBar()->showMessage(tr("Outline closed."),2400);
         } else statusBar()->showMessage(error,4500);
     });
     connect(m_plan,&Plan::openingEdit,this,&Window::editOpening);
@@ -351,11 +358,11 @@ Window::Window(QWidget *parent) : QMainWindow(parent),m_document(this) {
     connect(&m_document.undo,&QUndoStack::cleanChanged,this,[this]{setWindowModified(m_document.dirty());});
 }
 void Window::actions() {
-    auto *file=menuBar()->addMenu("&File");
-    auto *edit=menuBar()->addMenu("&Edit");
-    auto *view=menuBar()->addMenu("&View");
-    auto *insert=menuBar()->addMenu("&Insert");
-    auto *checks=menuBar()->addMenu("&Check");
+    auto *file=menuBar()->addMenu(tr("&File"));
+    auto *edit=menuBar()->addMenu(tr("&Edit"));
+    auto *view=menuBar()->addMenu(tr("&View"));
+    auto *insert=menuBar()->addMenu(tr("&Insert"));
+    auto *checks=menuBar()->addMenu(tr("&Check"));
     auto *motions=menuBar()->addMenu("&Motion");
     motions->menuAction()->setVisible(false);
     connect(&m_document,&Document::replaced,this,[this,motions] {
@@ -374,8 +381,8 @@ void Window::actions() {
             });
         }
     });
-    auto *help=menuBar()->addMenu("&Help");
-    m_toolbar=addToolBar("Tools");
+    auto *help=menuBar()->addMenu(tr("&Help"));
+    m_toolbar=addToolBar(tr("Tools"));
     m_toolbar->setObjectName("tools");
     m_toolbar->setMovable(false);
     m_toolbar->setFloatable(false);
@@ -384,13 +391,13 @@ void Window::actions() {
     wordmark->setObjectName("wordmark");
     m_toolbar->addWidget(wordmark);
     m_toolbar->addSeparator();
-    auto *newRoom=file->addAction("&New room",QKeySequence::New,this,[this]{startSketch(false);});
-    newRoom->setStatusTip("Create a plan from wall corners");
-    file->addAction("&Open…",QKeySequence::Open,this,&Window::openDialog);
-    file->addAction("&Save",QKeySequence::Save,this,[this]{save();});
-    file->addAction("Save &As…",QKeySequence::SaveAs,this,[this]{save(true);});
+    auto *newRoom=file->addAction(tr("&New room"),QKeySequence::New,this,[this]{startSketch(false);});
+    newRoom->setStatusTip(tr("Create a plan from wall corners"));
+    file->addAction(tr("&Open…"),QKeySequence::Open,this,&Window::openDialog);
+    file->addAction(tr("&Save"),QKeySequence::Save,this,[this]{save();});
+    file->addAction(tr("Save &As…"),QKeySequence::SaveAs,this,[this]{save(true);});
     file->addSeparator();
-    auto *openLibrary=file->addAction("Open furniture library…",this,&Window::openFurnitureLibrary);
+    auto *openLibrary=file->addAction(tr("Open furniture library…"),this,&Window::openFurnitureLibrary);
     openLibrary->setObjectName("open-furniture-library");
     auto *forgetLibrary=file->addAction("Remove a furniture library…",this,[this]{
         QSettings settings;
@@ -413,31 +420,35 @@ void Window::actions() {
         }
     });
     forgetLibrary->setObjectName("forget-furniture-library");
-    file->addAction("Import furniture GLB…",this,&Window::importFurniture);
-    file->addAction("Export Blender scene…",this,&Window::exportBlender);
+    file->addAction(tr("Import furniture GLB…"),this,&Window::importFurniture);
+    file->addAction(tr("Export Blender scene…"),this,&Window::exportBlender);
     auto *render=file->addAction("Render image…",QKeySequence("F12"),this,&Window::renderImage);
     render->setObjectName("final-render");
     file->addSeparator();
-    auto *example=file->addAction("Open &example",this,[this]{openPath(":/assets/demo.kriv");});
+    auto *example=file->addAction(tr("Open &example"),this,[this]{openPath(":/assets/demo.kriv");});
     example->setObjectName("open-example");
     file->addSeparator();
-    file->addAction("&Quit",QKeySequence::Quit,this,&Window::close);
-    auto *undo=m_document.undo.createUndoAction(this,"&Undo");
-    auto *redo=m_document.undo.createRedoAction(this,"&Redo");
+    file->addAction(tr("&Quit"),QKeySequence::Quit,this,&Window::close);
+    auto *undo=m_document.undo.createUndoAction(this,tr("&Undo"));
+    auto *redo=m_document.undo.createRedoAction(this,tr("&Redo"));
     undo->setShortcuts(QKeySequence::Undo); redo->setShortcuts(QKeySequence::Redo);
     undo->setObjectName("edit-undo"); redo->setObjectName("edit-redo");
     edit->addAction(undo); edit->addAction(redo);
     edit->addSeparator();
-    auto *transformAction=edit->addAction("Exact transform…",QKeySequence("T"),this,&Window::transformFurniture);
+    auto *preferences=edit->addAction(tr("Preferences…"),QKeySequence("Ctrl+,"),this,[this]{UiPreferences::instance().showDialog(this);});
+    preferences->setObjectName("interface-preferences-action");
+    preferences->setMenuRole(QAction::PreferencesRole);
+    edit->addSeparator();
+    auto *transformAction=edit->addAction(tr("Exact transform…"),QKeySequence("T"),this,&Window::transformFurniture);
     transformAction->setObjectName("exact-transform");
     transformAction->setIcon(toolIcon(Glyph::Cube));
-    edit->addAction("Delete selection",QKeySequence::Delete,&m_document,&Document::removeSelection);
+    edit->addAction(tr("Delete selection"),QKeySequence::Delete,&m_document,&Document::removeSelection);
 
     auto *group=new QActionGroup(this);
     group->setExclusive(true);
-    m_selectAction=m_toolbar->addAction(toolIcon(Glyph::Pointer),"Select");
-    m_drawAction=m_toolbar->addAction(toolIcon(Glyph::Outline),"Draw room");
-    m_partitionAction=m_toolbar->addAction(toolIcon(Glyph::Partition),"Draw partition");
+    m_selectAction=m_toolbar->addAction(toolIcon(Glyph::Pointer),tr("Select"));
+    m_drawAction=m_toolbar->addAction(toolIcon(Glyph::Outline),tr("Draw room"));
+    m_partitionAction=m_toolbar->addAction(toolIcon(Glyph::Partition),tr("Draw partition"));
     for (auto *action : {m_selectAction,m_drawAction,m_partitionAction}) {
         action->setCheckable(true); group->addAction(action); insert->addAction(action);
     }
@@ -454,43 +465,43 @@ void Window::actions() {
     datumsAction->setObjectName("edit-datums");
     auto *datumVisibility=view->addAction("Construction axes");datumVisibility->setObjectName("show-datums");datumVisibility->setCheckable(true);datumVisibility->setChecked(true);
     connect(datumVisibility,&QAction::toggled,m_plan,&Plan::showConstructionAxes);
-    auto *door=insert->addAction("Door opening",QKeySequence("O"),this,[this]{setViewMode(ViewMode::Plan);m_plan->armOpening(false);});
+    auto *door=insert->addAction(tr("Door opening"),QKeySequence("O"),this,[this]{setViewMode(ViewMode::Plan);m_plan->armOpening(false);});
     door->setObjectName("insert-door");
-    insert->addAction("Window opening",QKeySequence("Shift+O"),this,[this]{setViewMode(ViewMode::Plan);m_plan->armOpening(true);});
-    auto *measure=insert->addAction("Assign measurement…",QKeySequence("M"),this,&Window::assignMeasurement);
+    insert->addAction(tr("Window opening"),QKeySequence("Shift+O"),this,[this]{setViewMode(ViewMode::Plan);m_plan->armOpening(true);});
+    auto *measure=insert->addAction(tr("Assign measurement…"),QKeySequence("M"),this,&Window::assignMeasurement);
     measure->setObjectName("assign-measurement");
-    auto *sweep=checks->addAction("Door sweep",QKeySequence("Shift+D"),this,&Window::showDoorSweep);
+    auto *sweep=checks->addAction(tr("Door sweep"),QKeySequence("Shift+D"),this,&Window::showDoorSweep);
     sweep->setObjectName("check-door-sweep");
-    auto *passage=checks->addAction("Passage width…",QKeySequence("Shift+P"),this,&Window::showWalkable);
+    auto *passage=checks->addAction(tr("Passage width…"),QKeySequence("Shift+P"),this,&Window::showWalkable);
     passage->setObjectName("check-passage");
-    auto *placement=checks->addAction("Placement: Planner");
+    auto *placement=checks->addAction(tr("Placement: Planner"));
     placement->setObjectName("placement-policy");
     placement->setCheckable(true);
     placement->setChecked(m_document.plannerPlacement());
-    placement->setToolTip("Planner uses snapping and checks fit. Free allows overlaps.");
+    placement->setToolTip(tr("Planner uses snapping and checks fit. Free allows overlaps."));
     m_toolbar->addAction(placement);
     connect(placement,&QAction::toggled,this,[this,placement](bool planner) {
         m_document.setPlannerPlacement(planner);
-        placement->setText(planner?"Placement: Planner":"Placement: Free");
+        placement->setText(planner?tr("Placement: Planner"):tr("Placement: Free"));
         m_plan->update();
         m_viewport->update();
         updatePlacementWarning();
         const auto warning=m_placementWarning->toolTip();
         statusBar()->showMessage(warning.isEmpty()
-            ? (planner?"Planner placement enabled.":"Free placement enabled.") : warning,7000);
+            ? (planner?tr("Planner placement enabled."):tr("Free placement enabled.")) : warning,7000);
     });
 
     m_toolbar->addSeparator();
-    auto *fit=m_toolbar->addAction(toolIcon(Glyph::Fit),"Fit room",this,[this]{m_plan->fit();m_viewport->fit();});
+    auto *fit=m_toolbar->addAction(toolIcon(Glyph::Fit),tr("Fit room"),this,[this]{m_plan->fit();m_viewport->fit();});
     fit->setShortcut(QKeySequence("F"));
     view->addAction(fit);
-    view->addAction("Frame selection",QKeySequence("."),this,[this] {
+    view->addAction(tr("Frame selection"),QKeySequence("."),this,[this] {
         if (m_mode==ViewMode::Plan) m_plan->frameSelection();
         else m_viewport->frameSelection();
     });
     m_toolbar->addSeparator();
 
-    m_swapView=m_toolbar->addAction(toolIcon(Glyph::Cube),"Return to 3D");
+    m_swapView=m_toolbar->addAction(toolIcon(Glyph::Cube),tr("Return to 3D"));
     m_swapView->setObjectName("swap-plan-3d");
     m_swapView->setIconText("3D view");
     if(auto *button=qobject_cast<QToolButton *>(m_toolbar->widgetForAction(m_swapView)))
@@ -498,13 +509,14 @@ void Window::actions() {
     connect(m_swapView,&QAction::triggered,this,[this]{
         setViewMode(m_mode==ViewMode::Plan?m_last3D:ViewMode::Plan);
     });
-    auto *planAction=view->addAction("Plan",QKeySequence("1"),this,[this]{setViewMode(ViewMode::Plan);});
+    auto *planAction=view->addAction(tr("Plan"),QKeySequence("1"),this,[this]{setViewMode(ViewMode::Plan);});
     planAction->setObjectName("view-plan");
-    view->addAction("Return to 3D",QKeySequence("Ctrl+1"),this,[this]{setViewMode(m_last3D);});
-    auto *shading=view->addMenu("Viewport shading");
+    view->addAction(tr("Return to 3D"),QKeySequence("Ctrl+1"),this,[this]{setViewMode(m_last3D);});
+    auto *shading=view->addMenu(tr("Viewport shading"));
     auto *group3D=new QActionGroup(this);
     m_shadingControls=new QFrame(m_viewportPage);
     m_shadingControls->setObjectName("viewport-shading");
+    m_shadingControls->setAutoFillBackground(true);
     auto *row=new QHBoxLayout(m_shadingControls);
     row->setSpacing(2);
     row->setContentsMargins(4,4,4,4);
@@ -524,16 +536,16 @@ void Window::actions() {
         button->setMinimumHeight(28);
         row->addWidget(button);
     };
-    addShading(ViewMode::Wireframe,"Wireframe","view-wireframe",Glyph::Wireframe,"4");
-    addShading(ViewMode::Solid,"Solid","view-solid",Glyph::Solid,"2");
-    addShading(ViewMode::MaterialPreview,"Material","view-material",Glyph::Material,"5");
-    addShading(ViewMode::Rendered,"Rendered","view-rendered",Glyph::Rendered,"3");
+    addShading(ViewMode::Wireframe,tr("Wireframe"),"view-wireframe",Glyph::Wireframe,"4");
+    addShading(ViewMode::Solid,tr("Solid"),"view-solid",Glyph::Solid,"2");
+    addShading(ViewMode::MaterialPreview,tr("Material"),"view-material",Glyph::Material,"5");
+    addShading(ViewMode::Rendered,tr("Rendered"),"view-rendered",Glyph::Rendered,"3");
     m_modes[1]->setChecked(true);
     auto *shadingOptions=new QMenu(m_shadingControls);
     auto *optionsButton=new QToolButton(m_shadingControls);
     optionsButton->setObjectName("viewport-shading-settings");
-    optionsButton->setAccessibleName("Viewport shading settings");
-    optionsButton->setToolTip("Viewport shading settings");
+    optionsButton->setAccessibleName(tr("Viewport shading settings"));
+    optionsButton->setToolTip(tr("Viewport shading settings"));
     optionsButton->setArrowType(Qt::DownArrow);
     optionsButton->setPopupMode(QToolButton::InstantPopup);
     optionsButton->setMenu(shadingOptions);
@@ -544,38 +556,38 @@ void Window::actions() {
     viewportLayout->addWidget(m_shadingControls,0,0,Qt::AlignRight|Qt::AlignTop);
     m_shadingControls->raise();
     view->addSeparator();
-    auto *grid=view->addAction("Grid");
+    auto *grid=view->addAction(tr("Grid"));
     grid->setCheckable(true);
     grid->setChecked(true);
     connect(grid,&QAction::toggled,m_plan,&Plan::showGrid);
     m_toolbar->addSeparator();
     auto *library=m_library->toggleViewAction();
-    library->setText("Furniture library"); library->setIcon(toolIcon(Glyph::Library)); library->setShortcut(QKeySequence("L"));
+    library->setText(tr("Furniture library")); library->setIcon(toolIcon(Glyph::Library)); library->setShortcut(QKeySequence("L"));
     auto *properties=m_properties->toggleViewAction();
-    properties->setText("Properties"); properties->setIcon(toolIcon(Glyph::Properties)); properties->setShortcuts({QKeySequence("N"),QKeySequence("I")});
+    properties->setText(tr("Properties")); properties->setIcon(toolIcon(Glyph::Properties)); properties->setShortcuts({QKeySequence("N"),QKeySequence("I")});
     m_toolbar->addAction(library); m_toolbar->addAction(properties);
     view->addAction(library); view->addAction(properties);
-    auto *section=view->addAction("Section plane…",QKeySequence("Shift+C"),this,&Window::editSection);
+    auto *section=view->addAction(tr("Section plane…"),QKeySequence("Shift+C"),this,&Window::editSection);
     section->setObjectName("section-plane");
-    auto *lightGraph=view->addAction("Lighting graph in Blender…",QKeySequence("Shift+L"),this,&Window::openLightGraph);
+    auto *lightGraph=view->addAction(tr("Lighting graph in Blender…"),QKeySequence("Shift+L"),this,&Window::openLightGraph);
     shadingOptions->addAction(fit);
     shadingOptions->addAction(section);
     shadingOptions->addAction(lightGraph);
     auto *outliner=m_outliner->toggleViewAction();
     outliner->setShortcut(QKeySequence("Alt+O"));
     outliner->setIcon(toolIcon(Glyph::Outline));
-    outliner->setIconText("Scene");
-    outliner->setToolTip("Show or hide the scene tree (Alt+O)");
+    outliner->setIconText(tr("Scene"));
+    outliner->setToolTip(tr("Show or hide the scene tree (Alt+O)"));
     m_toolbar->addAction(outliner);
     view->addAction(outliner);
-    library->setIconText("Library");
-    properties->setIconText("Properties");
+    library->setIconText(tr("Library"));
+    properties->setIconText(tr("Properties"));
     for (auto *action : {library,properties,outliner})
         if(auto *button=qobject_cast<QToolButton *>(m_toolbar->widgetForAction(action)))
             button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     view->addSeparator();
-    view->addAction("Show workbench",QKeySequence("Ctrl+Shift+B"),this,&Window::showWorkbench);
-    view->addAction("Focus canvas",QKeySequence("Ctrl+Shift+F"),this,[this]{
+    view->addAction(tr("Show workbench"),QKeySequence("Ctrl+Shift+B"),this,&Window::showWorkbench);
+    view->addAction(tr("Focus canvas"),QKeySequence("Ctrl+Shift+F"),this,[this]{
         m_library->hide();
         m_outliner->hide();
         m_properties->hide();
@@ -584,6 +596,7 @@ void Window::actions() {
     });
     auto *strip=new QWidget(m_viewportPage);
     strip->setObjectName("viewport-toolbar");
+    strip->setAutoFillBackground(true);
     auto *left=new QVBoxLayout(strip);
     left->setContentsMargins(4,4,4,4);
     left->setSpacing(2);
@@ -598,7 +611,7 @@ void Window::actions() {
     }
     viewportLayout->addWidget(strip,0,0,Qt::AlignLeft|Qt::AlignTop);
     strip->raise();
-    auto *tools=view->addAction("Toolbar",QKeySequence("Shift+T"),this,[strip](bool enabled){strip->setVisible(enabled);});
+    auto *tools=view->addAction(tr("Toolbar"),QKeySequence("Shift+T"),this,[strip](bool enabled){strip->setVisible(enabled);});
     tools->setCheckable(true);
     tools->setChecked(true);
     auto *paint=menuBar()->addMenu("&Paint");
@@ -619,8 +632,8 @@ void Window::actions() {
     m_toolbar->addAction(brush);
     addCadActions(file,insert);
     addDraftingActions(insert);
-    help->addAction("Controls",this,[this] {
-        QMessageBox::information(this,"kriv controls",
+    help->addAction(tr("Controls"),this,[this] {
+        QMessageBox::information(this,tr("kriv controls"),
             "1 opens Plan, Ctrl+1 returns to 3D. Choose viewport shading at the top right. F fits the room.\n"
             "Plan: scroll to zoom, right or middle drag to pan. Click a dimension to edit in millimetres.\n"
             "D draws a room. P draws a partition. Shift holds the sketch square. Enter closes a room.\n"
@@ -630,7 +643,7 @@ void Window::actions() {
 }
 QListWidget *Window::libraryList() const { return m_catalog; }
 void Window::buildLibrary() {
-    m_library=new QDockWidget("Furniture library",this);
+    m_library=new QDockWidget(tr("Furniture library"),this);
     m_library->setObjectName("library");
     m_library->setAllowedAreas(Qt::LeftDockWidgetArea|Qt::RightDockWidgetArea);
     auto *content=new QWidget(m_library);
@@ -638,11 +651,11 @@ void Window::buildLibrary() {
     layout->setContentsMargins(7,7,7,7);
     m_catalogCategory=new QComboBox(content);
     m_catalogCategory->setObjectName("catalog-category");
-    m_catalogCategory->addItem("All categories");
-    m_catalogCategory->addItem("Built-in","Built-in");
+    m_catalogCategory->addItem(tr("All categories"));
+    m_catalogCategory->addItem(tr("Built-in"),QStringLiteral("Built-in"));
     auto *search=new QLineEdit(content);
     search->setObjectName("catalog-search");
-    search->setPlaceholderText("Find furniture");
+    search->setPlaceholderText(tr("Find furniture"));
     search->setClearButtonEnabled(true);
     m_catalog=new CatalogList(m_document,content);
     m_catalog->setObjectName("catalog-list");
@@ -653,7 +666,7 @@ void Window::buildLibrary() {
     details->setTextFormat(Qt::PlainText);
     details->setWordWrap(true);
     details->setMinimumHeight(details->fontMetrics().lineSpacing()*3+4);
-    auto *place=new QPushButton("Place",content);
+    auto *place=new QPushButton(tr("Place"),content);
     place->setObjectName("catalog-place");
     auto filter=[this,search] {
         const auto words=search->text().simplified().split(' ',Qt::SkipEmptyParts);
@@ -689,7 +702,7 @@ void Window::buildLibrary() {
             return prepared;
         }
         const auto &item=prepared->item;
-        details->setText(QString("%1 × %2 × %3 m  (W × D × H)")
+        details->setText(tr("%1 × %2 × %3 m  (W × D × H)")
                          .arg(item.value("w").toDouble(),0,'f',3)
                          .arg(item.value("d").toDouble(),0,'f',3)
                          .arg(item.value("h").toDouble(),0,'f',3));
@@ -715,7 +728,7 @@ void Window::buildLibrary() {
         if (!prepared) return;
         QString error;
         if (m_document.placeFurniture(*prepared,{},&error))
-            statusBar()->showMessage("Placed "+prepared->item.value("name").toString()+".",5000);
+            statusBar()->showMessage(tr("Placed %1.").arg(prepared->item.value("name").toString()),5000);
         else details->setText(error);
     });
     showSelection(nullptr);
@@ -735,11 +748,11 @@ void Window::buildLibrary() {
     m_library->hide();
 }
 void Window::openFurnitureLibrary() {
-    const auto path=QFileDialog::getOpenFileName(this,"Open furniture library",{},"Asset library (*.json)");
+    const auto path=QFileDialog::getOpenFileName(this,tr("Open furniture library"),{},tr("Asset library (*.json)"));
     if (path.isEmpty()) return;
     QString error;
     auto library=loadAssetLibrary(path,error);
-    if (!library) { QMessageBox::warning(this,"Furniture library",error); return; }
+    if (!library) { QMessageBox::warning(this,tr("Furniture library"),error); return; }
     const auto manifest=QFileInfo(path).canonicalFilePath();
     if (manifest.isEmpty()) return;
     const auto name=library->name;
@@ -760,7 +773,7 @@ bool Window::openPath(const QString &path) {
     QString error;
     QElapsedTimer timer; timer.start();
     if (!m_document.load(path,&error)) {
-        QMessageBox::warning(this,"Open document",error);
+        QMessageBox::warning(this,tr("Open document"),error);
         return false;
     }
     removeRecovery();
@@ -771,32 +784,32 @@ bool Window::openPath(const QString &path) {
     return true;
 }
 void Window::openDialog() {
-    const auto path=QFileDialog::getOpenFileName(this,"Open document",{},"kriv documents (*.kriv);;All files (*)");
+    const auto path=QFileDialog::getOpenFileName(this,tr("Open document"),{},tr("kriv documents (*.kriv);;All files (*)"));
     if (!path.isEmpty()) openPath(path);
 }
 bool Window::savePath(const QString &path) {
     QString error;
     QElapsedTimer timer; timer.start();
     if (!m_document.save(path,&error)) {
-        QMessageBox::warning(this,"Save room",error);
+        QMessageBox::warning(this,tr("Save room"),error);
         return false;
     }
     removeRecovery();
     m_lastSaveMs=timer.elapsed();
-    statusBar()->showMessage("Saved "+QFileInfo(path).fileName(),3200);
+    statusBar()->showMessage(tr("Saved %1").arg(QFileInfo(path).fileName()),3200);
     return true;
 }
 bool Window::save(bool choosePath) {
     auto path=m_document.path();
     if (path.isEmpty() || choosePath)
-        path=QFileDialog::getSaveFileName(this,"Save room",m_document.name()+".kriv","kriv rooms (*.kriv)");
+        path=QFileDialog::getSaveFileName(this,tr("Save room"),m_document.name()+".kriv",tr("kriv rooms (*.kriv)"));
     if (path.isEmpty()) return false;
     if (!path.endsWith(".kriv",Qt::CaseInsensitive)) path+=".kriv";
     return savePath(path);
 }
 bool Window::canReplace() {
     if (!m_document.dirty()) return true;
-    const auto choice=QMessageBox::warning(this,"Unsaved room","Save changes to “"+m_document.name()+"”?",
+    const auto choice=QMessageBox::warning(this,tr("Unsaved room"),tr("Save changes to “%1”?").arg(m_document.name()),
         QMessageBox::Save|QMessageBox::Discard|QMessageBox::Cancel,QMessageBox::Save);
     return choice==QMessageBox::Discard || (choice==QMessageBox::Save && save());
 }
@@ -824,7 +837,7 @@ void Window::restoreWorkspace() {
     const auto key=wide?"workspace/wide":"workspace/compact";
     const auto state=settings.value(key).toByteArray();
     if (!state.isEmpty() && restoreState(state,1)) return;
-    if (wide) showWorkbench();
+    showWorkbench();
 }
 void Window::closeEvent(QCloseEvent *event) {
     if (!canReplace()) { event->ignore(); return; }
@@ -840,8 +853,8 @@ void Window::setViewMode(ViewMode mode) {
     if (auto *palette=findChild<QAction *>("open-wall-palette"))
         palette->setEnabled(mode!=ViewMode::Plan && findChild<QAction *>("paint-wall-side")->isChecked());
     const auto isPlan=mode==ViewMode::Plan;
-    m_swapView->setText(isPlan?"Return to 3D":"Plan");
-    m_swapView->setIconText(isPlan?"3D view":"Plan");
+    m_swapView->setText(isPlan?tr("Return to 3D"):tr("Plan"));
+    m_swapView->setIconText(isPlan?"3D view":tr("Plan"));
     m_swapView->setIcon(toolIcon(isPlan?Glyph::Cube:Glyph::Plan));
     if (isPlan) {
         m_stack->setCurrentWidget(m_plan);
@@ -872,10 +885,10 @@ void Window::setSummary() {
     setWindowTitle(m_document.name()+"[*]");
     setWindowModified(m_document.dirty());
     const auto count=m_document.objects().size();
-    const auto objects=count==1?QStringLiteral("1 object"):QString("%1 objects").arg(count);
-    m_summary->setText(outline(m_document.room()).isEmpty()?QString{}:
-                       QString("%1 m² finished").arg(filled,0,'f',2));
+    const auto objects=tr("%n object(s)",nullptr,count);
     m_objectCount->setText(objects);
+    m_summary->setVisible(!outline(m_document.room()).isEmpty());
+    m_summary->setText(tr("%L1 m² finished").arg(filled,0,'f',2));
     m_objectCount->setToolTip(QString("%1 exact drafting entities").arg(m_document.drafting().size()));
     updateProperties();
     rebuildOutliner();
@@ -893,7 +906,7 @@ void Window::updatePlacementWarning() {
             break;
         }
     }
-    m_placementWarning->setText(warning.isEmpty()?QString{}:QStringLiteral("Placement conflict"));
+    m_placementWarning->setText(warning.isEmpty()?QString{}:tr("Placement conflict"));
     m_placementWarning->setToolTip(warning.toHtmlEscaped());
     m_placementWarning->setVisible(!warning.isEmpty());
 }
@@ -911,3 +924,5 @@ void Window::renderImage() {
 }
 
 }
+
+#include "window.moc"

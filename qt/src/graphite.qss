@@ -1,0 +1,29 @@
+/* Palette roles keep native widget semantics and platform DPI scaling. */
+QMenuBar, QMenu, QToolBar, QStatusBar { background: palette(window); color: palette(window-text); }
+QToolBar { border: none; spacing: 3px; }
+QPushButton, QComboBox, QLineEdit, QSpinBox, QDoubleSpinBox {
+    background: palette(base); color: palette(text);
+    border: 1px solid palette(mid); border-radius: 2px; padding: 4px 6px;
+    selection-background-color: palette(highlight); selection-color: palette(highlighted-text);
+}
+QPushButton { background: palette(button); }
+QToolButton { background: transparent; color: palette(button-text); border: 1px solid transparent; border-radius: 2px; padding: 3px; }
+QPushButton:hover, QToolButton:hover { background: palette(midlight); }
+QPushButton:pressed, QToolButton:pressed { background: palette(dark); }
+QPushButton:checked, QToolButton:checked { background: palette(highlight); color: palette(highlighted-text); }
+QPushButton:focus, QToolButton:focus, QComboBox:focus, QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus { border-color: palette(highlight); }
+QPushButton:disabled, QToolButton:disabled, QComboBox:disabled, QLineEdit:disabled { color: palette(placeholder-text); }
+QComboBox::drop-down, QSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::up-button, QDoubleSpinBox::down-button { border: none; background: transparent; }
+QComboBox QAbstractItemView { background: palette(base); color: palette(text); selection-background-color: palette(highlight); selection-color: palette(highlighted-text); }
+QMenu { border: 1px solid palette(mid); padding: 3px; }
+QMenu::item { padding: 5px 24px 5px 10px; }
+QMenu::item:selected, QMenuBar::item:selected { background: palette(highlight); color: palette(highlighted-text); }
+QMenu::item:disabled { color: palette(placeholder-text); }
+QDockWidget::title { background: palette(window); color: palette(window-text); padding: 4px; }
+QTabWidget::pane { border: none; }
+QTabBar::tab { background: palette(window); color: palette(window-text); padding: 6px 9px; border: none; }
+QTabBar::tab:selected { background: palette(base); }
+QTabBar::tab:focus { color: palette(highlight); }
+QGroupBox { border: none; margin-top: 1.4em; }
+QGroupBox::title { subcontrol-origin: margin; left: 0; padding: 0; }
+QHeaderView::section { background: palette(window); color: palette(window-text); border: none; padding: 4px; }

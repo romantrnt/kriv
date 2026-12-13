@@ -1,6 +1,8 @@
 #include "window.hpp"
+#include <QCoreApplication>
 #include "cad.hpp"
 #include <QApplication>
+#include "ui_icons.hpp"
 #include <QComboBox>
 #include <QPainter>
 #include <QDockWidget>
@@ -76,15 +78,15 @@ QVBoxLayout *tab(QTabWidget *tabs,const QString &label) {
 }
 
 void Window::buildProperties() {
-    m_properties=new QDockWidget("Properties",this);
+    m_properties=new QDockWidget(tr("Properties"),this);
     m_properties->setObjectName("properties");
     m_properties->setAllowedAreas(Qt::LeftDockWidgetArea|Qt::RightDockWidgetArea);
     m_propertiesTabs=new QTabWidget(m_properties);
     m_propertiesTabs->setObjectName("properties-tabs");
     m_propertiesTabs->setMinimumWidth(218);
 
-    auto *roomTab=tab(m_propertiesTabs,"Room");
-    auto *room=section(roomTab,"Dimensions","room-dimensions-section");
+    auto *roomTab=tab(m_propertiesTabs,tr("Room"));
+    auto *room=section(roomTab,tr("Dimensions"),"room-dimensions-section");
     auto *roomForm=new QFormLayout(room);
     roomForm->setRowWrapPolicy(QFormLayout::WrapLongRows);
     m_roomMetrics=new QLabel(room);
@@ -94,27 +96,29 @@ void Window::buildProperties() {
     m_thickness=new QDoubleSpinBox(room);
     m_thickness->setObjectName("wall-thickness");
     m_thickness->setRange(60,500);
-    m_thickness->setSuffix(" mm");
+    m_thickness->setSuffix(QCoreApplication::translate("Units"," mm"));
     m_thickness->setDecimals(0);
     m_thickness->setSingleStep(10);
     m_thickness->setKeyboardTracking(false);
-    roomForm->addRow("Wall thickness",m_thickness);
+    roomForm->addRow(tr("Wall thickness"),m_thickness);
     auto *planTools=section(roomTab,"Room checks","room-checks-section");
     auto *roomTools=new QVBoxLayout(planTools);
     roomTools->setContentsMargins(4,4,4,8);
     auto *measurement=new QPushButton("Set a dimension…",planTools);
-    auto *sweep=new QPushButton("Door sweep",planTools);
-    auto *passage=new QPushButton("Passage width…",planTools);
+    auto *sweep=new QPushButton(tr("Door sweep"),planTools);
+    auto *passage=new QPushButton(tr("Passage width…"),planTools);
     for (auto *button : {measurement,sweep,passage}) roomTools->addWidget(button);
     connect(measurement,&QPushButton::clicked,this,&Window::assignMeasurement);
     connect(sweep,&QPushButton::clicked,this,&Window::showDoorSweep);
     connect(passage,&QPushButton::clicked,this,&Window::showWalkable);
     roomTab->addStretch();
 
-    auto *itemTab=tab(m_propertiesTabs,"Item");
-    auto *context=section(itemTab,"Selection","item-selection-section");
+    auto *itemTab=tab(m_propertiesTabs,tr("Item"));
+    auto *context=section(itemTab,tr("Selection"),"item-selection-section");
     auto *selected=new QVBoxLayout(context);
     m_inspectorName=new QLabel(context);
+    m_inspectorName->setWordWrap(true);
+    m_inspectorName->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
     m_inspectorDetails=new QLabel(context);
     m_inspectorDetails->setWordWrap(true);
     selected->addWidget(m_inspectorName);
@@ -126,32 +130,33 @@ void Window::buildProperties() {
     auto *materialLayout=new QVBoxLayout(m_materialPane);
     materialLayout->setContentsMargins(0,0,0,0);
     materialLayout->setSpacing(5);
-    auto *material=section(materialLayout,"Material","item-material-section");
+    auto *material=section(materialLayout,tr("Material"),"item-material-section");
     auto *materialForm=new QFormLayout(material);
+    materialForm->setRowWrapPolicy(QFormLayout::WrapLongRows);
     auto *tintRow=new QWidget(material);
     auto *tintLayout=new QHBoxLayout(tintRow);
     tintLayout->setContentsMargins(0,0,0,0);
     m_materialTint=new QLineEdit(tintRow);
     m_materialTint->setObjectName("furniture-tint");
-    m_materialTint->setAccessibleName("Colour multiplier");
+    m_materialTint->setAccessibleName(tr("Colour multiplier"));
     m_materialTint->setMaxLength(7);
-    m_materialTint->setToolTip("Enter an sRGB hex multiplier. White keeps the source colours.");
+    m_materialTint->setToolTip(tr("Enter an sRGB hex multiplier. White keeps the source colours."));
     tintLayout->addWidget(m_materialTint,1);
     m_materialSwatch=new QLabel(tintRow);
     m_materialSwatch->setFixedSize(17,17);
     tintLayout->addWidget(m_materialSwatch);
-    materialForm->addRow("Colour multiplier",tintRow);
+    materialForm->addRow(tr("Colour multiplier"),tintRow);
 
     m_materialRoughness=new QDoubleSpinBox(material);
     m_materialRoughness->setObjectName("furniture-roughness");
     m_materialRoughness->setRange(-.01,1);
     m_materialRoughness->setDecimals(2);
     m_materialRoughness->setSingleStep(.01);
-    m_materialRoughness->setSpecialValueText("Original");
+    m_materialRoughness->setSpecialValueText(tr("Original"));
     m_materialRoughness->setKeyboardTracking(false);
-    m_materialRoughness->setToolTip("Set the same roughness across this item's surfaces. Original uses each source slot.");
-    materialForm->addRow("Roughness",m_materialRoughness);
-    m_materialReset=new QPushButton("Reset material",material);
+    m_materialRoughness->setToolTip(tr("Set the same roughness across this item's surfaces. Original uses each source slot."));
+    materialForm->addRow(tr("Roughness"),m_materialRoughness);
+    m_materialReset=new QPushButton(tr("Reset material"),material);
     m_materialReset->setObjectName("furniture-reset-material");
     materialForm->addRow(m_materialReset);
 
@@ -162,7 +167,7 @@ void Window::buildProperties() {
         const auto value=m_materialTint->text().trimmed();
         finish.insert("tint",value);
         if (!m_document.setFurnitureMaterial(item.value("id").toString(),finish))
-            statusBar()->showMessage("Use a six-digit hex colour such as #ffffff.",4500);
+            statusBar()->showMessage(tr("Use a six-digit hex colour such as #ffffff."),4500);
         updateProperties();
     });
     connect(m_materialRoughness,&QDoubleSpinBox::valueChanged,this,[this](double value) {
@@ -176,8 +181,9 @@ void Window::buildProperties() {
     connect(m_materialReset,&QPushButton::clicked,this,[this] {
         m_document.setFurnitureMaterial(m_document.selection(),{});
     });
-    auto *transform=section(itemTab,"Transform","item-transform-section");
+    auto *transform=section(itemTab,tr("Transform"),"item-transform-section");
     auto *itemForm=new QFormLayout(transform);
+    itemForm->setRowWrapPolicy(QFormLayout::WrapLongRows);
     for (const QString key : {"x","z","y","angle"}) {
         const bool angle=key=="angle";
         auto *field=new QDoubleSpinBox(transform);
@@ -186,8 +192,8 @@ void Window::buildProperties() {
         field->setKeyboardTracking(false);
         field->setRange(angle?-360:key=="y"?0:-30000,angle?360:key=="y"?6000:30000);
         field->setSingleStep(angle?5:10);
-        field->setSuffix(angle?"°":" mm");
-        itemForm->addRow(angle?"Rotation":key=="y"?"Elevation":key.toUpper(),field);
+        field->setSuffix(angle?QStringLiteral("°"):QCoreApplication::translate("Units"," mm"));
+        itemForm->addRow(angle?tr("Rotation"):key=="y"?tr("Elevation"):key.toUpper(),field);
         m_transformFields.insert(key,field);
         connect(field,&QDoubleSpinBox::valueChanged,this,[this,key,angle](double value){
             auto item=m_document.selectedObject();
@@ -201,14 +207,15 @@ void Window::buildProperties() {
     }
     itemTab->addStretch();
 
-    auto *lightTab=tab(m_propertiesTabs,"Lighting");
-    auto *light=section(lightTab,"Scene light","lighting-section");
+    auto *lightTab=tab(m_propertiesTabs,tr("Lighting"));
+    auto *light=section(lightTab,tr("Scene light"),"lighting-section");
     auto *lightForm=new QFormLayout(light);
+    lightForm->setRowWrapPolicy(QFormLayout::WrapLongRows);
     m_lighting=new QComboBox(light);
     m_lighting->setObjectName("light-preset");
-    m_lighting->addItems({"Afternoon","Overcast","After dark"});
-    lightForm->addRow("Preset",m_lighting);
-    auto *graph=new QPushButton("Edit in Blender…",light);
+    m_lighting->addItems({tr("Afternoon"),tr("Overcast"),tr("After dark")});
+    lightForm->addRow(tr("Preset"),m_lighting);
+    auto *graph=new QPushButton(tr("Edit in Blender…"),light);
     lightForm->addRow(graph);
     connect(graph,&QPushButton::clicked,this,&Window::openLightGraph);
     lightTab->addStretch();
@@ -241,12 +248,12 @@ void Window::updateProperties() {
         else if (m_propertiesTabs->currentIndex()!=2) m_propertiesTabs->setCurrentIndex(outline(room).isEmpty()?2:0);
         m_inspectedId=id;
     }
-    m_roomMetrics->setText(QString("%1 m² finished\nCeiling %2 m")
+    m_roomMetrics->setText(tr("%1 m² finished\nCeiling %2 m")
         .arg(finishedArea(room),0,'f',2).arg(room.value("height").toDouble(),0,'f',2));
     if (!selected.isEmpty()) {
         m_inspectorName->setText(selected.value("name").toString());
         m_inspectorDetails->setVisible(!isCad(selected));
-        m_inspectorDetails->setText(QString("%1 × %2 m")
+        m_inspectorDetails->setText(tr("%1 × %2 m")
             .arg(selected.value("w").toDouble(),0,'f',2).arg(selected.value("d").toDouble(),0,'f',2));
         for (auto i=m_transformFields.constBegin();i!=m_transformFields.constEnd();++i) {
             const QSignalBlocker field(i.value());
@@ -275,7 +282,7 @@ void Window::updateProperties() {
 }
 
 void Window::buildOutliner() {
-    m_outliner=new QDockWidget("Scene",this);
+    m_outliner=new QDockWidget(tr("Scene"),this);
     m_outliner->setObjectName("outliner");
     m_outliner->setAllowedAreas(Qt::RightDockWidgetArea|Qt::LeftDockWidgetArea);
     m_sceneTree=new QTreeWidget(m_outliner);
@@ -283,12 +290,12 @@ void Window::buildOutliner() {
     m_sceneTree->setHeaderHidden(true);
     m_sceneTree->setUniformRowHeights(true);
     m_sceneTree->setMinimumHeight(98);
-    auto *model=new QTreeWidgetItem(m_sceneTree,{"Model"});
-    m_viewsBranch=new QTreeWidgetItem(m_sceneTree,{"Views"});
-    m_roomBranch=new QTreeWidgetItem(model,{"Room shell"});
+    auto *model=new QTreeWidgetItem(m_sceneTree,{tr("Model")});
+    m_viewsBranch=new QTreeWidgetItem(m_sceneTree,{tr("Views")});
+    m_roomBranch=new QTreeWidgetItem(model,{tr("Room shell")});
     m_roomBranch->setIcon(0,sceneSymbol(true));
-    m_furnitureBranch=new QTreeWidgetItem(model,{"Furniture"});
-    m_bodyBranch=new QTreeWidgetItem(model,{"CAD bodies"});
+    m_furnitureBranch=new QTreeWidgetItem(model,{tr("Furniture")});
+    m_bodyBranch=new QTreeWidgetItem(model,{tr("CAD bodies")});
     m_draftBranch=new QTreeWidgetItem(model,{"Exact drafting"});
     m_draftBranch->setExpanded(true);
     m_bodyBranch->setIcon(0,sceneSymbol(false));
@@ -297,7 +304,7 @@ void Window::buildOutliner() {
     model->setExpanded(true);
     m_furnitureBranch->setExpanded(true);
     m_bodyBranch->setExpanded(true);
-    for (const auto &label : {"Plan","Perspective","Section…"}) new QTreeWidgetItem(m_viewsBranch,{label});
+    for (const auto &label : {tr("Plan"),tr("Perspective"),tr("Section…")}) new QTreeWidgetItem(m_viewsBranch,{label});
     connect(m_sceneTree,&QTreeWidget::itemDoubleClicked,this,[this](QTreeWidgetItem *item){
         if (item->parent()==m_draftBranch) { m_document.select(item->data(0,Qt::UserRole).toString());editDraftingEntity();return; }
         if (item->parent()!=m_viewsBranch) return;
@@ -320,13 +327,13 @@ void Window::rebuildOutliner() {
     const auto room=m_document.room();
     const int counts[]={int(outline(room).size()),int(room.value("doors").toArray().size()),
                         int(room.value("windows").toArray().size()),int(room.value("partitions").toArray().size())};
-    const QString names[]={"Walls","Doors","Windows","Partitions"};
+    const QString names[]={tr("Walls"),tr("Doors"),tr("Windows"),tr("Partitions")};
     for (int i=0;i<4;++i) m_roomBranch->child(i)->setText(0,QString("%1 (%2)").arg(names[i]).arg(counts[i]));
     m_roomBranch->setHidden(outline(room).isEmpty());
     const auto section=room.value("section").toObject();
     m_viewsBranch->child(2)->setText(0,section.value("enabled").toBool()?
-        QString("Section %1 at %2 mm").arg(section.value("axis").toInt()==1?"Z":"X").arg(section.value("offset").toDouble()*1000):
-        "Section…");
+        tr("Section %1 at %L2 mm").arg(section.value("axis").toInt()==1?"Z":"X").arg(section.value("offset").toDouble()*1000):
+        tr("Section…"));
     QJsonArray items;
     for (auto value : m_document.objects()) {
         const auto item=value.toObject();
@@ -367,14 +374,14 @@ void Window::rebuildOutliner() {
                 child->setData(0,Qt::UserRole,item.value("id"));
             };
             if (item.value("profile").toBool()) {
-                add("Sketch");
-                if (item.value("solid").toBool()) add("Extrude");
-                if (const auto holes=item.value("holes").toInt();holes>0) add(QString("Through holes (%1)").arg(holes));
-            } else add("STEP solid");
+                add(tr("Sketch"));
+                if (item.value("solid").toBool()) add(tr("Extrude"));
+                if (const auto holes=item.value("holes").toInt();holes>0) add(tr("Through holes (%1)").arg(holes));
+            } else add(tr("STEP solid"));
         }
     }
-    m_furnitureBranch->setText(0,QString("Furniture (%1)").arg(m_furnitureBranch->childCount()));
-    m_bodyBranch->setText(0,QString("CAD bodies (%1)").arg(m_bodyBranch->childCount()));
+    m_furnitureBranch->setText(0,tr("Furniture (%1)").arg(m_furnitureBranch->childCount()));
+    m_bodyBranch->setText(0,tr("CAD bodies (%1)").arg(m_bodyBranch->childCount()));
     m_bodyBranch->setHidden(m_bodyBranch->childCount()==0);
     m_draftBranch->setText(0,QString("Exact drafting (%1)").arg(m_draftBranch->childCount()));
     m_draftBranch->setHidden(m_draftBranch->childCount()==0);

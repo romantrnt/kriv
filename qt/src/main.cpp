@@ -1,6 +1,7 @@
 #include "window.hpp"
-#include "workspace_style.hpp"
 #include "datums_smoke.hpp"
+#include "ui_preferences.hpp"
+#include "ui_smoke.hpp"
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QFileInfo>
@@ -23,7 +24,7 @@ int main(int argc,char **argv) {
     application.setApplicationVersion(KRIV_VERSION);
     application.setOrganizationName("kriv");
     application.setApplicationDisplayName("kriv");
-    kriv::applyStudioChrome(application);
+    kriv::UiPreferences preferences(application);
     QCommandLineParser parser;
     parser.setApplicationDescription("Native drafting and 3D");
     parser.addHelpOption();
@@ -33,6 +34,8 @@ int main(int argc,char **argv) {
     parser.addPositionalArgument("room","A .kriv document");
     const QCommandLineOption verify("verify","Run the packaged Qt acceptance scenario and capture real frames.","directory");
     parser.addOption(verify);
+    const QCommandLineOption verifyInterface("verify-interface","Check native interface preferences and capture public-example UI.","directory");
+    parser.addOption(verifyInterface);
     const QCommandLineOption verifyCad("verify-cad","Run the native CAD acceptance scenario and save evidence.","directory");
     parser.addOption(verifyCad);
     const QCommandLineOption verifySketch("verify-sketch","Run the native sketch and rebuild acceptance scenario.","directory");
@@ -73,9 +76,13 @@ int main(int argc,char **argv) {
     if (!parser.isSet(verify) && !parser.isSet(verifyCad) && !parser.isSet(verifySketch)
         && !parser.isSet(verifyRender) && !parser.isSet(verifyPaint) && !parser.isSet(verifyDatums) && !parser.isSet(verifyCadcraft)) {
         window.restoreWorkspace();
-        window.enableRecovery();
+        if(!parser.isSet(verifyInterface))window.enableRecovery();
     }
     window.show();
+    if(parser.isSet(verifyInterface)) {
+        const auto evidence=parser.value(verifyInterface);
+        QTimer::singleShot(180,&window,[&application,&window,evidence]{application.exit(kriv::runInterfaceSmoke(window,evidence));});
+    }
     if (parser.isSet(verify)) {
         const auto evidence=parser.value(verify);
         QTimer::singleShot(180,&window,[&application,&window,evidence]{application.exit(kriv::runSmoke(window,evidence));});

@@ -13,7 +13,7 @@ endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets OpenGLWidgets OpenGL Test Svg)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets OpenGLWidgets OpenGL Test Svg LinguistTools)
 qt_standard_project_setup()
 add_subdirectory(third_party/krita_triangle)
 
@@ -52,6 +52,7 @@ set_target_properties(kriv-cadcraft PROPERTIES IMPORTED_LOCATION "${KRIV_CADCRAF
 add_dependencies(kriv-cadcraft kriv-cadcraft-build)
 
 qt_add_executable(kriv-qt
+    src/ui_preferences.cpp src/ui_preferences.hpp src/ui_icons.cpp src/ui_icons.hpp src/ui_smoke.cpp src/ui_smoke.hpp
     src/datums.cpp src/document_datums.cpp src/datums_ui.cpp src/datums_smoke.cpp
     src/datums.hpp src/datums_ui.hpp src/datums_smoke.hpp
     src/wall_paint.cpp src/wall_paint_smoke.cpp
@@ -59,6 +60,9 @@ qt_add_executable(kriv-qt
     src/cadcraft.cpp src/cadcraft_document.cpp src/cadcraft_ui.cpp src/cadcraft_smoke.cpp
     src/document.hpp src/plan.hpp src/viewport.hpp src/window.hpp src/view_mode.hpp src/drafting.hpp src/cad.hpp
 )
+qt_add_translations(kriv-qt TS_FILES i18n/kriv_en.ts i18n/kriv_ru.ts RESOURCE_PREFIX "/i18n")
+qt_add_resources(kriv-qt "interface-style" PREFIX "/interface" BASE "src" FILES src/graphite.qss)
+
 target_include_directories(kriv-qt SYSTEM PRIVATE "${KRIV_OCCT_INCLUDE}")
 target_include_directories(kriv-qt PRIVATE third_party/planegcs)
 set_target_properties(kriv-qt PROPERTIES INSTALL_RPATH "$ORIGIN/lib")

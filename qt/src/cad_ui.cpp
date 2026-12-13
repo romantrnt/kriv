@@ -1,4 +1,6 @@
 #include "window.hpp"
+#include <QCoreApplication>
+#include "ui_icons.hpp"
 #include "cad.hpp"
 #include "plan.hpp"
 #include "viewport.hpp"
@@ -34,7 +36,7 @@ QDoubleSpinBox *millimetres(QWidget *parent,const QString &name,double initial,d
     entry->setRange(minimum,30000);
     entry->setDecimals(2);
     entry->setValue(initial);
-    entry->setSuffix(" mm");
+    entry->setSuffix(QCoreApplication::translate("Units"," mm"));
     entry->setKeyboardTracking(false);
     return entry;
 }
@@ -48,7 +50,7 @@ void dialogError(QLabel *label,const QString &message) {
 
 void Window::addCadActions(QMenu *file,QMenu *insert) {
     auto *beforeQuit=file->actions().last();
-    auto *empty=new QAction("New empty model",this);
+    auto *empty=new QAction(tr("New empty model"),this);
     empty->setShortcut(QKeySequence("Ctrl+Shift+N"));
     empty->setObjectName("new-empty-model");
     connect(empty,&QAction::triggered,this,[this] {
@@ -57,15 +59,15 @@ void Window::addCadActions(QMenu *file,QMenu *insert) {
         m_document.newModel();
         setViewMode(ViewMode::Plan);
         m_plan->drawRoom(false);
-        statusBar()->showMessage("Draw a room (D), open the furniture library (L), or draw a profile (G).",9000);
+        statusBar()->showMessage(tr("Draw a room (D), open the furniture library (L), or draw a profile (G)."),9000);
     });
     file->insertAction(beforeQuit,empty);
-    auto *read=new QAction("Import STEP solid…",this);
+    auto *read=new QAction(tr("Import STEP solid…"),this);
     read->setObjectName("import-step");
     read->setShortcut(QKeySequence("Ctrl+Shift+I"));
     connect(read,&QAction::triggered,this,&Window::openStep);
     file->insertAction(beforeQuit,read);
-    m_stepExport=new QAction("Export selected solid as STEP…",this);
+    m_stepExport=new QAction(tr("Export selected solid as STEP…"),this);
     m_stepExport->setObjectName("export-step");
     m_stepExport->setShortcut(QKeySequence("Ctrl+Shift+E"));
     m_stepExport->setEnabled(false);
@@ -74,27 +76,27 @@ void Window::addCadActions(QMenu *file,QMenu *insert) {
     file->insertSeparator(beforeQuit);
 
     insert->addSeparator();
-    auto icon=[](const QString &id) { return QIcon(":/assets/icons/tabler/"+id+".svg"); };
-    auto *profile=insert->addAction(icon("polygon"),"Draw profile",QKeySequence("G"),this,[this]{
+    auto icon=[](const QString &id) { return paletteIcon(":/assets/icons/tabler/"+id+".svg"); };
+    auto *profile=insert->addAction(icon("polygon"),tr("Draw profile"),QKeySequence("G"),this,[this]{
         setViewMode(ViewMode::Plan);
         m_selectAction->setChecked(true);
         m_plan->drawProfile();
     });
     profile->setObjectName("draw-profile");
-    m_constraintsAction=insert->addAction("Sketch constraints…",QKeySequence("K"),this,&Window::editSketchConstraints);
+    m_constraintsAction=insert->addAction(tr("Sketch constraints…"),QKeySequence("K"),this,&Window::editSketchConstraints);
     m_constraintsAction->setObjectName("edit-sketch-constraints");
     m_constraintsAction->setEnabled(false);
-    m_extrudeAction=insert->addAction(icon("box"),"Extrude profile…",QKeySequence("E"),this,&Window::extrudeProfile);
+    m_extrudeAction=insert->addAction(icon("box"),tr("Extrude profile…"),QKeySequence("E"),this,&Window::extrudeProfile);
     m_extrudeAction->setObjectName("extrude-profile");
-    m_holeAction=insert->addAction(icon("circle-dot"),"Through hole…",QKeySequence("H"),this,[this]{editCadHole();});
+    m_holeAction=insert->addAction(icon("circle-dot"),tr("Through hole…"),QKeySequence("H"),this,[this]{editCadHole();});
     m_holeAction->setObjectName("create-hole");
     m_extrudeAction->setEnabled(false);
     m_holeAction->setEnabled(false);
-    m_cadPlacementAction=insert->addAction("Place CAD body in room…",QKeySequence("Shift+B"),this,[this] {
+    m_cadPlacementAction=insert->addAction(tr("Place CAD body in room…"),QKeySequence("Shift+B"),this,[this] {
         const auto item=m_document.selectedObject();
         if (item.value("roomPlaced").toBool()) {
             if (m_document.releaseCadRoomPlacement())
-                statusBar()->showMessage("Released room placement. The CAD body stays in place.",6000);
+                statusBar()->showMessage(tr("Released room placement. The CAD body stays in place."),6000);
             return;
         }
         setViewMode(ViewMode::Plan);
@@ -279,7 +281,7 @@ void Window::writeStep() {
 }
 
 QWidget *Window::buildCadProperties() {
-    auto *box=new QGroupBox("Features");
+    auto *box=new QGroupBox(tr("Features"));
     box->setObjectName("cad-properties");
     auto *layout=new QVBoxLayout(box);
     layout->setContentsMargins(6,7,6,6);
@@ -292,9 +294,9 @@ QWidget *Window::buildCadProperties() {
     m_features->header()->setMinimumSectionSize(0);
     m_features->header()->setSectionResizeMode(0,QHeaderView::ResizeToContents);
     m_features->header()->setSectionResizeMode(1,QHeaderView::Stretch);
-    m_features->setToolTip("Double-click a feature to edit its parameters.");
+    m_features->setToolTip(tr("Double-click a feature to edit its parameters."));
     layout->addWidget(m_features);
-    m_featureEditButton=new QPushButton("Edit feature…",box);
+    m_featureEditButton=new QPushButton(tr("Edit feature…"),box);
     m_featureEditButton->setObjectName("edit-selected-feature");
     layout->addWidget(m_featureEditButton);
     connect(m_featureEditButton,&QPushButton::clicked,this,&Window::editSelectedFeature);
@@ -303,10 +305,11 @@ QWidget *Window::buildCadProperties() {
     });
     connect(m_features,&QTreeWidget::itemDoubleClicked,this,&Window::editSelectedFeature);
     m_cadForm=new QFormLayout;
+    m_cadForm->setRowWrapPolicy(QFormLayout::WrapLongRows);
     m_cadForm->setContentsMargins(0,0,0,0);
     for (const auto &key : {QString("width"),QString("depth"),QString("height")}) {
         auto *field=millimetres(box,"cad-"+key,10,key=="height"?.02:.5);
-        const auto label=key=="width"?"Width":key=="depth"?"Length":"Extrusion";
+        const auto label=key=="width"?tr("Width"):key=="depth"?tr("Length"):tr("Extrusion");
         m_cadForm->addRow(label,field);
         m_cadFields.insert(key,field);
         connect(field,&QDoubleSpinBox::valueChanged,this,[this,key](double value) {
@@ -318,18 +321,18 @@ QWidget *Window::buildCadProperties() {
             if (!m_document.editCad(item.value("id").toString(),cad,"Change body dimension",&error)) {
                 refreshCadProperties(item);
                 statusBar()->showMessage(error,8500);
-            } else statusBar()->showMessage(QString("Dimension set to %1 mm.").arg(value),3500);
+            } else statusBar()->showMessage(tr("Dimension set to %1 mm.").arg(value),3500);
         });
     }
     layout->addLayout(m_cadForm);
     m_cadStats=new QLabel(box);
     m_cadStats->setWordWrap(true);
     layout->addWidget(m_cadStats);
-    auto *paint=new QPushButton("Material colour…",box);
+    auto *paint=new QPushButton(tr("Material colour…"),box);
     connect(paint,&QPushButton::clicked,this,[this]{
         auto item=m_document.selectedObject();
         if (!isCad(item)) return;
-        const auto colour=QColorDialog::getColor(QColor(item.value("color").toString()),this,"Body material colour");
+        const auto colour=QColorDialog::getColor(QColor(item.value("color").toString()),this,tr("Body material colour"));
         if (!colour.isValid()) return;
         item.insert("color",colour.name());
         m_document.move(item);
@@ -337,7 +340,7 @@ QWidget *Window::buildCadProperties() {
     layout->addWidget(paint);
     m_cadPlacementButton=new QPushButton(box);
     m_cadPlacementButton->setObjectName("cad-placement-button");
-    m_cadPlacementButton->setToolTip("Place this body in the room and keep its editable CAD features.");
+    m_cadPlacementButton->setToolTip(tr("Place this body in the room and keep its editable CAD features."));
     layout->addWidget(m_cadPlacementButton);
     connect(m_cadPlacementButton,&QPushButton::clicked,this,[this] { m_cadPlacementAction->trigger(); });
     box->hide();
@@ -365,10 +368,10 @@ void Window::refreshCadProperties(const QJsonObject &item) {
     const bool placed=item.value("roomPlaced").toBool();
     const bool canPlace=solid && !outline(m_document.room()).isEmpty();
     if (m_cadPlacementAction) {
-        m_cadPlacementAction->setText(placed?"Release room placement":"Place CAD body in room…");
+        m_cadPlacementAction->setText(placed?tr("Release room placement"):tr("Place CAD body in room…"));
         m_cadPlacementAction->setEnabled(canPlace);
     }
-    m_cadPlacementButton->setText(placed?"Release room placement":"Place in room…");
+    m_cadPlacementButton->setText(placed?tr("Release room placement"):tr("Place in room…"));
     m_cadPlacementButton->setVisible(canPlace);
     if (!body) return;
 
@@ -384,19 +387,19 @@ void Window::refreshCadProperties(const QJsonObject &item) {
     };
     if (profile) {
         const auto sketch=cad.value("sketch").toObject();
-        const auto summary=sketch.isEmpty()?QString("%1 corners").arg(cad.value("profile").toArray().size()):
-            QString("%1 constraints").arg(sketch.value("constraints").toArray().size());
-        addRow("Sketch",summary,-1);
-        if (solid) addRow("Extrude",QString("%1 mm").arg(cad.value("height").toDouble()),-2);
+        const auto summary=sketch.isEmpty()?tr("%1 corners").arg(cad.value("profile").toArray().size()):
+            tr("%1 constraints").arg(sketch.value("constraints").toArray().size());
+        addRow(tr("Sketch"),summary,-1);
+        if (solid) addRow(tr("Extrude"),tr("%1 mm").arg(cad.value("height").toDouble()),-2);
         const auto holes=cad.value("holes").toArray();
         for (int i=0;i<holes.size();++i) {
             const auto hole=holes[i].toObject();
-            const auto value=hole.value("suppressed").toBool()?QString("Suppressed"):QString("⌀%1").arg(hole.value("diameter").toDouble());
-            addRow(QString("Through hole %1").arg(i+1),value,i);
+            const auto value=hole.value("suppressed").toBool()?tr("Suppressed"):QString("⌀%1").arg(hole.value("diameter").toDouble());
+            addRow(tr("Through hole %1").arg(i+1),value,i);
         }
         m_featureEditButton->setVisible(m_features->currentItem()!=nullptr);
     } else {
-        addRow("Imported STEP","Solid",-3);
+        addRow(tr("Imported STEP"),tr("Solid"),-3);
         m_featureEditButton->hide();
     }
     m_features->setFixedHeight(std::clamp(m_features->topLevelItemCount(),1,5)*(m_features->fontMetrics().height()+4)+4);
@@ -409,9 +412,9 @@ void Window::refreshCadProperties(const QJsonObject &item) {
     const auto shape=evaluateCad(cad);
     if (shape && solid) {
         const auto size=shape->sizeMm;
-        m_cadStats->setText(QString("%1 × %2 × %3 mm\n%4 mm³\nValid solid")
+        m_cadStats->setText(tr("%L1 × %L2 × %L3 mm\nVolume %L4 mm³\nValid solid")
             .arg(size.x(),0,'f',2).arg(size.z(),0,'f',2).arg(size.y(),0,'f',2).arg(shape->volumeMm3,0,'f',2)
-            +(placed?"\nPlaced in this room":""));
-    } else m_cadStats->setText("Closed profile");
+            +(placed?tr("\nPlaced in this room"):""));
+    } else m_cadStats->setText(tr("Closed profile"));
 }
 }

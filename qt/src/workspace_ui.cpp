@@ -56,7 +56,12 @@ void Window::buildWorkspaceShell() {
         if(a->shortcut()==QKeySequence::Open)open=a;
         if(a->shortcut()==QKeySequence::Save)save=a;
     }
-    for(auto *a:top)m_toolbar->removeAction(a);
+    for(auto *a:top) {
+        // A shortcut on a hidden dock alone is inactive in Qt. Keep the
+        // original canvas commands available even with both sidebars closed.
+        if(!a->shortcuts().isEmpty())addAction(a);
+        m_toolbar->removeAction(a);
+    }
     auto *mark=new QLabel("kriv",m_toolbar);mark->setObjectName("wordmark");m_toolbar->addWidget(mark);
     if(open)m_toolbar->addAction(open);
     if(save)m_toolbar->addAction(save);
@@ -216,6 +221,11 @@ bool Window::eventFilter(QObject *watched,QEvent *event) {
     }
     if(event->type()==QEvent::ShortcutOverride) {
         auto *key=static_cast<QKeyEvent *>(event);auto *focus=QApplication::focusWidget();
+        if(focus==m_viewport && m_mode!=ViewMode::Plan && key->key()==Qt::Key_G &&
+           key->modifiers()==Qt::NoModifier && !m_document.selectedObject().isEmpty()) {
+            key->accept();
+            return true;
+        }
         bool editor=false;for(auto *w=focus;w;w=w->parentWidget()) {
             if(qobject_cast<QLineEdit *>(w)||qobject_cast<QAbstractSpinBox *>(w)||qobject_cast<QTextEdit *>(w)||qobject_cast<QPlainTextEdit *>(w)||qobject_cast<QComboBox *>(w)){editor=true;break;}
         }

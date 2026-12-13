@@ -96,12 +96,15 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
             auto *menu=mode->menu();
             auto *target=menu->actions().at(planner?1:0);
             QTimer::singleShot(80,menu,[menu,target]{
-                QTest::mouseClick(menu,Qt::LeftButton,{},menu->actionGeometry(target).center());
+                const auto centre=menu->actionGeometry(target).center();
+                QTest::mouseMove(menu,centre,30);
+                QTest::mouseClick(menu,Qt::LeftButton,{},centre);
                 if(menu->isVisible())menu->close();
             });
             QTest::mouseClick(mode,Qt::LeftButton);
-            require(doc.plannerPlacement()==planner && target->isChecked() && mode->text()==target->text()
-                    && doc.selection()==selection && doc.data()==start && doc.undo.index()==index,
+            require(doc.plannerPlacement()==planner,"placement menu applies the requested policy");
+            require(target->isChecked() && mode->text()==target->text(),"header and active placement agree");
+            require(doc.selection()==selection && doc.data()==start && doc.undo.index()==index,
                     "selecting placement from the header preserves geometry, selection and history");
         };
         auto editHeight=[&](bool allowed) {
@@ -187,6 +190,26 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         click("paint-wall-side");click("open-wall-palette");
         auto *popup=window.viewport()->findChild<QWidget *>("wall-palette");require(popup&&popup->isVisible(),"native circular palette opens in active wall paint");
         auto *selector=popup->findChild<KoTriangleColorSelector *>("wall-colour-triangle");require(selector,"real LGPL Krita selector is instantiated");
+        auto *sizeControl=popup->findChild<QDoubleSpinBox *>("wall-brush-size");
+        auto *strength=popup->findChild<QDoubleSpinBox *>("wall-brush-opacity");
+        require(sizeControl && strength,"wall brush controls are present");
+        const auto beforePreset=doc.data();
+        for(int i=0;i<5;++i) {
+            auto *b=popup->findChild<QToolButton *>("wall-brush-"+QString::number(i));
+            require(b && b->isVisible() && !b->icon().pixmap(40,40).isNull(),"preset shows a Krita thumbnail");
+            QTest::mouseClick(b,Qt::LeftButton);
+            require(b->isChecked(),"brush selection matches the editable controls");
+            if(i==3)require(sizeControl->value()==140 && strength->value()==45,"wide glaze adjusts diameter and opacity");
+        }
+        require(sizeControl->value()==10 && strength->value()==100 && doc.data()==beforePreset,"fine brush ready without painting the wall");
+        strength->setValue(89);
+        require(!popup->findChild<QToolButton *>("wall-brush-4")->isChecked(),"manual override clears preset indicator");
+        for(auto icon:{palette->icon(),window.findChild<QAction *>("paint-wall-side")->icon(),popup->findChild<QPushButton *>("fill-wall-side")->icon()}) {
+            const auto pixels=icon.pixmap(24,24).toImage();
+            bool ink=false;
+            for(int y=0;y<pixels.height();++y)for(int x=0;x<pixels.width();++x)ink|=qAlpha(pixels.pixel(x,y))>100;
+            require(ink,"native paint action renders visible SVG pixels");
+        }
         require(popup->grab().save(out.filePath("radial-palette.png")),"radial palette actual frame captured");QTest::keyClick(popup,Qt::Key_Escape);click("paint-wall-side");
         auto *storeView=window.findChild<QAction *>("save-camera-view");
         auto *recallView=window.findChild<QAction *>("recall-camera-view");

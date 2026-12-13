@@ -165,7 +165,7 @@ int runSketchSmoke(Window &window,const QString &evidence) {
     QString error;
     check(exportCadStep(document.selectedObject(),out.filePath("bracket-120.step"),&error),"baseline STEP export");
     bool full=false;
-    constrain([&](QDialog &d) { full=status(d).contains("0 DOF"); });
+    constrain([&](QDialog &d) { full=status(d)=="Fully constrained"; });
     check(full,"baseline reports zero remaining DOF");
 
     const int index=document.undo.index();
@@ -290,15 +290,12 @@ int runSketchSmoke(Window &window,const QString &evidence) {
             prompt->reject();
         }
     });
-    for (auto *button : window.findChildren<QToolButton *>()) {
-        if (button->defaultAction()!=window.drawAction() || !button->isVisible()) continue;
-        promptCheck.start(150);
-        QTest::mouseClick(button,Qt::LeftButton);
-        break;
-    }
+    plan->setFocus();
+    promptCheck.start(150);
+    QTest::keyClick(plan,Qt::Key_D);
     QTest::qWait(180);
     if (!check(window.drawAction()->isChecked() && !askedToSave && !QApplication::activeModalWidget(),
-               "the Draw room tool starts the first room without a Save/Discard prompt")) return 1;
+               "D starts the first room without a Save/Discard prompt")) return 1;
     const auto centre=plan->rect().center();
     QWheelEvent zoom(centre,plan->mapToGlobal(centre),{},QPoint(0,-2400),Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
     QApplication::sendEvent(plan,&zoom);

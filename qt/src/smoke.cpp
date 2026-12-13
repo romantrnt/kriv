@@ -49,7 +49,17 @@ QToolButton *buttonFor(Window &window,QAction *action) {
     return nullptr;
 }
 void clickTool(Window &window,QAction *action) {
+    if (!action) return;
     if (auto *button=buttonFor(window,action)) QTest::mouseClick(button,Qt::LeftButton);
+    else if (action->objectName()=="swap-plan-3d") {
+        const bool plan=window.viewMode()==ViewMode::Plan;
+        QWidget *canvas=plan?static_cast<QWidget *>(window.plan()):static_cast<QWidget *>(window.viewport());
+        canvas->setFocus();
+        QTest::keyClick(canvas,Qt::Key_1,plan?Qt::ControlModifier:Qt::NoModifier);
+    } else if (action==window.drawAction() || action==window.partitionAction()) {
+        window.plan()->setFocus();
+        QTest::keyClick(window.plan(),action==window.drawAction()?Qt::Key_D:Qt::Key_P);
+    } else action->trigger(); // Current View menu dock toggles.
 }
 void chooseView(Window &window,int index) {
     const auto swap=window.findChild<QAction *>("swap-plan-3d");
@@ -112,11 +122,13 @@ int runSmoke(Window &window,const QString &evidence) {
     const auto sample=document.data();
     check(sample.value("version")==1 && !sample.value("objects").toArray().isEmpty(),"startup opens version 1 example");
     check(frame("01-plan"),"capture live plan");
-    const auto switchX=buttonFor(window,window.findChild<QAction *>("swap-plan-3d"))->mapTo(&window,QPoint()).x();
+    auto *entry=window.findChild<QComboBox *>("editor-kind");
+    if (!entry || !entry->isVisible()) { qCritical()<<"Missing editor selector"; return 1; }
+    const auto switchX=entry->mapTo(&window,QPoint()).x();
     clickTool(window,window.propertiesDock()->toggleViewAction());
     QTest::qWait(230);
     check(window.propertiesDock()->isVisible() && !window.shadingControls()->isVisible() &&
-          switchX==buttonFor(window,window.findChild<QAction *>("swap-plan-3d"))->mapTo(&window,QPoint()).x(),
+          switchX==entry->mapTo(&window,QPoint()).x(),
           "Properties leaves the Plan entry anchored and shading off the drawing canvas");
     const auto first=document.objects().at(0).toObject();
     const QPointF centre(first.value("x").toDouble(),first.value("z").toDouble());
@@ -143,7 +155,7 @@ int runSmoke(Window &window,const QString &evidence) {
     clickTool(window,window.propertiesDock()->toggleViewAction());
     QTest::qWait(230);
     const auto *shading=window.shadingControls();
-    check(shading->isVisible() && shading->geometry().right()==view->width()-1,
+    check(shading->isVisible() && shading->mapTo(&window,shading->rect().topRight()).x()==view->mapTo(&window,view->rect().topRight()).x(),
           "shading buttons remain anchored to the viewport with Properties open");
     clickTool(window,window.propertiesDock()->toggleViewAction());
     chooseView(window,2);
@@ -177,7 +189,7 @@ int runSmoke(Window &window,const QString &evidence) {
     check(window.viewMode()==ViewMode::Plan && document.selection()==selected,"returning to Plan keeps selection");
     clickTool(window,window.findChild<QAction *>("swap-plan-3d"));
     check(window.viewMode()==ViewMode::Rendered && document.selection()==selected && view->cameraPosition()==camera,
-          "the 3D return button restores the last shading, camera and selection");
+          "Ctrl+1 restores the last shading, camera and selection");
     chooseView(window,0);
 
     auto *outliner=window.findChild<QDockWidget *>("outliner");

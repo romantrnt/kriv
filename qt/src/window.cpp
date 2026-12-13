@@ -1,3 +1,4 @@
+#include "ui_icons.hpp"
 #include "user_settings.hpp"
 #include "window.hpp"
 #include "ui_preferences.hpp"
@@ -732,9 +733,11 @@ void Window::actions() {
     auto *paint=menuBar()->addMenu("&Paint");
     auto *brush=paint->addAction(tr("Paint wall side"));
     brush->setObjectName("paint-wall-side");
+    brush->setIcon(kritaToolIcon("krita_tool_freehand"));
     brush->setCheckable(true);
     auto *palette=paint->addAction(tr("Wall palette…"),m_viewport,&Viewport::showWallPalette);
     palette->setObjectName("open-wall-palette");
+    palette->setIcon(kritaToolIcon("config-popup-palette"));
     palette->setShortcut(QKeySequence("Q"));
     palette->setShortcutContext(Qt::WindowShortcut);
     palette->setEnabled(false);

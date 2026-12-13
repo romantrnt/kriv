@@ -102,6 +102,17 @@ else()
     target_compile_options(kriv-qt PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 qt_add_resources(kriv-qt "defaults" PREFIX "/" BASE ".." FILES
+    ../assets/icons/krita/dark_krita_tool_freehand.svg
+    ../assets/icons/krita/dark_krita_tool_color_fill.svg
+    ../assets/icons/krita/light_krita_tool_freehand.svg
+    ../assets/icons/krita/light_krita_tool_color_fill.svg
+    ../assets/icons/krita/light_config-popup-palette.svg
+    ../assets/icons/krita/dark_config-popup-palette.svg
+    ../assets/icons/krita/wall-0.png
+    ../assets/icons/krita/wall-1.png
+    ../assets/icons/krita/wall-2.png
+    ../assets/icons/krita/wall-3.png
+    ../assets/icons/krita/wall-4.png
     ../assets/demo.kriv ../assets/branding/kriv-mark.svg ../assets/furniture-cm.glb
     ../assets/icons/sofa.svg ../assets/icons/table.svg ../assets/icons/chair.svg ../assets/icons/bed.svg
     ../assets/icons/shelf.svg ../assets/icons/lamp.svg ../assets/icons/plant.svg ../assets/icons/rug.svg
@@ -131,6 +142,8 @@ string(REPLACE "../docs/OBJECT_NODES.md" "docs/OBJECT_NODES.md" KRIV_ARCHIVE_REA
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/README.md" CONTENT "${KRIV_ARCHIVE_README}")
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/README.md" ../LICENSE ../THIRD_PARTY_NOTICES.md DESTINATION .)
 install(FILES ../licenses/CADCraft-MIT.txt ../licenses/Tabler-MIT.txt ../licenses/QtNodes-BSD-3-Clause.txt ../licenses/QtNodes-Lucide-ISC.txt DESTINATION licenses)
+install(DIRECTORY ../licenses/krita-icons/ DESTINATION licenses/krita-icons)
+install(DIRECTORY ../assets/icons/krita/ DESTINATION licenses/krita-icons/artwork)
 install(DIRECTORY ../licenses/colour/ DESTINATION licenses/colour)
 install(DIRECTORY ../licenses/cadcraft/ DESTINATION licenses/cadcraft)
 install(FILES cadcraft/Cargo.toml cadcraft/Cargo.lock cadcraft/cadcraft.h DESTINATION sources/cadcraft)

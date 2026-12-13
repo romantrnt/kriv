@@ -1,3 +1,5 @@
+#include "ui_icons.hpp"
+#include <QToolButton>
 #include "user_settings.hpp"
 #include "viewport.hpp"
 #include "view_navigation.hpp"
@@ -1456,7 +1458,7 @@ protected:
 class RadialPalette final : public QFrame {
 public:
     explicit RadialPalette(QWidget *parent):QFrame(parent,Qt::Popup) {
-        setAttribute(Qt::WA_TranslucentBackground);setFixedSize(340,354);
+        setAttribute(Qt::WA_TranslucentBackground);setFixedSize(384,396);
     }
 protected:
     void paintEvent(QPaintEvent *) override {
@@ -1477,10 +1479,10 @@ void Viewport::showWallPalette() {
         auto targetFont=target->font();
         targetFont.setBold(true);
         target->setFont(targetFont);
-        target->setAlignment(Qt::AlignCenter);target->setGeometry(60,16,220,24);
+        target->setAlignment(Qt::AlignCenter);target->setGeometry(68,262,248,22);
         auto *selector=new KoTriangleColorSelector(popup);
         selector->setObjectName("wall-colour-triangle");
-        selector->setGeometry(74,46,192,192);
+        selector->setGeometry(96,69,192,192);
         selector->setColor(m_paintColor);
 
         connect(selector,&KoTriangleColorSelector::colorChanged,this,[this](const QColor &color) {
@@ -1493,17 +1495,48 @@ void Viewport::showWallPalette() {
         size->setSuffix(tr(" mm"));
         size->setValue(m_brushDiameter*1000);
         connect(size,&QDoubleSpinBox::valueChanged,this,[this](double mm) { m_brushDiameter=mm/1000; });
-        auto *sizeLabel=new QLabel(tr("Size"),popup);sizeLabel->setGeometry(80,242,75,22);
-        size->setGeometry(74,264,92,28);size->setAccessibleName(tr("Brush size"));
+        auto *sizeLabel=new QLabel(tr("Size"),popup);sizeLabel->setGeometry(92,285,96,22);
+        size->setGeometry(88,308,100,28);size->setAccessibleName(tr("Brush size"));
         auto *opacity=new QDoubleSpinBox(popup);
+        opacity->setObjectName("wall-brush-opacity");
         opacity->setDecimals(0);
         opacity->setRange(1,100);
         opacity->setSuffix("%");
         opacity->setValue(m_brushOpacity*100);
         connect(opacity,&QDoubleSpinBox::valueChanged,this,[this](double value) { m_brushOpacity=value/100; });
-        auto *opacityLabel=new QLabel(tr("Opacity"),popup);opacityLabel->setGeometry(180,242,90,22);
-        opacity->setGeometry(174,264,92,28);opacity->setAccessibleName(tr("Opacity"));
+        auto *opacityLabel=new QLabel(tr("Opacity"),popup);opacityLabel->setGeometry(200,285,103,22);
+        opacity->setGeometry(196,308,100,28);opacity->setAccessibleName(tr("Opacity"));
+        // These are physical wall presets. Only the PNG previews come from
+        // Krita. No brush engine, tablet dynamics or texture data is loaded.
+        struct WallPreset { int mm, percent; };
+        constexpr WallPreset presets[]={{28,100},{28,35},{80,100},{140,45},{10,100}};
+        for(int i=0;i<5;++i) {
+            const auto preset=presets[i];
+            auto *button=new QToolButton(popup);
+            button->setObjectName("wall-brush-"+QString::number(i));
+            button->setIcon(QIcon(QString(":/assets/icons/krita/wall-%1.png").arg(i)));
+            button->setIconSize({40,40});
+            button->setCheckable(true);
+            button->setAccessibleName(tr("Brush size")+" "+QString::number(preset.mm)+tr(" mm")+
+                                      " · "+tr("Opacity")+" "+QString::number(preset.percent)+"%");
+            button->setToolTip(button->accessibleName());
+            const double angle=qDegreesToRadians(216.0+27.0*i);
+            button->setGeometry(qRound(192+130*std::cos(angle))-24,
+                                qRound(168+130*std::sin(angle))-24,48,48);
+            auto sync=[=] {
+                button->setChecked(size->value()==preset.mm && opacity->value()==preset.percent);
+            };
+            connect(button,&QToolButton::clicked,popup,[=] {
+                size->setValue(preset.mm);
+                opacity->setValue(preset.percent);
+                sync();
+            });
+            connect(size,&QDoubleSpinBox::valueChanged,button,sync);
+            connect(opacity,&QDoubleSpinBox::valueChanged,button,sync);
+            sync();
+        }
         auto *fill=new QPushButton(tr("Fill side"),popup);
+        fill->setIcon(kritaToolIcon("krita_tool_color_fill"));
         fill->setObjectName("fill-wall-side");
         connect(fill,&QPushButton::clicked,this,[this,popup] {
             QString error;
@@ -1516,13 +1549,13 @@ void Viewport::showWallPalette() {
                 }
             });
         });
-        fill->setGeometry(110,306,120,28);
+        fill->setGeometry(111,341,162,28);
         const QStringList swatches={"#e2dfd6","#8b9995","#607d87","#c18d72","#b8a58b","#424548"};
         for(int i=0;i<swatches.size();++i) {
             auto *b=new PaletteSwatch(popup);const auto colour=swatches[i];
             b->setAccessibleName(tr("Set brush colour %1").arg(colour));b->setToolTip(colour);
-            const double angle=qDegreesToRadians(i<3?140.0+40.0*i:-40.0+40.0*(i-3));
-            const int x=qRound(170+143*std::cos(angle))-12,y=qRound(177+143*std::sin(angle))-12;
+            const double angle=qDegreesToRadians(i<3?140.0+20.0*i:20.0*(i-3));
+            const int x=qRound(192+145*std::cos(angle))-12,y=qRound(162+145*std::sin(angle))-12;
             b->setObjectName("wall-preset-"+QString::number(i));
             b->setGeometry(x,y,24,24);auto swatchPalette=b->palette();swatchPalette.setColor(QPalette::Window,QColor(colour));swatchPalette.setColor(QPalette::Mid,QColor(colour).darker(115));b->setPalette(swatchPalette);
             connect(b,&QAbstractButton::clicked,this,[this,selector,colour]{m_paintColor=QColor(colour);selector->setColor(m_paintColor);});

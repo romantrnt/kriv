@@ -52,3 +52,7 @@ It does not compile or link the experimental GPL Krita HUD. The LGPL Krita colou
 triangle remains a separate shared library with its complete adapter/source and
 license included. Historical HUD research files retain their original license and
 are not application code in this build.
+
+## Krita artwork
+
+Six unmodified paint, fill and popup SVGs by Timothée Giet (CC BY-SA 4.0) and five CC0 preview images from Krita 4 Default Resources (Deevad and contributors). See [asset provenance and license texts](licenses/krita-icons/NOTICE.md). The previews select kriv diameter and opacity pairs.

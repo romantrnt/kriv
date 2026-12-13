@@ -92,7 +92,7 @@ jobs:
             }
             KRIV_WORKSPACE_EDIT_ONLY=1 scenario workspace --verify-workspace
             mkdir -p "$RUNNER_TEMP/profile-ru200/kriv"
-            printf '[interface]\nlanguage=ru\n' > "$RUNNER_TEMP/profile-ru200/kriv/kriv.conf"
+            printf '[interface]\nlanguage=ru\ntheme=graphite\n' > "$RUNNER_TEMP/profile-ru200/kriv/kriv.conf"
             KRIV_WORKSPACE_EDIT_ONLY=1 QT_SCALE_FACTOR=2 scenario ru200 --verify-workspace
             KRIV_PUBLIC_LIGHT_FIXTURE=1 scenario lamp --verify-workspace living-room.kriv
             KRIV_PUBLIC_LIGHT_FIXTURE=1 scenario binding --verify-workspace "$RUNNER_TEMP/light-control.kriv"

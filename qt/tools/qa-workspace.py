@@ -18,9 +18,11 @@ light['motions']=[{'id':lamp['id'],'label':'Public lamp control fixture','type':
 (inputs/'light.kriv').write_text(json.dumps(light))
 quality=json.loads(json.dumps(doc));graph=json.loads(graphfile.read_text())['room']['lightGraph']
 for node in graph['nodes']:
-    if node['id']=='gain':node['gain']=3
+    if node['id']=='gain':node['gain']=1.5
     if node['id']=='temperature':node['kelvin']=5500
 quality['room']['lightGraph']=graph;quality['room']['lighting']=0
+for item in quality['objects']:
+    if item['kind']=='lamp' and item.get('on'):item['brightness']=12
 (inputs/'daylight.kriv').write_text(json.dumps(quality))
 library=inputs/'library';library.mkdir();shutil.copy2(chair,library/'chair.glb')
 manifest=library/'asset-library.json';manifest.write_text(json.dumps({'schema':'kriv.asset-library','version':1,'name':'Public chair QA','assets':[{'id':'public-chair','name':'Public external chair','category':'Public QA','file':'chair.glb','metresPerUnit':1,'root':0}]}))

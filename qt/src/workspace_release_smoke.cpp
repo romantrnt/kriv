@@ -35,7 +35,10 @@ int runPublicQualityFrame(Window &w,const QString &directory) {
         QFile seedFile(":/assets/demo.kriv");expect(seedFile.open(QIODevice::ReadOnly),"public canonical geometry available");const auto seed=QJsonDocument::fromJson(seedFile.readAll()).object();
         auto geometry=source.value("room").toObject();auto canonical=seed.value("room").toObject();
         for(const auto *key:{"lightGraph","lighting"}){geometry.remove(key);canonical.remove(key);}
-        expect(geometry==canonical&&source.value("objects")==seed.value("objects")&&source.value("assets")==seed.value("assets"),"quality scene preserves public geometry and materials; only lighting may differ");
+        auto objects=source.value("objects").toArray();auto seedObjects=seed.value("objects").toArray();
+        for(int i=0;i<objects.size();++i){auto item=objects[i].toObject();if(item.value("kind")=="lamp")item.remove("brightness");objects[i]=item;}
+        for(int i=0;i<seedObjects.size();++i){auto item=seedObjects[i].toObject();if(item.value("kind")=="lamp")item.remove("brightness");seedObjects[i]=item;}
+        expect(geometry==canonical&&objects==seedObjects&&source.value("assets")==seed.value("assets"),"quality scene preserves public geometry and materials; only lighting may differ");
         auto *tabs=w.findChild<QTabBar *>("workspace-tabs");QTest::mouseClick(tabs,Qt::LeftButton,{},tabs->tabRect(2).center());
         expect(until([&]{return w.viewport()->ready();},5000),"live public scene ready");tool(w,"view-rendered");
         tool(w,"final-render");auto *d=w.findChild<FinalRenderDialog *>("final-render-dialog");expect(d&&d->isVisible(),"native PNG dialog opens");

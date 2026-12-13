@@ -49,7 +49,7 @@ def main():
     parser.add_argument("--input", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--light-nodes", action="store_true", help="Rebuild the key light as a Blender node tree")
-    parser.add_argument("--engine", choices=("workbench", "materials"), default="workbench")
+    parser.add_argument("--engine", choices=("workbench", "materials"), default="materials")
     options = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(options.input.resolve()))

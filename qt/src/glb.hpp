@@ -1,15 +1,35 @@
 #pragma once
+#include <QImage>
 #include <QJsonObject>
 #include <QMatrix4x4>
 #include <QString>
+#include <QStringList>
 #include <QVector>
 
 namespace kriv {
-struct Vertex { float x,y,z,nx,ny,nz,r,g,b,material; };
+struct Vertex {
+    float x,y,z,nx,ny,nz,r,g,b,material;
+    float u=0,v=0;
+    int appearance=-1;
+};
+struct SurfaceTexture {
+    QByteArray bytes;
+    QImage pixels;
+    QString mime;
+    int wrapS=10497,wrapT=10497,minFilter=9987,magFilter=9729;
+};
+struct SurfaceMaterial {
+    QString name;
+    QVector3D baseColor{1,1,1};
+    float roughness=.8f,metallic=0;
+    SurfaceTexture texture;
+};
 struct GlbRoot {
     QString name;
     QVector<Vertex> mesh;
     QVector3D minimum, maximum;
+    QVector<SurfaceMaterial> materials;
+    QStringList materialNotices;
     bool architecture=false;
 };
 struct ScenePart {
@@ -19,5 +39,6 @@ struct ScenePart {
 };
 QVector<GlbRoot> readGlb(const QByteArray &bytes,QString *error=nullptr);
 bool saveGlb(QString path,const QVector<Vertex> &vertices,const QVector<ScenePart> &parts,
+             const QVector<SurfaceMaterial> &surfaces,
              const QJsonObject &room,const QJsonArray &objects,const QMatrix4x4 &camera,QString *error);
 }

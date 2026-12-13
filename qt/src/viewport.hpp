@@ -13,12 +13,14 @@
 
 class QMimeData;
 namespace kriv {
+struct MaterialRun { int first,count,surface; };
 struct Batch {
     int first,count;
     QLineF wall={};
     bool exterior=false;
     QString object={};
     QVector3D minimum={},maximum={};
+    QVector<MaterialRun> runs={};
 };
 class Viewport final : public QOpenGLWidget, protected QOpenGLFunctions_3_3_Core {
     Q_OBJECT
@@ -52,6 +54,8 @@ protected:
 private:
     void rebuild();
     void initializeShadow();
+    void pruneTextures();
+    GLuint textureFor(const SurfaceTexture &texture);
     void drawScene(bool shadow,const QString &marked={});
     void drawSelectionOutline(const QString &marked);
     double sceneSpan() const;
@@ -69,6 +73,8 @@ private:
     QJsonObject m_assets;
     QVector<Vertex> m_vertices;
     QVector<Batch> m_batches;
+    QVector<SurfaceMaterial> m_surfaces;
+    QHash<qint64,GLuint> m_textures;
     QOpenGLBuffer m_buffer;
     QOpenGLVertexArrayObject m_array;
     QOpenGLShaderProgram m_program,m_depth;

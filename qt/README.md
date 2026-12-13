@@ -1,4 +1,4 @@
-# kriv · native CAD candidate
+# kriv · native desktop candidate
 
 ## Run on Linux x86-64
 
@@ -47,6 +47,10 @@ Set `Exec=` in the installed desktop file to the absolute path of this archive's
 - **Panels** — `Shift+T` toggles the left viewport tools, `N` (also `I`) toggles the right Properties panel, and `Alt+O` opens the Outliner. Selection is shared between Plan, 3D and the tree. Room, Item and Lighting tabs contain collapsible sections. Item transforms commit through the room's Undo history.
 - **Files** — Save, Discard and Cancel guard replacing an edited room. The application writes recovery snapshots separately from the original. After an interrupted session, launch without a file and choose Restore as unsaved copy. Save chooses where to write the restored room.
 
+## GLB furniture materials
+
+Use **File → Import furniture GLB** to import `woven-chair.glb` into the current room. Material Preview and Rendered show its embedded weave. Save as `.kriv` to keep the source asset with the room. **File → Export Blender scene** carries the material, mapped image and current placement, along with the room's parquet texture. [Supported material subset](../docs/MATERIALS.md)
+
 ## CAD
 
 Start with [the CAD workflow](../docs/CAD.md). In the extracted ZIP the guide is also available as `docs/CAD.md`. The Plan, scene, selection and history are shared with room objects. `cad-plate.kriv` opens on a 100 × 40 × 8 mm solid with a centred Ø10 mm bore. `cad-angle.kriv` opens on a finished concave bracket. For the complete 80-to-100 mm construction exercise, start with an empty model. Open `cad-constrained.kriv` for a six-edge profile with independently editable driving dimensions and a suppressible bore. `mixed-constrained.kriv` opens the bracket and a measured studio in one document. See [the sketch verification route](../docs/SKETCH.md).
@@ -60,13 +64,13 @@ The live Plan calls ports in `src/drafting.hpp`. The ports use the MIT option of
 - The architectural tick marks at dimension ends. [render/src/dim/arrowheads.rs](https://github.com/storytold/cadcraft/blob/8273ef22d6170d81c2aeec8bcf5d53d9f8c02ff0/crates/render/src/dim/arrowheads.rs)
 - The fivefold grid spacing as the canvas zooms. [ui-egui/src/canvas/grid.rs](https://github.com/storytold/cadcraft/blob/8273ef22d6170d81c2aeec8bcf5d53d9f8c02ff0/crates/ui-egui/src/canvas/grid.rs)
 
-kriv uses its own version 1 and 2 document model and Qt's painter and OpenGL APIs. CADCraft's curves, blocks, DWG import, general constraints and egui/wgpu integration stay in CADCraft. The 3D scenes use 15 original kriv catalog meshes from the Workbench synthetic GLB. `tools/bake_catalog.py` converts their positions, normals and material tints from the `Furniture_` groups into a resource. A bed has a local procedural mesh. No external scene content is needed.
+kriv uses its own versioned document model and Qt's painter and OpenGL APIs. CADCraft's curves, blocks, DWG import, general constraints and egui/wgpu integration stay in CADCraft. The 3D scenes use 15 original kriv catalog meshes from the Workbench synthetic GLB. `tools/bake_catalog.py` converts their positions, normals and material tints from the `Furniture_` groups into a resource. A bed has a local procedural mesh. No external scene content is needed.
 
 Qt provides the actual desktop controls and event loop. The Plan painter, OpenGL renderer and model adapter are kriv implementations. The renderer replaces the Godot viewport for this trial. Embedding a foreign native window would tie the UI to platform-specific surface and input handling on Wayland. Rendering a second application's viewport offscreen would introduce a frame and event transport path on each edit. The original Godot release and separate Blender GLB render remain available in the Workbench review package. Qt does not ship Blender or GPL application source. Metuxa's GTK control code informed the use of system controls with explicit state and was not incorporated into Qt.
 
 ## Format and Blender
 
-The Qt application opens and atomically saves version 1 and 2 `.kriv` documents. It retains untouched JSON fields and the original bytes of embedded assets. File → Import furniture GLB embeds one chosen static mesh root. Enter `0.010` for a source authored in centimetres. The renderer supports embedded triangle meshes with node transforms, normal and vertex color attributes and base material colors. UV texture sampling, skinning, animation, mesh compression and importing a whole GLB as an editable architectural room remain outside this preview.
+The Qt application opens and atomically saves version 1–3 `.kriv` documents. It retains untouched JSON fields and the original bytes of embedded assets. **File → Import furniture GLB** embeds one chosen static mesh root. Enter `0.010` for a source authored in centimetres. The renderer supports UV0 and embedded PNG or JPEG for base colour. See [material compatibility](../docs/MATERIALS.md) for fallback behaviour and limits.
 
 ### Edit the native Blender graph
 
@@ -78,7 +82,7 @@ The exchange supports Value, Math/Multiply with an inline factor and optional Cl
 
 ### Export a Cycles image
 
-Use **File → Export Blender scene** and save as `room.glb` in the extracted directory. The GLB carries geometry with vertex colors, the camera, punctual lights and the room graph. This candidate exports calibrated light units and correctly oriented faces.
+Use **File → Export Blender scene** and save as `room.glb` in the extracted directory. The GLB carries geometry, supported UV materials and textures, the camera, punctual lights and the room graph. This candidate exports calibrated light units and correctly oriented faces.
 
 ```sh
 blender -b -t 4 --factory-startup --python-exit-code 1 \
@@ -86,7 +90,7 @@ blender -b -t 4 --factory-startup --python-exit-code 1 \
   --input room.glb --output room-cycles.png --engine materials --light-nodes
 ```
 
-Omit `--light-nodes` to render the evaluated glTF light. The helper defaults to Workbench if no engine is chosen. Cycles and the Qt viewport use different lighting, materials and tone mapping. For example, the procedural viewport floor boards are absent from the GLB.
+Omit `--light-nodes` to render the evaluated glTF light. The helper defaults to Cycles materials. Choose `--engine workbench` for an untextured geometry check. Cycles and the Qt viewport use the same exported base-colour textures for the chair and parquet, with different lighting and tone mapping.
 
 This preview accepts manual measurements in millimetres. Physical Bluetooth and larger GLB variants need hardware and compatibility testing. The earlier Workbench and its archived QA remain independent.
 

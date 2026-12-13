@@ -247,7 +247,8 @@ void Window::rebuildOutliner() {
         auto *branch=isCad(item)?m_bodyBranch:m_furnitureBranch;
         auto *row=new QTreeWidgetItem(branch,{item.value("name").toString()});
         row->setData(0,Qt::UserRole,item.value("id"));
-        const auto icon=isCad(item)?QIcon(":/assets/icons/tabler/box.svg"):QIcon(":/assets/icons/"+item.value("kind").toString()+".svg");
+        const auto kind=item.value("kind").toString();
+        const auto icon=isCad(item) || kind=="import"?QIcon(":/assets/icons/tabler/box.svg"):QIcon(":/assets/icons/"+kind+".svg");
         row->setIcon(0,icon.isNull()?style()->standardIcon(QStyle::SP_FileIcon):icon);
         if (isCad(item)) {
             auto add=[&](const QString &feature) {

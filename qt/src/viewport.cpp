@@ -1,4 +1,5 @@
 #include "viewport.hpp"
+#include "floor_material.hpp"
 #include "cad.hpp"
 #include "drafting.hpp"
 #include "plan.hpp"
@@ -10,6 +11,7 @@
 #include <QMimeData>
 #include <QPainter>
 #include <QQuaternion>
+#include <QSet>
 #include <QVector4D>
 #include <array>
 #include <QWheelEvent>
@@ -17,6 +19,7 @@
 #include <QtMath>
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstring>
 #include <limits>
 
@@ -75,7 +78,13 @@ void floorMesh(QVector<Vertex> &mesh,QPolygonF polygon,QColor color) {
                 if (j!=prev && j!=i && j!=next && inTriangle(polygon[j],a,b,c)) { inside=true; break; }
             }
             if (inside) continue;
-            triangle(mesh,position(a),position(c),position(b),{0,1,0},srgb(color),1);
+            for (const auto point : {a,c,b}) {
+                auto v=vertex(position(point),{0,1,0},srgb(color),1);
+                v.u=v.x/floorTileMetres;
+                v.v=v.z/floorTileMetres;
+                v.appearance=0;
+                mesh.append(v);
+            }
             polygon.removeAt(i);
             added=true;
             break;
@@ -158,13 +167,19 @@ QHash<QString,QVector<Vertex>> readCatalog() {
         const auto length=quint8(all[cursor]);
         const auto size=qFromLittleEndian<quint32>(all.constData()+cursor+1);
         cursor+=5;
-        const qsizetype bytes=qsizetype(size)*sizeof(Vertex);
+        // KRV1 stores ten floats per vertex. UVs and material slots are runtime-only.
+        constexpr qsizetype recordSize=10*sizeof(float);
+        const qsizetype bytes=qsizetype(size)*recordSize;
         if (cursor+length+bytes>all.size()) return {};
         QString kind=QString::fromLatin1(all.constData()+cursor,length);
         cursor+=length;
-        QVector<Vertex> mesh(size);
-        std::memcpy(mesh.data(),all.constData()+cursor,bytes);
-        cursor+=bytes;
+        QVector<Vertex> mesh;
+        mesh.reserve(size);
+        for (quint32 j=0;j<size;++j,cursor+=recordSize) {
+            float v[10];
+            std::memcpy(v,all.constData()+cursor,recordSize);
+            mesh.append({v[0],v[1],v[2],v[3],v[4],v[5],v[6],v[7],v[8],v[9]});
+        }
         result.insert(kind,std::move(mesh));
     }
     return result;
@@ -197,7 +212,13 @@ void furniture(QVector<Vertex> &mesh,const QHash<QString,QVector<Vertex>> &catal
         const auto normal=rotation.rotatedVector({v.nx/size.x(),v.ny/size.y(),v.nz/size.z()}).normalized();
         auto rgb=overrideColor?tint:QVector3D(v.r,v.g,v.b);
         const auto surface=kind=="rug"?4.0f:(lampOn && v.material==2.0f?2.0f:5.0f);
-        mesh.append(vertex(p,normal,rgb,surface));
+        auto placed=vertex(p,normal,rgb,surface);
+        if (imported && !overrideColor) {
+            placed.u=v.u;
+            placed.v=v.v;
+            placed.appearance=v.appearance;
+        }
+        mesh.append(placed);
     }
 }
 constexpr auto meshVert=R"glsl(#version 330 core
@@ -205,6 +226,7 @@ layout(location=0) in vec3 position;
 layout(location=1) in vec3 normal;
 layout(location=2) in vec3 color;
 layout(location=3) in float surface;
+layout(location=4) in vec2 texCoord;
 uniform mat4 viewProjection;
 uniform mat4 lightSpace;
 uniform vec3 modelOffset;
@@ -212,10 +234,11 @@ uniform vec2 screenShift;
 out vec3 vPos;
 out vec3 vNormal;
 out vec3 vColor;
+out vec2 vTexCoord;
 out vec4 vLight;
 flat out float vSurface;
 void main() {
- vPos=position+modelOffset; vNormal=normal; vColor=color; vSurface=surface;
+ vPos=position+modelOffset; vNormal=normal; vColor=color; vTexCoord=texCoord; vSurface=surface;
  vLight=lightSpace*vec4(vPos,1.0);
  gl_Position=viewProjection*vec4(vPos,1.0);
  gl_Position.xy+=screenShift*gl_Position.w;
@@ -225,10 +248,15 @@ constexpr auto meshFrag=R"glsl(#version 330 core
 in vec3 vPos;
 in vec3 vNormal;
 in vec3 vColor;
+in vec2 vTexCoord;
 in vec4 vLight;
 flat in float vSurface;
 out vec4 result;
 uniform sampler2D shadowDepth;
+uniform sampler2D baseColorTexture;
+uniform bool textured;
+uniform vec3 materialColor;
+uniform float materialRoughness;
 uniform vec3 lightDirection;
 uniform vec3 cameraPosition;
 uniform bool rendered;
@@ -252,8 +280,6 @@ float sunlight(vec3 normal) {
    value+=q.z-bias<=texture(shadowDepth,q.xy+vec2(i,j)*texel*1.5).r?1.0:0.0;
  return value/9.0;
 }
-float random(vec2 p) { return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
-
 void main() {
  if (dot(vPos,section.xyz)>section.w) discard;
  if (selectionLine) { result=vec4(.99,.60,.28,1); return; }
@@ -265,21 +291,12 @@ void main() {
  vec3 n=normalize(vNormal);
  vec3 solidWall=vec3(.35,.40,.44);
  vec3 solidFloor=vec3(.20,.23,.27);
- vec3 solidFurniture=mix(vec3(.64,.62,.59),vColor,.20);
+ vec3 objectColor=vColor*materialColor;
+ vec3 solidFurniture=mix(vec3(.64,.62,.59),objectColor,.20);
  vec3 solid=vSurface==1.0?solidFloor:(vSurface>=4.0 || vSurface==2.0?solidFurniture:solidWall);
  if (vSurface==6.0) solid=mix(vec3(.44,.49,.53),vColor,.28);
- vec3 base=rendered?vColor:solid;
- if (rendered && vSurface==1.0 && n.y>.5) {
-   vec2 patch=floor(vPos.xz/.69);
-   vec2 q=mod(vPos.xz,.69);
-   if(mod(patch.x+patch.y,2.0)>0.5) q=q.yx;
-   float board=floor(q.x/.1725);
-   vec2 grid=vec2(fract(q.x/.1725),q.y/.69);
-   float seam=(1.0-smoothstep(.002,.018,min(grid.x,1.0-grid.x)))+(1.0-smoothstep(.001,.006,min(grid.y,1.0-grid.y)));
-   float frequency=q.y*84.0+sin(q.x*55.0)*1.5;
-   float grain=sin(frequency)*.019*(1.0-smoothstep(.8,1.65,fwidth(frequency)));
-   base*=.85+random(patch*3.0+board)*.25+grain-min(seam,1.0)*.19;
- }
+ vec3 base=rendered?objectColor:solid;
+ if (rendered && textured) base*=texture(baseColorTexture,vTexCoord).rgb;
  if (rendered && vSurface==4.0) {
    vec2 phase=vPos.xz*vec2(102.0,108.0);
    float wave=sin(phase.x)*sin(phase.y);
@@ -293,7 +310,7 @@ void main() {
  vec3 warm=rendered?keyTint:vec3(1.0,.97,.93);
  vec3 illuminated=base*(vec3(ambient)+warm*lambert*key*(.16+.84*sunlight(n))+fill);
  vec3 halfway=normalize(lightDirection+normalize(cameraPosition-vPos));
- illuminated+=warm*pow(max(dot(n,halfway),0.0),28.0)*.045*key;
+ illuminated+=warm*pow(max(dot(n,halfway),0.0),mix(76.0,16.0,materialRoughness))*.045*key;
  if (rendered) {
    for(int i=0;i<lamps;++i) {
      vec3 difference=lampPositions[i].xyz-vPos;
@@ -349,6 +366,7 @@ Viewport::Viewport(Document &document,QWidget *parent)
 Viewport::~Viewport() {
     if (!context() || !m_ready) return;
     makeCurrent();
+    for (const auto handle : m_textures) glDeleteTextures(1,&handle);
     if (m_shadowTexture) glDeleteTextures(1,&m_shadowTexture);
     if (m_shadowFramebuffer) glDeleteFramebuffers(1,&m_shadowFramebuffer);
     m_array.destroy();
@@ -423,8 +441,11 @@ void Viewport::initializeGL() {
         glVertexAttribPointer(i,i==3?1:3,GL_FLOAT,GL_FALSE,stride,
             reinterpret_cast<void *>(quintptr(i*3*sizeof(float))));
     }
+    glEnableVertexAttribArray(4);
+    glVertexAttribPointer(4,2,GL_FLOAT,GL_FALSE,stride,reinterpret_cast<void *>(offsetof(Vertex,u)));
     m_array.release();
     m_buffer.release();
+    m_textures.clear();
     initializeShadow();
     m_ready=glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
     glBindFramebuffer(GL_FRAMEBUFFER,defaultFramebufferObject());
@@ -447,6 +468,8 @@ void Viewport::initializeShadow() {
 void Viewport::rebuild() {
     m_vertices.clear();
     m_batches.clear();
+    m_surfaces.clear();
+    QHash<QString,int> appearanceOffsets;
     const auto room=m_document.room();
     const auto assets=m_document.data().value("assets").toObject();
     if (assets!=m_assets) {
@@ -457,7 +480,10 @@ void Viewport::rebuild() {
     const QColor floor(room.value("floorColor").toString("#927757"));
     const QColor walls(room.value("wallColor").toString("#c4b9a4"));
     const auto thickness=room.value("thickness").toDouble(), height=room.value("height").toDouble();
-    if (!polygon.isEmpty()) floorMesh(m_vertices,polygon,floor.lighter(117));
+    if (!polygon.isEmpty()) {
+        m_surfaces.append(floorMaterial());
+        floorMesh(m_vertices,polygon,floor.lighter(117));
+    }
     for (int i=0;i<polygon.size();++i) {
         const QLineF edge(polygon[i],polygon[(i+1)%polygon.size()]);
         const auto angle=float(-qRadiansToDegrees(std::atan2(edge.dy(),edge.dx())));
@@ -491,6 +517,11 @@ void Viewport::rebuild() {
             const auto index=item.value("node").toInt(-1);
             if (index>=0 && index<roots.size() && !roots[index].mesh.isEmpty()) {
                 const auto &part=roots[index];
+                if (!appearanceOffsets.contains(key)) {
+                    appearanceOffsets.insert(key,m_surfaces.size());
+                    m_surfaces.append(part.materials);
+                }
+                const auto surfaceOffset=appearanceOffsets.value(key);
                 auto size=part.maximum-part.minimum;
                 for (int axis=0;axis<3;++axis) size[axis]=std::max(size[axis],.001f);
                 const auto centre=(part.maximum+part.minimum)*.5f;
@@ -498,7 +529,8 @@ void Viewport::rebuild() {
                 for (const auto &v : part.mesh) {
                     const auto n=QVector3D(v.nx*size.x(),v.ny*size.y(),v.nz*size.z()).normalized();
                     normalized.append({(v.x-centre.x())/size.x(),(v.y-part.minimum.y())/size.y(),
-                                       (v.z-centre.z())/size.z(),n.x(),n.y(),n.z(),v.r,v.g,v.b,v.material});
+                                       (v.z-centre.z())/size.z(),n.x(),n.y(),n.z(),v.r,v.g,v.b,v.material,v.u,v.v,
+                                       v.appearance<0?-1:surfaceOffset+v.appearance});
                 }
             }
         }
@@ -527,6 +559,11 @@ void Viewport::rebuild() {
         if (!batch.count) continue;
         const auto &first=m_vertices[batch.first];
         batch.minimum=batch.maximum={first.x,first.y,first.z};
+        for (int i=batch.first;i<batch.first+batch.count;i+=3) {
+            const auto surface=m_vertices[i].appearance;
+            if (batch.runs.isEmpty() || batch.runs.last().surface!=surface) batch.runs.append({i,3,surface});
+            else batch.runs.last().count+=3;
+        }
         for (int i=batch.first+1;i<batch.first+batch.count;++i) {
             const auto &v=m_vertices[i];
             const QVector3D point(v.x,v.y,v.z);
@@ -559,7 +596,7 @@ bool Viewport::exportBlender(const QString &path,QString *error) {
         if (batch.exterior && hidden(batch)) name.prepend("Cutaway_");
         parts.append({batch.first,batch.count,name,architecture});
     }
-    return saveGlb(path,m_vertices,parts,room,items,camera.inverted(),error);
+    return saveGlb(path,m_vertices,parts,m_surfaces,room,items,camera.inverted(),error);
 }
 bool Viewport::hidden(const Batch &batch) const {
     if (!batch.exterior) return false;
@@ -568,6 +605,37 @@ bool Viewport::hidden(const Batch &batch) const {
     auto side=perpendicular(unit(batch.wall.p2()-batch.wall.p1()));
     if (polygon.containsPoint(middle+side*.03,Qt::OddEvenFill)) side=-side;
     return QPointF::dotProduct(QPointF(m_eye.x(),m_eye.z())-polygon.boundingRect().center(),side)>.34;
+}
+void Viewport::pruneTextures() {
+    QSet<qint64> retained;
+    for (const auto &material : m_surfaces)
+        if (!material.texture.pixels.isNull()) retained.insert(material.texture.pixels.cacheKey());
+    for (auto current=m_textures.begin();current!=m_textures.end();) {
+        if (retained.contains(current.key())) ++current;
+        else {
+            const auto handle=current.value();
+            glDeleteTextures(1,&handle);
+            current=m_textures.erase(current);
+        }
+    }
+}
+GLuint Viewport::textureFor(const SurfaceTexture &texture) {
+    const auto &pixels=texture.pixels;
+    if (pixels.isNull()) return 0;
+    const auto key=pixels.cacheKey();
+    if (const auto found=m_textures.constFind(key);found!=m_textures.cend()) return found.value();
+    GLuint handle=0;
+    glGenTextures(1,&handle);
+    glBindTexture(GL_TEXTURE_2D,handle);
+    // GLB UVs and the first row of a QImage both use the top origin.
+    glTexImage2D(GL_TEXTURE_2D,0,GL_SRGB8_ALPHA8,pixels.width(),pixels.height(),0,GL_RGBA,GL_UNSIGNED_BYTE,pixels.constBits());
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,texture.wrapS);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,texture.wrapT);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,texture.minFilter);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,texture.magFilter);
+    if (texture.minFilter>=9984) glGenerateMipmap(GL_TEXTURE_2D);
+    m_textures.insert(key,handle);
+    return handle;
 }
 void Viewport::drawScene(bool shadow,const QString &marked) {
     auto &program=shadow?m_depth:m_program;
@@ -581,7 +649,21 @@ void Viewport::drawScene(bool shadow,const QString &marked) {
         if (!shadow && hidden(batch)) continue;
         program.setUniformValue("modelOffset",m_moving && batch.object==m_grabbed?offset:QVector3D{});
         if (!marked.isEmpty()) glStencilFunc(GL_ALWAYS,batch.object==marked?1:0,0xff);
-        glDrawArrays(GL_TRIANGLES,batch.first,batch.count);
+        if (shadow) {
+            glDrawArrays(GL_TRIANGLES,batch.first,batch.count);
+            continue;
+        }
+        const bool shaded=m_shading==ViewMode::MaterialPreview || m_shading==ViewMode::Rendered;
+        glActiveTexture(GL_TEXTURE1);
+        for (const auto &run : batch.runs) {
+            const auto *look=run.surface>=0?&m_surfaces[run.surface]:nullptr;
+            const auto texture=look && shaded?textureFor(look->texture):0;
+            glBindTexture(GL_TEXTURE_2D,texture);
+            program.setUniformValue("textured",texture!=0);
+            program.setUniformValue("materialColor",look?look->baseColor:QVector3D(1,1,1));
+            program.setUniformValue("materialRoughness",look?look->roughness:.8f);
+            glDrawArrays(GL_TRIANGLES,run.first,run.count);
+        }
     }
 }
 void Viewport::drawSelectionOutline(const QString &marked) {
@@ -698,6 +780,7 @@ void Viewport::paintGL() {
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D,m_shadowTexture);
     m_program.setUniformValue("shadowDepth",0);
+    m_program.setUniformValue("baseColorTexture",1);
     const auto marked=m_moving?QString{}:m_document.selection();
     if (!marked.isEmpty()) {
         glEnable(GL_STENCIL_TEST);

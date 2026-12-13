@@ -17,8 +17,10 @@ The viewport displays the evaluated B-rep as a mesh. STEP exports the analytical
 
 ## Modeling scope
 
-The candidate supports one simple closed polygon per parametric body, two driving extents, an editable extrusion, and up to twelve circular through cuts. The polygon follows its stored proportions when its extents change. Profiles and operations are retained in the file. The current Undo stack is session-local. Imported STEP stores one embedded valid solid up to 4 MB and retains its placement and colour. STEP is a geometry exchange and carries no kriv feature list.
+A body has one closed 3–32 vertex line profile, one editable extrusion and up to twelve normal circular through cuts. The legacy width and depth controls scale an unconstrained profile. For individually driven geometry, press **K** and add horizontal, vertical, length, parallel, perpendicular, equal-length or fixed-vertex constraints. PlaneGCS reports the remaining degrees of freedom and prevents inconsistent changes. Select a driving length in Plan to edit it directly.
 
-The general sketch constraint solver, arcs and splines, arbitrary feature graphs, fillets and multi-solid STEP assemblies are outside this slice. The section command clips the viewport. Export uses the complete solid.
+The feature list edits Sketch, Extrude and individual holes. A hole can be suppressed or resumed with Undo. A sketch change that invalidates an active downstream cut leaves the last valid solid in place. The project stores feature parameters and suppression states. The Undo stack is session-local. [Constrained bracket walkthrough](SKETCH.md)
 
-Room-only .kriv version 1 documents retain their format. Adding CAD features creates a version 2 document. See [the format guide](FORMAT.md) for the schema.
+Imported STEP stores one embedded solid up to 4 MB and retains its placement and colour. STEP carries geometry for exchange. Use `.kriv` to keep editable constraints and the feature list. Sections clip the viewport. Export uses the complete solid. Curves in authored profiles, formulas, feature reordering, fillets, assembly constraints and multi-solid STEP import are beyond this slice.
+
+Room-only version 1 documents retain their format. The first CAD body upgrades the document to version 2. Sketch constraints or feature suppression require version 3. **D** adds the first room to a roomless CAD document in one Undo step. [File format](FORMAT.md)

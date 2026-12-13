@@ -1,6 +1,10 @@
 #include "glb.hpp"
 #include "light_graph.hpp"
+#include <QBuffer>
+#include <QHash>
+#include <QImageReader>
 #include <QJsonArray>
+#include <QMap>
 #include <QJsonDocument>
 #include <QQuaternion>
 #include <QSaveFile>
@@ -54,10 +58,105 @@ struct Attribute {
     QVector3D vec(int row) const { return {float(value(row)),float(value(row,1)),float(value(row,2))}; }
 };
 struct Model {
-    QJsonObject json;
     QByteArrayView data;
-    QJsonArray accessors,views,nodes,meshes,materials;
+    QJsonArray accessors,views,nodes,meshes,materials,textures,images,samplers;
+    QVector<SurfaceMaterial> appearances;
+    QStringList warnings;
+    QHash<int,SurfaceTexture> decoded;
+    QHash<int,int> variants;
     int vertices=0;
+    qint64 decodedPixels=0;
+
+    Model(const QJsonObject &json,QByteArrayView binary)
+        : data(binary),accessors(json.value("accessors").toArray()),views(json.value("bufferViews").toArray()),
+          nodes(json.value("nodes").toArray()),meshes(json.value("meshes").toArray()),
+          materials(json.value("materials").toArray()),textures(json.value("textures").toArray()),
+          images(json.value("images").toArray()),samplers(json.value("samplers").toArray()) {}
+
+    void warn(const QString &message) {
+        if (!warnings.contains(message)) warnings.append(message);
+    }
+    SurfaceTexture texture(int index) {
+        if (index<0 || index>=textures.size()) return {};
+        if (const auto cached=decoded.constFind(index);cached!=decoded.cend()) return cached.value();
+        const auto spec=textures[index].toObject();
+        const int imageIndex=spec.value("source").toInt(-1);
+        if (imageIndex<0 || imageIndex>=images.size()) return {};
+        const auto image=images[imageIndex].toObject();
+        SurfaceTexture result;
+        result.mime=image.value("mimeType").toString();
+        const int viewIndex=image.value("bufferView").toInt(-1);
+        if (viewIndex>=0 && viewIndex<views.size() && !image.contains("uri")) {
+            const auto view=views[viewIndex].toObject();
+            const auto offset=view.value("byteOffset").toInteger();
+            const auto length=view.value("byteLength").toInteger();
+            if (view.value("buffer").toInt(-1)==0 && offset>=0 && offset<=data.size() &&
+                length>0 && length<=data.size()-offset)
+                result.bytes=QByteArray(data.data()+offset,length);
+        } else {
+            const auto uri=image.value("uri").toString().toLatin1();
+            for (const QByteArray mime : {"image/png","image/jpeg"}) {
+                const auto prefix="data:"+mime+";base64,";
+                if (!uri.startsWith(prefix)) continue;
+                result.mime=QString::fromLatin1(mime);
+                result.bytes=QByteArray::fromBase64(uri.sliced(prefix.size()),QByteArray::AbortOnBase64DecodingErrors);
+                break;
+            }
+        }
+        if (result.bytes.isEmpty() || (result.mime!="image/png" && result.mime!="image/jpeg")) {
+            decoded.insert(index,{});
+            return {};
+        }
+        QBuffer buffer(&result.bytes);
+        buffer.open(QIODevice::ReadOnly);
+        QImageReader reader(&buffer,result.mime=="image/png"?"png":"jpeg");
+        const auto size=reader.size();
+        const auto pixels=qint64(size.width())*size.height();
+        if (size.isValid() && size.width()<=4096 && size.height()<=4096 && decodedPixels+pixels<=16'777'216) {
+            result.pixels=reader.read().convertToFormat(QImage::Format_RGBA8888);
+            if (!result.pixels.isNull()) decodedPixels+=pixels;
+        }
+        if (result.pixels.isNull()) {
+            decoded.insert(index,{});
+            return {};
+        }
+        const int samplerIndex=spec.value("sampler").toInt(-1);
+        const auto sampler=samplerIndex>=0 && samplerIndex<samplers.size()?samplers[samplerIndex].toObject():QJsonObject{};
+        auto wrap=[](int mode) { return mode==33071 || mode==33648?mode:10497; };
+        result.wrapS=wrap(sampler.value("wrapS").toInt());
+        result.wrapT=wrap(sampler.value("wrapT").toInt());
+        const int min=sampler.value("minFilter").toInt(9987),mag=sampler.value("magFilter").toInt(9729);
+        if (min==9728 || min==9729 || (min>=9984 && min<=9987)) result.minFilter=min;
+        if (mag==9728) result.magFilter=mag;
+        decoded.insert(index,result);
+        return result;
+    }
+    int appearance(int index,bool hasUv) {
+        if (index<0 || index>=materials.size()) return -1;
+        const int key=index*2+(hasUv?1:0);
+        if (const auto cached=variants.constFind(key);cached!=variants.cend()) return cached.value();
+        const auto material=materials[index].toObject();
+        const auto pbr=material.value("pbrMetallicRoughness").toObject();
+        SurfaceMaterial look;
+        look.name=material.value("name").toString(QString("GLB material %1").arg(index+1));
+        look.baseColor=vector(pbr.value("baseColorFactor"),{1,1,1});
+        for (int c=0;c<3;++c) look.baseColor[c]=std::clamp(look.baseColor[c],0.f,1.f);
+        look.roughness=std::clamp(pbr.value("roughnessFactor").toDouble(1),0.0,1.0);
+        look.metallic=std::clamp(pbr.value("metallicFactor").toDouble(1),0.0,1.0);
+        const auto color=pbr.value("baseColorTexture").toObject();
+        if (!color.isEmpty()) {
+            if (hasUv && color.value("texCoord").toInt()==0 && !color.value("extensions").toObject().contains("KHR_texture_transform"))
+                look.texture=texture(color.value("index").toInt(-1));
+            if (look.texture.pixels.isNull())
+                warn("Some base-colour textures are unavailable. Their material colours will be used.");
+        }
+        if (material.value("alphaMode").toString("OPAQUE")!="OPAQUE")
+            warn("Transparency is simplified to opaque.");
+        const int slot=appearances.size();
+        appearances.append(std::move(look));
+        variants.insert(key,slot);
+        return slot;
+    }
 
     Attribute accessor(int index) const {
         if (index<0 || index>=accessors.size()) return {};
@@ -67,7 +166,7 @@ struct Model {
         const auto view=views[viewId].toObject();
         if (view.value("buffer").toInt(-1)!=0) return {};
         const auto type=access.value("type").toString();
-        const int width=type=="SCALAR"?1:type=="VEC3"?3:type=="VEC4"?4:0;
+        const int width=type=="SCALAR"?1:type=="VEC2"?2:type=="VEC3"?3:type=="VEC4"?4:0;
         const auto component=access.value("componentType").toInt();
         const int size=component==5121?1:component==5123?2:component==5125 || component==5126?4:0;
         const qint64 count=access.value("count").toInteger(), base=view.value("byteOffset").toInteger();
@@ -93,16 +192,20 @@ struct Model {
             const auto normals=accessor(attributes.value("NORMAL").toInt(-1));
             const auto colours=accessor(attributes.value("COLOR_0").toInt(-1));
             const auto indices=accessor(primitive.value("indices").toInt(-1));
+            const auto uv=accessor(attributes.value("TEXCOORD_0").toInt(-1));
+            const bool hasUv=uv.width==2 && uv.count==points.count &&
+                (uv.component==5126 || ((uv.component==5121 || uv.component==5123) && uv.normalized));
             const int count=primitive.contains("indices")?indices.count:points.count;
             if (points.width!=3 || points.component!=5126 || !count || count%3!=0 ||
                 (primitive.contains("indices")&&(indices.width!=1 || indices.component==5126)) ||
                 (attributes.contains("NORMAL")&&(normals.width!=3 || normals.count!=points.count)) ||
                 (attributes.contains("COLOR_0")&&(colours.width<3 || colours.count!=points.count)) ||
                 vertices>MaxVertices-count) return false;
-            const int materialId=primitive.value("material").toInt(-1);
-            const auto material=materialId>=0 && materialId<materials.size()?materials[materialId].toObject():QJsonObject{};
-            const auto pbr=material.value("pbrMetallicRoughness").toObject();
-            const auto colour=vector(pbr.value("baseColorFactor"),{.68f,.68f,.68f});
+            bool validUv=hasUv;
+            for (int i=0;validUv && i<uv.count;++i)
+                validUv=std::isfinite(uv.value(i,0)) && std::isfinite(uv.value(i,1));
+            const int surface=appearance(primitive.value("material").toInt(-1),validUv);
+            const QVector3D colour=surface>=0?QVector3D(1,1,1):QVector3D(.68f,.68f,.68f);
             for (int i=0;i<count;i+=3) {
                 int at[3];
                 QVector3D tri[3];
@@ -126,7 +229,9 @@ struct Model {
                     const auto rgb=colours.count?colour*colours.vec(at[v]):colour;
                     if (!finite(n) || !finite(rgb)) return false;
                     const auto point=tri[v];
-                    out.append({point.x(),point.y(),point.z(),n.x(),n.y(),n.z(),rgb.x(),rgb.y(),rgb.z(),5});
+                    const auto u=validUv?float(uv.value(at[v],0)):0;
+                    const auto w=validUv?float(uv.value(at[v],1)):0;
+                    out.append({point.x(),point.y(),point.z(),n.x(),n.y(),n.z(),rgb.x(),rgb.y(),rgb.z(),5,u,w,surface});
                 }
             }
             vertices+=count;
@@ -178,9 +283,7 @@ QVector<GlbRoot> readGlb(const QByteArray &bytes,QString *error) {
     const auto scenes=model.value("scenes").toArray();
     const auto scene=model.value("scene").toInt();
     if (scene<0 || scene>=scenes.size()) return reject("The GLB has no active scene.");
-    Model source{model,QByteArrayView(bytes).sliced(28+jsonSize,number(bytes,20+jsonSize)),
-                 model.value("accessors").toArray(),model.value("bufferViews").toArray(),
-                 model.value("nodes").toArray(),model.value("meshes").toArray(),model.value("materials").toArray()};
+    Model source(model,QByteArrayView(bytes).sliced(28+jsonSize,number(bytes,20+jsonSize)));
     QVector<GlbRoot> roots;
     for (const auto &root : scenes[scene].toObject().value("nodes").toArray()) {
         const int index=root.toInt(-1);
@@ -198,13 +301,17 @@ QVector<GlbRoot> readGlb(const QByteArray &bytes,QString *error) {
         roots.append(std::move(part));
     }
     if (!source.vertices) return reject("The GLB has no triangle geometry.");
+    for (auto &root : roots) {
+        root.materials=source.appearances;
+        root.materialNotices=source.warnings;
+    }
     return roots;
 }
 
 bool saveGlb(QString path,const QVector<Vertex> &vertices,const QVector<ScenePart> &parts,
-             const QJsonObject &room,const QJsonArray &objects,const QMatrix4x4 &camera,QString *error) {
+             const QVector<SurfaceMaterial> &surfaces,const QJsonObject &room,const QJsonArray &objects,const QMatrix4x4 &camera,QString *error) {
     if (vertices.isEmpty()) return fail(error,"No room geometry to export.");
-    QJsonArray nodes, sceneNodes, meshes, materials, views, access;
+    QJsonArray nodes, sceneNodes, meshes, materials, views, access, images, textures, samplers;
     QByteArray binary;
     materials.append(QJsonObject{{"name","Matte surfaces"},{"doubleSided",true},{"pbrMetallicRoughness",
         QJsonObject{{"baseColorFactor",QJsonArray{1,1,1,1}},{"metallicFactor",0},{"roughnessFactor",.8}}}});
@@ -212,18 +319,55 @@ bool saveGlb(QString path,const QVector<Vertex> &vertices,const QVector<ScenePar
         QJsonObject{{"baseColorFactor",QJsonArray{1,1,1,.18}},{"metallicFactor",0},{"roughnessFactor",.12}}}});
     materials.append(QJsonObject{{"name","Lamp emitter"},{"doubleSided",true},{"emissiveFactor",QJsonArray{.8,.5,.15}},
         {"pbrMetallicRoughness",QJsonObject{{"metallicFactor",0},{"roughnessFactor",.65}}}});
+    QHash<int,int> exportedMaterials;
+    QHash<QByteArray,int> exportedImages;
+    auto materialFor=[&](int surface) {
+        if (surface<3) return surface;
+        if (const auto cached=exportedMaterials.constFind(surface);cached!=exportedMaterials.cend()) return cached.value();
+        const auto &look=surfaces[surface-3];
+        QJsonObject pbr{{"baseColorFactor",QJsonArray{look.baseColor.x(),look.baseColor.y(),look.baseColor.z(),1}},
+                        {"roughnessFactor",look.roughness},{"metallicFactor",look.metallic}};
+        const auto &texture=look.texture;
+        if (!texture.bytes.isEmpty()) {
+            int imageIndex=exportedImages.value(texture.bytes,-1);
+            if (imageIndex<0) {
+                const auto offset=binary.size(), imageView=views.size();
+                binary.append(texture.bytes);
+                views.append(QJsonObject{{"buffer",0},{"byteOffset",offset},{"byteLength",texture.bytes.size()}});
+                while (binary.size()%4) binary.append(char(0));
+                imageIndex=images.size();
+                images.append(QJsonObject{{"bufferView",imageView},{"mimeType",texture.mime}});
+                exportedImages.insert(texture.bytes,imageIndex);
+            }
+            const auto sampler=samplers.size(),textureIndex=textures.size();
+            samplers.append(QJsonObject{{"wrapS",texture.wrapS},{"wrapT",texture.wrapT},
+                                        {"minFilter",texture.minFilter},{"magFilter",texture.magFilter}});
+            textures.append(QJsonObject{{"sampler",sampler},{"source",imageIndex}});
+            pbr.insert("baseColorTexture",QJsonObject{{"index",textureIndex},{"texCoord",0}});
+        }
+        const int index=materials.size();
+        materials.append(QJsonObject{{"name",look.name},{"doubleSided",true},{"pbrMetallicRoughness",pbr}});
+        exportedMaterials.insert(surface,index);
+        return index;
+    };
     auto appendNode=[&](QJsonObject node) { sceneNodes.append(nodes.size()); nodes.append(node); };
     for (const auto &part : parts) {
+        QMap<int,QVector<int>> byMaterial;
+        for (int i=part.first;i<part.first+part.count;i+=3) {
+            const auto &first=vertices[i];
+            const auto surface=first.appearance>=0?first.appearance+3:first.material==3?1:first.material==2?2:0;
+            byMaterial[surface].append(i);
+        }
         QJsonArray primitives;
-        for (const int material : {0,1,2}) {
+        for (auto i=byMaterial.cbegin();i!=byMaterial.cend();++i) {
+            const int surface=i.key(),material=materialFor(surface);
+            const bool uv=surface>=3 && !surfaces[surface-3].texture.bytes.isEmpty();
             const auto offset=binary.size(), view=views.size();
+            const int stride=uv?44:36;
             QVector3D min,max;
             int count=0;
-            for (int i=part.first;i<part.first+part.count;i+=3) {
-                const auto &a=vertices[i], &b=vertices[i+1], &c=vertices[i+2];
-                const auto selected=a.material==3?1:a.material==2?2:0;
-                if (selected!=material) continue;
-                // The viewport draws both sides, including meshes baked from Godot.
+            for (const int start : i.value()) {
+                const auto &a=vertices[start],&b=vertices[start+1],&c=vertices[start+2];
                 // glTF front faces are counter-clockwise and must agree with normals.
                 const auto face=QVector3D::crossProduct(position(b)-position(a),position(c)-position(a));
                 const QVector3D normal(a.nx+b.nx+c.nx,a.ny+b.ny+c.ny,a.nz+b.nz+c.nz);
@@ -233,16 +377,20 @@ bool saveGlb(QString path,const QVector<Vertex> &vertices,const QVector<ScenePar
                     else expand(min,max,position(*v));
                     for (float value : {v->x,v->y,v->z,v->nx,v->ny,v->nz,v->r,v->g,v->b})
                         word(binary,std::bit_cast<quint32>(value));
+                    if (uv) {
+                        word(binary,std::bit_cast<quint32>(v->u));
+                        word(binary,std::bit_cast<quint32>(v->v));
+                    }
                     ++count;
                 }
             }
-            if (!count) continue;
-            views.append(QJsonObject{{"buffer",0},{"byteOffset",offset},{"byteLength",binary.size()-offset},{"byteStride",36},{"target",34962}});
+            views.append(QJsonObject{{"buffer",0},{"byteOffset",offset},{"byteLength",binary.size()-offset},{"byteStride",stride},{"target",34962}});
             QJsonObject attributes;
-            for (int i=0;i<3;++i) {
-                attributes.insert(i==0?"POSITION":i==1?"NORMAL":"COLOR_0",access.size());
-                QJsonObject field{{"bufferView",view},{"byteOffset",i*12},{"componentType",5126},{"count",count},{"type","VEC3"}};
-                if (i==0) { field.insert("min",xyz(min)); field.insert("max",xyz(max)); }
+            const char *names[]={"POSITION","NORMAL","COLOR_0","TEXCOORD_0"};
+            for (int a=0;a<(uv?4:3);++a) {
+                attributes.insert(names[a],access.size());
+                QJsonObject field{{"bufferView",view},{"byteOffset",a*12},{"componentType",5126},{"count",count},{"type",a==3?"VEC2":"VEC3"}};
+                if (a==0) { field.insert("min",xyz(min)); field.insert("max",xyz(max)); }
                 access.append(field);
             }
             primitives.append(QJsonObject{{"attributes",attributes},{"material",material}});
@@ -288,6 +436,11 @@ bool saveGlb(QString path,const QVector<Vertex> &vertices,const QVector<ScenePar
             {"perspective",QJsonObject{{"yfov",.76794487},{"znear",.035},{"zfar",400.0}}}}}},
         {"extensionsUsed",QJsonArray{"KHR_lights_punctual"}},
         {"extensions",QJsonObject{{"KHR_lights_punctual",QJsonObject{{"lights",lights}}}}}};
+    if (!textures.isEmpty()) {
+        model.insert("images",images);
+        model.insert("textures",textures);
+        model.insert("samplers",samplers);
+    }
     auto json=QJsonDocument(model).toJson(QJsonDocument::Compact);
     while (json.size()%4) json.append(' ');
     QByteArray header;

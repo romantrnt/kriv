@@ -593,6 +593,53 @@ int runSmoke(Window &window,const QString &evidence) {
     check(collisionReady && !collisionChange && issue.contains("Stool") && collisionBefore==collision.data() && collision.undo.index()==collisionIndex,
           "wall resize that carries the partition into furniture is rejected before history");
 
+    QFile texturedFixture(":/assets/woven-chair.glb");
+    const auto source=texturedFixture.open(QIODevice::ReadOnly)?texturedFixture.readAll():QByteArray{};
+    const auto sourceRoots=readGlb(source);
+    auto texturedMaterial=[](const GlbRoot &root) {
+        for (const auto &v : root.mesh) {
+            if (v.appearance>=0 && !root.materials[v.appearance].texture.bytes.isEmpty())
+                return root.materials[v.appearance].texture.bytes;
+        }
+        return QByteArray{};
+    };
+    const auto fabric=sourceRoots.isEmpty()?QByteArray{}:texturedMaterial(sourceRoots.first());
+    check(!fabric.isEmpty(),"Blender fixture decodes its embedded base-colour image and UV mesh");
+    QVector<GlbRoot> noUv;
+    if (!sourceRoots.isEmpty()) {
+        const auto jsonSize=qFromLittleEndian<quint32>(source.constData()+12);
+        auto unmapped=source;
+        const auto json=source.mid(20,jsonSize).replace("TEXCOORD_0","TEXCOORD_1");
+        unmapped.replace(20,jsonSize,json);
+        noUv=readGlb(unmapped);
+    }
+    check(!noUv.isEmpty() && texturedMaterial(noUv.first()).isEmpty() && !noUv.first().materialNotices.isEmpty() &&
+          noUv.first().mesh.size()==sourceRoots.first().mesh.size(),
+          "missing UV0 keeps geometry and material colours and reports the texture fallback");
+    document.newModel();
+    const bool upholstered=document.newRoom(axis,&issue) && document.addImported(source,0,1,&issue);
+    check(upholstered && document.selectedObject().value("kind")=="import","embed the textured chair in the current room");
+    const auto texturedRoom=out.filePath("woven-chair-room.kriv");
+    const auto beforeReopen=document.objects();
+    check(upholstered && window.savePath(texturedRoom) && window.openPath(texturedRoom) && document.objects()==beforeReopen,
+          "reopen the original embedded asset with its placement");
+    window.setViewMode(ViewMode::MaterialPreview);
+    QTest::qWait(180);
+    check(view->ready() && frame("16-material-preview"),"capture Material Preview with textured furniture and parquet");
+    window.setViewMode(ViewMode::Rendered);
+    QTest::qWait(170);
+    check(view->ready() && frame("17-textured-rendered"),"capture Rendered with the same textured furniture");
+    const auto sceneFile=out.filePath("textured-room.glb");
+    check(view->exportBlender(sceneFile,&issue),"export the current textured room to GLB");
+    QFile exportedTextures(sceneFile);
+    const auto transferred=exportedTextures.open(QIODevice::ReadOnly)?readGlb(exportedTextures.readAll()):QVector<GlbRoot>{};
+    bool keptFabric=false,keptParquet=false;
+    for (const auto &root : transferred) {
+        if (root.name=="Woven lounge chair") keptFabric=!fabric.isEmpty() && texturedMaterial(root)==fabric;
+        if (root.architecture && !texturedMaterial(root).isEmpty()) keptParquet=true;
+    }
+    check(keptFabric && keptParquet,"export embeds byte-identical chair fabric and textured parquet");
+
     qInfo()<<"RESULT"<<passed<<"passed"<<failed<<"failed";
     return failed?1:0;
 }

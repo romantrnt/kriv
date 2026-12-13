@@ -27,7 +27,7 @@ Wall measurement import supports a plain number in millimetres, a string such as
 
 ## Qt preview extensions
 
-The Qt preview reads version 1 documents and preserves fields it does not edit. Existing embedded `assets` map string IDs to the complete base64 GLB. An imported object uses `asset` and zero-based scene-root `node` to locate its mesh. The renderer applies the node hierarchy and fits the mesh to the object's stored dimensions. The preview imports one furniture root at a time and exports GLB scene metadata for external Blender tools.
+The Qt preview reads version 1 documents and preserves fields it does not edit. Existing embedded `assets` map string IDs to the complete base64 GLB. An imported object uses `asset` and zero-based scene-root `node` to locate its mesh. The renderer applies the node hierarchy and fits the mesh to the object's stored dimensions. The preview imports one furniture root at a time. The original embedded GLB stays in the document. The editor previews UV0 with supported embedded base-colour images and includes them in Blender exchange. See [material compatibility](MATERIALS.md).
 
 Optional `room.lightGraph` stores `nodes` and `links`. Every node has a unique `id`, a `kind` of `source`, `gain`, `temperature` or `output`, editor coordinates `x` and `y`, a `gain` and a `kelvin` value. `links` maps each downstream node ID to its upstream ID. The reserved `links.color` entry links the output colour to a temperature node. A Multiply node may store a Boolean `clamp`, defaulting to false. Its result is clamped to [0, 1] before passing to the next node. The optional unlinked Emission `color` stores three linear RGB channels. The graph has a single `output` and rejects loops. Missing graph data uses the standard key light.
 

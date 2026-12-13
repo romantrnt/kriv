@@ -124,7 +124,9 @@ void Window::importFurniture() {
     auto refresh=[&] {
         const auto &root=roots[selected->currentData().toInt()];
         const auto size=(root.maximum-root.minimum)*scale->value();
-        info->setText(QString("%1 × %2 × %3 m").arg(size.x(),0,'f',2).arg(size.z(),0,'f',2).arg(size.y(),0,'f',2));
+        auto description=QString("%1 × %2 × %3 m").arg(size.x(),0,'f',2).arg(size.z(),0,'f',2).arg(size.y(),0,'f',2);
+        if (!root.materialNotices.isEmpty()) description+="\n"+root.materialNotices.join('\n');
+        info->setText(description);
     };
     connect(scale,&QDoubleSpinBox::valueChanged,&editor,refresh);
     connect(selected,&QComboBox::currentIndexChanged,&editor,refresh);

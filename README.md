@@ -10,7 +10,7 @@ Draw a room from measurements, set finished wall dimensions and openings, arrang
 
 ## Native CAD candidate
 
-The CAD branch adds constrained sketches, editable solid features and STEP to the same document and 3D view as room planning. [Sketch verification route](docs/SKETCH.md) · [CAD workflow and format limits](docs/CAD.md). The download above is the published Qt room-planning preview.
+The current desktop candidate adds constrained sketches, editable solids and STEP to the room editor. It also previews embedded base-colour textures and exports mapped furniture and parquet to Blender. [Material exchange](docs/MATERIALS.md) [Sketch verification route](docs/SKETCH.md) · [CAD workflow and format limits](docs/CAD.md). The download above is the published Qt room-planning preview.
 
 ## Build and run the Qt editor
 

@@ -59,19 +59,59 @@ int runWallPaintSmoke(Window &window,const QString &evidence) {
     view->setFocus();
 
     const int undoBefore=doc.undo.index();
-    QTest::mousePress(view,Qt::LeftButton,{},start);
-    const auto end=pixel(1.25f,1.22f);
-    QMouseEvent move(QEvent::MouseMove,end,view->mapToGlobal(end),
+    // The open leaf at x=1.55 occludes this wall point in the default view.
+    QTest::mouseClick(view,Qt::LeftButton,{},pixel(1.25f,1.22f));
+    if (doc.undo.index()!=undoBefore || wallFinish(doc.room(),{0,1})!=filled)
+        return fail("A click on the open door must not paint the wall behind it.");
+
+    // Paint wholly inside the visible area to the left of the leaf.
+    const auto strokeStart=pixel(.30f,1.22f);
+    const auto strokeEnd=pixel(.82f,1.22f);
+    if (!view->rect().contains(strokeStart) || !view->rect().contains(strokeEnd))
+        return fail("The unobstructed stroke is outside the viewport.");
+    QTest::mousePress(view,Qt::LeftButton,{},strokeStart);
+    QMouseEvent move(QEvent::MouseMove,strokeEnd,view->mapToGlobal(strokeEnd),
                      Qt::NoButton,Qt::LeftButton,Qt::NoModifier);
     QApplication::sendEvent(view,&move);
-    QTest::mouseRelease(view,Qt::LeftButton,{},end);
+    QTest::mouseRelease(view,Qt::LeftButton,{},strokeEnd);
     QTest::qWait(150);
+
     const auto painted=wallFinish(doc.room(),{0,1});
-    const auto strokes=painted.value("layers").toArray().at(0).toObject().value("strokes").toArray();
-    if (doc.undo.index()!=undoBefore+1 || strokes.size()!=1 ||
-        strokes.at(0).toObject().value("points").toArray().size()<2 ||
-        !wallFinish(doc.room(),{0,-1}).isEmpty() || imageBefore==view->grabFramebuffer())
-        return fail("One drag must change the visible wall and create one Undo entry.");
+    const auto layers=painted.value("layers").toArray();
+    const auto strokes=layers.isEmpty()?QJsonArray{}:layers.first().toObject().value("strokes").toArray();
+    const auto stroke=strokes.isEmpty()?QJsonObject{}:strokes.first().toObject();
+    const auto points=stroke.value("points").toArray();
+    qsizetype samples=0;
+    for (const auto &point : points)
+        if (point.isArray() && point.toArray().size()==2) ++samples;
+    const auto opposite=wallFinish(doc.room(),{0,-1});
+    const auto imageAfter=view->grabFramebuffer();
+    int changedPixels=0;
+    const bool comparable=!imageAfter.isNull() && imageAfter.size()==imageBefore.size();
+    if (comparable) {
+        const auto mid=pixel(.56f,1.22f);
+        const QPoint probe(qRound(double(mid.x())*imageAfter.width()/view->width()),
+                           qRound(double(mid.y())*imageAfter.height()/view->height()));
+        const auto sample=QRect(probe-QPoint(3,3),QSize(7,7)).intersected(imageAfter.rect());
+        for (int y=sample.top();y<=sample.bottom();++y)
+            for (int x=sample.left();x<=sample.right();++x)
+                if (imageBefore.pixel(x,y)!=imageAfter.pixel(x,y)) ++changedPixels;
+    }
+    qInfo()<<"Paint stroke: undo"<<undoBefore<<"->"<<doc.undo.index()
+           <<"strokes"<<strokes.size()<<"points"<<samples
+           <<"opposite side empty"<<opposite.isEmpty()
+           <<"changed pixels near stroke"<<changedPixels
+           <<"fill"<<filled.value("fill").toString()<<"brush"<<stroke.value("color").toString();
+    bool passed=true;
+    const auto expect=[&passed](bool condition,const char *reason) {
+        if (!condition) { qCritical().noquote()<<reason; passed=false; }
+    };
+    expect(doc.undo.index()==undoBefore+1,"Expected exactly one Undo entry for the drag.");
+    expect(strokes.size()==1,"Expected exactly one stored stroke on the selected wall side.");
+    expect(samples>=2,"Expected at least two wall samples in the stored stroke.");
+    expect(opposite.isEmpty(),"The opposite wall side was modified.");
+    expect(comparable && changedPixels>0,"The rendered frame did not change at the painted segment.");
+    if (!passed) return 1;
     window.findChild<QAction *>("edit-undo")->trigger();
     if (wallFinish(doc.room(),{0,1})!=filled) return fail("Undo did not restore the fill.");
     window.findChild<QAction *>("edit-redo")->trigger();

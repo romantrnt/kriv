@@ -1171,6 +1171,9 @@ void Viewport::showWallPalette() {
         auto *form=new QFormLayout(popup);
         auto *target=new QLabel(popup);
         target->setObjectName("wall-palette-target");
+        auto targetFont=target->font();
+        targetFont.setBold(true);
+        target->setFont(targetFont);
         form->addRow(target);
         auto *selector=new KoTriangleColorSelector(popup);
         selector->setObjectName("wall-colour-triangle");
@@ -1208,7 +1211,7 @@ void Viewport::showWallPalette() {
     const auto wall=m_wallFace.wall;
     m_wallPalette->findChild<QPushButton *>("fill-wall-side")->setEnabled(wall>=0);
     m_wallPalette->findChild<QLabel *>("wall-palette-target")->setText(wall<0?"Select a wall side":
-        QString("Wall %1 · side %2").arg(wall+1).arg(m_wallFace.side==1?"A":"B"));
+        QString("Wall %1, side %2").arg(wall+1).arg(m_wallFace.side==1?"A":"B"));
     m_wallPalette->adjustSize();
     const auto mouse=QCursor::pos();
     const auto cursor=rect().contains(mapFromGlobal(mouse))?mouse:mapToGlobal(rect().center());
@@ -1261,7 +1264,7 @@ void Viewport::mousePressEvent(QMouseEvent *e) {
         const WallFace target{hit->batch->paintWall,side};
         if (target!=m_wallFace) {
             m_wallFace=target;
-            emit notice(QString("Wall %1 · side %2. Q opens the palette.").arg(target.wall+1)
+            emit notice(QString("Wall %1, side %2. Q opens the palette.").arg(target.wall+1)
                          .arg(target.side==1?"A":"B"));
         } else {
             m_painting=true;

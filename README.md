@@ -41,6 +41,10 @@ The three switches next to Render restore Library, Scene and Properties. **L** t
 
 *F12 output from the public room in Linux build c93dc06d. This is a JPEG copy of a 640 × 400 CPU render. [Render dialog](docs/qt/070-render-dialog.jpg).*
 
+[Saved close-up before the wall visibility fix](docs/qt/070-closeup-before.jpg) · [Same view after reopening](docs/qt/070-closeup.jpg)
+
+The public sofa scene in 0a9c6d17 and 083b9a8b shows the corrected cutaway in the interactive viewport. Both captures use the same saved lens and framing.
+
 ## Try a CAD part
 
 ![Studio template with 3.8 by 2.8 m inside measurements](docs/qt/070-new-project.jpg)

@@ -7,6 +7,11 @@ A current graphics driver providing OpenGL 3.3 is required for the 3D viewport.
 The bundled render/cycles.exe performs final rendering on the CPU.
 Do not copy just the EXE: the DLLs, plugins and render directory are required.
 
+The default System theme follows Windows where Qt reports the current scheme.
+Use the panel buttons to restore Library, Scene or Properties. Shift+T toggles
+the editor tools. In Materials choose Paint wall side, then Q for the preset
+ring. Use the grid button in the node editor to toggle its own background.
+
 The included .kriv examples are public synthetic projects. No apartment or game
 files are part of this distribution. Work on a copy of your own projects.
 
@@ -24,6 +29,6 @@ One native acceptance pass (not yet performed for this experimental build):
 
 REVISION.txt is the exact source revision; it must match the Linux release.
 BUILD.txt and DEPENDENCIES-msys2.txt identify the compiler and dependencies.
-DLLS.json records transitive imports and SHA-256 of the two local DLLs,
+DLLS.json records transitive imports and SHA-256 of the three local DLLs,
 their sources and licenses. SHA256SUMS covers payload files.
 See LICENSE, THIRD_PARTY_NOTICES.md, and licenses/ for distribution notices.

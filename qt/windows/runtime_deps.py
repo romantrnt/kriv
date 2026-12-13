@@ -40,15 +40,33 @@ if mode=='copy':
             if destination.exists() and digest(destination)!=digest(chosen):
                 raise RuntimeError(f'Conflicting DLL {name}')
             shutil.copy2(chosen,destination);queue.append(destination)
+    # The two LGPL adapters are built by this checkout, not installed by pacman.
+    # Require the exact bytes from the matching build target, at the kit root.
+    build=Path(os.environ['KRIV_WINDOWS_BUILD'])
+    targets={'kriv-qt.exe':build/'app/kriv-qt.exe',
+             'render/cycles.exe':build/'cycles-install/cycles.exe'}
+    for folder,stem in [('planegcs','kriv-planegcs'),('krita_triangle','kriv_krita_triangle')]:
+        candidates=[name for name in (stem+'.dll','lib'+stem+'.dll') if (stage/name).is_file()]
+        if len(candidates)!=1: raise RuntimeError(f'Expected exactly one {stem} adapter')
+        name=candidates[0]
+        paths=[build/'app'/name,build/'app/third_party'/folder/name]
+        found=[p for p in paths if p.is_file()]
+        if len(found)!=1: raise RuntimeError(f'Missing or ambiguous build output: {name}')
+        targets[name]=found[0]
+    built={}
+    for rel,source in targets.items():
+        if not source.is_file() or digest(source)!=digest(stage/rel):
+            raise RuntimeError(f'Packaged component differs from build: {rel}')
+        built[rel]=digest(source)
     owners={}
     for p in sorted(stage.rglob('*')):
         if p.suffix.lower() not in ('.exe','.dll'): continue
         # Original application/bridge and pinned standalone renderer are not MSYS2 packages.
-        if p.name.lower() in ('kriv-qt.exe','kriv-planegcs.dll','libkriv-planegcs.dll','cycles.exe'): continue
+        if p.relative_to(stage).as_posix() in built: continue
         matches=[v for v in index.get(p.name.lower(),[]) if digest(v)==digest(p)]
         if not matches: raise RuntimeError(f'No official UCRT64 binary provenance for {p}')
         owners[p.relative_to(stage).as_posix()]={'source':posix(matches[0]),'package':command('pacman','-Qoq',posix(matches[0])),'sha256':digest(p)}
-    manifest.write_text(json.dumps({'binaries':records,'owners':owners},indent=2)+'\n',encoding='utf-8')
+    manifest.write_text(json.dumps({'binaries':records,'owners':owners,'built':built},indent=2)+'\n',encoding='utf-8')
 elif mode=='notices':
     data=json.loads(manifest.read_text(encoding='utf-8'))
     for package in sorted({r['package'] for r in data['owners'].values()}):
@@ -64,14 +82,19 @@ elif mode=='notices':
         if not count: raise RuntimeError(f'No packaged license notices found for {package}')
 elif mode=='audit':
     data=json.loads(manifest.read_text(encoding='utf-8'))
+    known={rel:entry['sha256'] for rel,entry in data['owners'].items()}
+    known.update(data['built'])
+    for rel,expected in known.items():
+        if digest(stage/rel)!=expected: raise RuntimeError(f'Binary changed after staging: {rel}')
     for p in [*stage.rglob('*.dll'),*stage.rglob('*.exe')]:
+        if p.relative_to(stage).as_posix() not in known: raise RuntimeError(f'Untracked binary: {p}')
         directory=stage/'render' if p.is_relative_to(stage/'render') else stage
         names={v.name.lower() for v in directory.glob('*.dll')}|{v.name.lower() for v in p.parent.glob('*.dll')}
         for name in imports(p):
             if name.lower() not in names and not name.lower().startswith(('api-ms-win-','ext-ms-win-')) and not (system/name).is_file():
                 raise RuntimeError(f'Unresolved packaged import {name}')
         if p.name.lower()=='msys-2.0.dll': raise RuntimeError('MSYS runtime must not be bundled')
-    required=['kriv-qt.exe','render/cycles.exe','platforms/qwindows.dll','REVISION.txt','LICENSE','THIRD_PARTY_NOTICES.md','licenses/windows/Cycles-Apache-2.0.txt','sources/planegcs/COPYING.LIB','living-room.kriv','measured-room.kriv']
+    required=['kriv-qt.exe','render/cycles.exe','platforms/qwindows.dll','REVISION.txt','LICENSE','THIRD_PARTY_NOTICES.md','licenses/windows/Cycles-Apache-2.0.txt','sources/planegcs/COPYING.LIB','licenses/krita-triangle/LICENSE','sources/krita-triangle/KoTriangleColorSelector.cpp','sources/krita-triangle/KoTriangleColorSelector.h','sources/krita-triangle/CMakeLists.txt','sources/krita-triangle/NOTICE.md','living-room.kriv','measured-room.kriv']
     for name in required:
         if not (stage/name).is_file(): raise RuntimeError(f'Required payload file missing: {name}')
     for r in data['owners'].values():

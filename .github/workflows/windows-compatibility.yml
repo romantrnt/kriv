@@ -33,7 +33,7 @@ jobs:
           msystem: UCRT64
           update: true
           install: >-
-            curl bzip2 git zip unzip
+            curl bzip2 git gzip zip unzip
             mingw-w64-ucrt-x86_64-rust
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-cmake
@@ -54,7 +54,7 @@ jobs:
           set -euo pipefail
           [[ $KRIV_EXPECTED_SHA =~ ^[0-9a-f]{40}$ ]]
           unset CMAKE_GENERATOR
-          ./qt/windows/build.sh "$PWD/build/windows-release" "$PWD/build/windows-output" 2
+          ./qt/windows/build.sh "$PWD/build/windows-release" "$PWD/build/windows-output" 3
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: kriv-0.7.0-windows-x64-${{ env.KRIV_EXPECTED_SHA }}

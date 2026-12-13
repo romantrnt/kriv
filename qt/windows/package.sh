@@ -10,14 +10,22 @@ mkdir -p "$stage/render" "$stage/licenses/windows" "$stage/sources"
 cp -a "$build/cycles-install/." "$stage/render/"
 # This upstream installs cycles at the prefix root. Refuse an incomplete runtime.
 test -f "$stage/render/cycles.exe"
+revision=$(git -C "$root" rev-parse HEAD)
+test "$(tr -d '\r\n' < "$stage/REVISION.txt")" = "$revision"
+git -C "$root" archive --format=tar "$revision" | gzip -n > "$stage/sources/kriv-$revision.tar.gz"
 cp "$build/deps/eigen3_3.4.0.orig.tar.bz2" "$stage/sources/"
 cp "$build/deps/cycles/LICENSE" "$stage/licenses/windows/Cycles-Apache-2.0.txt"
 printf '%s\n' 'https://github.com/blender/cycles.git 21981b16bd43ffe5012c689155d9c470d7ab811c' > "$stage/render/SOURCE.txt"
 deploy=$(command -v windeployqt6 || command -v windeployqt)
-"$deploy" --release --no-translations --no-compiler-runtime "$(cygpath -am "$stage/kriv-qt.exe")"
+"$deploy" --release --no-patchqt --no-translations --no-compiler-runtime "$(cygpath -am "$stage/kriv-qt.exe")"
+export KRIV_WINDOWS_BUILD="$(cygpath -am "$build")"
 python "$root/qt/windows/runtime_deps.py" "$(cygpath -am "$stage")" "$(cygpath -am /ucrt64)"
 cp "$root/qt/windows/README-Windows.txt" "$stage/README-Windows.txt"
 cp "$root/qt/windows/verify.ps1" "$stage/verify.ps1"
+test -f /ucrt64/share/qt6/translations/qtbase_ru.qm && {
+    mkdir -p "$stage/translations"
+    cp /ucrt64/share/qt6/translations/qtbase_ru.qm "$stage/translations/"
+}
 pacman -Q > "$stage/DEPENDENCIES-msys2.txt"
 # Keep exact dependency notices for every copied MSYS2 binary's owner.
 python "$root/qt/windows/runtime_deps.py" --notices "$(cygpath -am "$stage")" "$(cygpath -am /ucrt64)"

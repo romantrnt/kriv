@@ -1,6 +1,6 @@
 # Windows 0.7.0 release handoff
 
-Status: build recipe prepared; no Windows build or GUI runtime claim yet.
+Status: the application and CPU renderer compiled in the UCRT64 job. A published archive still requires a complete dependency audit. A GUI session has not been verified.
 The release ZIP must not be published until its real Windows job succeeds.
 Windows GUI verification is deferred by the user to their own dual-boot session.
 Do not reboot their computer. Label the package:
@@ -50,6 +50,8 @@ than producing an incomplete ZIP. The minimal automatic smoke strips UCRT64
 from the app's PATH, uses offscreen only for --revision and the public measured
 project's exact CLI roundtrip. It does not prove native GUI, GPU or F12 rendering.
 README-Windows.txt gives the one edit/save/close/reopen/F12 pass for the user.
+
+The application, Cycles and two local LGPL DLLs are matched byte-for-byte to the build tree. Other DLLs require an exact package match. Both sets are rechecked after staging. The ZIP carries the corresponding application Git archive, the PlaneGCS and Krita triangle sources and their build files. Check the separate source delivery for bundled third-party runtime packages before publication.
 
 The pipeline records exact installed MSYS2 versions in DEPENDENCIES-msys2.txt.
 The MSYS2 resolver is rolling: this is a reproducible procedure with a recorded

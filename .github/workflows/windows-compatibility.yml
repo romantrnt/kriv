@@ -71,7 +71,7 @@ jobs:
           source=pathlib.Path(sys.argv[1]).read_text()
           begin=source.index('cmake -S "$build/deps/cycles"')
           end=source.index('cmake --build "$build/cycles"',begin)
-          pathlib.Path(sys.argv[2]).write_text(source[begin:end])
+          pathlib.Path(sys.argv[2]).write_bytes(source[begin:end].encode("utf-8"))
           PYCODE
           # Run exactly the frozen source recipe's configure before expensive compilation.
           source "$build/cycles-configure.sh"

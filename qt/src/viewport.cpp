@@ -583,7 +583,13 @@ void Viewport::frameSelection() {
     for (const auto &batch : m_batches) {
         if (batch.object!=id) continue;
         const auto size=batch.maximum-batch.minimum;
-        m_frameSpan=std::max({size.x(),size.y(),size.z(),.008f});
+        // Fit the enclosing sphere in the smaller camera angle, with a small border.
+        // A maximum side length alone crops a cube at an oblique camera angle.
+        const double aspect=double(width())/std::max(1,height());
+        const double vertical=qDegreesToRadians(22.0);
+        const double halfAngle=std::min(vertical,std::atan(std::tan(vertical)*aspect));
+        const double sphereRadius=std::max(double(size.length())*.5,.004);
+        m_frameSpan=sphereRadius/std::sin(halfAngle)*1.08/1.72;
         m_target=(batch.maximum+batch.minimum)*.5f;
         m_zoom=1;
         update();

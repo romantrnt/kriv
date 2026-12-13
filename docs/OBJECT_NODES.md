@@ -5,6 +5,7 @@ The native dock now has Lighting, Material and Geometry tabs.
 Use the 3D shading settings or View menu to open a graph.
 The target selector names the object being edited and exposes its full name as a tooltip.
 Geometry has Create node object, which frames the actual generated mesh in the viewport.
+Selection framing uses an enclosing sphere and the smaller perspective field of view.
 Material graphs work on catalogue furniture, imported furniture and node objects.
 The toolbar Material menu’s Assign action or the first edit replaces the target's whole non-emissive material.
 The same menu’s Restore source action removes that override. Both actions use document Undo.

@@ -788,8 +788,20 @@ bool Viewport::exportScene(const QString &path,QString *error,const QSize &cycle
         parts.append({start,int(exportVertices.size()-start),name,architecture});
     }
     const auto &vertices=caps.isEmpty()?m_vertices:exportVertices;
-    if (cyclesSize.isValid())
-        return saveCycles(path,vertices,parts,m_surfaces,room,items,camera.inverted(),cyclesSize,error);
+    if (cyclesSize.isValid()) {
+        auto emitters=items;
+        const auto motions=m_document.data().value("motions").toArray();
+        for (qsizetype i=0;i<std::min<qsizetype>(128,motions.size());++i) {
+            const auto light=motions.at(i).toObject();
+            if (light.value("type")!="light" || !light.value("active").toBool()) continue;
+            const auto p=light.value("position").toArray();
+            if (p.size()!=3 || !p[0].isDouble() || !p[1].isDouble() || !p[2].isDouble()) continue;
+            emitters.append(QJsonObject{{"kind","lamp"},{"on",true},{"x",p[0].toDouble()},
+                {"y",p[1].toDouble()},{"z",p[2].toDouble()},{"h",0},
+                {"brightness",std::clamp(light.value("energy").toDouble(),0.,100.)/1.1}});
+        }
+        return saveCycles(path,vertices,parts,m_surfaces,room,emitters,camera.inverted(),cyclesSize,error);
+    }
     return saveGlb(path,vertices,parts,m_surfaces,room,items,camera.inverted(),error);
 }
 bool Viewport::hidden(const Batch &batch) const {

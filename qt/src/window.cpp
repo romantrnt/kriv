@@ -38,6 +38,7 @@
 #include <QStatusBar>
 #include <QStyle>
 #include <QStyledItemDelegate>
+#include <QTimer>
 #include <QToolBar>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -670,7 +671,21 @@ void Window::buildLibrary() {
                          .arg(item.value("h").toDouble(),0,'f',3));
         return prepared;
     };
-    connect(m_catalog,&QListWidget::itemDoubleClicked,this,[measure] { measure(); });
+    auto *measureSelection=new QTimer(content);
+    measureSelection->setSingleShot(true);
+    measureSelection->setInterval(120);
+    connect(measureSelection,&QTimer::timeout,this,[measure] { measure(); });
+    connect(m_catalog,&QListWidget::currentItemChanged,this,[measureSelection,details](QListWidgetItem *item) {
+        measureSelection->stop();
+        if (item && item->data(AssetIndex).isValid()) {
+            details->setText("Measuring this model…");
+            measureSelection->start();
+        }
+    });
+    connect(m_catalog,&QListWidget::itemDoubleClicked,this,[measure,measureSelection] {
+        measureSelection->stop();
+        measure();
+    });
     connect(place,&QPushButton::clicked,this,[this,measure,details] {
         const auto *prepared=measure();
         if (!prepared) return;

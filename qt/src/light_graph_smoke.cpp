@@ -86,7 +86,8 @@ int runLightGraphSmoke(Window &window,const QString &destination) {
         set("gain",gain,.25);set("temperature",kelvin,3150);need(std::abs(evaluateLightGraph(doc.room()).gain-.25)<1e-6 && evaluateLightGraph(doc.room()).kelvin==3150,"Native parameters do not drive the shared evaluator.");
         combo->setCurrentIndex(combo->findData("gain"));
         auto *clamp=editor->findChild<QCheckBox *>("light-graph-clamp");need(clamp && clamp->isEnabled(),"Gain Clamp control missing.");
-        QTest::mouseClick(clamp,Qt::LeftButton);set("gain",gain,2);
+        QTest::mouseClick(clamp,Qt::LeftButton,Qt::NoModifier,QPoint(7,clamp->height()/2));
+        need(clamp->isChecked(),"Native Clamp indicator did not toggle.");set("gain",gain,2);
         need(evaluateLightGraph(doc.room()).gain==1,"Clamp did not cap gain at one.");
         undo->trigger();undo->trigger();QTest::qWait(30);need(evaluateLightGraph(doc.room()).gain==.25,"Undo did not restore pre-Clamp parameters.");
         auto port=[&](NodeId n,PortType type,PortIndex p) {return view->mapFromScene(scene->nodeGeometry().portScenePosition(n,type,p,scene->nodeGraphicsObject(n)->sceneTransform()));};

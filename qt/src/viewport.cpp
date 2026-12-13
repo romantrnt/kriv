@@ -615,7 +615,23 @@ void Viewport::rebuild() {
         floorRimMesh(m_vertices,polygon,thickness,floor.darker(130));
     }
     if (!m_vertices.isEmpty()) m_batches.append({0,int(m_vertices.size())});
-    for (const auto &raw : m_document.objects()) {
+    auto visibleObjects=m_document.objects();
+    QSet<int> boundDoors;
+    const auto partitions=room.value("partitions").toArray();
+    for (const auto &entry:m_document.data().value("motions").toArray()) {
+        const auto m=entry.toObject();
+        const auto index=m.value("partition").toInt(-1);
+        if (index<0 || index>=partitions.size() || boundDoors.contains(index)) continue;
+        const auto door=partitions.at(index).toObject().value("door").toObject();
+        if (door.isEmpty() || !door.contains("motionId") || door.value("motionId")!=m.value("id")) continue;
+        const auto pose=m.value(m.value("active").toBool()?"opened":"closed").toObject();
+        if (!assets.contains(pose.value("asset").toString())) continue;
+        QJsonObject item{{"kind","import"},{"id",m.value("id")},{"node",0}};
+        for (const auto field:{"asset","x","y","z","w","h","d","angle"}) item.insert(field,pose.value(field));
+        visibleObjects.append(item);
+        boundDoors.insert(index);
+    }
+    for (const auto &raw : visibleObjects) {
         const auto item=raw.toObject();
         const int start=m_vertices.size();
         if (isCad(item)) {
@@ -690,7 +706,7 @@ void Viewport::rebuild() {
     for (int i=int(polygon.size());i<polygon.size()+room.value("partitions").toArray().size();++i)
         wallGeometry(m_vertices,m_batches,wallAxis(room,i),thickness,height,walls,openingsFor(room,i),false);
     for (const auto &opening : roomOpenings(room)) {
-        if (opening.ref.window) continue;
+        if (opening.ref.window || boundDoors.contains(opening.ref.wall-int(polygon.size()))) continue;
         QPointF hinge;
         const auto tip=doorTip(room,opening,opening.data.value("angle").toDouble(),&hinge);
         const QLineF axis(hinge,tip);
@@ -943,6 +959,15 @@ void Viewport::paintGL() {
                  float(item.value("z").toDouble()),float(item.value("brightness").toDouble(1.0)*1.1)};
         }
     }
+    if (sceneLighting) for (const auto &entry:m_document.data().value("motions").toArray()) {
+        if (index>=8) break;
+        const auto m=entry.toObject();
+        if (m.value("type")!="light" || !m.value("active").toBool()) continue;
+        const auto pos=m.value("position").toArray();
+        if (pos.size()!=3) continue;
+        lamps[index++]={float(pos.at(0).toDouble()),float(pos.at(1).toDouble()),float(pos.at(2).toDouble()),
+                        float(std::clamp(m.value("energy").toDouble(),0.,100.))};
+    }
     m_program.setUniformValue("lamps",index);
     if (index) m_program.setUniformValueArray("lampPositions",lamps,index);
     glActiveTexture(GL_TEXTURE0);
@@ -1048,6 +1073,14 @@ QString Viewport::objectAt(QPointF screen) const {
         }
     }
     return id;
+}
+void Viewport::mouseDoubleClickEvent(QMouseEvent *e) {
+    if (e->button()==Qt::LeftButton && m_document.toggleMotion(objectAt(e->position()))) {
+        clearGesture();
+        e->accept();
+        return;
+    }
+    QOpenGLWidget::mouseDoubleClickEvent(e);
 }
 void Viewport::mousePressEvent(QMouseEvent *e) {
     m_press=m_last=e->position();

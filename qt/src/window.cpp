@@ -348,6 +348,24 @@ void Window::actions() {
     auto *view=menuBar()->addMenu("&View");
     auto *insert=menuBar()->addMenu("&Insert");
     auto *checks=menuBar()->addMenu("&Check");
+    auto *motions=menuBar()->addMenu("&Motion");
+    motions->menuAction()->setVisible(false);
+    connect(&m_document,&Document::replaced,this,[this,motions] {
+        motions->menuAction()->setVisible(!m_document.data().value("motions").toArray().isEmpty());
+    });
+    connect(motions,&QMenu::aboutToShow,this,[this,motions] {
+        motions->clear();
+        for (const auto &entry:m_document.data().value("motions").toArray()) {
+            const auto binding=entry.toObject();
+            const auto id=binding.value("id").toString();
+            auto *action=motions->addAction(binding.value("label").toString().left(100).replace("&","&&"));
+            action->setCheckable(true);
+            action->setChecked(binding.value("active").toBool());
+            connect(action,&QAction::triggered,this,[this,id] {
+                if (!m_document.toggleMotion(id)) statusBar()->showMessage("Motion unavailable. Check the original placement and linked parts.",5000);
+            });
+        }
+    });
     auto *help=menuBar()->addMenu("&Help");
     m_toolbar=addToolBar("Tools");
     m_toolbar->setObjectName("tools");

@@ -366,6 +366,75 @@ void Document::apply(const QJsonObject &state,const QString &selection) {
 void Document::edit(QJsonObject next,const QString &label,QString selection) {
     if (next!=m_data) undo.push(new Edit(*this,std::move(next),label,std::move(selection)));
 }
+// Embedded poses are data only. Each change, including interlocks, is one undo step.
+bool Document::toggleMotion(const QString &id) {
+    auto bindings=m_data.value("motions").toArray();
+    if (id.isEmpty() || bindings.isEmpty() || bindings.size()>128) return false;
+    QHash<QString,int> lookup;
+    for (int i=0;i<bindings.size();++i) {
+        const auto key=bindings.at(i).toObject().value("id").toString();
+        if (key.isEmpty() || lookup.contains(key)) return false;
+        lookup.insert(key,i);
+    }
+    if (!lookup.contains(id)) return false;
+    auto next=m_data;
+    auto items=objects();
+    auto shell=room();
+    const auto requested=bindings.at(lookup.value(id)).toObject();
+    const bool open=!requested.value("active").toBool();
+    QHash<QString,bool> updates{{id,open}};
+    const auto required=requested.value("requires").toString();
+    if (open && !required.isEmpty()) updates.insert(required,true);
+    if (!open) for (const auto &entry:bindings) {
+        const auto motion=entry.toObject();
+        if (motion.value("requires").toString()==id) updates.insert(motion.value("id").toString(),false);
+    }
+    for (auto it=updates.cbegin();it!=updates.cend();++it) {
+        const auto key=it.key();
+        if (!lookup.contains(key)) return false;
+        const int index=lookup.value(key);
+        auto m=bindings.at(index).toObject();
+        if (m.value("active").toBool()==it.value()) continue;
+        const auto pose=m.value(it.value()?"opened":"closed").toObject();
+        const auto previous=m.value(it.value()?"closed":"opened").toObject();
+        if (m.value("type")!="light" && !next.value("assets").toObject().contains(pose.value("asset").toString())) return false;
+        if (m.contains("partition")) {
+            auto parts=shell.value("partitions").toArray();
+            const int i=m.value("partition").toInt(-1);
+            if (i<0 || i>=parts.size()) return false;
+            auto part=parts.at(i).toObject();
+            auto door=part.value("door").toObject();
+            if (door.value("motionId")!=key) return false;
+            door.insert("angle",m.value("range").toArray().at(it.value()?1:0));
+            part.insert("door",door);
+            parts.replace(i,part);
+            shell.insert("partitions",parts);
+        } else {
+            int i=0;
+            while (i<items.size() && items.at(i).toObject().value("id")!=key) ++i;
+            if (i==items.size()) return false;
+            auto item=items.at(i).toObject();
+            if (m.value("type")=="light") item.insert("on",it.value());
+            else {
+                for (const auto field:{"asset","x","y","z","w","h","d","angle"}) {
+                    if (item.value(field)!=previous.value(field) || !pose.contains(field)) return false;
+                    item.insert(field,pose.value(field));
+                }
+            }
+            items.replace(i,item);
+        }
+        m.insert("active",it.value());
+        bindings.replace(index,m);
+    }
+    next.insert("motions",bindings);
+    next.insert("objects",items);
+    next.insert("room",shell);
+    QString reason;
+    if (!validDocument(next,&reason)) return false;
+    edit(next,requested.value("label").toString(),m_selected);
+    return true;
+}
+
 void Document::newModel() {
     const QJsonObject scene{{"points",QJsonArray{}},{"height",2.7},{"thickness",.2},
                             {"doors",QJsonArray{}},{"windows",QJsonArray{}},{"partitions",QJsonArray{}}};

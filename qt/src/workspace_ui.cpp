@@ -68,6 +68,7 @@ void Window::buildWorkspaceShell() {
     m_toolbar->setToolButtonStyle(Qt::ToolButtonTextOnly);
     connect(m_workspaces,&QTabBar::currentChanged,this,[this](int i) {
         if(i!=2)if(auto *paint=findChild<QAction *>("paint-wall-side"))paint->setChecked(false);
+        if(i!=2)if(auto *policy=findChild<QAction *>("placement-policy"))policy->setChecked(i==0);
         setViewMode(i==0?ViewMode::Plan:i==1?ViewMode::Solid:ViewMode::MaterialPreview);
     });
 
@@ -116,7 +117,7 @@ void Window::buildWorkspaceShell() {
     layout->addWidget(m_editorHeaderGroup);
     takeCentralWidget();
     m_stack->setParent(canvas);layout->addWidget(m_stack,1);setCentralWidget(canvas);
-    if(auto *strip=findChild<QWidget *>("viewport-toolbar"))strip->hide();
+    if(auto *strip=findChild<QWidget *>("viewport-toolbar"))strip->show();
 
     // Properties use an editor-local vertical context rail, as in the reference.
     auto *inspector=new QWidget(m_properties);auto *inspectorLayout=new QVBoxLayout(inspector);
@@ -156,6 +157,7 @@ void Window::buildWorkspaceShell() {
     }
     if(auto *toggle=findChild<QAction *>("toggle-viewport-tools")) {
         toggle->disconnect(this);connect(toggle,&QAction::toggled,tools,&QWidget::setVisible);
+        if(auto *strip=findChild<QWidget *>("viewport-toolbar"))connect(toggle,&QAction::toggled,strip,&QWidget::setVisible);
     }
     // Shortcuts belong to the canvas; plain typing belongs to native editors.
     qApp->installEventFilter(this);

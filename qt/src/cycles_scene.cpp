@@ -90,7 +90,12 @@ bool saveCycles(const QString &path,const QVector<Vertex> &vertices,const QVecto
     if(!std::isfinite(photo.fieldOfView) || photo.fieldOfView<15 || photo.fieldOfView>100 || !std::isfinite(photo.focusDistance) || photo.focusDistance<.05 || photo.focusDistance>1000 || !std::isfinite(photo.fStop) || (photo.fStop!=0 && (photo.fStop<.7 || photo.fStop>32)))return fail(error,"Invalid photo camera settings.");
     const double aspect=double(size.width())/size.height();
     const double fov=2*std::atan(std::tan(photo.fieldOfView*std::acos(-1.)/360)*std::min(1.0,aspect));
-    element(xml,"camera",{{"width",QString::number(size.width())},{"height",QString::number(size.height())},
+    if(photo.orthographic && (!std::isfinite(photo.orthoHeight)||photo.orthoHeight<=0))return fail(error,"Invalid orthographic camera scale.");
+    if(photo.orthographic)element(xml,"camera",{{"width",QString::number(size.width())},{"height",QString::number(size.height())},
+        {"type","orthographic"},{"nearclip","0.035"},{"farclip","400"},
+        {"viewplane.left",number(-photo.orthoHeight*aspect*.5)},{"viewplane.right",number(photo.orthoHeight*aspect*.5)},
+        {"viewplane.bottom",number(-photo.orthoHeight*.5)},{"viewplane.top",number(photo.orthoHeight*.5)}});
+    else element(xml,"camera",{{"width",QString::number(size.width())},{"height",QString::number(size.height())},
         {"type","perspective"},{"fov",number(fov)},{"nearclip","0.035"},{"farclip","400"},
         {"focaldistance",number(photo.focusDistance)},
         {"aperturesize",number(photo.fStop>0?.006/(std::tan(photo.fieldOfView*std::acos(-1.)/360)*photo.fStop):0)}});

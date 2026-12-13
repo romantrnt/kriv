@@ -81,6 +81,8 @@ public:
     QString objectAt(QPointF world) const;
     QJsonObject candidate(const QString &kind, QPointF position) const;
     QJsonObject moved(QPointF position) const;
+    QJsonObject onSurface(QJsonObject item,const QString &supportId) const;
+    QJsonObject onHighestSurface(QJsonObject item) const;
     QJsonObject cadRoomPlacement(QPointF position) const;
     bool releaseCadRoomPlacement();
     bool fits(const QJsonObject &item, QString *reason = nullptr) const;

@@ -39,14 +39,15 @@ private:
 
 inline QJsonObject catalogPreview(const Document &document,const QMimeData &mime,QPointF position) {
     if (const auto *asset=CatalogAssetDrag::find(mime))
-        return document.atPosition(asset->item,position);
-    return document.candidate(QString::fromUtf8(mime.data(FurnitureMime)),position);
+        return document.plannerPlacement()?document.onHighestSurface(document.atPosition(asset->item,position)):document.atPosition(asset->item,position);
+    auto item=document.candidate(QString::fromUtf8(mime.data(FurnitureMime)),position);
+    return document.plannerPlacement()?document.onHighestSurface(item):item;
 }
 
 inline bool dropCatalog(Document &document,const QMimeData &mime,const QJsonObject &item,QString *error) {
     if (!document.canPlace(item,error)) return false;
     if (const auto *asset=CatalogAssetDrag::find(mime))
-        return document.placeFurniture(*asset,QPointF(item.value("x").toDouble(),
+        return document.placeFurniture(PreparedFurniture{asset->bytes,item},QPointF(item.value("x").toDouble(),
                                                                  item.value("z").toDouble()),error);
     if (document.place(item)) return true;
     *error=QStringLiteral("The document already contains 300 objects.");

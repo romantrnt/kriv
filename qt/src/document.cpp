@@ -1,3 +1,4 @@
+#include "user_settings.hpp"
 #include <QCryptographicHash>
 #include <QFileInfo>
 #include "document.hpp"
@@ -808,7 +809,7 @@ QJsonObject Document::candidate(const QString &kind,QPointF position) const {
 }
 QJsonObject Document::atPosition(QJsonObject item,QPointF position) const {
     if (item.isEmpty()) return {};
-    if (m_plannerPlacement) position=gridSnap(position,isCad(item)?.001:.1);
+    if (m_plannerPlacement) position=gridSnap(position,isCad(item)?.001:preferenceNumber("snapping/furnitureStepMm",1,1000)/1000);
     item.insert("x",position.x());
     item.insert("z",position.y());
     return item;

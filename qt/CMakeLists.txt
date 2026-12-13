@@ -63,7 +63,7 @@ set_target_properties(kriv-cadcraft PROPERTIES IMPORTED_LOCATION "${KRIV_CADCRAF
 add_dependencies(kriv-cadcraft kriv-cadcraft-build)
 
 qt_add_executable(kriv-qt
-    src/workspace_release_smoke.cpp src/workspace_smoke.cpp src/workspace_ui.cpp src/ui_preferences.cpp src/ui_preferences.hpp src/ui_icons.cpp src/ui_icons.hpp src/ui_smoke.cpp src/ui_smoke.hpp
+    src/user_settings.cpp src/preferences_dialog.cpp src/preferences_smoke.cpp src/workspace_release_smoke.cpp src/workspace_smoke.cpp src/workspace_ui.cpp src/ui_preferences.cpp src/ui_preferences.hpp src/ui_icons.cpp src/ui_icons.hpp src/ui_smoke.cpp src/ui_smoke.hpp
     src/area_zones.cpp src/document_area_zones.cpp src/area_zones_smoke.cpp src/area_zones.hpp
     src/wall_layers.cpp src/document_layers.cpp src/wall_layers_ui.cpp src/wall_layers_smoke.cpp
     src/wall_layers.hpp src/wall_layers_ui.hpp src/wall_layers_smoke.hpp
@@ -133,7 +133,7 @@ file(READ ../docs/MATERIALS.md KRIV_ARCHIVE_MATERIALS)
 string(REPLACE "../tools/qa/make_material_chair.py" "../tools/make_material_chair.py" KRIV_ARCHIVE_MATERIALS "${KRIV_ARCHIVE_MATERIALS}")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/MATERIALS.md" CONTENT "${KRIV_ARCHIVE_MATERIALS}")
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/MATERIALS.md" DESTINATION docs)
-install(FILES ../docs/SKETCH.md ../docs/CAD.md ../docs/FORMAT.md ../docs/DATUMS.md ../docs/CADCRAFT.md ../docs/WALL_LAYERS.md ../docs/AREA_ZONES.md ../docs/CYCLES_TRANSFER.md ../docs/LIGHTING_NODES.md DESTINATION docs)
+install(FILES ../docs/PREFERENCES.md ../docs/INTERFACE.md ../docs/WORKSPACE.md ../docs/SKETCH.md ../docs/CAD.md ../docs/FORMAT.md ../docs/DATUMS.md ../docs/CADCRAFT.md ../docs/WALL_LAYERS.md ../docs/AREA_ZONES.md ../docs/CYCLES_TRANSFER.md ../docs/LIGHTING_NODES.md DESTINATION docs)
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/REVISION.txt" CONTENT "${KRIV_REVISION}\n")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/BUILD.txt" CONTENT
   "kriv ${KRIV_VERSION}\nRevision ${KRIV_REVISION}\nPlatform ${CMAKE_SYSTEM_NAME} ${CMAKE_SYSTEM_PROCESSOR}\nQt ${Qt6_VERSION}\nOCCT ${KRIV_OCCT_VERSION}\nPlaneGCS FreeCAD 1.1.1 0108fd4b4850cc46e625b60e53cea7a7bbe69f8d\nEigen 3.4.0\nBoost headers ${KRIV_BOOST_VERSION}\nCompiler ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}\n")
@@ -171,7 +171,7 @@ if(KRIV_PARENT_MOTION_TEST)
     add_executable(kriv-parent-motion-test tests/parent_motion.cpp src/document.cpp src/document.hpp
         src/room_tools.cpp src/cad.cpp src/sketch.cpp src/glb.cpp src/light_graph.cpp
         src/wall_paint.cpp src/datums.cpp src/document_datums.cpp src/cadcraft.cpp src/cadcraft_document.cpp
-        src/wall_layers.cpp src/document_layers.cpp src/area_zones.cpp src/document_area_zones.cpp)
+        src/wall_layers.cpp src/document_layers.cpp src/area_zones.cpp src/document_area_zones.cpp src/user_settings.cpp)
     set_target_properties(kriv-parent-motion-test PROPERTIES AUTOMOC ON)
     target_include_directories(kriv-parent-motion-test PRIVATE src third_party/planegcs "${KRIV_OCCT_INCLUDE}")
     target_link_libraries(kriv-parent-motion-test PRIVATE kriv-planegcs kriv-cadcraft ${CMAKE_DL_LIBS} Threads::Threads ${KRIV_OCCT_LIBRARIES} Qt6::Widgets Qt6::OpenGL)

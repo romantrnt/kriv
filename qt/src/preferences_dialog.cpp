@@ -1,0 +1,131 @@
+#include "ui_preferences.hpp"
+#include "user_settings.hpp"
+#include "asset_library.hpp"
+#include <QAction>
+#include <QApplication>
+#include <QCoreApplication>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QDoubleSpinBox>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QFormLayout>
+#include <QGroupBox>
+#include <QHBoxLayout>
+#include <QKeySequenceEdit>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMessageBox>
+#include <QMenu>
+#include <QPushButton>
+#include <QScreen>
+#include <QScrollArea>
+#include <QSettings>
+#include <QSpinBox>
+#include <QStandardPaths>
+#include <QThread>
+#include <QVBoxLayout>
+#include <functional>
+namespace kriv {
+namespace {
+class PreferencesDialog final : public QDialog {
+    Q_DECLARE_TR_FUNCTIONS(kriv::PreferencesDialog)
+    struct Row {QWidget *widget;QString words,key;std::function<QVariant()> get;std::function<void(QVariant)> set;};
+    struct Group {QGroupBox *widget;QVBoxLayout *layout;QVector<Row> rows;QString title;};
+    UiPreferences &prefs;
+    QListWidget *categories;QLineEdit *search;QLabel *status,*noResults;QDialogButtonBox *buttons=nullptr;
+    QComboBox *theme,*language;QListWidget *libraries;
+    QVector<Group> groups;
+    QMap<QAction *,QKeySequenceEdit *> shortcuts;
+    QString originalTheme;
+public:
+    PreferencesDialog(UiPreferences &p,QWidget *parent):QDialog(parent),prefs(p),originalTheme(p.theme()) {
+        setObjectName("interface-preferences");setWindowTitle(tr("Preferences"));
+        resize(QSize(960,700).boundedTo(screen()->availableGeometry().size()-QSize(40,80)));setMinimumSize(660,450);
+        auto *root=new QVBoxLayout(this);
+        search=new QLineEdit(this);search->setObjectName("preferences-search");search->setPlaceholderText(tr("Search preferences"));search->setClearButtonEnabled(true);root->addWidget(search);
+        auto *body=new QHBoxLayout;root->addLayout(body,1);
+        categories=new QListWidget(this);categories->setObjectName("preferences-categories");categories->setMinimumWidth(145);categories->setMaximumWidth(230);body->addWidget(categories);
+        auto *scroll=new QScrollArea(this);scroll->setObjectName("preferences-content");scroll->setWidgetResizable(true);scroll->setFrameShape(QFrame::NoFrame);body->addWidget(scroll,1);
+        auto *content=new QWidget(scroll);content->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);auto *pages=new QVBoxLayout(content);scroll->setWidget(content);
+        auto group=[&](const QString &title,const QString &scope){auto *box=new QGroupBox(title,content);auto *layout=new QVBoxLayout(box);auto *note=new QLabel(scope,box);note->setWordWrap(true);layout->addWidget(note);pages->addWidget(box);categories->addItem(title);groups.append({box,layout,{},title});return groups.size()-1;};
+        auto row=[&](int section,const QString &label,QWidget *editor,const QString &key,std::function<QVariant()> get,std::function<void(QVariant)> set){
+            auto *wrap=new QWidget(groups[section].widget);auto *form=new QFormLayout(wrap);form->setContentsMargins(0,5,0,5);form->setRowWrapPolicy(QFormLayout::WrapLongRows);form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);if(label.isEmpty())form->addRow(editor);else {auto *name=new QLabel(label,wrap);name->setWordWrap(true);name->setMinimumWidth(180);name->setMaximumWidth(240);name->setBuddy(editor);form->addRow(name,editor);}groups[section].layout->addWidget(wrap);
+            if(!key.isEmpty()){editor->setObjectName("preference-"+key);set(userPreference(key));}
+            groups[section].rows.append({wrap,label.toCaseFolded(),key,get,set});
+        };
+        auto combo=[&](int section,const QString &label,const QString &key,const QList<QPair<QString,QString>> &items){auto *w=new QComboBox(this);for(const auto &v:items)w->addItem(v.first,v.second);row(section,label,w,key,[w]{return w->currentData();},[w](QVariant v){w->setCurrentIndex(std::max(0,w->findData(v)));});return w;};
+        auto number=[&](int section,const QString &label,const QString &key,double low,double high,int decimals,double step){auto *w=new QDoubleSpinBox(this);w->setRange(low,high);w->setDecimals(decimals);w->setSingleStep(step);w->setKeyboardTracking(false);row(section,label,w,key,[w]{return w->value();},[w](QVariant v){w->setValue(v.toDouble());});return w;};
+        auto check=[&](int section,const QString &label,const QString &key){auto *w=new QCheckBox(label,this);row(section,{},w,key,[w]{return w->isChecked();},[w](QVariant v){w->setChecked(v.toBool());});groups[section].rows.last().words=label.toCaseFolded();};
+        const int appearance=group(tr("Interface"),tr("Application preferences. The open document is not changed."));
+        theme=combo(appearance,tr("Theme"),{},{{tr("System"),"system"},{tr("Graphite"),"graphite"}});theme->setObjectName("interface-theme");theme->setCurrentIndex(theme->findData(p.theme()));
+        language=combo(appearance,tr("Language"),{},{{tr("System language"),"system"},{"English","en"},{QString::fromUtf8("Русский"),"ru"}});language->setObjectName("interface-language");language->setCurrentIndex(language->findData(p.language()));
+        auto *notice=new QLabel(tr("Restart kriv to apply a different interface language. Advanced editing dialogs may still use English."),this);notice->setObjectName("interface-language-notice");notice->setWordWrap(true);groups[appearance].layout->addWidget(notice);
+        const int navigation=group(tr("Navigation"),tr("Mouse navigation in the current and future windows. Selection and object dragging stay on the left button."));
+        combo(navigation,tr("3D orbit"),"navigation/orbitScheme",{{tr("Right button; middle button pans"),"right"},{tr("Middle button; Shift + middle pans"),"middle"}});
+        number(navigation,tr("Orbit sensitivity"),"navigation/orbitSensitivity",.1,4,2,.1);
+        check(navigation,tr("Invert horizontal orbit"),"navigation/invertX");check(navigation,tr("Invert vertical orbit"),"navigation/invertY");
+        number(navigation,tr("Zoom sensitivity"),"navigation/zoomSensitivity",.1,4,2,.1);check(navigation,tr("Invert wheel zoom"),"navigation/invertZoom");
+        combo(navigation,tr("Plan zoom anchor"),"navigation/planZoomAnchor",{{tr("Pointer"),"cursor"},{tr("View centre"),"centre"}});
+        const int keys=group(tr("Shortcuts"),tr("Named workspace actions. Exact and prefix conflicts must be resolved before saving. Text fields keep normal typing."));
+        if(parent)for(auto *a:parent->findChildren<QAction *>())if(!a->objectName().isEmpty()&&!a->isSeparator()&&!a->menu()&&!a->text().isEmpty()) {
+            if(!a->property("factoryShortcut").isValid())a->setProperty("factoryShortcut",a->shortcut().toString(QKeySequence::PortableText));
+            auto *edit=new QKeySequenceEdit(a->shortcut(),this);edit->setObjectName("shortcut-"+a->objectName());edit->setClearButtonEnabled(true);
+#if QT_VERSION >= QT_VERSION_CHECK(6,5,0)
+            edit->setMaximumSequenceLength(2);
+#endif
+            shortcuts.insert(a,edit);
+            const QString label=QString(a->text()).remove('&');row(keys,label,edit,{},[edit]{return edit->keySequence().toString(QKeySequence::PortableText);},[edit](QVariant v){edit->setKeySequence(QKeySequence(v.toString(),QKeySequence::PortableText));});
+            connect(edit,&QKeySequenceEdit::keySequenceChanged,this,[this]{validate();});
+        }
+        const int units=group(tr("Units and snapping"),tr("Display units never rescale a model. Exact CAD drawing input stays in millimetres. Free placement still bypasses planner furniture snapping."));
+        combo(units,tr("Property and preview units"),"display/units",{{tr("Metres"),"m"},{tr("Millimetres"),"mm"}});
+        number(units,tr("Displayed decimal places"),"display/precision",0,4,0,1);
+        number(units,tr("Planner furniture grid (mm)"),"snapping/furnitureStepMm",1,1000,1,1);
+        number(units,tr("Plan snap capture radius (px)"),"snapping/captureRadius",3,30,0,1);
+        const int recovery=group(tr("Recovery"),tr("Recovery copies protect unsaved work. They do not overwrite the document or replace an explicit save."));
+        number(recovery,tr("Write recovery after idle (ms)"),"recovery/idleMs",250,60000,0,250);
+        const int viewport=group(tr("Viewport"),tr("Default view is used in new application windows. Grid and construction-axis visibility apply to the current plan as well."));
+        combo(viewport,tr("Initial view"),"viewport/defaultMode",{{tr("Plan"),"plan"},{tr("Solid"),"solid"},{tr("Material"),"material"}});
+        check(viewport,tr("Show plan grid"),"viewport/grid");check(viewport,tr("Show construction axes"),"viewport/datums");
+        const int render=group(tr("Rendering and output"),tr("Defaults for newly opened PNG dialogs. Project lighting, materials and camera remain in the document."));
+        number(render,tr("Width (px)"),"render/width",32,8192,0,16);number(render,tr("Height (px)"),"render/height",32,8192,0,16);
+        number(render,tr("Samples"),"render/samples",1,4096,0,16);number(render,tr("CPU threads"),"render/threads",1,std::max(1,QThread::idealThreadCount()),0,1);
+        auto *directoryRow=new QWidget(this);auto *directoryLayout=new QHBoxLayout(directoryRow);directoryLayout->setContentsMargins(0,0,0,0);auto *directory=new QLineEdit(this);directory->setObjectName("preference-render/outputDirectory");directory->setPlaceholderText(QStandardPaths::writableLocation(QStandardPaths::PicturesLocation));auto *browse=new QPushButton(tr("Browse…"),this);directoryLayout->addWidget(directory,1);directoryLayout->addWidget(browse);row(render,tr("Output folder"),directoryRow,"render/outputDirectory",[directory]{return directory->text().trimmed();},[directory](QVariant v){directory->setText(v.toString());});connect(browse,&QPushButton::clicked,this,[this,directory]{auto path=QFileDialog::getExistingDirectory(this,tr("Output folder"),directory->text());if(!path.isEmpty())directory->setText(path);});
+        auto *fileName=new QLineEdit(this);row(render,tr("Default PNG name"),fileName,"render/fileName",[fileName]{return fileName->text().trimmed();},[fileName](QVariant v){fileName->setText(v.toString());});
+        connect(directory,&QLineEdit::textChanged,this,[this]{validate();});connect(fileName,&QLineEdit::textChanged,this,[this]{validate();});
+        const int library=group(tr("Libraries"),tr("Registered library manifests belong to this user profile. Removing a registration does not delete files or placed furniture."));
+        libraries=new QListWidget(this);libraries->setObjectName("preferences-libraries");libraries->setMinimumHeight(140);libraries->addItems(QSettings().value("catalog/manifests").toStringList());groups[library].layout->addWidget(libraries);
+        auto *libraryButtons=new QHBoxLayout;auto *add=new QPushButton(tr("Add library…"),this);auto *remove=new QPushButton(tr("Remove registration"),this);add->setObjectName("preferences-library-add");remove->setObjectName("preferences-library-remove");libraryButtons->addWidget(add);libraryButtons->addWidget(remove);groups[library].layout->addLayout(libraryButtons);
+        connect(add,&QPushButton::clicked,this,[this]{if(libraries->count()>=32)return;const auto path=QFileDialog::getOpenFileName(this,tr("Open furniture library"),{},tr("Asset library (*.json)"));if(path.isEmpty())return;QString error;const auto valid=loadAssetLibrary(path,error);if(!valid){QMessageBox::warning(this,tr("Library unavailable"),error);return;}const auto canonical=QFileInfo(path).canonicalFilePath();if(libraries->findItems(canonical,Qt::MatchExactly).isEmpty())libraries->addItem(canonical);});
+        connect(remove,&QPushButton::clicked,this,[this]{delete libraries->takeItem(libraries->currentRow());});
+        noResults=new QLabel(tr("No preferences match your search."),content);noResults->setObjectName("preferences-no-results");noResults->setWordWrap(true);pages->addWidget(noResults);pages->addStretch();
+        status=new QLabel(this);status->setObjectName("preferences-status");status->setWordWrap(true);root->addWidget(status);
+        auto *footer=new QHBoxLayout;auto *resetSection=new QPushButton(tr("Reset section"),this);resetSection->setObjectName("preferences-reset-section");resetSection->setToolTip(tr("Clear search to reset one section."));connect(search,&QLineEdit::textChanged,resetSection,[resetSection](const QString &text){resetSection->setEnabled(text.trimmed().isEmpty());});auto *resetAll=new QPushButton(tr("Restore defaults"),this);resetAll->setObjectName("preferences-reset-all");footer->addWidget(resetSection);footer->addWidget(resetAll);footer->addStretch();
+        buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Apply|QDialogButtonBox::Cancel,this);footer->addWidget(buttons);root->addLayout(footer);
+        connect(categories,&QListWidget::currentRowChanged,this,[this]{search->clear();filter();});connect(search,&QLineEdit::textChanged,this,[this]{filter();});categories->setCurrentRow(0);
+        connect(theme,&QComboBox::currentIndexChanged,this,[this]{prefs.applyTheme(theme->currentData().toString());});
+        connect(resetSection,&QPushButton::clicked,this,[this,keys,library]{reset(categories->currentRow(),keys,library);});connect(resetAll,&QPushButton::clicked,this,[this,keys,library]{for(int i=0;i<groups.size();++i)reset(i,keys,library);});
+        connect(buttons->button(QDialogButtonBox::Apply),&QPushButton::clicked,this,[this]{save();});connect(buttons,&QDialogButtonBox::accepted,this,[this]{if(save())accept();});connect(buttons,&QDialogButtonBox::rejected,this,&QDialog::reject);
+        validate();search->setFocus();
+    }
+    ~PreferencesDialog(){prefs.applyTheme(originalTheme);}
+private:
+    void filter(){int matches=0;const auto query=search->text().simplified().toCaseFolded();for(int i=0;i<groups.size();++i){auto &g=groups[i];bool any=query.isEmpty()?categories->currentRow()==i:g.title.toCaseFolded().contains(query);for(auto &r:g.rows){const bool hit=query.isEmpty()||g.title.toCaseFolded().contains(query)||r.words.contains(query);r.widget->setVisible(hit);if(hit&&!query.isEmpty())any=true;}g.widget->setVisible(any);if(any)++matches;}noResults->setVisible(matches==0); }
+    void reset(int index,int keys,int library){if(index<0||index>=groups.size())return;for(auto &r:groups[index].rows)if(!r.key.isEmpty())r.set(preferenceDefaults().value(r.key));if(index==0){theme->setCurrentIndex(0);language->setCurrentIndex(0);}if(index==keys)for(auto i=shortcuts.begin();i!=shortcuts.end();++i)i.value()->setKeySequence(QKeySequence(i.key()->property("factoryShortcut").toString(),QKeySequence::PortableText));if(index==library)libraries->clear();validate();}
+    QString problem() const {
+        QList<QPair<QAction *,QKeySequence>> values;for(auto i=shortcuts.begin();i!=shortcuts.end();++i){values.append({i.key(),i.value()->keySequence()});if(i.value()->keySequence().toString(QKeySequence::PortableText)==i.key()->property("factoryShortcut").toString()){const auto defaults=i.key()->property("factoryShortcuts").toStringList();for(int n=1;n<defaults.size();++n)values.append({i.key(),QKeySequence(defaults[n],QKeySequence::PortableText)});}}
+        if(parentWidget())for(auto *a:parentWidget()->findChildren<QAction *>())if(!shortcuts.contains(a)&&!a->shortcut().isEmpty())for(const auto &sequence:a->shortcuts())values.append({a,sequence});
+        for(int i=0;i<values.size();++i)for(int j=i+1;j<values.size();++j)if(values[i].first!=values[j].first&&!values[i].second.isEmpty()&&!values[j].second.isEmpty()&&(values[i].second.matches(values[j].second)!=QKeySequence::NoMatch||values[j].second.matches(values[i].second)!=QKeySequence::NoMatch))return tr("Shortcut conflict: %1 / %2").arg(QString(values[i].first->text()).remove('&'),QString(values[j].first->text()).remove('&'));
+        for(const auto &g:groups)for(const auto &r:g.rows){if(r.key=="render/fileName"){const auto name=r.get().toString();if(name.isEmpty()||QFileInfo(name).fileName()!=name||!name.endsWith(".png",Qt::CaseInsensitive))return tr("Use a PNG file name without folders.");}if(r.key=="render/outputDirectory"){const auto path=r.get().toString();if(!path.isEmpty()&&(!QFileInfo(path).isDir()||!QFileInfo(path).isWritable()))return tr("Choose an existing writable output folder.");}}
+        return {};
+    }
+    void validate(){if(!buttons)return;const auto error=problem();status->setText(error);buttons->button(QDialogButtonBox::Ok)->setEnabled(error.isEmpty());buttons->button(QDialogButtonBox::Apply)->setEnabled(error.isEmpty());}
+    bool save(){const auto error=problem();if(!error.isEmpty()){status->setText(error);return false;}QSettings s;for(const auto &g:groups)for(const auto &r:g.rows)if(!r.key.isEmpty())s.setValue("preferences/"+r.key,r.get());for(auto i=shortcuts.begin();i!=shortcuts.end();++i){const auto key="preferences/shortcuts/"+i.key()->objectName();const auto value=i.value()->keySequence().toString(QKeySequence::PortableText);if(value==i.key()->property("factoryShortcut").toString())s.remove(key);else s.setValue(key,value);}QStringList manifests;for(int i=0;i<libraries->count();++i)manifests.append(libraries->item(i)->text());s.setValue("catalog/manifests",manifests);s.sync();if(s.status()!=QSettings::NoError||!prefs.save(theme->currentData().toString(),language->currentData().toString())){status->setText(tr("Could not save preferences."));return false;}originalTheme=prefs.theme();status->setText(tr("Preferences saved. Language changes apply after restart."));return true;}
+};
+}
+void showGeneralPreferences(UiPreferences &preferences,QWidget *parent){PreferencesDialog dialog(preferences,parent);dialog.exec();}
+}

@@ -1,3 +1,4 @@
+#include "user_settings.hpp"
 #include "viewport.hpp"
 #include "cycles_scene.hpp"
 #include "floor_material.hpp"
@@ -1379,8 +1380,9 @@ void Viewport::mouseDoubleClickEvent(QMouseEvent *e) {
 void Viewport::mousePressEvent(QMouseEvent *e) {
     m_lightPress.clear();
     m_press=m_last=e->position();
-    m_orbit=e->button()==Qt::RightButton;
-    m_panning=e->button()==Qt::MiddleButton;
+    const bool middle=userPreference("navigation/orbitScheme")==QStringLiteral("middle");
+    m_orbit=middle?(e->button()==Qt::MiddleButton&&!(e->modifiers()&Qt::ShiftModifier)):e->button()==Qt::RightButton;
+    m_panning=e->button()==Qt::MiddleButton&&(!middle||(e->modifiers()&Qt::ShiftModifier));
     if (m_orbit || m_panning) setCursor(Qt::ClosedHandCursor);
     if (e->button()!=Qt::LeftButton) return;
     const auto hit=pick(m_press);
@@ -1425,8 +1427,9 @@ void Viewport::mouseMoveEvent(QMouseEvent *e) {
     }
     if (m_orbit) {
         const auto delta=location-m_last;
-        m_yaw-=delta.x()*.009;
-        m_pitch=std::clamp(m_pitch+delta.y()*.007,.13,1.3);
+        const auto sensitivity=preferenceNumber("navigation/orbitSensitivity",.1,4);
+        m_yaw-=delta.x()*.009*sensitivity*(userPreference("navigation/invertX").toBool()?-1:1);
+        m_pitch=std::clamp(m_pitch+delta.y()*.007*sensitivity*(userPreference("navigation/invertY").toBool()?-1:1),.13,1.3);
         update();
     }
     if (m_panning) {
@@ -1480,7 +1483,7 @@ void Viewport::keyPressEvent(QKeyEvent *e) {
     else QOpenGLWidget::keyPressEvent(e);
 }
 void Viewport::wheelEvent(QWheelEvent *e) {
-    m_zoom=std::clamp(m_zoom*std::pow(.9987,e->angleDelta().y()),.48,4.0);
+    m_zoom=std::clamp(m_zoom*std::pow(.9987,e->angleDelta().y()*preferenceNumber("navigation/zoomSensitivity",.1,4)*(userPreference("navigation/invertZoom").toBool()?-1:1)),.48,4.0);
     update();
 }
 void Viewport::previewFurniture(const QMimeData *mime,QPointF screen) {

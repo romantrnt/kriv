@@ -106,43 +106,9 @@ bool UiPreferences::save(const QString &theme,const QString &language) {
     applyTheme(theme);
     // The existing hand-written panels have no retranslateUi(). Apply language on
     // the next normal launch rather than rebuilding a live editor/document.
+    emit changed();
     return true;
 }
-void UiPreferences::showDialog(QWidget *parent) {
-    QDialog dialog(parent);
-    dialog.setObjectName("interface-preferences");
-    dialog.setWindowTitle(tr("Appearance and language"));
-    auto *layout=new QVBoxLayout(&dialog);
-    auto *form=new QFormLayout;
-    form->setRowWrapPolicy(QFormLayout::WrapLongRows);
-    auto *theme=new QComboBox(&dialog);
-    theme->setObjectName("interface-theme");
-    theme->addItem(tr("System"),"system");theme->addItem(tr("Graphite"),"graphite");
-    theme->setCurrentIndex(theme->findData(m_theme));
-    form->addRow(tr("&Theme"),theme);
-    auto *language=new QComboBox(&dialog);
-    language->setObjectName("interface-language");
-    language->addItem(tr("System language"),"system");language->addItem("English","en");language->addItem(QString::fromUtf8("Русский"),"ru");
-    language->setCurrentIndex(language->findData(m_language));
-    form->addRow(tr("&Language"),language);
-    layout->addLayout(form);
-    auto *notice=new QLabel(tr("Restart kriv to apply a different interface language."),&dialog);
-    notice->setObjectName("interface-language-notice");notice->setWordWrap(true);
-    layout->addWidget(notice);
-    auto *coverage=new QLabel(tr("Russian covers the main workspace. Some advanced dialogs and diagnostic messages remain in English."),&dialog);
-    coverage->setWordWrap(true);layout->addWidget(coverage);
-    auto *buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
-    layout->addWidget(buttons);
-    connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
-    connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
-    const auto original=m_theme;
-    connect(theme,&QComboBox::currentIndexChanged,&dialog,[this,theme]{applyTheme(theme->currentData().toString());});
-    theme->setFocus();
-    if(dialog.exec()==QDialog::Accepted) {
-        if(!save(theme->currentData().toString(),language->currentData().toString())) {
-            applyTheme(original);
-            QMessageBox::warning(parent,tr("Preferences"),tr("Could not save preferences. Check that your settings folder is writable."));
-        }
-    } else applyTheme(original);
-}
+void showGeneralPreferences(UiPreferences &,QWidget *);
+void UiPreferences::showDialog(QWidget *parent) {showGeneralPreferences(*this,parent);}
 }

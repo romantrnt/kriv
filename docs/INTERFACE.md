@@ -1,6 +1,6 @@
 # Appearance and interface language
 
-Open **Edit > Preferences…** (`Ctrl+,`). Theme previews immediately. Cancel restores the previous palette. System uses the platform style and palette; Graphite uses flat neutral colours and palette-aware tool icons. The choice is stored by `QSettings` under `interface/theme` and `interface/language`, separately from the document and workspace layout.
+Open **Edit > Preferences…** (`Ctrl+,`). The separate general-preferences branch adds the connected groups documented in [PREFERENCES.md](PREFERENCES.md). Theme previews immediately. Cancel restores the previous palette. System uses the platform style and palette; Graphite uses flat neutral colours and palette-aware tool icons. The choice is stored by `QSettings` under `interface/theme` and `interface/language`, separately from the document and workspace layout.
 
 English, Russian and the system language are available. A language change takes effect on the next normal launch. This preserves the open editor and its document instead of reconstructing the hand-written panels. System language currently selects Russian for a Russian locale and English otherwise.
 

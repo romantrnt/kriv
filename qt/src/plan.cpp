@@ -1,3 +1,4 @@
+#include "user_settings.hpp"
 #include "plan.hpp"
 #include "wall_layers.hpp"
 #include "cad.hpp"
@@ -535,14 +536,14 @@ QPointF Plan::snap(QPointF position,Qt::KeyboardModifiers modifiers) {
         }
     }
     const auto base=m_sketch.isEmpty()?std::optional<QPointF>{}:std::optional<QPointF>{m_sketch.last()};
-    m_snap=objectSnap(lines,position,11.0/m_scale,base,m_partition);
+    m_snap=objectSnap(lines,position,preferenceNumber("snapping/captureRadius",3,30)/m_scale,base,m_partition);
     if (!m_snap && !m_document.drafting().isEmpty()) {
-        const auto result=cadcraft::evaluate(m_document.drafting(),position,11.0/m_scale,true);
+        const auto result=cadcraft::evaluate(m_document.drafting(),position,preferenceNumber("snapping/captureRadius",3,30)/m_scale,true);
         const auto hit=result.value("snap").toObject();
         if (!hit.isEmpty()) m_snap=drafting::Hit{drafting::Snap::Nearest,point(hit.value("point"))};
     }
     if (m_datumsVisible) {
-        const auto datum=datums::snap(m_document.constructionAxes(),position,11.0/m_scale);
+        const auto datum=datums::snap(m_document.constructionAxes(),position,preferenceNumber("snapping/captureRadius",3,30)/m_scale);
         const bool separated=datum && (m_sketch.isEmpty() ||
             length(datum->point-m_sketch.last())>(m_profileTool?.0003:.01));
         if (separated && (!m_snap || length(datum->point-position)-
@@ -728,9 +729,9 @@ void Plan::mouseDoubleClickEvent(QMouseEvent *e) {
     editDimension(wall);
 }
 void Plan::wheelEvent(QWheelEvent *e) {
-    const auto point=e->position();
+    const auto point=userPreference("navigation/planZoomAnchor")==QStringLiteral("centre")?QPointF(rect().center()):e->position();
     const auto anchor=toWorld(point);
-    m_scale=std::clamp(m_scale*std::pow(1.0016,e->angleDelta().y()),6.0,18000.0);
+    m_scale=std::clamp(m_scale*std::pow(1.0016,e->angleDelta().y()*preferenceNumber("navigation/zoomSensitivity",.1,4)*(userPreference("navigation/invertZoom").toBool()?-1:1)),6.0,18000.0);
     m_centre+=anchor-toWorld(point);
     m_fit=false; update();
 }

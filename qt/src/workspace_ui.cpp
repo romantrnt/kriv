@@ -342,7 +342,10 @@ void Window::updateWorkspacePresentation() {
     if(m_editorMode){const QSignalBlocker blocked(m_editorMode);m_editorMode->setCurrentIndex(plan?0:1);}
     if(m_workspaces){const QSignalBlocker blocked(m_workspaces);m_workspaces->setCurrentIndex(plan?0:(m_mode==ViewMode::MaterialPreview||m_mode==ViewMode::Rendered?2:1));}
     if(m_shadingControls)m_shadingControls->setVisible(!plan);
-    if(auto *a=findChild<QAction *>("wall-selector"))a->setVisible(!plan);
+    if(m_editorHeader) {
+        if(auto *a=m_editorHeader->findChild<QAction *>("wall-selector"))a->setVisible(!plan);
+        if(auto *walls=m_editorHeader->findChild<QComboBox *>("wall-visibility"))walls->setVisible(!plan);
+    }
     const bool surface=m_mode==ViewMode::MaterialPreview || m_mode==ViewMode::Rendered;
     auto visible=[this](const char *name,bool show) {
         if(auto *group=findChild<QWidget *>(name))group->setVisible(show);

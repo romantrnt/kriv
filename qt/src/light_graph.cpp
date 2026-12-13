@@ -50,7 +50,8 @@ bool validWindowLook(const QJsonObject &look) {
     }
     return true;
 }
-QVector<QVector4D> windowEmitters(const QJsonObject &room) {
+QVector<QVector4D> windowEmitters(const QJsonObject &room,QVector<WindowOpening> *openings) {
+    if(openings)openings->clear();
     QVector<QVector4D> emitters;
     const auto look=room["windowLook"].toObject();
     if(room["renderStyle"]!="interior" || !validWindowLook(look))return emitters;
@@ -67,10 +68,13 @@ QVector<QVector4D> windowEmitters(const QJsonObject &room) {
         QPointF n(-line.dy()/line.length(),line.dx()/line.length());
         if(!p.containsPoint(at+n*.01,Qt::OddEvenFill))n=-n;
         const auto centre=at+n*(room["thickness"].toDouble()*.5+.12);
-        const double h=w["height"].toDouble(),y=w["sill"].toDouble()+h*.55;
+        const double h=w["height"].toDouble(),y=w["sill"].toDouble()+h*.5;
         const double area=std::clamp(h*w["width"].toDouble(),0.,8.);
         const double power=area*look["windows"].toDouble()*(room["lighting"].toInt()==2?.08:1.);
-        if(power>0)emitters.append(QVector4D(centre.x(),y,centre.y(),power));
+        if(power>0) {
+            emitters.append(QVector4D(centre.x(),y,centre.y(),power));
+            if(openings)openings->append(WindowOpening{{float(n.x()),0,float(n.y())},w["width"].toDouble(),h});
+        }
     }
     return emitters;
 }

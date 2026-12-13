@@ -126,9 +126,18 @@ int runCadSmoke(Window &window,const QString &evidence) {
     const auto returned=evaluateCad(exchange.selectedObject().value("cad").toObject());
     if (!imported) qWarning().noquote()<<error;
     check(imported && returned && close(returned->volumeMm3,after),"STEP imports as one bounded solid at its source origin");
-    document.setSection(true,0,.05);
-    check(shot("03-section.png"),"capture section crossing the centred hole");
-    document.undo.undo();
+    window.setViewMode(ViewMode::Solid);
+    auto *cutView=window.viewport();cutView->fit();QTest::qWait(180);
+    const auto bodyBeforeCut=cutView->grabFramebuffer();
+    const auto stateBeforeCut=document.data();const auto historyBeforeCut=document.undo.index();
+    action("section-plane");
+    auto *cutField=window.findChild<QDoubleSpinBox *>("section-offset");
+    if(cutField)cutField->setValue(50);
+    QTest::qWait(150);
+    check(cutField && cutView->wallMode()==Viewport::Section && close(cutView->sectionOffset(),.05) &&
+          bodyBeforeCut!=cutView->grabFramebuffer() && stateBeforeCut==document.data() &&
+          historyBeforeCut==document.undo.index() && shot("03-section.png"),"50 mm live cut crosses bore without changing CAD history");
+    cutView->setWallMode(Viewport::ByAngle);
     window.setViewMode(ViewMode::Rendered);
     check(window.viewport()->exportBlender(out.filePath("plate.glb"),&error),"same body exports as a lit GLB scene");
 

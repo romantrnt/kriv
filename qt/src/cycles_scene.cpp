@@ -201,12 +201,20 @@ bool saveCycles(const QString &path,const QVector<Vertex> &vertices,const QVecto
     element(xml,"light",{{"light_type","sun"},{"strength",xyz(key.colour*float(lux*key.gain/683))},
         {"angle",number(look.isEmpty()?environment.sunAngle:std::max(.18,environment.sunAngle))},{"use_mis","true"}});
     xml.writeEndElement();
-    // Broad, finite emitters just inside the actual windows. The renderer
-    // handles occlusion, bounce and contact shadows, including adjacent rooms.
-    for(const auto &window:windowEmitters(room)){
-        xml.writeStartElement("transform");xml.writeAttribute("translate",xyz(window.toVector3D()));
-        element(xml,"light",{{"light_type","point"},{"strength",xyz(QVector3D(.9f,.94f,1.f)*window.w()*2.6f)},
-            {"radius","0.46"},{"normalize","true"},{"use_mis","true"}});
+    // Direct daylight into the room. A spherical light in front of glass
+    // makes a conspicuous bright disk in every pane's reflection.
+    QVector<WindowOpening> openings;
+    const auto emitters=windowEmitters(room,&openings);
+    for(qsizetype i=0;i<emitters.size();++i) {
+        const auto &window=emitters[i];
+        const auto &opening=openings[i];
+        QMatrix4x4 pane;
+        pane.translate(window.toVector3D());
+        pane.rotate(QQuaternion::rotationTo({0,0,-1},opening.inward));
+        xml.writeStartElement("transform");xml.writeAttribute("matrix",matrix(pane));
+        element(xml,"light",{{"light_type","area"},{"strength",xyz(QVector3D(1.f,.955f,.89f)*window.w()*1.16f)},
+            {"sizeu",number(.94*opening.width)},{"sizev",number(.94*opening.height)},
+            {"normalize","true"},{"use_mis","true"}});
         xml.writeEndElement();
     }
     for (const auto &entry : objects) {

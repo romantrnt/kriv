@@ -1323,12 +1323,6 @@ void Document::removeSelection() {
     }
     edit(next,"Delete selection",{});
 }
-void Document::setSection(bool enabled,int axis,double offset) {
-    auto state=data(), settings=room();
-    settings.insert("section",QJsonObject{{"enabled",enabled},{"axis",axis==1?1:0},{"offset",offset}});
-    state.insert("room",settings);
-    edit(state,"Set section plane",selection());
-}
 bool Document::setLightGraph(const QJsonObject &graph) {
     if (!validLightGraph(graph)) return false;
     auto current=data(), plan=room();

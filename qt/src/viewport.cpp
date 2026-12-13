@@ -936,9 +936,7 @@ void Viewport::rebuild() {
                 const auto n=pose.mapVector(QVector3D(v.nx,v.ny,v.nz));
                 m_vertices.append({p.x(),p.y(),p.z(),n.x(),n.y(),n.z(),color.redF(),color.greenF(),color.blueF(),6});
             }
-            if(item["kind"]=="picture" && item.contains("artwork"))
-            appendPicture(m_vertices,m_surfaces,item,oldArt,m_artwork);
-        m_batches.append({start,int(m_vertices.size())-start,{},false,item.value("id").toString()});
+            m_batches.append({start,int(m_vertices.size())-start,{},false,item.value("id").toString()});
             continue;
         }
         QVector<Vertex> normalized;
@@ -998,6 +996,9 @@ void Viewport::rebuild() {
             const int slot=m_surfaces.size();m_surfaces.append(evaluateMaterialGraph(item["materialGraph"].toObject()));
             for(qsizetype i=start;i<m_vertices.size();++i)if(m_vertices[i].material!=2){auto &v=m_vertices[i];v.r=v.g=v.b=1;v.appearance=slot;}
         }
+        // Apply frame finishes first so the print retains its own texture.
+        if(item["kind"]=="picture" && item.contains("artwork"))
+            appendPicture(m_vertices,m_surfaces,item,oldArt,m_artwork);
         m_batches.append({start,int(m_vertices.size())-start,{},false,item.value("id").toString()});
     }
     auto previousPaint=std::move(m_wallMaterials);
@@ -1341,11 +1342,10 @@ void Viewport::paintGL() {
     m_program.setUniformValue("windowExposure",look.isEmpty()?0.f:float(std::exp2(look["exposure"].toDouble())));
     m_program.setUniformValue("lampGain",float(look["lamps"].toDouble(1)));
     if(!look.isEmpty()){
-        m_program.setUniformValue("shadowRadius",2.1f);
         m_program.setUniformValue("environmentAmbient",float(environment.ambient*.62));
         m_program.setUniformValue("environmentKey",float(environment.key*.72));
     }
-    m_program.setUniformValue("shadowRadius",float(sceneLighting?environment.sunAngle*10:1.5));
+    m_program.setUniformValue("shadowRadius",float(!look.isEmpty()?2.1:(sceneLighting?environment.sunAngle*10:1.5)));
     const auto light=sceneLighting?evaluateLightGraph(room):LightSettings{1,4700,{1,.97f,.91f}};
     m_program.setUniformValue("keyGain",float(light.gain));
     m_program.setUniformValue("keyTint",light.colour);

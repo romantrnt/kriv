@@ -80,7 +80,17 @@ QPixmap catalogImage(const QString &path,QSize limit) {
 class CatalogThumbnails final : public QStyledItemDelegate {
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
-    void clearCache() { m_cache.clear(); }
+    void clearCache() { m_cache.clear();m_models.clear(); }
+    static QIcon colourIcon(const QPixmap &image) {
+        QIcon icon;
+        for(auto mode:{QIcon::Normal,QIcon::Selected,QIcon::Active})icon.addPixmap(image,mode);
+        return icon;
+    }
+    void remember(int index,const QImage &frame) {
+        if(frame.isNull())return;
+        auto image=QPixmap::fromImage(frame.scaled(156,117,Qt::KeepAspectRatio,Qt::SmoothTransformation));
+        m_models.insert(index,new QIcon(colourIcon(image)));
+    }
     QSize sizeHint(const QStyleOptionViewItem &option,const QModelIndex &index) const override {
         auto size=QStyledItemDelegate::sizeHint(option,index);
         if(index.data(AssetIndex).isValid())size.setHeight(std::max(41,size.height()));
@@ -90,20 +100,25 @@ public:
 protected:
     void initStyleOption(QStyleOptionViewItem *option,const QModelIndex &index) const override {
         QStyledItemDelegate::initStyleOption(option,index);
-        if(index.data(AssetIndex).isValid())option->decorationSize={52,39};
+        if(!index.data(AssetIndex).isValid())return;
+        option->decorationSize={52,39};
+        option->features|=QStyleOptionViewItem::HasDecoration;
         const auto path=index.data(Thumbnail).toString();
-        if (path.isEmpty()) return;
+        const auto *model=m_models.object(index.data(AssetIndex).toInt());
+        if (path.isEmpty()) {if(model)option->icon=*model;return;}
         auto *icon=m_cache.object(path);
         if (!icon) {
-            const auto image=catalogImage(path,QSize(112,84));
-            icon=new QIcon(image.isNull()?outlineIcon("box"):QIcon(image));
+            const auto image=catalogImage(path,QSize(156,117));
+            icon=new QIcon(image.isNull()?QIcon{}:colourIcon(image));
             m_cache.insert(path,icon);
         }
-        option->icon=*icon;
+        if(!icon->isNull())option->icon=*icon;
+        else if(model)option->icon=*model;
     }
 
 private:
     mutable QCache<QString,QIcon> m_cache{160};
+    mutable QCache<int,QIcon> m_models{128};
 };
 }
 
@@ -742,7 +757,7 @@ void Window::buildLibrary() {
     details->setTextFormat(Qt::PlainText);
     details->setWordWrap(true);
     details->setMinimumHeight(details->fontMetrics().lineSpacing()*3+4);
-    auto *place=new QPushButton(outlineIcon("plus"),tr("Place"),content);
+    auto *place=new QPushButton(outlineIcon("cube-plus"),tr("Place"),content);
     place->setObjectName("catalog-place");
     auto filter=[this,search] {
         const auto words=search->text().simplified().split(' ',Qt::SkipEmptyParts);
@@ -758,13 +773,16 @@ void Window::buildLibrary() {
         }
         if (m_catalog->currentItem() && m_catalog->currentItem()->isHidden()) m_catalog->setCurrentItem(nullptr);
     };
-    auto showSelection=[preview,details,place,sample,modelPreview](const QListWidgetItem *item) {
+    auto *toggleModel=new QToolButton(content);toggleModel->setObjectName("catalog-3d");
+    toggleModel->setText(tr("3D preview"));toggleModel->setCheckable(true);
+    auto showSelection=[preview,details,place,sample,modelPreview,toggleModel](const QListWidgetItem *item) {
         const bool external=item && item->data(AssetIndex).isValid();
         sample->newModel();
         const auto dpr=preview->devicePixelRatioF();
         auto image=external?catalogImage(item->data(Thumbnail).toString(),QSize(std::max(140,preview->parentWidget()->width()-16),112)*dpr):QPixmap{};
         if(!image.isNull())image.setDevicePixelRatio(dpr);
         preview->setPixmap(image);
+        toggleModel->setChecked(false);toggleModel->setVisible(!image.isNull());
         const bool builtin=item && !external && sample->place(sample->candidate(item->data(BuiltInKind).toString(),{}));
         if(builtin) {
             modelPreview->setAccessibleName(item->text());
@@ -791,10 +809,23 @@ void Window::buildLibrary() {
             modelPreview->setAccessibleName(item.value("name").toString());
             modelPreview->frameCatalogueItem();
             modelPreview->show();
+            const QPersistentModelIndex row(m_catalog->currentIndex());
+            if(preview->pixmap().isNull())QTimer::singleShot(65,modelPreview,[this,row,modelPreview]{
+                if(!row.isValid() || row!=m_catalog->currentIndex() || !modelPreview->isVisible() || !modelPreview->ready())return;
+                auto *delegate=static_cast<CatalogThumbnails *>(m_catalog->itemDelegate());
+                delegate->remember(row.data(AssetIndex).toInt(),modelPreview->grabFramebuffer());
+                m_catalog->viewport()->update(m_catalog->visualRect(row));
+            });
         }
         details->setText(tr("%1 × %2 × %3  (W × D × H)").arg(displayLength(item.value("w").toDouble()),displayLength(item.value("d").toDouble()),displayLength(item.value("h").toDouble())));
         return prepared;
     };
+    connect(toggleModel,&QToolButton::clicked,this,[toggleModel,modelPreview,preview,measure](bool checked){
+        if(checked){
+            preview->hide();
+            if(!measure() || modelPreview->isHidden()){toggleModel->setChecked(false);preview->show();}
+        }else {modelPreview->hide();preview->show();}
+    });
     auto *measureSelection=new QTimer(content);
     measureSelection->setSingleShot(true);
     measureSelection->setInterval(120);
@@ -838,7 +869,8 @@ void Window::buildLibrary() {
     layout->addWidget(preview);
     layout->addWidget(modelPreview);
     layout->addWidget(details);
-    layout->addWidget(place);
+    auto *placementRow=new QHBoxLayout;placementRow->setContentsMargins(0,0,0,0);placementRow->setSpacing(3);
+    placementRow->addWidget(toggleModel);placementRow->addWidget(place,1);layout->addLayout(placementRow);
     m_library->setWidget(content);
     addDockWidget(Qt::LeftDockWidgetArea,m_library);
     content->setMinimumWidth(172);

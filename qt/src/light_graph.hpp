@@ -13,7 +13,8 @@ struct SceneLightPreset {
 SceneLightPreset sceneLightPreset(int index,bool interior=false);
 QJsonObject defaultWindowLook();
 bool validWindowLook(const QJsonObject &look);
-QVector<QVector4D> windowEmitters(const QJsonObject &room);
+struct WindowOpening { QVector3D inward; double width, height; };
+QVector<QVector4D> windowEmitters(const QJsonObject &room,QVector<WindowOpening> *openings=nullptr);
 struct LightSettings { double gain=1, kelvin=4700; QVector3D colour={1,.87f,.69f}; };
 QJsonObject defaultLightGraph();
 bool validLightGraph(const QJsonObject &graph);

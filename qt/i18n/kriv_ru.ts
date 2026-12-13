@@ -781,6 +781,7 @@
 </context>
     <context>
         <name>kriv::Window</name>
+        <message><source>3D preview</source><translation>3D-вид</translation></message>
         <message><source>Window light</source><translation>Свет из окна</translation></message>
         <message><source>Look</source><translation>Профиль</translation></message>
         <message><source>Save copy</source><translation>Сохранить копию</translation></message>

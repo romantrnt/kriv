@@ -641,17 +641,18 @@ int runSmoke(Window &window,const QString &evidence) {
           "one Undo restores both the Clamp flag and clamped output");
 
     const auto beforeCut=view->grabFramebuffer();
-    QTimer::singleShot(140,&window,[&] {
-        auto *dialog=qobject_cast<QDialog *>(QApplication::activeModalWidget());
-        if (!dialog) return;
-        if (auto *toggle=dialog->findChild<QCheckBox *>()) QTest::mouseClick(toggle,Qt::LeftButton,{},QPoint(7,toggle->height()/2));
-        if (auto *buttons=dialog->findChild<QDialogButtonBox *>()) QTest::mouseClick(buttons->button(QDialogButtonBox::Ok),Qt::LeftButton);
-    });
+    const auto uncutData=document.data();
+    const auto uncutIndex=document.undo.index();
     action("section-plane");
     QTest::qWait(150);
-    check(document.room().value("section").toObject().value("enabled").toBool() &&
-          view->grabFramebuffer()!=beforeCut,"exact section plane clips the same live 3D room");
+    auto *distance=window.findChild<QDoubleSpinBox *>("section-offset");
+    if(distance)distance->setValue(120);
+    QTest::qWait(150);
+    check(distance && view->wallMode()==Viewport::Section && std::abs(view->sectionOffset()-.12)<.00001 &&
+          document.data()==uncutData && document.undo.index()==uncutIndex &&
+          view->grabFramebuffer()!=beforeCut,"120 mm section clips only the live 3D room, with no document edit");
     check(frame("15-section"),"capture real 3D clipping section");
+    view->setWallMode(Viewport::ByAngle);
 
     Document geometry;
     QString issue;

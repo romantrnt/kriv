@@ -473,7 +473,7 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
             const auto rectangle=doc.data();
             require(window.savePath(out.filePath("new-room.kriv")) && window.openPath(out.filePath("new-room.kriv"))
                     && doc.data()==rectangle,"template and custom dimensions round-trip");
-            if(systemDark && qEnvironmentVariableIsSet("GITHUB_ACTIONS")) {
+            if((systemDark || large) && qEnvironmentVariableIsSet("GITHUB_ACTIONS")) {
                 QTimer guard;guard.setInterval(6500);
                 QObject::connect(&guard,&QTimer::timeout,&window,[&]{
                     if(auto *dialog=qobject_cast<QDialog *>(QApplication::activeModalWidget())){
@@ -494,8 +494,11 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                     QFile manifest(fixture.filePath("catalog.json"));
                     QJsonObject entry{{"id","chair"},{"category","Seating"},{"name","Woven chair"},
                                       {"file","chair.glb"},{"metresPerUnit",1},{"root",0}};
-                    if(withPhoto)entry.insert("preview","chair.png");
-                    QJsonObject lib{{"name","Public samples"},{"schema","kriv.asset-library"},{"version",1},{"assets",QJsonArray{entry}}};
+                    QJsonArray entries{entry};
+                    if(withPhoto){
+                        entry["id"]="chair-alt";entry["name"]="Woven chair II";entry["preview"]="chair.png";entries.append(entry);
+                    }
+                    QJsonObject lib{{"name","Public samples"},{"schema","kriv.asset-library"},{"version",1},{"assets",entries}};
                     require(manifest.open(QIODevice::WriteOnly),"fixture manifest opens");
                     manifest.write(QJsonDocument(lib).toJson());manifest.close();
                     QTimer::singleShot(280,&manifest,[path=manifest.fileName()] {
@@ -514,12 +517,38 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                 loadLibrary(false);
                 require(wait(nonemptyPreview,3000) && model->grabFramebuffer()!=sofaPreview && supplied->isHidden(),
                         "import without an image shows its own GLB model");
+                model->orbitBy({148,-18});QTest::qWait(150);
                 require(model->grabFramebuffer().save(fixture.filePath("chair.png")),"save supplied GLB image fixture");
-                require(details->text().count(QChar(0x00d7))==2,"import dimensions before placement");
+                const auto chairSize=details->text().section('(',0,0).simplified();
+                require(chairSize==QString("%1 × %2 × %3").arg(displayLength(.83),displayLength(.70),displayLength(1.04)),
+                        "import dimensions before placement in width, depth, height order");
                 frame("catalogue-import.png");
                 loadLibrary(true);
                 require(supplied->isVisible() && !supplied->pixmap().isNull() && model->isHidden(),
                         "supplied large preview retained when present");
+                auto *toggle=window.findChild<QToolButton *>("catalog-3d");
+                require(toggle && toggle->isVisible(),"3D preview remains available alongside supplied images");
+                QTest::mouseClick(toggle,Qt::LeftButton);QTest::qWait(220);
+                require(nonemptyPreview() && supplied->isHidden(),"switch supplied preview to GLB");
+                QTest::mouseClick(toggle,Qt::LeftButton);QTest::qWait(160);
+                require(supplied->isVisible() && model->isHidden(),"return to supplied preview");
+                const int last=catalog->count()-1;
+                chooseRow(last-1);QTest::qWait(250);
+                require(nonemptyPreview(),"GLB cached from an actual selection");
+                chooseRow(last);
+                auto chairPixels=[&](int i){
+                    auto rect=catalog->visualItemRect(catalog->item(i));rect.setWidth(54);
+                    const auto tile=catalog->viewport()->grab(rect).toImage();
+                    int blue=0;
+                    for(int y=0;y<tile.height();++y)for(int x=0;x<tile.width();++x){
+                        const auto c=tile.pixelColor(x,y);
+                        if(c.blue()>c.red()+22 && c.green()>c.red()+16)++blue;
+                    }
+                    qInfo()<<"library thumbnail woven pixels"<<i<<tile.size()<<blue;
+                    return blue>12;
+                };
+                frame("catalogue-rows.png");
+                require(chairPixels(last) && chairPixels(last-1),"both painted row icons contain the blue woven upholstery");
                 require(doc.data()==rectangle && !doc.dirty(),"previewing both libraries is read-only");
                 chooseRow(0);
                 require(wait(nonemptyPreview,3000) && supplied->isHidden(),"switching back restores built-in geometry");

@@ -79,5 +79,8 @@ static void exerciseWallView(Window &w,const QDir &out) {
     QTest::keyClick(walls,Qt::Key_Down);QTest::qWait(100);
     check(!v->wallOmitted(6) && !v->wallOmitted(5),"All walls restores focused and manually hidden geometry");
     w.setViewMode(ViewMode::Plan);
-    check(d.data()==before && d.undo.index()==history && !walls->isVisible(),"drawing, data, undo untouched by every wall mode");
+    QTest::qWait(150);
+    check(!walls->isVisible(),"wall mode selector is hidden in Plan");
+    check(d.data()==before,"all wall modes leave the document untouched");
+    check(d.undo.index()==history,"all wall modes leave undo history untouched");
 }

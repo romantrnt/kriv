@@ -104,7 +104,6 @@ public:
                                                       const QString &name,QString *reason) const;
     bool placeFurniture(const PreparedFurniture &prepared,std::optional<QPointF> position,QString *reason);
     void removeSelection();
-    void setSection(bool enabled,int axis,double offset);
     bool bindMotionParent(const QString &id,const QString &parentId);
     std::optional<bool> lightState(const QString &id) const;
     bool setSavedCamera(const QJsonObject &camera);

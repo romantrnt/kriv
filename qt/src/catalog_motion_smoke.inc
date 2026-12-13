@@ -68,6 +68,39 @@ for(int face=0;face<2;face++){
     if(face)require(doc.lightState(doc.selection())==true,"sconce emitter remains active");
     const auto wallData=doc.data();
     frame(face?"lit-wall.png":"wall-print.png");
+    if(face){
+        const auto lampId=doc.selection();
+        doc.undo.undo();require(doc.data()==rectangle,"undo mounted fixture");
+        doc.undo.redo();doc.select(lampId);QTest::qWait(180);
+        require(doc.data()==wallData,"redo mounted fixture with light behavior");
+        auto *profile=window.findChild<QComboBox *>("fixture-beam");
+        auto *on=window.findChild<QCheckBox *>("item-light-switch");
+        require(profile && profile->isVisible() && on && on->isChecked(),"selected wall light exposes beam and switch");
+        auto emitted=[&]{
+            const auto lights=lightInstances(QJsonArray{doc.selectedObject()},{});
+            return lights.isEmpty()?QJsonObject{}:lights.at(0).toObject();
+        };
+        require(emitterBeam(emitted()).axis.y()<-.99 && emitted()["sourceTint"]=="#ffffff","red metal does not tint its white downward beam");
+        on->click();QTest::qWait(180);
+        require(emitted().isEmpty() && doc.lightState(lampId)==false,"turning off removes the actual source");
+        frame("sconce-off.png");
+        doc.undo.undo();QTest::qWait(120);
+        require(doc.data()==wallData,"undo restores the lamp and housing");
+        profile->setFocus();QTest::keyClick(profile,Qt::Key_End);QTest::qWait(160);
+        require(doc.selectedObject()["lightProfile"]=="ember" && emitterBeam(emitted()).radians==0,"instance-only ember diffuser selected");
+        frame("sconce-ember.png");
+        const auto changed=doc.data();
+        const auto savedProfile=out.filePath("diffuse.kriv");
+        require(window.savePath(savedProfile) && window.openPath(savedProfile) && doc.data()==changed,"lamp profile survives save and reopen");
+        doc.select(lampId);QTest::qWait(120);
+        require(doc.setLightProfile("forward") && QVector3D::dotProduct(emitterBeam(emitted()).axis,
+            QVector3D(float(inward.x()),0,float(inward.y())))>.99,"forward beam follows the rotated wall fixture");
+        require(doc.setLightProfile({}) && doc.data()==wallData,"Original light restores the exact per-asset description");
+        const auto restored=out.filePath("sconce.kriv");
+        require(window.savePath(restored) && window.openPath(restored) && doc.data()==wallData,"wall placement round trip");
+        require(window.openPath(out.filePath("new-room.kriv")),"clean room after saved lamp test");
+        continue;
+    }
     doc.undo.undo();require(doc.data()==rectangle,"undo wall drop");doc.undo.redo();
     const auto saved=out.filePath(face?"sconce.kriv":"print.kriv");
     require(window.savePath(saved) && window.openPath(saved) && doc.data()==wallData,"wall placement round trip");

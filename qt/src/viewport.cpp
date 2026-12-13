@@ -540,6 +540,7 @@ uniform vec3 keyTint;
 uniform vec4 section;
 uniform int lamps;
 uniform vec4 lampPositions[8];
+uniform vec4 lampCones[8]; // xyz world-space outgoing axis, w outer half-angle cosine, -1 for omni
 uniform vec3 lampTints[8];
 uniform int contactCount;
 uniform vec4 contactFootprint[32];
@@ -635,7 +636,14 @@ void main() {
    for(int i=0;i<lamps;++i) {
      vec3 difference=lampPositions[i].xyz-vPos;
      float distance2=dot(difference,difference);
-     float amount=max(dot(n,normalize(difference)),0.0)*lampPositions[i].w;
+     vec3 toLight=difference*inversesqrt(max(distance2,1e-9));
+     float amount=max(dot(n,toLight),0.0)*lampPositions[i].w;
+     float edge=lampCones[i].w;
+     if(edge>0.0){
+       // Same falloff convention as the pinned Cycles spot light (Apache-2.0).
+       amount*=smoothstep(edge,edge+(1.0-edge)*0.30,dot(-toLight,lampCones[i].xyz));
+       if(amount<=0.0)continue;
+     }
      vec3 bulb=lampTints[i];
      if(windowExposure>0.) {
        float nearField=1./(1.+distance2*3.);
@@ -1572,7 +1580,7 @@ void Viewport::paintGL() {
     const auto light=sceneLighting?evaluateLightGraph(room):LightSettings{1,4700,{1,.97f,.91f}};
     m_program.setUniformValue("keyGain",float(light.gain));
     m_program.setUniformValue("keyTint",light.colour);
-    QVector4D lamps[8];QVector3D tints[8];
+    QVector4D lamps[8],cones[8];QVector3D tints[8];
     for(auto &t:tints)t={1.f,.64f,.29f};
     int index=0;
     auto litObjects=m_document.objects();
@@ -1586,7 +1594,9 @@ void Viewport::paintGL() {
         const auto item=raw.toObject();
         if (index>=8) break;
         if (isLuminaire(item) && item.value("on").toBool()) {
-            if(item.contains("attachedLight") || item.contains("sourceTint"))tints[index]=emitterTint(item);
+            if(item.contains("attachedLight") || item.contains("sourceTint") || item["lightProfile"]=="ember")tints[index]=emitterTint(item);
+            const auto beam=emitterBeam(item);
+            cones[index]=QVector4D(beam.axis,beam.radians>0?std::cos(beam.radians*.5f):-1.f);
             lamps[index++]=QVector4D(emitterPosition(item),float(emitterPower(item)*1.1));
         }
     }
@@ -1594,6 +1604,7 @@ void Viewport::paintGL() {
     if (index) {
         m_program.setUniformValueArray("lampPositions",lamps,index);
         m_program.setUniformValueArray("lampTints",tints,index);
+        m_program.setUniformValueArray("lampCones",cones,index);
     }
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D,m_shadowTexture);

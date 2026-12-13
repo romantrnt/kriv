@@ -241,9 +241,21 @@ bool saveCycles(const QString &path,const QVector<Vertex> &vertices,const QVecto
         const auto location=emitterPosition(item);
         const auto power=float(emitterPower(item)*look["lamps"].toDouble(1)*130*4*std::acos(-1.0)/683);
         if (!finite(location) || !std::isfinite(power)) return fail(error,"The room contains an invalid light.");
-        xml.writeStartElement("transform"); xml.writeAttribute("translate",xyz(location));
-        element(xml,"light",{{"light_type","point"},{"strength",xyz(emitterTint(item)*std::max(0.f,power))},
-            {"radius",interior?"0.10":"0.04"},{"normalize","true"},{"use_mis","true"}});
+        const auto beam=emitterBeam(item);
+        const auto strength=xyz(emitterTint(item)*std::max(0.f,power));
+        xml.writeStartElement("transform");
+        if(beam.radians>0){
+            QMatrix4x4 fixture;fixture.translate(location);
+            fixture.rotate(QQuaternion::rotationTo({0,0,-1},beam.axis));
+            xml.writeAttribute("matrix",matrix(fixture));
+            element(xml,"light",{{"light_type","spot"},{"strength",strength},
+                {"angle",number(beam.radians)},{"smooth","0.30"},{"radius","0.006"},
+                {"normalize","true"},{"use_mis","true"}});
+        }else{
+            xml.writeAttribute("translate",xyz(location));
+            element(xml,"light",{{"light_type","point"},{"strength",strength},
+                {"radius",interior?"0.10":"0.04"},{"normalize","true"},{"use_mis","true"}});
+        }
         xml.writeEndElement();
     }
     xml.writeEndElement(); xml.writeEndElement(); xml.writeEndDocument();

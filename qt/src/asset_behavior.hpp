@@ -25,6 +25,23 @@ inline bool canHangImport(const QJsonObject &item) {
     return item.value("kind")=="import" && (item.value("behavior").toObject().isEmpty() ||
            item.value("behavior").toObject().value("type")=="decor" || placementHint(item)=="wall");
 }
+inline bool validLightProfile(const QString &id) {
+    return id=="down" || id=="up" || id=="forward" || id=="ember";
+}
+// Angles are full cone widths in degrees. Local +Z faces the room when
+// mounted on a wall. Direction is independent of the mesh's aspect ratio.
+inline bool validBeam(const QJsonObject &e) {
+    if(!e.contains("direction") && !e.contains("coneDegrees"))return true;
+    const auto v=e["direction"].toArray();
+    const auto angle=e["coneDegrees"].toDouble(-1.);
+    if(v.size()!=3 || !(angle>=4 && angle<=170))return false;
+    double sq=0;
+    for(auto c:v){
+        if(!c.isDouble() || std::abs(c.toDouble())>1e4)return false;
+        sq+=c.toDouble()*c.toDouble();
+    }
+    return sq>1e-10;
+}
 inline bool validBehavior(const QJsonObject &b){
     if(b.contains("placement") && b.contains("mount") && b["placement"]!=b["mount"])return false;
     if(b["type"]=="decor" || (!b.contains("type") && b["placement"]=="wall")){
@@ -48,7 +65,7 @@ inline bool validBehavior(const QJsonObject &b){
     for(const auto entry:emitters){
         const auto light=entry.toObject();
         const auto p=light["position"].toArray();
-        if(p.size()!=3)return false;
+        if(p.size()!=3 || !validBeam(light))return false;
         for(const auto v:p)if(!v.isDouble() || !std::isfinite(v.toDouble()) || v.toDouble()<0 || v.toDouble()>1)return false;
         const auto colour=light["color"].toString();
         const auto intensity=light["intensity"].toDouble(-1.);
@@ -65,6 +82,29 @@ inline QVector3D localEmitter(const QJsonObject &item,const QJsonArray &uv){
             float(item["y"].toDouble()+uv.at(1).toDouble()*item["h"].toDouble()),
             float(item["z"].toDouble()-std::sin(a)*dx+std::cos(a)*dz)};
 }
+struct Beam {
+    QVector3D axis;
+    float radians=0;
+};
+// Resolved only on the render/export copy. Never bake world directions into
+// the catalogue or the document when moving and rotating a fixture.
+inline Beam emitterBeam(const QJsonObject &item) {
+    const auto preset=item["lightProfile"].toString();
+    const auto v=item["direction"].toArray();
+    QVector3D d;
+    double width=70;
+    if(preset=="down")d={0,-1,0};
+    else if(preset=="up")d={0,1,0};
+    else if(preset=="forward")d={0,0,1};
+    else if(preset.isEmpty() && v.size()==3 && validBeam(item)){
+        d={float(v[0].toDouble()),float(v[1].toDouble()),float(v[2].toDouble())};
+        width=item["coneDegrees"].toDouble();
+    }else return {};
+    const double a=item["angle"].toDouble()*std::acos(-1.)/180.;
+    return {QVector3D(float(d.x()*std::cos(a)+d.z()*std::sin(a)),d.y(),
+                      float(-d.x()*std::sin(a)+d.z()*std::cos(a))).normalized(),
+            float(width*std::acos(-1.)/180.)};
+}
 inline QJsonArray lightInstances(const QJsonArray &items,const QJsonArray &bindings){
     QJsonArray result;
     for(const auto value:items){
@@ -75,9 +115,14 @@ inline QJsonArray lightInstances(const QJsonArray &items,const QJsonArray &bindi
             const auto emitter=entry.toObject();const auto p=emitter["position"].toArray();
             if(p.size()!=3)continue;
             const auto at=localEmitter(item,p);
-            result.append(QJsonObject{{"kind","lamp"},{"on",true},{"name",item["name"]},
-                {"x",at.x()},{"y",at.y()},{"z",at.z()},{"h",0},
-                {"sourceTint",emitter["color"]},{"brightness",emitter["intensity"]}});
+            QJsonObject lamp{{"kind","lamp"},{"on",true},{"name",item["name"]},
+                {"x",at.x()},{"y",at.y()},{"z",at.z()},{"h",0},{"angle",item["angle"]},
+                {"sourceTint",emitter["color"]},{"brightness",emitter["intensity"]}};
+            if(item.contains("lightProfile"))lamp["lightProfile"]=item["lightProfile"];
+            if(emitter.contains("direction")){
+                lamp["direction"]=emitter["direction"];lamp["coneDegrees"]=emitter["coneDegrees"];
+            }
+            result.append(lamp);
         }
     }
     for(const auto value:bindings){

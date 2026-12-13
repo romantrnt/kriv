@@ -66,3 +66,22 @@ the canonical public demo and an added synthetic partition; it exercises real
 menus, plan clicks, physical light clicks, Undo, save/reopen, CPU output and focus.
 `KRIV_INTERIOR_QUICK=1` reduces render resolution/samples for iteration, not quality
 claims. Final acceptance must use the packaged binary without that flag.
+
+### Light distribution
+
+Select a fixture in Properties. **Original light** uses the catalogue emitters.
+**Spot down**, **Spot up** and **Spot forward** use a 70° cone. Forward follows
+local +Z, facing into the room when mounted on a wall. **Ember diffuser** gives
+just this instance an orange-red, omnidirectional light. Resetting to Original
+light preserves the source data. These choices are stored on the item and undo
+independently of the finish. An opaque red surface does not select a red bulb.
+
+For a shaped shade, place the emitter inside its opening. In each
+`behavior.emitters[]` add both `"direction":[0,-1,0]` (local axes, nonzero)
+and `"coneDegrees":70` (full angle between 4° and 170°). Without the pair the
+source remains a point light. The live view applies the cone to direct illumination
+for up to eight active sources. It does not ray trace arbitrary housings or infer
+the opening from a mesh. Cycles uses the actual shade geometry and native spot
+light. The glTF export uses KHR_lights_punctual. The viewport uses the angular
+falloff of [Cycles spot lights](https://github.com/blender/cycles/blob/21981b16bd43ffe5012c689155d9c470d7ab811c/src/kernel/light/spot.h)
+(Blender Foundation, Apache-2.0).

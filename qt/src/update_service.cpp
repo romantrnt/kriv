@@ -268,7 +268,14 @@ private:
             if(code>=300&&code<400&&!redirect.isEmpty()){
                 bytes(next,limit,done,redirects+1);return;
             }
-            if(code!=200||error!=QNetworkReply::NoError){done({},detail);return;}
+            if(code==429 || (code==403 && reply->rawHeader("X-RateLimit-Remaining")=="0")){
+                done({},text("GitHub request limit reached. Try later or open Releases.",
+                    "Достигнут лимит запросов GitHub. Повторите позже или откройте релизы.",
+                    "已达到 GitHub 请求上限。请稍后重试或打开发布页面。"));return;
+            }
+            if(code!=200||error!=QNetworkReply::NoError){
+                done({},code>=400?QString("HTTP %1  %2").arg(code).arg(detail):detail);return;
+            }
             done(*body,{});
         });
     }

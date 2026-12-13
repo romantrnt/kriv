@@ -424,8 +424,20 @@ bool saveGlb(QString path,const QVector<Vertex> &vertices,const QVector<ScenePar
     for (const auto &entry : objects) {
         const auto item=entry.toObject();
         if (!isLuminaire(item) || !item.value("on").toBool()) continue;
-        light(item.value("name").toString(),"point",{{"translation",xyz(emitterPosition(item))}},
+        const auto beam=emitterBeam(item);
+        QJsonObject node{{"translation",xyz(emitterPosition(item))}};
+        if(beam.radians>0){
+            const auto q=QQuaternion::rotationTo({0,0,-1},beam.axis).normalized();
+            node["rotation"]=QJsonArray{q.x(),q.y(),q.z(),q.scalar()};
+        }
+        light(item.value("name").toString(),beam.radians>0?"spot":"point",node,
               emitterPower(item)*130,xyz(emitterTint(item)));
+        if(beam.radians>0){
+            const double outer=beam.radians*.5;
+            auto spot=lights.last().toObject();
+            spot["spot"]=QJsonObject{{"outerConeAngle",outer},{"innerConeAngle",std::acos(.30+.70*std::cos(outer))}};
+            lights.replace(lights.size()-1,spot);
+        }
     }
     QJsonObject model{{"asset",QJsonObject{{"version","2.0"},{"generator","kriv Qt"}}},{"scene",0},
         {"scenes",QJsonArray{QJsonObject{{"name","kriv room"},{"nodes",sceneNodes},{"extras",QJsonObject{{"krivRoom",room}}}}}},

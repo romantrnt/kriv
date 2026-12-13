@@ -53,7 +53,7 @@ QImage render(const QString &directory,const QString &name,const QVector<Vertex>
     environment.insert("LD_LIBRARY_PATH",QFileInfo(executable).absolutePath()+"/lib"+(libraries.isEmpty()?QString{}:":"+libraries));
     process.setProcessEnvironment(environment); process.setProcessChannelMode(QProcess::MergedChannels);
     const auto image=QDir(directory).filePath(name+".png");
-    process.start(executable,{"--background","--device","CPU","--threads","2","--samples","32",
+    process.start(executable,{"--background","--device","CPU","--threads","2","--samples",name.startsWith("beam-")?"16":"32",
         "--width",QString::number(size.width()),"--height",QString::number(size.height()),"--output",image,scene});
     require(process.waitForStarted(5000),"The standalone CPU renderer did not start.");
     if (!process.waitForFinished(60000)) { process.kill(); process.waitForFinished(); require(false,"CPU render timed out."); }
@@ -118,6 +118,52 @@ int main(int argc,char **argv) {
         QJsonObject lamp{{"kind","lamp"},{"on",true},{"x",0},{"y",1},{"z",1},{"h",0},{"brightness",20}};
         const auto point=render(destination,"lamp-on",neutral,{},QSize(160,120),roomWithGain(0),{lamp});
         require(brightness(point)>brightness(dark)+1,"Enabled room lamp is missing from the final image.");
+        // Same camera, same receiver, same local emitter. The cap blocks
+        // light toward the camera and the flared rim opens toward the card.
+        const auto card=plane(-1.6,1.6,-1,{.50,.50,.50});
+        auto shade=card;
+        SurfaceMaterial metal;metal.metallic=.9f;metal.roughness=.36f;
+        auto rim=[](int i,float r,float z){
+            const auto t=i*std::acos(-1.)/12;
+            return QVector3D(float(r*std::cos(t)),1+float(r*std::sin(t)),z);
+        };
+        auto triangle=[&](QVector3D a,QVector3D b,QVector3D c){
+            const auto n=QVector3D::normal(a,b,c);
+            for(auto p:{a,b,c})shade.append(Vertex{p.x(),p.y(),p.z(),n.x(),n.y(),n.z(),.55f,.035f,.016f,0,0,0,0});
+        };
+        for(int i=0;i<24;++i){
+            auto a=rim(i,.12f,.84f),b=rim(i+1,.12f,.84f);
+            auto c=rim(i+1,.045f,1.07f),d=rim(i,.045f,1.07f);
+            triangle(a,b,c);triangle(a,c,d);triangle(d,c,{0,1,1.07f});
+        }
+        QJsonObject source{{"position",QJsonArray{.5,.5,.5}},{"direction",QJsonArray{0,0,1}},
+                           {"intensity",14},{"color","#ffffff"},{"coneDegrees",52}};
+        QJsonObject behavior{{"type","light"},{"mount","surface"},{"anchorSource","material"},
+                             {"defaultOn",true},{"emitters",QJsonArray{source}}};
+        QJsonObject fixture{{"kind","import"},{"on",true},{"x",0},{"y",.5},{"z",1},
+                            {"w",1},{"h",1},{"d",1},{"angle",180},{"behavior",behavior}};
+        require(validBehavior(behavior),"A local cone should be valid");
+        auto malformed=source;malformed["direction"]=QJsonArray{0,0,0};
+        require(!validBeam(malformed),"Zero direction must not become an omni light");
+        auto resolved=[&]{return lightInstances(QJsonArray{fixture},{});};
+        const QSize probeSize(400,240);
+        auto expose=[&](QString key,const QVector<Vertex> &shape){
+            return render(destination,"beam-"+key,shape,{metal},probeSize,roomWithGain(0),resolved());
+        };
+        const auto spot=expose("metal",shade);
+        fixture["on"]=false;const auto off=expose("off",shade);
+        fixture["on"]=true;fixture["angle"]=0;
+        const auto back=expose("away",shade);
+        const auto cardGain=[&](const QImage &im,float x){
+            return sample(im,x,1).green()-sample(off,x,1).green();
+        };
+        QTextStream(stdout)<<"spot front "<<cardGain(spot,.29f)<<" outside "<<cardGain(spot,.88f)<<" back "<<cardGain(back,.29f)<<"\n";
+        require(cardGain(spot,.29f)>10 && std::abs(cardGain(spot,.88f))<10 && std::abs(cardGain(back,.29f))<10,
+                "Spot must light the open side only, with no rear beam or spill outside the cone");
+        fixture["lightProfile"]="ember";
+        const auto red=expose("ember",card);
+        const auto tint=sample(red,.29f,1);
+        require(tint.red()>tint.green()+12 && tint.red()>tint.blue()+18,"Per-fixture ember colour missing from Cycles");
         QString error;QMatrix4x4 camera;
         require(!saveCycles(destination+"/invalid.xml",neutral,{{0,7,"Invalid range",false}},{},{},{},camera,{64,64},&error),"Invalid geometry range was accepted.");
         auto mixed=texture;mixed.texture.wrapT=33071;

@@ -43,6 +43,7 @@ SceneLightPreset sceneLightPreset(int index,bool interior) {
 }
 
 QVector3D emitterTint(const QJsonObject &item) {
+    if(item["lightProfile"]=="ember")return {1.f,.145f,.038f};
     if(item.contains("sourceTint")){
         const auto col=QColor(item["sourceTint"].toString());
         return {col.redF(),col.greenF(),col.blueF()};

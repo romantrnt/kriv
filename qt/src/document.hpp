@@ -109,6 +109,7 @@ public:
     void removeSelection();
     bool bindMotionParent(const QString &id,const QString &parentId);
     bool setAttachedLight(QJsonObject emitter);
+    bool setLightProfile(const QString &profile);
     std::optional<bool> lightState(const QString &id) const;
     bool setSavedCamera(const QJsonObject &camera);
     bool toggleMotion(const QString &id);

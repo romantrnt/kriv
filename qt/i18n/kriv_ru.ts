@@ -845,6 +845,13 @@
 </context>
     <context>
         <name>kriv::Window</name>
+        <message><source>Light distribution</source><translation>Направленность света</translation></message>
+        <message><source>Direction follows the fixture. Original restores its own light.</source><translation>Направление поворачивается вместе со светильником. Исходный режим возвращает его собственный свет.</translation></message>
+        <message><source>Original light</source><translation>Исходный свет</translation></message>
+        <message><source>Spot down</source><translation>Пучок вниз</translation></message>
+        <message><source>Spot forward</source><translation>Пучок вперёд</translation></message>
+        <message><source>Spot up</source><translation>Пучок вверх</translation></message>
+        <message><source>Ember diffuser</source><translation>Красно-оранжевый рассеиватель</translation></message>
         <message><source>Plan / 3D</source><translation>План / 3D</translation></message>
         <message><source>Compare with Rendered</source><translation>Сравнить с освещённым видом</translation></message>
         <message><source>Section handles</source><translation>Ручки разреза</translation></message>

@@ -323,6 +323,8 @@ static bool validDocument(const QJsonObject &json, QString *error) {
         if(item["kind"]=="procedural" && !item.contains("geometryGraph"))return fail(error,"A node object needs a geometry graph.");
         if(item.contains("behavior") && (item["kind"]!="import" || !validBehavior(item["behavior"].toObject()) ||
            item.contains("attachedLight") || !item["on"].isBool()))return fail(error,"Invalid catalogue behavior.");
+        if(item.contains("lightProfile") && (!isLuminaire(item) || !validLightProfile(item["lightProfile"].toString())))
+            return fail(error,"Invalid fixture light profile.");
         if(item.contains("attachedLight") && (!isLuminaire(item) || item["kind"]!="import" ||
             !item["on"].isBool() || !validEmitter(item["attachedLight"].toObject())))
             return fail(error,"Invalid local light source.");
@@ -481,6 +483,20 @@ std::optional<bool> Document::lightState(const QString &id) const {
 }
 
 // Embedded poses are data only. Each change, including interlocks, is one undo step.
+bool Document::setLightProfile(const QString &profile) {
+    if(!profile.isEmpty() && !validLightProfile(profile))return false;
+    auto list=objects();
+    for(int i=0;i<list.size();++i){
+        auto item=list.at(i).toObject();
+        if(item["id"]!=m_selected || !isLuminaire(item))continue;
+        if(profile.isEmpty())item.remove("lightProfile");else item["lightProfile"]=profile;
+        if(item==list.at(i).toObject())return true;
+        list.replace(i,item);
+        auto next=data();next["objects"]=list;edit(next,tr("Edit light source"),m_selected);
+        return true;
+    }
+    return false;
+}
 bool Document::setAttachedLight(QJsonObject emitter) {
     if(!validEmitter(emitter))return false;
     for(auto b:m_data.value("motions").toArray())if(b.toObject()["id"]==m_selected)return false;
@@ -488,7 +504,7 @@ bool Document::setAttachedLight(QJsonObject emitter) {
     for(int i=0;i<list.size();++i){
         auto item=list.at(i).toObject();
         if(item["id"]!=m_selected || item["kind"]!="import" || item.contains("behavior"))continue;
-        if(emitter.isEmpty()){item.remove("attachedLight");item["on"]=false;}
+        if(emitter.isEmpty()){item.remove("attachedLight");item.remove("lightProfile");item["on"]=false;}
         else {
             if(!item.contains("attachedLight"))item["on"]=true;
             item["attachedLight"]=emitter;

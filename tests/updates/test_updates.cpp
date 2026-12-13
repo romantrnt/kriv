@@ -98,7 +98,8 @@ private slots:
         QSettings().clear();QMainWindow window;installUpdateMenu(&window);
         window.findChild<QAction *>("check-for-updates")->trigger();
         auto *status=window.findChild<QLabel *>("update-status");QVERIFY(status);
-        QTRY_COMPARE_WITH_TIMEOUT(status->text(),QString("No newer stable release is available."),45000);
+        QTRY_VERIFY_WITH_TIMEOUT(!status->text().startsWith("Checking GitHub Releases"),45000);
+        QCOMPARE(status->text(),QString("No newer stable release is available."));
     }
 };
 QTEST_MAIN(UpdatesTest)

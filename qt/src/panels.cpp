@@ -162,6 +162,18 @@ void Window::buildProperties() {
         }else statusBar()->showMessage(tr("Cannot attach a light to a linked object."),5000);
     });
     selected->addWidget(m_lightSwitch);
+    auto *profile=new QComboBox(context);profile->setObjectName("fixture-beam");
+    profile->setAccessibleName(tr("Light distribution"));
+    profile->setToolTip(tr("Direction follows the fixture. Original restores its own light."));
+    profile->addItem(tr("Original light"),QString());
+    profile->addItem(tr("Spot down"),"down");
+    profile->addItem(tr("Spot forward"),"forward");
+    profile->addItem(tr("Spot up"),"up");
+    profile->addItem(tr("Ember diffuser"),"ember");
+    selected->addWidget(profile);
+    connect(profile,&QComboBox::activated,this,[this,profile](int i) {
+        if(!m_document.setLightProfile(profile->itemData(i).toString()))updateProperties();
+    });
     auto *source=new QWidget(context);source->setObjectName("item-emitter");selected->addWidget(source);
     auto *sourceForm=new QFormLayout(source);sourceForm->setContentsMargins(0,0,0,0);
     auto setting=[&](QString key,QString name,double lo,double hi,double step,QString suffix){
@@ -453,6 +465,9 @@ void Window::updateProperties() {
         }
     }
     m_lightSwitch->setVisible(lightState.has_value());
+    auto *profile=m_propertiesTabs->findChild<QComboBox *>("fixture-beam");
+    profile->setVisible(isLuminaire(selected));
+    profile->setCurrentIndex(std::max(0,profile->findData(selected.value("lightProfile").toString())));
     m_lightSwitch->setChecked(lightState.value_or(false));
     m_lightSwitch->setToolTip(tr("In Planner, click a light to switch it. Alt-click selects it."));
     if(lightState.has_value()){

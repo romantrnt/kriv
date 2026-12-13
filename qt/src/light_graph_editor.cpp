@@ -200,6 +200,13 @@ public:
         painter->setPen(QPen(QColor("#353535"),1,Qt::SolidLine,Qt::RoundCap));painter->drawPoints(points);
     }
 
+    bool event(QEvent *event) override {
+        if (event->type()==QEvent::ShortcutOverride) {
+            auto *key=static_cast<QKeyEvent *>(event);
+            if (key->key()==Qt::Key_Delete || key->matches(QKeySequence::Undo) || key->matches(QKeySequence::Redo)) {event->accept();return true;}
+        }
+        return GraphicsView::event(event);
+    }
     void keyPressEvent(QKeyEvent *event) override {
         if (event->matches(QKeySequence::Undo)) {document.undo.undo();event->accept();return;}
         if (event->matches(QKeySequence::Redo)) {document.undo.redo();event->accept();return;}
@@ -308,7 +315,7 @@ struct LightGraphEditor::Impl {
         QVector<ConnectionId> cables;
         for (auto *item:scene->selectedItems()) if (auto *c=qgraphicsitem_cast<ConnectionGraphicsObject *>(item)) cables.append(c->connectionId());
         for (auto c:cables) model.deleteConnection(c);
-        if (ids.isEmpty() && cables.isEmpty()) ids.append(chosen());
+        if (ids.isEmpty() && cables.isEmpty()) return;
         for (auto n:ids) model.deleteNode(n);
         commit();
     }

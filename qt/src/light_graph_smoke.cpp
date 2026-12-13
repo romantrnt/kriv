@@ -78,9 +78,15 @@ int runLightGraphSmoke(Window &window,const QString &destination) {
         need(addGain && deleteNode,"Node creation controls missing.");
         const auto beforeAdd=graphOf(doc);addGain->trigger();QTest::qWait(30);
         need(graphOf(doc)["nodes"].toArray().size()==beforeAdd["nodes"].toArray().size()+1,"Add gain did not create a node.");
-        deleteNode->trigger();QTest::qWait(30);need(graphOf(doc)==beforeAdd,"Delete selected new node changed unrelated graph data.");
+        const auto furniture=doc.objects();
+        if (!furniture.isEmpty()) doc.select(furniture[0].toObject()["id"].toString());
+        view->setFocus();QTest::keyClick(view,Qt::Key_Delete);QTest::qWait(30);
+        need(doc.objects()==furniture,"Delete in the node canvas deleted scene furniture.");
+        need(graphOf(doc)==beforeAdd,"Delete selected new node changed unrelated graph data.");
         undo->trigger();QTest::qWait(20);need(graphOf(doc)["nodes"].toArray().size()==beforeAdd["nodes"].toArray().size()+1,"Undo did not restore deleted node.");
         undo->trigger();QTest::qWait(20);need(graphOf(doc)==beforeAdd,"Undo did not restore graph before add.");
+        scene->clearSelection();view->setFocus();QTest::keyClick(view,Qt::Key_Delete);QTest::qWait(20);
+        need(graphOf(doc)==beforeAdd && doc.objects()==furniture,"Delete without a node selection changed the scene or graph.");doc.select({});
         auto set=[&](const QString &id,QDoubleSpinBox *spin,double value) {
             combo->setCurrentIndex(combo->findData(id));
             auto *embedded=model.nodeData(node(id),NodeRole::Widget).value<QWidget *>();
@@ -148,7 +154,7 @@ int runLightGraphSmoke(Window &window,const QString &destination) {
         need(window.grab().save(out.filePath("native-light-editor-cool.png")),"Could not capture final native editor window.");
         need(window.savePath(out.filePath("native-light-cool.kriv")),"Final graph save failed.");
         QFile receipt(out.filePath("light-node-acceptance.json"));need(receipt.open(QIODevice::WriteOnly),"Evidence receipt write failed.");
-        receipt.write(QJsonDocument(QJsonObject{{"source","public synthetic assets/demo.kriv"},{"node_component","QtNodes a3f11b9bc41785cac65d7b1e4fdea7828a501199"},{"menu_shortcut",true},{"properties_entry",true},{"real_node_drag_one_undo_step",true},{"typed_reconnect_and_invalid_drop",true},{"document_keyboard_undo",true},{"save_reopen_exact_graph",true},{"shared_evaluator",true},{"embedded_live_values",true},{"collapse_undo_save_reopen",true},{"display",qEnvironmentVariable("DISPLAY")},{"qt_platform",QGuiApplication::platformName()},{"add_delete_undo",true},{"clamp_and_undo",true},{"selection_is_not_an_edit",true},{"node_bodies_visible",true},{"viewport_intensity_mean_pixel_delta",vi},{"viewport_temperature_mean_pixel_delta",vc},{"cycles_intensity_mean_pixel_delta",fi},{"cycles_temperature_mean_pixel_delta",fc},{"runtime","Native Qt/C++ and standalone Cycles CPU; no Blender/Python"}}).toJson());
+        receipt.write(QJsonDocument(QJsonObject{{"source","public synthetic assets/demo.kriv"},{"node_component","QtNodes a3f11b9bc41785cac65d7b1e4fdea7828a501199"},{"menu_shortcut",true},{"properties_entry",true},{"real_node_drag_one_undo_step",true},{"typed_reconnect_and_invalid_drop",true},{"document_keyboard_undo",true},{"save_reopen_exact_graph",true},{"shared_evaluator",true},{"embedded_live_values",true},{"graph_delete_preserves_furniture",true},{"collapse_undo_save_reopen",true},{"display",qEnvironmentVariable("DISPLAY")},{"qt_platform",QGuiApplication::platformName()},{"add_delete_undo",true},{"clamp_and_undo",true},{"selection_is_not_an_edit",true},{"node_bodies_visible",true},{"viewport_intensity_mean_pixel_delta",vi},{"viewport_temperature_mean_pixel_delta",vc},{"cycles_intensity_mean_pixel_delta",fi},{"cycles_temperature_mean_pixel_delta",fc},{"runtime","Native Qt/C++ and standalone Cycles CPU; no Blender/Python"}}).toJson());
         qInfo("PASS native light nodes: menu, properties, drag, typed sockets, document Undo, save/reopen, viewport and real CPU final-render changes.");return 0;
     } catch (const std::exception &error) {
         QFile failure(QDir(destination).filePath("failure.txt"));

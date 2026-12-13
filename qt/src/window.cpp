@@ -4,6 +4,8 @@
 #include "cad.hpp"
 #include "final_render.hpp"
 #include "datums_ui.hpp"
+#include "wall_layers_ui.hpp"
+#include "area_zones.hpp"
 #include "plan.hpp"
 #include "viewport.hpp"
 
@@ -462,6 +464,8 @@ void Window::actions() {
     connect(m_partitionAction,&QAction::triggered,this,[this]{startSketch(true);});
 
     insert->addSeparator();
+    auto *wallLayers=insert->addAction(tr("Wall layers…"),this,[this]{showWallLayers(m_document,m_plan->selectedWall(),this);});
+    wallLayers->setObjectName("edit-wall-layers");
     auto *datumsAction=insert->addAction("Construction axes and levels…",this,[this]{showDatumsEditor(m_document,this);});
     datumsAction->setObjectName("edit-datums");
     auto *datumVisibility=view->addAction("Construction axes");datumVisibility->setObjectName("show-datums");datumVisibility->setCheckable(true);datumVisibility->setChecked(true);
@@ -892,6 +896,7 @@ void Window::setSummary() {
     setWindowModified(m_document.dirty());
     const auto count=m_document.objects().size();
     const auto objects=tr("%n object(s)",nullptr,count);
+    m_summary->setToolTip(areazones::description(areazones::report(m_document.room())));
     m_objectCount->setText(objects);
     m_summary->setVisible(!outline(m_document.room()).isEmpty());
     m_summary->setText(tr("%L1 m² finished").arg(filled,0,'f',2));

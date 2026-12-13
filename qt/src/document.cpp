@@ -4,6 +4,8 @@
 #include "wall_paint.hpp"
 #include "datums.hpp"
 #include "cadcraft.hpp"
+#include "wall_layers.hpp"
+#include "area_zones.hpp"
 #include "cad.hpp"
 #include "sketch.hpp"
 #include "drafting.hpp"
@@ -80,6 +82,7 @@ static double signedArea(const QPolygonF &polygon) {
 double area(const QPolygonF &polygon) { return std::abs(signedArea(polygon)); }
 
 QPolygonF insideOutline(const QJsonObject &room) {
+    if(walllayers::enabled(room)) return walllayers::offsetOutline(room,false,true);
     const auto outer = outline(room);
     QPolygonF inner;
     const auto half = room.value("thickness").toDouble() / 2.0;
@@ -107,6 +110,7 @@ static QPainterPath strip(QPointF a, QPointF b, double halfWidth) {
     return polygonPath({a-across,b-across,b+across,a+across});
 }
 static QPainterPath partitionWalls(const QJsonObject &room) {
+    if(walllayers::enabled(room)) return walllayers::solidFootprint(room,.001,true);
     QPainterPath walls;
     walls.setFillRule(Qt::WindingFill);
     const auto half=room.value("thickness").toDouble()*.5;
@@ -127,9 +131,11 @@ static QPainterPath partitionWalls(const QJsonObject &room) {
     return walls;
 }
 
+QPainterPath finishedFloorFootprint(const QJsonObject &room) {
+    return polygonPath(insideOutline(room)).subtracted(partitionWalls(room)).simplified();
+}
 double finishedArea(const QJsonObject &room) {
-    const auto floor=polygonPath(insideOutline(room));
-    const auto free=floor.subtracted(partitionWalls(room)).simplified();
+    const auto free=finishedFloorFootprint(room);
     // Simplification resolves polygon intersections and uses odd-even fill.
     // Integrate the filled width between vertex levels so holes subtract
     // regardless of contour orientation or Qt's fill-polygon rewinding.
@@ -172,6 +178,7 @@ static bool validPoint(const QJsonValue &value) {
            std::abs(pair[0].toDouble()) <= 30.0 && std::abs(pair[1].toDouble()) <= 30.0;
 }
 static bool validRoom(const QJsonObject &room, QString *error) {
+    if(!walllayers::validate(room,error))return false;
     const auto entries = room.value("points").toArray();
     if (entries.size()<3 || entries.size()>24)
         return fail(error,"A room needs 3–24 corners.");
@@ -204,7 +211,7 @@ static bool validRoom(const QJsonObject &room, QString *error) {
                 return fail(error,"The change would leave an opening beyond its wall.");
         }
     }
-    return true;
+    return areazones::validate(room,error);
 }
 bool hasFurnitureMaterial(const QJsonObject &item) {
     const auto kind=item.value("kind").toString();
@@ -225,11 +232,14 @@ static bool validFinish(const QJsonObject &finish) {
 }
 static bool validDocument(const QJsonObject &json, QString *error) {
     const int version=json.value("version").toInt();
-    if ((version<1 || version>4) || json.value("units").toString()!="m" ||
+    if ((version<1 || version>5) || json.value("units").toString()!="m" ||
         !json.value("name").isString() || !json.value("room").isObject() ||
         !json.value("objects").isArray() || !json.value("assets").isObject())
-        return fail(error,"Expected a version 1–4 .kriv document in metres.");
+        return fail(error,"Expected a version 1–5 .kriv document in metres.");
     if (!datums::validate(json,error)) return false;
+    if(!walllayers::validate(json.value("room").toObject(),error) || !areazones::validate(json.value("room").toObject(),error))return false;
+    if(!json.value("room").toObject().value("areaZones").toArray().isEmpty() && version<5)return fail(error,"Area zones require a version 5 .kriv document.");
+    if(walllayers::enabled(json.value("room").toObject()) && version<5)return fail(error,"Wall layers require a version 5 .kriv document.");
     const auto room=json.value("room").toObject();
     if (version>=2 && room.value("points").isArray() && room.value("points").toArray().isEmpty()) {
         for (const auto *feature : {"doors","windows","partitions"})

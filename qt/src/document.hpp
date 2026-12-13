@@ -23,6 +23,7 @@ QPolygonF insideOutline(const QJsonObject &room);
 QLineF insideEdge(const QJsonObject &room, int edge);
 double area(const QPolygonF &polygon);
 double finishedArea(const QJsonObject &room);
+QPainterPath finishedFloorFootprint(const QJsonObject &room);
 QPainterPath polygonPath(const QPolygonF &polygon);
 
 struct PreparedFurniture {
@@ -74,6 +75,8 @@ public:
     bool addPartition(QPointF a,QPointF b,QString *error);
     bool setOpening(OpeningRef ref,const QJsonObject &opening,QString *reason);
     bool setThickness(double metres, QString *error);
+    bool setAreaZones(const QJsonArray &zones,QString *error);
+    bool setWallLayers(int wall,bool positive,const QJsonArray &layers,QString *error);
     void select(const QString &id);
     QString objectAt(QPointF world) const;
     QJsonObject candidate(const QString &kind, QPointF position) const;

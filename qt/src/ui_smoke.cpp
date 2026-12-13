@@ -2,6 +2,7 @@
 #include "window.hpp"
 #include "ui_preferences.hpp"
 #include "cad.hpp"
+#include "area_zones.hpp"
 #include <QApplication>
 #include <QAction>
 #include <QComboBox>
@@ -52,6 +53,9 @@ int runInterfaceSmoke(Window &window,const QString &directory) {
             const auto item=value.toObject();if(isCad(item)){window.document().select(item.value("id").toString());break;}
         }
     }
+    auto *metrics=window.findChild<QLabel *>("finished-area-metrics");
+    check(metrics && metrics->text().startsWith(areazones::description(areazones::report(window.document().room()))),"translated finished-floor report is retained in room properties");
+    check(QCoreApplication::translate("kriv::AreaZones","Finished floor: %1 m²")==QString::fromUtf8(russian?"Чистовая площадь: %1 м²":"Finished floor: %1 m²"),"area report uses the active embedded translation");
     frame(russian?"ru-graphite-narrow":"en-system");
     fileMenu->popup(window.menuBar()->mapToGlobal(QPoint(0,window.menuBar()->height())));
     QTest::qWait(80);check(fileMenu->isVisible(),"real native menu popup");

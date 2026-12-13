@@ -1,5 +1,6 @@
 #include "window.hpp"
 #include <QCoreApplication>
+#include "area_zones.hpp"
 #include "cad.hpp"
 #include <QApplication>
 #include <QAction>
@@ -250,8 +251,7 @@ void Window::updateProperties() {
         else if (m_propertiesTabs->currentIndex()!=2) m_propertiesTabs->setCurrentIndex(outline(room).isEmpty()?2:0);
         m_inspectedId=id;
     }
-    m_roomMetrics->setText(tr("%1 m² finished\nCeiling %2 m")
-        .arg(finishedArea(room),0,'f',2).arg(room.value("height").toDouble(),0,'f',2));
+    m_roomMetrics->setText(areazones::description(areazones::report(room))+tr("\nCeiling: %1 m").arg(room.value("height").toDouble(),0,'f',2));
     if (!selected.isEmpty()) {
         m_inspectorName->setText(selected.value("name").toString());
         m_inspectorDetails->setVisible(!isCad(selected));

@@ -1188,5 +1188,30 @@ Placed in this room</source>
             <source>Surface</source>
             <translation>Поверхность</translation>
         </message>
+    <message><source>Wall layers…</source><translation>Слои стены…</translation></message>
+<message><source>
+Ceiling: %1 m</source><translation>
+Потолок: %1 м</translation></message>
+</context>
+    <context>
+        <name>kriv::AreaZones</name>
+        <message>
+            <source>Finished floor: %1 m²</source>
+            <translation>Чистовая площадь: %1 м²</translation>
+        </message>
+        <message>
+            <source>
+Interior: %1 m²
+Balcony: %2 m²</source>
+            <translation>
+Внутри: %1 м²
+Балкон: %2 м²</translation>
+        </message>
+        <message>
+            <source>
+Unclassified: %1 m²</source>
+            <translation>
+Без категории: %1 м²</translation>
+        </message>
     </context>
 </TS>

@@ -21,6 +21,7 @@ int runWallPaintSmoke(Window &window,const QString &evidence) {
                      {"rightHinge",false},{"outward",false}};
     if (!doc.newRoom(axis,&error) || !doc.setOpening({0,-1,false},door,&error)) return fail(error);
 
+    window.setViewMode(ViewMode::MaterialPreview);
     auto *view=window.viewport();
     auto *brush=window.findChild<QAction *>("paint-wall-side");
     if (!brush) return fail("Paint action is missing.");

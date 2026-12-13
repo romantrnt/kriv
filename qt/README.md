@@ -109,3 +109,20 @@ Insert → Construction axes and levels edits persistent named axes and levels i
 millimetres. Visible axes snap the Plan drafting tools to their infinite lines
 and crossings. A working level places new CAD profiles at its elevation; it does
 not change the camera or move existing geometry. See [datum behaviour and tests](../docs/DATUMS.md).
+
+
+### Physical wall layers (local candidate)
+
+Insert → Wall layers edits ordered, named stacks by wall side. Thickness is in mm;
+room-side layers affect finished dimensions and floor area. Door/window cuts,
+Plan sections and 3D meshes share the same geometry. See [wall layers](../docs/WALL_LAYERS.md)
+for the version 5 format, tests and limits.
+
+When explicit `room.areaZones` are provided, the existing Room inspector separates
+interior and balcony area from the unchanged finished-floor total. See
+[explicit area data](../docs/AREA_ZONES.md); no classification is guessed from a
+room's name or an expected apartment size.
+
+The native final-render path applies the verified standalone PNG display transfer
+once to both preview and saved output. See [runtime encoding](../docs/CYCLES_TRANSFER.md)
+for calibration and custom runtimes that already emit sRGB.

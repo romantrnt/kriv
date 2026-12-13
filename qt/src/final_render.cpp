@@ -1,4 +1,5 @@
 #include "final_render.hpp"
+#include "cycles_display.hpp"
 #include "viewport.hpp"
 #include <QCloseEvent>
 #include <QCoreApplication>
@@ -37,8 +38,8 @@ constexpr qsizetype logLimit=16*1024;
 
 class ImageReadTask final : public QThread {
 public:
-    ImageReadTask(std::shared_ptr<QTemporaryDir> directory,QSize size)
-        : m_directory(std::move(directory)),m_size(size) {}
+    ImageReadTask(std::shared_ptr<QTemporaryDir> directory,QSize size,bool linear)
+        : m_directory(std::move(directory)),m_size(size),m_linear(linear) {}
     QImage image;
     QString error;
 private:
@@ -56,9 +57,14 @@ private:
             image={};
             error="The decoded PNG dimensions do not match the requested size.";
         }
+        if(error.isEmpty()) {
+            image=cyclesDisplayImage(std::move(image),m_linear);
+            if(image.isNull() || !image.save(directory->filePath("display.png"),"PNG"))error="Unable to prepare the display PNG.";
+        }
     }
     std::shared_ptr<QTemporaryDir> m_directory;
     QSize m_size;
+    bool m_linear;
 };
 }
 
@@ -254,6 +260,9 @@ void FinalRenderDialog::start() {
 #ifdef Q_OS_WIN
     if (qEnvironmentVariableIsEmpty("KRIV_CYCLES_RUNTIME")) runtime += ".exe";
 #endif
+    const auto encoding=qEnvironmentVariable("KRIV_CYCLES_PNG_ENCODING","linear");
+    if(encoding!="linear" && encoding!="srgb"){finish(false,"KRIV_CYCLES_PNG_ENCODING must be linear or srgb.");return;}
+    m_linearPng=encoding=="linear";
     const QFileInfo executable(runtime);
     if (!executable.isAbsolute() || !executable.isFile() || !executable.isExecutable()) {
         finish(false,"Cycles runtime is missing or is not an absolute executable: "+runtime);
@@ -318,7 +327,7 @@ void FinalRenderDialog::readOutput(QProcess *process) {
 
 void FinalRenderDialog::readImage() {
     m_status->setText("Reading rendered PNG…");
-    auto *reader=new ImageReadTask(m_directory,m_size);
+    auto *reader=new ImageReadTask(m_directory,m_size,m_linearPng);
     m_imageReader=reader;
     const auto run=m_run;
     connect(reader,&QThread::finished,this,[this,reader,run] {
@@ -334,7 +343,7 @@ void FinalRenderDialog::readImage() {
         }
         m_image=std::move(reader->image);
         updatePreview();
-        m_rendered=std::make_unique<QFile>(m_directory->filePath("frame.png"));
+        m_rendered=std::make_unique<QFile>(m_directory->filePath("display.png"));
         m_saved=std::make_unique<QSaveFile>(m_destination);
         m_saved->setDirectWriteFallback(false);
         if (!m_rendered->open(QIODevice::ReadOnly)) {

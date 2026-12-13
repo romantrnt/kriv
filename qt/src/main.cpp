@@ -1,4 +1,6 @@
 #include "window.hpp"
+#include "wall_layers_smoke.hpp"
+#include "area_zones_smoke.hpp"
 #include "datums_smoke.hpp"
 #include "ui_preferences.hpp"
 #include "ui_smoke.hpp"
@@ -46,6 +48,13 @@ int main(int argc,char **argv) {
     parser.addOption(verifyRender);
     const QCommandLineOption verifyPaint("verify-wall-paint","Verify native wall painting and save evidence.","directory");
     parser.addOption(verifyPaint);
+    const QCommandLineOption testAreas("test-area-zones","Verify explicit area classification without adjusting geometry.","directory");
+    parser.addOption(testAreas);
+    const QCommandLineOption integration("verify-layer-integration","Verify wall layers, standalone render and explicit area reports.","directory");
+    parser.addOption(integration);
+    const QCommandLineOption testLayers("test-wall-layers","Test wall layer geometry, finished dimensions and persistence.","directory");
+    const QCommandLineOption verifyLayers("verify-wall-layers","Run the native wall layer editor and capture Plan and 3D.","directory");
+    parser.addOption(testLayers);parser.addOption(verifyLayers);
     const QCommandLineOption testDatums("test-datums","Test construction datum persistence and geometry without a window.","directory");
     const QCommandLineOption verifyDatums("verify-datums","Run the native construction datum editor and Plan acceptance scenario.","directory");
     parser.addOption(testDatums);parser.addOption(verifyDatums);
@@ -55,6 +64,8 @@ int main(int argc,char **argv) {
     parser.addOption(roundtrip);
     parser.process(application);
     if (parser.isSet(revision)) { puts(KRIV_REVISION); return 0; }
+    if (parser.isSet(testAreas)) return kriv::runAreaZoneTests(parser.value(testAreas));
+    if (parser.isSet(testLayers)) return kriv::runWallLayerTests(parser.value(testLayers));
     if (parser.isSet(testDatums)) return kriv::runDatumTests(parser.value(testDatums));
     if (parser.isSet(roundtrip)) {
         const auto paths=parser.positionalArguments();
@@ -76,7 +87,7 @@ int main(int argc,char **argv) {
     if (desktop.isValid())
         window.resize(window.size().boundedTo(desktop.size()-QSize(24,104)));
     if (!parser.isSet(verify) && !parser.isSet(verifyCad) && !parser.isSet(verifySketch)
-        && !parser.isSet(verifyRender) && !parser.isSet(verifyPaint) && !parser.isSet(verifyDatums) && !parser.isSet(verifyCadcraft)) {
+        && !parser.isSet(verifyRender) && !parser.isSet(verifyPaint) && !parser.isSet(verifyDatums) && !parser.isSet(verifyCadcraft) && !parser.isSet(verifyLayers) && !parser.isSet(integration)) {
         window.restoreWorkspace();
         if(!parser.isSet(verifyInterface)&&!parser.isSet(verifyWorkspace))window.enableRecovery();
     }
@@ -125,5 +136,10 @@ int main(int argc,char **argv) {
             application.exit(kriv::runCadcraftSmoke(window,evidence));
         });
     }
+    if (parser.isSet(verifyLayers)) {
+        const auto evidence=parser.value(verifyLayers);
+        QTimer::singleShot(180,&window,[&application,&window,evidence]{application.exit(kriv::runWallLayerSmoke(window,evidence));});
+    }
+    if(parser.isSet(integration)){const auto evidence=parser.value(integration);QTimer::singleShot(180,&window,[&application,&window,evidence]{application.exit(kriv::runLayerIntegrationSmoke(window,evidence));});}
     return application.exec();
 }

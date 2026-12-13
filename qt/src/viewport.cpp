@@ -2,6 +2,7 @@
 #include "cycles_scene.hpp"
 #include "floor_material.hpp"
 #include "cad.hpp"
+#include "wall_layers.hpp"
 #include "drafting.hpp"
 #include "plan.hpp"
 #include "light_graph.hpp"
@@ -178,10 +179,47 @@ void floorRimMesh(QVector<Vertex> &mesh,const QPolygonF &outline,double thicknes
         triangle(mesh,position(a,bottom),position(c,bottom),position(b,bottom),{0,-1,0},colour,0);
     });
 }
+void wallPieceMesh(QVector<Vertex> &mesh,const walllayers::Piece &piece,int appearance) {
+    const auto colour=QVector3D(1,1,1);const auto first=mesh.size();
+    for(const auto &polygon:piece.footprint.toSubpathPolygons())for(int i=0;i<polygon.size();++i) {
+        const auto a=polygon[i],b=polygon[(i+1)%polygon.size()];const QLineF edge(a,b);
+        if(edge.length()<1e-8)continue;
+        const auto across=perpendicular(unit(b-a));
+        const bool inside=piece.footprint.contains(edge.center()+across*1e-5);
+        const auto start=inside?b:a,end=inside?a:b;
+        quad(mesh,position(start,piece.bottom),position(end,piece.bottom),position(end,piece.top),position(start,piece.top),colour,0);
+    }
+    tessellateFootprint(piece.footprint,[&](QPointF a,QPointF b,QPointF c){
+        triangle(mesh,position(a,piece.top),position(b,piece.top),position(c,piece.top),{0,1,0},colour,0);
+        triangle(mesh,position(a,piece.bottom),position(c,piece.bottom),position(b,piece.bottom),{0,-1,0},colour,0);
+    });
+    for(int i=int(first);i<mesh.size();++i)mesh[i].appearance=appearance;
+}
+// Keep the existing paint-face identity on the actual exposed assembly face.
+// Layer interfaces and opening reveals retain their own physical material.
+void mapLayerPaint(QVector<Vertex> &mesh,Batch &batch,int wall,const QJsonObject &room,const std::array<int,2> &paint) {
+    const auto axis=wallAxis(room,wall);const auto d=unit(axis.p2()-axis.p1()),across=perpendicular(d);
+    const int insideSign=QPointF::dotProduct(across,inwardNormal(room,wall))>0?1:-1;
+    batch.paintWall=wall;
+    for(int i=batch.first;i<batch.first+batch.count;i+=3) {
+        const auto &first=mesh[i];const double facing=first.nx*across.x()+first.nz*across.y();
+        if(std::abs(facing)<.999)continue;
+        const int side=facing>0?1:-1;
+        const double depth=room.value("thickness").toDouble()*.5+walllayers::total(room,wall,side==insideSign);
+        if(std::abs(QPointF::dotProduct(QPointF(first.x,first.z)-axis.p1(),across)-side*depth)>2e-5)continue;
+        batch.paintSides.insert(i,side);const int appearance=paint[side==1?0:1];if(appearance<0)continue;
+        for(int j=i;j<i+3;++j) {
+            auto &v=mesh[j];const auto offset=QPointF(v.x,v.z)-axis.p1();
+            v.u=float(QPointF::dotProduct(offset,d)/axis.length());v.v=1.f-float(v.y/room.value("height").toDouble());
+            v.r=v.g=v.b=1;v.appearance=appearance;
+        }
+    }
+}
 struct Opening { double start,end,bottom,top; QJsonObject data; bool window; };
 void wallGeometry(QVector<Vertex> &mesh,QVector<Batch> &batches,const QLineF &axis, double thickness,
                   double height,QColor color,QVector<Opening> openings,bool exterior,
-                  int wall,const std::array<int,2> &paint) {
+                  int wall,const std::array<int,2> &paint,
+                  bool body=true,QPointF frameShift={},double frameWidth=0) {
     const auto direction=unit(axis.p2()-axis.p1());
     const auto angle=-qRadiansToDegrees(std::atan2(direction.y(),direction.x()));
     const auto first=mesh.size();
@@ -189,9 +227,9 @@ void wallGeometry(QVector<Vertex> &mesh,QVector<Batch> &batches,const QLineF &ax
     QHash<int,int> wallSides;
     const auto across=perpendicular(direction);
     auto panel=[&](double start,double end,double low,double high,QColor tint,double width,float surface=0,
-                   bool wallBody=false) {
+                   bool wallBody=false,QPointF shift={}) {
         if (end-start<.001 || high-low<.001) return;
-        const auto middle=axis.p1()+direction*((start+end)*.5);
+        const auto middle=axis.p1()+direction*((start+end)*.5)+shift;
         const int firstTriangle=mesh.size();
         box(mesh,position(middle,float((low+high)*.5)),
             {float(end-start),float(high-low),float(width)},tint,surface,float(angle),
@@ -214,6 +252,7 @@ void wallGeometry(QVector<Vertex> &mesh,QVector<Batch> &batches,const QLineF &ax
             }
         }
     };
+    if(body) {
     QVector<double> cuts{0.0,axis.length()};
     for (const auto &opening : openings) cuts << opening.start << opening.end;
     std::sort(cuts.begin(),cuts.end());
@@ -242,20 +281,25 @@ void wallGeometry(QVector<Vertex> &mesh,QVector<Batch> &batches,const QLineF &ax
             }
         }
     }
+    }
+    const auto openingPanel=[&](double start,double end,double low,double high,QColor tint,double width,float surface=0) {
+        panel(start,end,low,high,tint,width,surface,false,frameShift);
+    };
+    if(frameWidth>0)thickness=frameWidth;
     for (const auto &o : openings) {
         const QColor frame(o.data.value("frameColor").toString(o.window?"#a48b69":"#a28865"));
-        panel(o.start-.025,o.start+.025,o.bottom,o.top,frame,thickness+.045);
-        panel(o.end-.025,o.end+.025,o.bottom,o.top,frame,thickness+.045);
-        panel(o.start,o.end,o.top-.035,o.top+.025,frame,thickness+.055);
+        openingPanel(o.start-.025,o.start+.025,o.bottom,o.top,frame,thickness+.045);
+        openingPanel(o.end-.025,o.end+.025,o.bottom,o.top,frame,thickness+.045);
+        openingPanel(o.start,o.end,o.top-.035,o.top+.025,frame,thickness+.055);
         if (o.window) {
-            panel(o.start,o.end,o.bottom-.035,o.bottom+.02,frame,thickness+.08);
+            openingPanel(o.start,o.end,o.bottom-.035,o.bottom+.02,frame,thickness+.08);
             const auto mid=(o.start+o.end)*.5;
-            panel(mid-.016,mid+.016,o.bottom,o.top,frame,thickness+.03);
+            openingPanel(mid-.016,mid+.016,o.bottom,o.top,frame,thickness+.03);
             if (o.data.value("crossbar").toBool(true)) {
                 const auto across=o.bottom+(o.top-o.bottom)*.62;
-                panel(o.start,o.end,across-.016,across+.016,frame,thickness+.03);
+                openingPanel(o.start,o.end,across-.016,across+.016,frame,thickness+.03);
             }
-            panel(o.start+.025,o.end-.025,o.bottom+.025,o.top-.028,QColor("#b9cfdd"),.025,3);
+            openingPanel(o.start+.025,o.end-.025,o.bottom+.025,o.top-.028,QColor("#b9cfdd"),.025,3);
         }
     }
     batches.append({int(first),int(mesh.size()-first),axis,exterior});
@@ -740,25 +784,44 @@ void Viewport::rebuild() {
     auto previousPaint=std::move(m_wallMaterials);
     m_wallMaterials.clear();
     const int wallCount=polygon.size()+room.value("partitions").toArray().size();
-    for (int i=0;i<wallCount;++i) {
-        const auto axis=wallAxis(room,i);
+    QVector<std::array<int,2>> paintForWalls;
+    for(int i=0;i<wallCount;++i) {
+        const auto axis=wallAxis(room,i);const auto across=perpendicular(unit(axis.p2()-axis.p1()));
+        const int insideSign=QPointF::dotProduct(across,inwardNormal(room,i))>0?1:-1;
         std::array<int,2> paint{-1,-1};
-        for (const int side : {1,-1}) {
-            const auto finish=wallFinish(room,{i,side});
-            if (finish.isEmpty()) continue;
-            const auto key=QJsonDocument(QJsonObject{{"finish",finish},{"base",walls.name()},
-                                                     {"length",axis.length()},{"height",height}})
-                                                   .toJson(QJsonDocument::Compact);
-            if (!m_wallMaterials.contains(key)) {
-                auto material=previousPaint.contains(key)?previousPaint.take(key):
-                    wallPaintMaterial(finish,walls,axis.length(),height);
+        for(const int side:{1,-1}) {
+            const auto finish=wallFinish(room,{i,side});if(finish.isEmpty())continue;
+            auto base=walls;const auto stack=walllayers::stack(room,i,side==insideSign);
+            if(!stack.isEmpty())base=QColor(stack.last().toObject().value("material").toObject().value("color").toString());
+            const auto key=QJsonDocument(QJsonObject{{"finish",finish},{"base",base.name()},{"length",axis.length()},{"height",height}}).toJson(QJsonDocument::Compact);
+            if(!m_wallMaterials.contains(key)) {
+                auto material=previousPaint.contains(key)?previousPaint.take(key):wallPaintMaterial(finish,base,axis.length(),height);
                 m_wallMaterials.insert(key,std::move(material));
             }
-            paint[side==1?0:1]=m_surfaces.size();
-            m_surfaces.append(m_wallMaterials.value(key));
+            paint[side==1?0:1]=m_surfaces.size();m_surfaces.append(m_wallMaterials.value(key));
         }
-        wallGeometry(m_vertices,m_batches,axis,thickness,height,walls,openingsFor(room,i),
-                     i<polygon.size(),i,paint);
+        paintForWalls.append(paint);
+    }
+    const bool layered=walllayers::enabled(room);
+    if(layered) {
+        QHash<QString,int> layerMaterials;
+        for(const auto &piece:walllayers::geometry(room)) {
+            const auto key=piece.core?QString("core"):QString("layer:")+piece.id;
+            if(!layerMaterials.contains(key)) {
+                SurfaceMaterial material;material.name=piece.material.value("name").toString();
+                material.baseColor=srgb(QColor(piece.material.value("color").toString()));
+                material.roughness=piece.material.value("roughness").toDouble();
+                layerMaterials.insert(key,m_surfaces.size());m_surfaces.append(material);
+            }
+            const int start=m_vertices.size();wallPieceMesh(m_vertices,piece,layerMaterials.value(key));
+            Batch batch{start,int(m_vertices.size())-start,wallAxis(room,piece.wall),piece.wall<polygon.size()};
+            mapLayerPaint(m_vertices,batch,piece.wall,room,paintForWalls[piece.wall]);m_batches.append(std::move(batch));
+        }
+    }
+    for(int i=0;i<wallCount;++i) {
+        const double positive=walllayers::total(room,i,true),negative=walllayers::total(room,i,false);
+        wallGeometry(m_vertices,m_batches,wallAxis(room,i),thickness,height,walls,openingsFor(room,i),i<polygon.size(),i,paintForWalls[i],
+                     !layered,inwardNormal(room,i)*((positive-negative)*.5),thickness+positive+negative);
     }
     for (const auto &opening : roomOpenings(room)) {
         if (opening.ref.window || boundDoors.contains(opening.ref.wall-int(polygon.size()))) continue;

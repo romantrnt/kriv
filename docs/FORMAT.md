@@ -85,3 +85,19 @@ Version 4 adds optional `drafting`, an array of independent Plan entities with s
 - `dimension`: two measured points `a`, `b` and dimension-line position `at`. It is an aligned reference annotation with labels in millimetres.
 
 These definitions remain analytic/control geometry; no display tessellation is saved as a substitute. Identities are unique across drafting and scene objects. The same validated document, Undo and recovery paths apply. See [CADCraft integration](CADCRAFT.md) for input/display budgets and unsupported geometry. Version 1–3 files keep their version until drafting is added.
+
+
+## Version 5 physical wall layers (Qt candidate)
+
+Optional `room.wallLayers` stores ordered material/thickness stacks on each wall
+side. A first authored stack upgrades the working document to version 5; earlier
+files without stacks are not implicitly upgraded. All physical inward layers
+count in the finished room dimensions. See [wall-layer geometry and schema](WALL_LAYERS.md)
+for sides, opening cuts, joined corners, units and current limits.
+
+## Version 5 explicit area zones
+
+Optional `room.areaZones` classifies existing floor polygons as `interior` or
+`balcony`. Reports clip to the physical finished floor, retain the unchanged total
+and expose any unclassified remainder. No estimate is a geometry input and no
+legal coefficient is assumed. See [explicit zone data](AREA_ZONES.md).

@@ -1,4 +1,5 @@
 #include "plan.hpp"
+#include "wall_layers.hpp"
 #include "cad.hpp"
 #include "cadcraft.hpp"
 #include <QDoubleSpinBox>
@@ -388,21 +389,34 @@ void Plan::paintRoom(QPainter &p) {
             p.drawRect(QRectF(pixel-QPointF(size*.45,size*.45),QSizeF(size*.90,size*.90)));
         }
     }
+    const bool layered=walllayers::enabled(room);
+    const auto layers=layered?walllayers::section(room,1.0):QVector<walllayers::Piece>{};
+    QTransform screen;const auto origin=fromWorld({});screen.translate(origin.x(),origin.y());screen.scale(m_scale,m_scale);
     for (int wall=0;wall<walls.size()+room.value("partitions").toArray().size();++wall) {
         const auto edge=wallAxis(room,wall);
         const auto a=edge.p1(), b=edge.p2();
         const auto axis=unit(b-a);
         const auto color=wall==m_wall?activeInk:ink;
-        p.setPen(QPen(color,std::max(2.0,m_scale*thickness),Qt::SolidLine,Qt::SquareCap));
-        p.drawLine(fromWorld(a),fromWorld(b));
+        if(layered) {
+            for(const auto &piece:layers)if(piece.wall==wall) {
+                p.setPen(QPen(wall==m_wall?activeInk:ink,wall==m_wall?1.2:.65));
+                p.setBrush(piece.core?ink:QColor(piece.material.value("color").toString()));
+                p.drawPath(screen.map(piece.footprint));
+            }
+        } else {
+            p.setPen(QPen(color,std::max(2.0,m_scale*thickness),Qt::SolidLine,Qt::SquareCap));
+            p.drawLine(fromWorld(a),fromWorld(b));
+        }
         for (const auto &opening : roomOpenings(room,wall)) {
             const auto &data=opening.data;
             const auto width=data.value("width").toDouble();
             const auto start=a+axis*(data.value("offset").toDouble()-width*.5);
             const auto end=start+axis*width;
             const auto openingPixels=std::max(2.0,m_scale*thickness);
-            p.setPen(QPen(opening.ref.window?QColor("#81a4ab"):floorColour,openingPixels,Qt::SolidLine,Qt::FlatCap));
-            p.drawLine(fromWorld(start),fromWorld(end));
+            if(!layered) {
+                p.setPen(QPen(opening.ref.window?QColor("#81a4ab"):floorColour,openingPixels,Qt::SolidLine,Qt::FlatCap));
+                p.drawLine(fromWorld(start),fromWorld(end));
+            }
             p.setPen(QPen(opening.ref.window?floorColour:QColor("#655d4f"),1));
             if (opening.ref.window) {
                 p.drawLine(fromWorld(start),fromWorld(end));
@@ -426,7 +440,7 @@ void Plan::paintRoom(QPainter &p) {
         const QLineF axis(walls[i],walls[(i+1)%walls.size()]);
         const auto edge=insideEdge(room,i);
         paintDimension(p,edge,outward(walls,axis)*(thickness*m_scale+20.0),
-                       QString::number(qRound64(edge.length()*1000)),i);
+                       (layered?QString::number(edge.length()*1000,'f',2):QString::number(qRound64(edge.length()*1000))),i);
     }
     const auto section=room.value("section").toObject();
     if (section.value("enabled").toBool()) {

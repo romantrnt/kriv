@@ -39,6 +39,8 @@ int runRenderSmoke(Window &window,const QString &evidence) {
     try {
         require(QDir().mkpath(evidence),"Could not create render evidence directory.");
         require(window.openPath(":/assets/demo.kriv"),"Could not open the public synthetic room.");
+        window.setViewMode(ViewMode::Rendered);
+        QTest::qWait(200);
         const auto original=window.document().data();
         auto *action=window.findChild<QAction *>("final-render");
         require(action,"The native File menu render action is missing.");

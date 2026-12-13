@@ -62,6 +62,7 @@ private:
     QByteArray m_log;
     quint64 m_run=0;
     qint64 m_copied=0;
+    bool m_linearPng=true;
     bool m_running=false,m_cancelled=false,m_closeWhenFinished=false;
     int m_closeResult=Rejected;
 };

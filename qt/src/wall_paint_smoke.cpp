@@ -3,6 +3,8 @@
 #include <QAction>
 #include <QApplication>
 #include <QDir>
+#include <QCursor>
+#include <QScreen>
 #include <QMouseEvent>
 #include <QPushButton>
 #include <QTest>
@@ -44,6 +46,17 @@ int runWallPaintSmoke(Window &window,const QString &evidence) {
         QTest::mouseClick(selector,Qt::LeftButton,{},QPoint(x,selector->height()/2));
         return palette;
     };
+    const auto unchanged=doc.data();const auto unchangedUndo=doc.undo.index();
+    const auto screen=view->screen()->availableGeometry();
+    for(const auto corner:{view->rect().topLeft()+QPoint(2,2),view->rect().bottomRight()-QPoint(2,2)}) {
+        QCursor::setPos(view->mapToGlobal(corner));QTest::keyClick(view,Qt::Key_Q);QTest::qWait(80);
+        auto *popup=view->findChild<QWidget *>("wall-palette");
+        if(!popup || !popup->isVisible() || !screen.contains(popup->geometry()))return fail("Cursor palette escaped the private screen bounds.");
+        if(!popup->grab().save(output.filePath(corner.x()<10?"palette-top-left.png":"palette-bottom-right.png")))return fail("Could not capture popup bounds.");
+        QTest::keyClick(popup,Qt::Key_Escape);QTest::qWait(40);
+        if(popup->isVisible() || doc.data()!=unchanged || doc.undo.index()!=unchangedUndo)return fail("Escape changed a wall or created an Undo entry.");
+    }
+    view->setFocus();QCursor::setPos(view->mapToGlobal(view->rect().center()));
     auto *palette=choose(false);
     auto *fill=palette?palette->findChild<QPushButton *>("fill-wall-side"):nullptr;
     if (!fill || !fill->isEnabled()) return fail("The palette did not pick a wall side.");

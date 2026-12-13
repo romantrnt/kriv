@@ -3,11 +3,11 @@ QMenuBar, QMenu, QToolBar, QStatusBar { background: palette(window); color: pale
 QToolBar { border: none; spacing: 3px; }
 QPushButton, QComboBox, QLineEdit, QSpinBox, QDoubleSpinBox {
     background: palette(base); color: palette(text);
-    border: 1px solid palette(mid); border-radius: 2px; padding: 4px 6px;
+    border: 1px solid palette(mid); border-radius: 4px; padding: 4px 6px;
     selection-background-color: palette(highlight); selection-color: palette(highlighted-text);
 }
 QPushButton { background: palette(button); }
-QToolButton { background: transparent; color: palette(button-text); border: 1px solid transparent; border-radius: 2px; padding: 3px; }
+QToolButton { background: transparent; color: palette(button-text); border: 1px solid transparent; border-radius: 4px; padding: 3px; }
 QPushButton:hover, QToolButton:hover { background: palette(midlight); }
 QPushButton:pressed, QToolButton:pressed { background: palette(dark); }
 QPushButton:checked, QToolButton:checked { background: palette(highlight); color: palette(highlighted-text); }
@@ -60,3 +60,10 @@ QSplitter::handle:hover { background: palette(midlight); }
 
 QProgressBar { border: 1px solid palette(mid); background: palette(base); border-radius: 0; }
 QProgressBar::chunk { background: palette(highlight); border: none; }
+
+QCheckBox { spacing: 5px; }
+QCheckBox::indicator { width: 13px; height: 13px; border: 1px solid palette(mid); border-radius: 3px; background: palette(base); }
+QCheckBox::indicator:hover { border-color: palette(placeholder-text); }
+QCheckBox::indicator:checked { background: palette(button); image: url(:/assets/check-small.svg); }
+QCheckBox::indicator:disabled { image: none; background: palette(window); }
+QCheckBox:focus { color: palette(text); }

@@ -434,6 +434,14 @@
             <source>Invalid camera settings.</source>
             <translation>Недопустимые параметры камеры.</translation>
         </message>
+        <message>
+            <source> °</source>
+            <translation> °</translation>
+        </message>
+        <message>
+            <source> mm</source>
+            <translation> мм</translation>
+        </message>
     </context>
     <context>
         <name>kriv::PreferencesDialog</name>
@@ -1623,6 +1631,18 @@ Ceiling %2 m</source>
             <source>Object nodes apply to the selected target, export and final rendering.</source>
             <translation>Ноды объекта управляют выбранным объектом, экспортом и финальным рендером.</translation>
         </message>
+        <message>
+            <source>Place camera</source>
+            <translation>Поставить камеру</translation>
+        </message>
+        <message>
+            <source>Camera placed.</source>
+            <translation>Камера установлена.</translation>
+        </message>
+        <message>
+            <source>Place the camera clear of walls.</source>
+            <translation>Поставьте камеру вне стен.</translation>
+        </message>
     </context>
     <context>
         <name>kriv::UiPreferences</name>
@@ -2040,6 +2060,29 @@ Unclassified: %1 m²</source>
         <message>
             <source>Node object</source>
             <translation>Нодовый объект</translation>
+        </message>
+    </context>
+    <context>
+        <name>kriv::Plan</name>
+        <message>
+            <source>Click a camera position inside the room.</source>
+            <translation>Укажите положение камеры внутри комнаты.</translation>
+        </message>
+        <message>
+            <source>Place the camera inside the room, clear of walls.</source>
+            <translation>Поставьте камеру внутри комнаты, вне стен.</translation>
+        </message>
+        <message>
+            <source>Click the direction to look. Esc cancels.</source>
+            <translation>Укажите направление взгляда. Esc отменяет.</translation>
+        </message>
+        <message>
+            <source>Choose a direction farther from the camera.</source>
+            <translation>Укажите направление дальше от камеры.</translation>
+        </message>
+        <message>
+            <source>Camera placement canceled.</source>
+            <translation>Установка камеры отменена.</translation>
         </message>
     </context>
 </TS>

@@ -6,6 +6,7 @@
 #include "document.hpp"
 #include "window.hpp"
 #include "viewport.hpp"
+#include "plan.hpp"
 #include "final_render.hpp"
 #include <QAction>
 #include <QCheckBox>
@@ -76,6 +77,7 @@ int runInteriorSmoke(Window &w,const QString &destination){
         d->findChild<QLineEdit *>("render-output")->setText(out.absoluteFilePath(name+".png"));if(quick){d->findChild<QSpinBox *>("render-width")->setValue(640);d->findChild<QSpinBox *>("render-height")->setValue(400);d->findChild<QSpinBox *>("render-samples")->setValue(32);}
         if(photo){QTest::mouseClick(d->findChild<QToolButton *>("render-advanced-toggle"),Qt::LeftButton);QTest::qWait(50);auto *depth=d->findChild<QCheckBox *>("photo-dof");QTest::mouseClick(depth,Qt::LeftButton,{},QPoint(8,depth->height()/2));d->findChild<QDoubleSpinBox *>("photo-aperture")->setValue(2.0);QTest::mouseClick(d->findChild<QPushButton *>("photo-focus-target"),Qt::LeftButton);require(depth->isChecked()&&d->findChild<QDoubleSpinBox *>("photo-focus")->value()>50,"manual focus is reachable in Advanced");}
         const auto data=w.document().data();QSignalSpy done(d,&FinalRenderDialog::completed);QTest::mouseClick(d->findChild<QPushButton *>("render-start"),Qt::LeftButton);require(until([&]{return !done.isEmpty();},240000),"bounded real Cycles render finishes");require(done[0][0].toBool(),qPrintable(d->findChild<QLabel *>("render-status")->text()));require(w.document().data()==data,"final render does not alter project data");require(!QImage(out.filePath(name+".png")).isNull(),"actual final PNG is readable");d->grab().save(out.filePath(name+"-dialog.png"));d->reject();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);QTest::qWait(50);w.grab().save(out.filePath(name+"-window.png"));};
+    if(!qEnvironmentVariableIsSet("KRIV_INTERIOR_CAMERA_ONLY")) {
     lightClick();require(on(),"comparison lamp starts on");const auto baseline=w.document().data();const auto camera=w.viewport()->cameraPosition();QString error;
     require(w.savePath(out.filePath("standard.kriv"))&&w.viewport()->exportBlender(out.filePath("standard.glb"),&error),"baseline public scene and GLB saved");render("standard-daylight",false);
     menuAction("interior-lighting");require(w.document().room().value("renderStyle")=="interior"&&w.viewport()->cameraPosition()==camera,"interior style preserves the comparison perspective");const auto styled=w.document().data();w.document().undo.undo();require(w.document().data()==baseline,"style Undo restores exact baseline");w.document().undo.redo();require(w.document().data()==styled,"style Redo restores same geometry and graph");
@@ -87,7 +89,27 @@ int runInteriorSmoke(Window &w,const QString &destination){
     lightClick();require(!on(),"evening lamp is off");render("interior-evening-off",false);lightClick();require(on(),"evening lamp is on");render("interior-evening",false);
     require(w.savePath(out.filePath("interior-evening.kriv"))&&w.openPath(out.filePath("interior-evening.kriv"))&&w.document().room().value("renderStyle")=="interior"&&on(),"interior profile and real light state survive native save and reopen");
     menuAction("eye-level");QTest::qWait(100);require(std::abs(w.viewport()->cameraPosition().y()-1.25)<.01,"ordinary view menu opens a furniture-height perspective");w.document().select(lampId);menuAction("frame-selection");QTest::qWait(100);render("interior-close-sharp",false);render("interior-close-focus",true);
-    QFile receipt(out.filePath("result.json"));require(receipt.open(QIODevice::WriteOnly),"native interior receipt writable");receipt.write(QJsonDocument(QJsonObject{{"passed",true},{"quick",quick},{"renderer",w.viewport()->gpu()},{"same_geometry",true},{"same_comparison_camera",true},{"physical_light_click",true},{"undo_save_reopen",true},{"advanced_focus",true},{"final_backend","standalone Cycles CPU"},{"colour","scene-linear EXR to explicit OCIO ACES SDR"}}).toJson());return 0;
+    }
+    require(w.openPath(input.fileName()),"reopen only the public scene for inside-camera fixture");
+    QString cameraError;require(w.document().setInteriorLighting(true,&cameraError)&&w.document().addPartition({.1,0},{.1,2.1},&cameraError),"public interior fixture includes a real foreground partition");
+    const auto cameraData=w.document().data();const auto cameraUndo=w.document().undo.index();
+    menuAction("place-camera");require(w.plan()->isVisible(),"Place camera exposes the ordinary plan");w.plan()->fit();QTest::qWait(80);
+    QTest::mouseClick(w.plan(),Qt::LeftButton,{},w.plan()->fromWorld({.1,1}).toPoint());
+    require(!w.viewport()->insideCamera()&&w.document().data()==cameraData,"camera cannot start within the solid partition");
+    QTest::keyClick(w.plan(),Qt::Key_Escape);require(w.document().undo.index()==cameraUndo,"canceling camera placement creates no geometry edit");
+    menuAction("place-camera");QTest::qWait(60);
+    const QPointF eye(1.65,.7),aim(1.65,-1.93);
+    QTest::mouseClick(w.plan(),Qt::LeftButton,{},w.plan()->fromWorld(eye).toPoint());w.grab().save(out.filePath("inside-camera-plan.png"));
+    QTest::mouseClick(w.plan(),Qt::LeftButton,{},w.plan()->fromWorld(aim).toPoint());QTest::qWait(160);
+    require(w.viewport()->insideCamera()&&w.viewport()->isVisible()&&(w.viewport()->cameraPosition()-QVector3D(eye.x(),1.25,eye.y())).length()<.03,"two real plan clicks put the camera inside, without orbiting around the room centre");
+    const auto fixedEye=w.viewport()->cameraPosition();
+    QString desk;for(const auto &v:w.document().objects()){const auto o=v.toObject();if(o.value("kind")=="desk"){desk=o.value("id").toString();break;}}
+    require(!desk.isEmpty(),"public desk target available");w.document().select(desk);menuAction("frame-selection");QTest::qWait(100);
+    require(w.viewport()->cameraPosition()==fixedEye,"inside Frame selection aims at the desk without moving through the partition");
+    w.document().select({});QTest::qWait(80);require(w.viewport()->cameraPosition()==fixedEye&&w.document().data()==cameraData&&w.document().undo.index()==cameraUndo,"deselecting keeps the inside view and project unchanged");
+    require(w.viewport()->exportCycles(out.filePath("inside-desk.xml"),{1280,800},&cameraError)&&!bytes(out.filePath("inside-desk.xml")).contains("Cutaway_"),"inside export retains all physical walls with no cutaway");
+    render("interior-inside-desk",false);menuAction("frame-room");QTest::qWait(80);require(!w.viewport()->insideCamera(),"Fit room returns to the ordinary external CAD orbit");
+    QFile receipt(out.filePath("result.json"));require(receipt.open(QIODevice::WriteOnly),"native interior receipt writable");receipt.write(QJsonDocument(QJsonObject{{"passed",true},{"quick",quick},{"renderer",w.viewport()->gpu()},{"same_geometry",true},{"same_comparison_camera",true},{"physical_light_click",true},{"undo_save_reopen",true},{"advanced_focus",!qEnvironmentVariableIsSet("KRIV_INTERIOR_CAMERA_ONLY")},{"inside_camera_plan_route",true},{"inside_frame_selection_keeps_eye",true},{"final_backend","standalone Cycles CPU"},{"colour","scene-linear EXR to explicit OCIO ACES SDR"}}).toJson());return 0;
  }catch(const std::exception &e){qCritical().noquote()<<e.what();w.grab().save(QDir(destination).filePath("failure.png"));if(auto *dialog=w.findChild<FinalRenderDialog *>("final-render-dialog"))dialog->grab().save(QDir(destination).filePath("failure-dialog.png"));return 1;}
 }
 }

@@ -69,6 +69,7 @@ public:
     void drawPartition();
     void drawProfile();
     void armCadPlacement();
+    void armCameraPlacement();
     void cancelCadPlacement();
     void showGrid(bool enabled);
     void showConstructionAxes(bool enabled);
@@ -82,6 +83,7 @@ public:
 signals:
     void notice(const QString &message);
     void coordinate(QPointF metres);
+    void cameraPlaced(QPointF eye,QPointF target);
     void sketchReady(const QPolygonF &points);
     void sketchCanceled();
     void openingEdit(OpeningRef reference,const QJsonObject &value);
@@ -119,6 +121,8 @@ private:
     Document &m_document;
     double m_scale = 100.0;
     QPointF m_centre, m_pointer, m_last, m_press, m_moveOffset;
+    bool m_cameraPlacement=false;
+    std::optional<QPointF> m_cameraOrigin;
     bool m_fit = true, m_grid = true, m_drawing = false, m_panning = false, m_moving = false;
     bool m_dragCatalog = false, m_partition = false, m_profileTool = false, m_placingCad = false;
     int m_wall = -1, m_openingTool = -1;

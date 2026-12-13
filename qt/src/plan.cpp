@@ -119,6 +119,7 @@ void Plan::resizeEvent(QResizeEvent *) { if (m_fit) fit(); }
 void Plan::showConstructionAxes(bool enabled) {m_datumsVisible=enabled;m_datumSnap.reset();update();}
 void Plan::showGrid(bool enabled) { m_grid=enabled; update(); }
 void Plan::drawRoom(bool enabled) {
+    m_cameraPlacement=false;m_cameraOrigin.reset();
     m_drawing=enabled;
     m_curveTool.clear();
     m_curvePoints.clear();
@@ -465,6 +466,10 @@ void Plan::paintEvent(QPaintEvent *) {
     m_labels.clear();
     if (!m_drawing || m_partition || m_profileTool) paintRoom(p);
     paintConstructionAxes(p);
+    if(m_cameraPlacement && m_cameraOrigin) {
+        const auto a=fromWorld(*m_cameraOrigin),b=fromWorld(m_pointer);
+        p.setPen(QPen(activeInk,2,Qt::DashLine));p.setBrush(activeInk);p.drawEllipse(a,5,5);p.drawLine(a,b);
+    }
     if (!m_roomPreview.isEmpty()) {
         p.setBrush(Qt::NoBrush);
         p.setPen(QPen(QColor("#237268"),2,Qt::DashLine));
@@ -587,6 +592,11 @@ void Plan::showPassage(PassageCheck result) {
     m_doorCheck={};
     update();
 }
+void Plan::armCameraPlacement() {
+    drawRoom(false);cancelCadPlacement();m_openingTool=-1;m_cameraPlacement=true;
+    m_cameraOrigin.reset();setCursor(Qt::CrossCursor);setFocus();
+    emit notice(tr("Click a camera position inside the room."));update();
+}
 void Plan::mousePressEvent(QMouseEvent *e) {
     const auto pixel=e->position();
     m_press=pixel;
@@ -596,6 +606,19 @@ void Plan::mousePressEvent(QMouseEvent *e) {
     }
     if (e->button()!=Qt::LeftButton) return;
     auto world=toWorld(pixel);
+    if(m_cameraPlacement) {
+        const auto room=m_document.room();
+        if(!m_cameraOrigin) {
+            const auto interior=walllayers::offsetOutline(room,false,true);
+            if(!interior.containsPoint(world,Qt::OddEvenFill) || walllayers::solidFootprint(room,1.25).contains(world)) {
+                emit notice(tr("Place the camera inside the room, clear of walls."));return;
+            }
+            m_cameraOrigin=world;m_pointer=world;emit notice(tr("Click the direction to look. Esc cancels."));update();return;
+        }
+        if(QLineF(*m_cameraOrigin,world).length()<.10){emit notice(tr("Choose a direction farther from the camera."));return;}
+        const auto eye=*m_cameraOrigin;m_cameraPlacement=false;m_cameraOrigin.reset();unsetCursor();update();
+        emit cameraPlaced(eye,world);return;
+    }
     if (!m_curveTool.isEmpty()) { curveClick(world,e->modifiers()); return; }
     if (m_placingCad) {
         const auto at=m_document.cadRoomPlacement(world);
@@ -679,6 +702,7 @@ void Plan::mouseMoveEvent(QMouseEvent *e) {
     const auto pixel=e->position();
     if (m_panning) m_centre-=(pixel-m_last)/m_scale;
     const auto world=toWorld(pixel);
+    if(m_cameraPlacement){m_pointer=world;update();return;}
     m_last=pixel;
     emit coordinate(world);
     if (m_placingCad) {
@@ -737,7 +761,8 @@ void Plan::wheelEvent(QWheelEvent *e) {
 }
 void Plan::keyPressEvent(QKeyEvent *e) {
     if (e->key()==Qt::Key_Escape) {
-        if (!m_curveTool.isEmpty()) { drawRoom(false); emit notice("Exact drafting canceled."); }
+        if(m_cameraPlacement){m_cameraPlacement=false;m_cameraOrigin.reset();unsetCursor();update();emit notice(tr("Camera placement canceled."));}
+        else if (!m_curveTool.isEmpty()) { drawRoom(false); emit notice("Exact drafting canceled."); }
         else if (m_placingCad) { cancelCadPlacement(); emit notice("CAD placement canceled."); }
         else if (m_drawing || m_openingTool>=0) { drawRoom(false); emit sketchCanceled(); }
         else { m_document.select({}); m_wall=-1; m_preview={}; m_doorCheck={}; m_passage={}; update(); }

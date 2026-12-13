@@ -105,3 +105,12 @@ legal coefficient is assumed. See [explicit zone data](AREA_ZONES.md).
 
 Node-object geometry and whole-object material graphs require document version 5.
 See [Object nodes](OBJECT_NODES.md). The graph is the editable source; GLB contains evaluated output.
+
+## Version 5 interior display profile
+
+Optional `room.renderStyle` is `standard` or `interior`. Absence means standard.
+Enabling the interior profile is one Undo action and upgrades to version 5; merely
+opening an older file does not add this field or migrate it. It selects an
+original lighting/material presentation, not another geometry representation.
+Layers, lighting graphs and object graphs coexist in the same version 5 document.
+Camera optics and pose are session settings in this candidate, not saved viewpoints.

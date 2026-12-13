@@ -92,7 +92,7 @@ target_include_directories(kriv-qt SYSTEM PRIVATE "${KRIV_OCCT_INCLUDE}")
 target_include_directories(kriv-qt PRIVATE third_party/planegcs)
 set_target_properties(kriv-qt PROPERTIES INSTALL_RPATH "$ORIGIN/lib")
 target_link_libraries(kriv-qt PRIVATE OpenColorIO::OpenColorIO OpenImageIO::OpenImageIO QtNodes::QtNodes kriv-planegcs kriv_krita_triangle kriv_krita_hud kriv-cadcraft ${CMAKE_DL_LIBS} Threads::Threads ${KRIV_OCCT_LIBRARIES} Qt6::Widgets Qt6::OpenGLWidgets Qt6::OpenGL Qt6::Test Qt6::Svg)
-set_property(SOURCE src/main.cpp src/light_graph_smoke.cpp APPEND PROPERTY COMPILE_DEFINITIONS KRIV_VERSION="${KRIV_VERSION}" KRIV_REVISION="${KRIV_REVISION}")
+set_property(SOURCE src/main.cpp src/light_graph_smoke.cpp src/object_graph_smoke.cpp APPEND PROPERTY COMPILE_DEFINITIONS KRIV_VERSION="${KRIV_VERSION}" KRIV_REVISION="${KRIV_REVISION}")
 if(MSVC)
     target_compile_options(kriv-qt PRIVATE /W4 /utf-8)
 else()
@@ -107,6 +107,7 @@ qt_add_resources(kriv-qt "defaults" PREFIX "/" BASE ".." FILES
     ../assets/icons/radio.svg ../assets/icons/picture.svg ../assets/icons/block.svg
     ../assets/icons/tabler/polygon.svg ../assets/icons/tabler/box.svg ../assets/icons/tabler/circle-dot.svg
 )
+qt_add_resources(kriv-qt "check-icon" PREFIX "/assets" BASE "assets" FILES assets/check-small.svg)
 qt_add_resources(kriv-qt "texture-fixture" PREFIX "/assets" BASE "examples" FILES examples/woven-chair.glb)
 qt_add_resources(kriv-qt "catalog-geometry" PREFIX "/" BASE "." FILES assets/catalog.mesh)
 install(TARGETS kriv-qt RUNTIME DESTINATION .)
@@ -127,6 +128,7 @@ string(REPLACE "../docs/OBJECT_NODES.md" "docs/OBJECT_NODES.md" KRIV_ARCHIVE_REA
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/README.md" CONTENT "${KRIV_ARCHIVE_README}")
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/README.md" ../LICENSE ../THIRD_PARTY_NOTICES.md DESTINATION .)
 install(FILES ../licenses/CADCraft-MIT.txt ../licenses/Tabler-MIT.txt ../licenses/QtNodes-BSD-3-Clause.txt ../licenses/QtNodes-Lucide-ISC.txt DESTINATION licenses)
+install(DIRECTORY ../licenses/colour/ DESTINATION licenses/colour)
 install(DIRECTORY ../licenses/cadcraft/ DESTINATION licenses/cadcraft)
 install(FILES cadcraft/Cargo.toml cadcraft/Cargo.lock cadcraft/cadcraft.h DESTINATION sources/cadcraft)
 install(FILES cadcraft/src/lib.rs DESTINATION sources/cadcraft/src)
@@ -144,7 +146,7 @@ file(READ ../docs/MATERIALS.md KRIV_ARCHIVE_MATERIALS)
 string(REPLACE "../tools/qa/make_material_chair.py" "../tools/make_material_chair.py" KRIV_ARCHIVE_MATERIALS "${KRIV_ARCHIVE_MATERIALS}")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/MATERIALS.md" CONTENT "${KRIV_ARCHIVE_MATERIALS}")
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/MATERIALS.md" DESTINATION docs)
-install(FILES ../docs/PREFERENCES.md ../docs/INTERFACE.md ../docs/WORKSPACE.md ../docs/SKETCH.md ../docs/CAD.md ../docs/FORMAT.md ../docs/DATUMS.md ../docs/CADCRAFT.md ../docs/WALL_LAYERS.md ../docs/AREA_ZONES.md ../docs/CYCLES_TRANSFER.md ../docs/LIGHTING_NODES.md ../docs/OBJECT_NODES.md DESTINATION docs)
+install(FILES ../docs/PREFERENCES.md ../docs/INTERFACE.md ../docs/WORKSPACE.md ../docs/SKETCH.md ../docs/CAD.md ../docs/FORMAT.md ../docs/DATUMS.md ../docs/CADCRAFT.md ../docs/WALL_LAYERS.md ../docs/AREA_ZONES.md ../docs/CYCLES_TRANSFER.md ../docs/LIGHTING_NODES.md ../docs/OBJECT_NODES.md ../docs/INTERIOR_RENDER.md DESTINATION docs)
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/REVISION.txt" CONTENT "${KRIV_REVISION}\n")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/BUILD.txt" CONTENT
   "kriv ${KRIV_VERSION}\nRevision ${KRIV_REVISION}\nPlatform ${CMAKE_SYSTEM_NAME} ${CMAKE_SYSTEM_PROCESSOR}\nQt ${Qt6_VERSION}\nOCCT ${KRIV_OCCT_VERSION}\nPlaneGCS FreeCAD 1.1.1 0108fd4b4850cc46e625b60e53cea7a7bbe69f8d\nEigen 3.4.0\nBoost headers ${KRIV_BOOST_VERSION}\nCompiler ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}\n")
@@ -187,7 +189,7 @@ if(KRIV_PARENT_MOTION_TEST)
     add_executable(kriv-parent-motion-test tests/parent_motion.cpp src/document.cpp src/document.hpp
         src/room_tools.cpp src/cad.cpp src/sketch.cpp src/glb.cpp src/light_graph.cpp
         src/wall_paint.cpp src/datums.cpp src/document_datums.cpp src/cadcraft.cpp src/cadcraft_document.cpp
-        src/wall_layers.cpp src/document_layers.cpp src/area_zones.cpp src/document_area_zones.cpp src/user_settings.cpp)
+        src/wall_layers.cpp src/document_layers.cpp src/area_zones.cpp src/document_area_zones.cpp src/user_settings.cpp src/object_graph.cpp src/document_object_graph.cpp)
     set_target_properties(kriv-parent-motion-test PROPERTIES AUTOMOC ON)
     target_include_directories(kriv-parent-motion-test PRIVATE src third_party/planegcs "${KRIV_OCCT_INCLUDE}")
     target_link_libraries(kriv-parent-motion-test PRIVATE kriv-planegcs kriv-cadcraft ${CMAKE_DL_LIBS} Threads::Threads ${KRIV_OCCT_LIBRARIES} Qt6::Widgets Qt6::OpenGL)

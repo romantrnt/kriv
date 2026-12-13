@@ -64,6 +64,18 @@ Ceiling: %1 m</translation>
             <source>Object nodes apply to the selected target, export and final rendering.</source>
             <translation>Object nodes apply to the selected target, export and final rendering.</translation>
         </message>
+        <message>
+            <source>Place camera</source>
+            <translation>Place camera</translation>
+        </message>
+        <message>
+            <source>Camera placed.</source>
+            <translation>Camera placed.</translation>
+        </message>
+        <message>
+            <source>Place the camera clear of walls.</source>
+            <translation>Place the camera clear of walls.</translation>
+        </message>
     </context>
     <context>
         <name>kriv::LightGraphEditor</name>
@@ -374,6 +386,14 @@ Temperature: %2 K</translation>
             <source>Invalid camera settings.</source>
             <translation>Invalid camera settings.</translation>
         </message>
+        <message>
+            <source> °</source>
+            <translation> °</translation>
+        </message>
+        <message>
+            <source> mm</source>
+            <translation> mm</translation>
+        </message>
     </context>
     <context>
         <name>kriv::AreaZones</name>
@@ -619,6 +639,43 @@ Unclassified: %1 m²</translation>
         <message>
             <source>Node object</source>
             <translation>Node object</translation>
+        </message>
+    </context>
+    <context>
+        <name>Units</name>
+        <message>
+            <source> mm</source>
+            <translation> mm</translation>
+        </message>
+    </context>
+    <context>
+        <name>kriv::Plan</name>
+        <message>
+            <source>Click a camera position inside the room.</source>
+            <translation>Click a camera position inside the room.</translation>
+        </message>
+        <message>
+            <source>Place the camera inside the room, clear of walls.</source>
+            <translation>Place the camera inside the room, clear of walls.</translation>
+        </message>
+        <message>
+            <source>Click the direction to look. Esc cancels.</source>
+            <translation>Click the direction to look. Esc cancels.</translation>
+        </message>
+        <message>
+            <source>Choose a direction farther from the camera.</source>
+            <translation>Choose a direction farther from the camera.</translation>
+        </message>
+        <message>
+            <source>Camera placement canceled.</source>
+            <translation>Camera placement canceled.</translation>
+        </message>
+    </context>
+    <context>
+        <name>kriv::Viewport</name>
+        <message>
+            <source> mm</source>
+            <translation> mm</translation>
         </message>
     </context>
 </TS>

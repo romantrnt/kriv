@@ -85,6 +85,7 @@ void Window::buildWorkspaceShell() {
     auto *nav=new QMenu(m_editorHeader);
     for(auto *a:top)if(a->shortcut()==QKeySequence("F"))nav->addAction(a);
     if(auto *a=findChild<QAction *>("frame-selection"))nav->addAction(a);
+    if(auto *a=findChild<QAction *>("place-camera"))nav->addAction(a);
     if(auto *a=findChild<QAction *>("eye-level"))nav->addAction(a);
     m_editorHeader->addWidget(popupButton(tr("View"),nav,m_editorHeader));
     auto *overlay=new QMenu(m_editorHeader);overlay->setObjectName("overlay-options");

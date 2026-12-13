@@ -97,7 +97,7 @@ public:
     void paint(QPainter *p,NodeGraphicsObject &node) const override {
         auto &model=node.graphModel();const auto id=node.nodeId();const auto n=item(model,id);
         const bool collapsed=n["collapsed"].toBool();const auto s=node.nodeScene()->nodeGeometry().size(id);
-        const QRectF rect(0,0,s.width(),s.height());QPainterPath shape;shape.addRoundedRect(rect,5,5);
+        const QRectF rect(0,0,s.width(),s.height());QPainterPath shape;shape.addRoundedRect(rect,4,4);
         p->setRenderHint(QPainter::Antialiasing);p->fillPath(shape,QColor("#303030"));
         p->save();p->setClipPath(shape);p->fillRect(QRectF(0,0,s.width(),collapsed?s.height():header),headerColour(n["kind"].toString()));p->restore();
         p->setBrush(Qt::NoBrush);p->setPen(QPen(node.isSelected()?QColor("#e2e2e2"):QColor("#1b1b1b"),node.isSelected()?1.6:1.0));p->drawPath(shape);
@@ -137,7 +137,7 @@ public:
 }
 QWidget *makeLightNodeControls(const QJsonObject &node,QObject *context,std::function<void(const QString &,QJsonValue)> changed) {
     auto *widget=new QWidget;widget->setObjectName("light-node-values");
-    widget->setStyleSheet("QWidget {background:transparent;color:#dddddd;font-size:12px;} QDoubleSpinBox {background:#535353;border:1px solid #292929;border-radius:3px;padding:1px 5px;} QDoubleSpinBox:focus {border-color:#b7b7b7;} QLabel {border:0;} QCheckBox {spacing:5px;} QCheckBox::indicator {width:12px;height:12px;border:1px solid #777777;border-radius:2px;background:#3e3e3e;} QCheckBox::indicator:checked {background:#cccccc;border-color:#eeeeee;}");
+    widget->setStyleSheet("QWidget {background:transparent;color:#dddddd;font-size:12px;} QDoubleSpinBox {background:#535353;border:1px solid #292929;border-radius:4px;padding:1px 5px;} QDoubleSpinBox:focus {border-color:#b7b7b7;} QLabel {border:0;} QCheckBox {spacing:5px;} QCheckBox::indicator {width:12px;height:12px;border:1px solid #777777;border-radius:2px;background:#3e3e3e;} QCheckBox::indicator:checked {background:#535353;border-color:#777777;image:url(:/assets/check-small.svg);} QCheckBox::indicator:hover {border-color:#b7b7b7;}");
     const auto kind=node["kind"].toString();const auto spec=objectNodeSpec(kind);
     if(!spec.title.isEmpty()) {
         widget->setFixedSize(kind=="transform" || kind=="pbr" || kind=="image"?240:200,spec.fields.size()*28+(kind=="rgb"?30:kind=="image"?36:0));

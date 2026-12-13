@@ -590,7 +590,7 @@ Viewport::Viewport(Document &document,QWidget *parent)
         clearGesture();
         m_wallFace={};
         if (m_wallPalette) m_wallPalette->hide();
-        m_eyeLevel=false;
+        m_insideCamera=false;m_eyeLevel=false;
         m_pitch=outline(m_document.room()).isEmpty()?.96:.54;
         fit();
     });
@@ -622,6 +622,8 @@ double Viewport::sceneSpan() const {
     return std::max({double(size.x()),double(size.y()),double(size.z()),.008});
 }
 void Viewport::fit() {
+    if(m_insideCamera)m_pitch=.54;
+    m_insideCamera=false;
     if(m_eyeLevel)m_pitch=.54;
     m_eyeLevel=false;
     m_frameSpan=0;
@@ -646,11 +648,12 @@ void Viewport::frameSelection() {
     if (id.isEmpty()) return;
     for (const auto &batch : m_batches) {
         if (batch.object!=id) continue;
+        if(m_insideCamera){m_target=(batch.maximum+batch.minimum)*.5f;update();return;}
         const auto size=batch.maximum-batch.minimum;
         // Fit the enclosing sphere in the smaller camera angle, with a small border.
         // A maximum side length alone crops a cube at an oblique camera angle.
         const double aspect=double(width())/std::max(1,height());
-        const double vertical=qDegreesToRadians(22.0);
+        const double vertical=qDegreesToRadians(m_photoCamera.fieldOfView*.5);
         const double halfAngle=std::min(vertical,std::atan(std::tan(vertical)*aspect));
         const double sphereRadius=std::max(double(size.length())*.5,.004);
         m_frameSpan=sphereRadius/std::sin(halfAngle)*1.08/1.72;
@@ -660,8 +663,17 @@ void Viewport::frameSelection() {
         return;
     }
 }
+bool Viewport::placeCamera(QPointF eye,QPointF target,double height) {
+    const auto room=m_document.room();
+    if(!std::isfinite(height)||height<.2||height>10||QLineF(eye,target).length()<.1 ||
+       !walllayers::offsetOutline(room,false,true).containsPoint(eye,Qt::OddEvenFill) ||
+       walllayers::solidFootprint(room,height).contains(eye))return false;
+    clearGesture();m_insideCamera=true;m_eyeLevel=true;m_insidePosition=position(eye,height);
+    m_eye=m_insidePosition;m_target=position(target,height);update();return true;
+}
 void Viewport::eyeLevel(double height) {
     if(!std::isfinite(height) || height<.2 || height>10)return;
+    if(m_insideCamera){m_insidePosition.setY(float(height));m_target.setY(float(height));update();return;}
     const auto shell=outline(m_document.room());if(shell.isEmpty())return;
     m_eyeLevel=true;m_frameSpan=0;m_target=position(shell.boundingRect().center(),height);m_pitch=0;m_zoom=.20;update();
 }
@@ -918,7 +930,7 @@ bool Viewport::exportScene(const QString &path,QString *error,const QSize &cycle
     const auto room=m_document.room();
     const auto span=m_frameSpan>0?m_frameSpan:sceneSpan();
     const auto offset=QVector3D(std::sin(m_yaw)*std::cos(m_pitch),std::sin(m_pitch),std::cos(m_yaw)*std::cos(m_pitch));
-    m_eye=m_target+offset*float(span*1.72*m_zoom);
+    m_eye=m_insideCamera?m_insidePosition:m_target+offset*float(span*1.72*m_zoom);
     QMatrix4x4 camera;
     camera.lookAt(m_eye,m_target,{0,1,0});
     QVector<ScenePart> parts;
@@ -974,6 +986,7 @@ bool Viewport::exportScene(const QString &path,QString *error,const QSize &cycle
     return saveGlb(path,vertices,parts,m_surfaces,room,items,camera.inverted(),error);
 }
 bool Viewport::hidden(const Batch &batch) const {
+    if(m_insideCamera)return false;
     if (!batch.exterior) return false;
     const auto polygon=outline(m_document.room());
     const auto middle=batch.wall.center();
@@ -1079,7 +1092,7 @@ void Viewport::paintGL() {
     const auto framing=m_frameSpan>0?m_frameSpan:span;
     const auto radius=float(framing*1.72*m_zoom);
     const QVector3D offset(std::sin(m_yaw)*std::cos(m_pitch),std::sin(m_pitch),std::cos(m_yaw)*std::cos(m_pitch));
-    m_eye=m_target+offset*radius;
+    m_eye=m_insideCamera?m_insidePosition:m_target+offset*radius;
     QMatrix4x4 view,perspective,lightView,lightProject;
     view.lookAt(m_eye,m_target,{0,1,0});
     perspective.perspective(float(m_photoCamera.fieldOfView),float(width())/std::max(1,height()),float(std::min(.035,framing*.025)),400.0f);
@@ -1358,7 +1371,9 @@ void Viewport::showWallPalette() {
         for(int i=0;i<swatches.size();++i) {
             auto *b=new KisRoundHudButton(popup);const auto colour=swatches[i];
             b->setAccessibleName(tr("Set brush colour %1").arg(colour));b->setToolTip(colour);
-            const int x=i<3?22:294,y=104+(i%3)*39;
+            const double angle=qDegreesToRadians(i<3?140.0+40.0*i:-40.0+40.0*(i-3));
+            const int x=qRound(170+143*std::cos(angle))-12,y=qRound(177+143*std::sin(angle))-12;
+            b->setObjectName("wall-preset-"+QString::number(i));
             b->setGeometry(x,y,24,24);auto swatchPalette=b->palette();swatchPalette.setColor(QPalette::Window,QColor(colour));swatchPalette.setColor(QPalette::Mid,QColor(colour).darker(115));b->setPalette(swatchPalette);
             connect(b,&QAbstractButton::clicked,this,[this,selector,colour]{m_paintColor=QColor(colour);selector->setColor(m_paintColor);});
         }
@@ -1471,9 +1486,25 @@ void Viewport::mouseMoveEvent(QMouseEvent *e) {
     if (m_orbit) {
         const auto delta=location-m_last;
         const auto sensitivity=preferenceNumber("navigation/orbitSensitivity",.1,4);
+        if(m_insideCamera) {
+            const auto direction=m_target-m_insidePosition;const auto distance=std::max(.1f,direction.length());
+            const double yaw=std::atan2(direction.x(),direction.z())-delta.x()*.009*sensitivity;
+            const double pitch=std::clamp(std::asin(direction.y()/distance)+delta.y()*.007*sensitivity,-1.3,1.3);
+            m_target=m_insidePosition+QVector3D(std::sin(yaw)*std::cos(pitch),std::sin(pitch),std::cos(yaw)*std::cos(pitch))*distance;
+            m_last=location;update();return;
+        }
         m_yaw-=delta.x()*.009*sensitivity*(userPreference("navigation/invertX").toBool()?-1:1);
         m_pitch=std::clamp(m_pitch+delta.y()*.007*sensitivity*(userPreference("navigation/invertY").toBool()?-1:1),.13,1.3);
         update();
+    }
+    if(m_panning && m_insideCamera) {
+        auto direction=m_target-m_insidePosition;direction.setY(0);direction.normalize();
+        const auto right=QVector3D::crossProduct(direction,{0,1,0}).normalized();
+        const auto delta=location-m_last;const float scale=2*std::max(.5f,(m_target-m_insidePosition).length())*std::tan(qDegreesToRadians(m_photoCamera.fieldOfView*.5))/std::max(1,height());
+        const auto step=(-right*float(delta.x())+direction*float(delta.y()))*scale;
+        const auto next=m_insidePosition+step;const auto room=m_document.room();const QPointF at(next.x(),next.z());
+        if(walllayers::offsetOutline(room,false,true).containsPoint(at,Qt::OddEvenFill)&&!walllayers::solidFootprint(room,next.y()).contains(at)){m_insidePosition=next;m_target+=step;update();}
+        m_last=location;return;
     }
     if (m_panning) {
         const auto from=floorPoint(m_last), to=floorPoint(location);
@@ -1526,6 +1557,14 @@ void Viewport::keyPressEvent(QKeyEvent *e) {
     else QOpenGLWidget::keyPressEvent(e);
 }
 void Viewport::wheelEvent(QWheelEvent *e) {
+    if(m_insideCamera) {
+        const auto step=(m_target-m_insidePosition).normalized()*float(e->angleDelta().y()*.001);
+        const auto next=m_insidePosition+step;const auto room=m_document.room();const QPointF floor(next.x(),next.z());
+        if(walllayers::offsetOutline(room,false,true).containsPoint(floor,Qt::OddEvenFill)&&!walllayers::solidFootprint(room,next.y()).contains(floor)) {
+            m_insidePosition=next;m_target+=step;update();
+        }
+        e->accept();return;
+    }
     m_zoom=std::clamp(m_zoom*std::pow(.9987,e->angleDelta().y()*preferenceNumber("navigation/zoomSensitivity",.1,4)*(userPreference("navigation/invertZoom").toBool()?-1:1)),.48,4.0);
     update();
 }

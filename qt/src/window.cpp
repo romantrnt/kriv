@@ -538,6 +538,11 @@ void Window::actions() {
     fit->setObjectName("frame-room");
     fit->setShortcut(QKeySequence("F"));
     view->addAction(fit);
+    auto *placeCamera=view->addAction(tr("Place camera"),this,[this]{setViewMode(ViewMode::Plan);m_plan->armCameraPlacement();});placeCamera->setObjectName("place-camera");
+    connect(m_plan,&Plan::cameraPlaced,this,[this](QPointF eye,QPointF target){
+        if(m_viewport->placeCamera(eye,target)){setViewMode(ViewMode::Rendered);statusBar()->showMessage(tr("Camera placed."),3000);}
+        else statusBar()->showMessage(tr("Place the camera clear of walls."),5000);
+    });
     auto *eye=view->addAction(tr("Eye level"),this,[this]{setViewMode(ViewMode::Rendered);m_viewport->eyeLevel();});eye->setObjectName("eye-level");
     auto *interior=view->addAction(tr("Interior lighting"));interior->setObjectName("interior-lighting");interior->setCheckable(true);
     connect(interior,&QAction::triggered,this,[this](bool enabled){QString error;if(m_document.setInteriorLighting(enabled,&error))setViewMode(ViewMode::Rendered);else statusBar()->showMessage(error,4500);});

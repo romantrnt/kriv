@@ -33,3 +33,14 @@ commit a3f11b9bc41785cac65d7b1e4fdea7828a501199 (BSD-3-Clause).
 See licenses/QtNodes-BSD-3-Clause.txt. Its Lucide icon shapes use ISC;
 see licenses/QtNodes-Lucide-ISC.txt. Source provenance is recorded in
 qt/third_party/qtnodes/PROVENANCE.md. The kriv adapter is original C++ code.
+
+## Interior display pipeline
+
+OpenColorIO 2.5.1 (BSD-3-Clause) performs the explicitly named ACES SDR display
+transform. The built-in ASWF studio config is part of that library. See
+`licenses/colour/OpenColorIO-BSD-3-Clause.txt`. OpenImageIO reads float EXR
+(Apache-2.0; complete upstream notice in
+`licenses/colour/OpenImageIO-Apache-2.0.txt`). No Blender colour configuration or
+HOZY shader, asset or binary is bundled with kriv. Runtime dependencies retain
+their own licenses. The local package dependency inventory is not a relicensing
+of the GPL/LGPL components documented above and in the package.

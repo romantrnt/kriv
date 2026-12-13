@@ -36,6 +36,8 @@ public:
     void fit();
     void frameSelection();
     void eyeLevel(double height=1.25);
+    bool placeCamera(QPointF eye,QPointF target,double height=1.25);
+    bool insideCamera() const {return m_insideCamera;}
     PhotoCamera photoCamera() const { return m_photoCamera; }
     bool setPhotoCamera(const PhotoCamera &camera);
     double focusDistance() const;
@@ -106,7 +108,8 @@ private:
     QMatrix4x4 m_projection;
     QVector3D m_eye,m_target;
     PhotoCamera m_photoCamera;
-    bool m_eyeLevel=false;
+    bool m_eyeLevel=false,m_insideCamera=false;
+    QVector3D m_insidePosition;
     QPointF m_last,m_press,m_grabOffset;
     QString m_grabbed,m_lightPress;
     float m_support=0;

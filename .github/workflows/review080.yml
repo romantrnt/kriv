@@ -1,4 +1,4 @@
-name: Validate 0.8.0 AppImage against exact Arch artifact
+name: Render the public Anomalous Move scene in the verified 0.8.0 editor
 on:
   push:
     branches: ['review/studio-080-19f92eea']
@@ -21,12 +21,12 @@ jobs:
     steps:
       - name: Install Arch build and X11 dependencies
         run: |
-          pacman -Syu --noconfirm --needed git curl squashfs-tools qt6-base qt6-svg qt6-tools opencascade boost openimageio opencolorio mesa xorg-server-xvfb xorg-xauth xdotool ffmpeg ttf-dejavu jq zip unzip dbus python-dbus python-gobject
+          pacman -Syu --noconfirm --needed git curl squashfs-tools python-pillow qt6-base qt6-svg qt6-tools opencascade boost openimageio opencolorio mesa xorg-server-xvfb xorg-xauth xdotool ffmpeg ttf-dejavu jq zip unzip dbus python-dbus python-gobject
           pacman -Q qt6-base opencascade openimageio opencolorio
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-          ref: 19f92eea4fa934063753d8a937930907f65dfddf
+          ref: ${{ github.sha }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           merge-multiple: true
@@ -34,76 +34,27 @@ jobs:
           run-id: 49161934880
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/bundle
-      - name: Verify SHA, reuse the exact payload and exercise AppRun
+      - name: Native Kriv camera and F12 CPU, original public objects
         run: |
           set -euo pipefail
-          runtime_sha=617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46
-          curl -fL --retry 3 --proto '=https' --proto-redir '=https' -o "$RUNNER_TEMP/runtime-x86_64" \
-            https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
-          find "$RUNNER_TEMP/bundle" -maxdepth 6 -type f | head -80 || true
           archive=$(find "$RUNNER_TEMP/bundle" -type f -name 'kriv-0.8.0-arch-x86_64.tar.gz' -print -quit)
-          test -f "$archive"
-          dist=$(dirname "$archive")
-          (cd "$dist" && echo '25486d3a0576d794d8731006a3caa213c052b5faaeffcb02aab4dc5cb0f17828  kriv-0.8.0-arch-x86_64.tar.gz' | sha256sum -c -)
-          archive="$dist/kriv-0.8.0-arch-x86_64.tar.gz"
-          python packaging/linux/build_appimage.py --archive "$archive" --sha256 "$(sha256sum "$archive" | cut -d' ' -f1)" \
-            --revision "19f92eea4fa934063753d8a937930907f65dfddf" --version 0.8.0 --runtime "$RUNNER_TEMP/runtime-x86_64" --runtime-sha256 "$runtime_sha" \
-            --output "$RUNNER_TEMP/image" --cache "$RUNNER_TEMP/image-cache" --download
-          cd "$RUNNER_TEMP/image"
-          image=./kriv-0.8.0-linux-x86_64.AppImage
-          sha256sum -c "$image.sha256"
-          cat "$image.sha256"
-          export XDG_CONFIG_HOME="$RUNNER_TEMP/config-image" APPIMAGE_EXTRACT_AND_RUN=1
-          test "$(QT_QPA_PLATFORM=offscreen "$image" --revision)" = "19f92eea4fa934063753d8a937930907f65dfddf"
-          QT_QPA_PLATFORM=offscreen "$image" --version | grep -F 0.8.0
-          xvfb-run -a -s '-screen 0 2304x1600x24' bash -eu <<'SMOKE'
-          image=./kriv-0.8.0-linux-x86_64.AppImage
-          demo="$GITHUB_WORKSPACE/assets/demo.kriv"
-          copy="$RUNNER_TEMP/first.kriv"
-          next="$RUNNER_TEMP/second.kriv"
-          "$image" --roundtrip-to "$copy" "$demo"
-          "$image" --roundtrip-to "$next" "$copy"
-          diff -u <(jq -S . "$demo") <(jq -S . "$copy") || true
-          python - "$demo" "$copy" "$next" <<'PY'
-          import sys, json, decimal
-          def canonical(path):
-              def number(x):return ('number',decimal.Decimal(x))
-              with open(path) as f:return json.load(f,parse_float=number,parse_int=number)
-          assert canonical(sys.argv[1])==canonical(sys.argv[2])==canonical(sys.argv[3])
-          print("All demo fields and exact decimals survive two AppImage saves.")
-          PY
-          cmp "$copy" "$next"
-          KRIV_WALL_VIEW_QA=1 timeout 150 "$image" --verify-workspace "$RUNNER_TEMP/image-planner"
-          timeout 150 "$image" --verify-wall-paint "$RUNNER_TEMP/image-paint"
-          SMOKE
-          jq '{minimum_glibc,minimum_glibcxx,application_revision,appimage_sha256}' "$image.json"
-      - name: Preserve the native PNGs
-        if: always()
-        run: |
-          cd "$RUNNER_TEMP"
-          mkdir -p photos
-          original=$(find bundle -type f -name 'seated-window.png' -print -quit)
-          if test -n "$original"; then cp -r "$(dirname "$original")" kit-render; fi
+          echo "25486d3a0576d794d8731006a3caa213c052b5faaeffcb02aab4dc5cb0f17828  $archive" | sha256sum -c -
+          tar xf "$archive" -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/kriv-0.8.0-arch-x86_64"
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/moving"
+          export KRIV_PHOTO_EYE=2.00,2.02 KRIV_PHOTO_AIM=-1.12,-.87 KRIV_PHOTO_HEIGHT=1.22
+          export KRIV_PHOTO_FOV=55 KRIV_PHOTO_WIDTH=860 KRIV_PHOTO_PIXELS_Y=740 KRIV_PHOTO_SAMPLES=96 KRIV_PHOTO_THREADS=3
+          xvfb-run -a -s '-screen 0 1920x1200x24' ./run.sh --capture-photo "$RUNNER_TEMP/photo" "$GITHUB_WORKSPACE/tests/interaction/anomalous-move.kriv"
+          cd "$RUNNER_TEMP/photo"
+          sha256sum photo.png
           python - <<'PY'
-          from pathlib import Path
-          import base64,shutil,textwrap
-          for s in ['kit-render/seated-window','kit-render/seated-legacy','kit-render/in-flight','image-paint/flat-palette','image-planner/tight-drag','image-planner/tight-before','image-planner/tight-landed']:
-              p=Path(s+'.png')
-              if not p.is_file():continue
-              shutil.copyfile(p,Path('photos')/p.name)
-              print("::group::PNG "+s)
-              for c in textwrap.wrap(base64.b64encode(p.read_bytes()).decode(),3072):print('DEMO-JPEG',s,c)
-              print('::endgroup::')
+          from PIL import Image
+          import base64,textwrap
+          Image.open('photo.png').convert('RGB').save('anomalous.jpg',quality=92,optimize=True)
+          for c in textwrap.wrap(base64.b64encode(open('anomalous.jpg','rb').read()).decode(),3072):print('DEMO-JPEG','art/arrival',c)
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: kriv-0.8.0-19f92eea-EN-originals
-          path: ${{ runner.temp }}/photos/*.png
-          if-no-files-found: error
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: kriv-0.8.0-linux-x86_64-AppImage-19f92eea4fa934063753d8a937930907f65dfddf
-          path: ${{ runner.temp }}/image/kriv-0.8.0-linux-x86_64.AppImage*
-          if-no-files-found: error
-          compression-level: 0
+          name: kriv-anomalous-move
+          path: ${{ runner.temp }}/photo

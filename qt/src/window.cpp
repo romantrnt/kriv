@@ -362,7 +362,7 @@ void Window::actions() {
         for (const auto &door:roomOpenings(m_document.room())) {
             if (door.ref.window || !door.data.value("motionId").toString().isEmpty()) continue;
             const auto label=door.data.value("angle").toDouble()>0
-                ? tr("Close door %1 · wall %2") : tr("Open door %1 · wall %2");
+                ? tr("Close door %1 on wall %2") : tr("Open door %1 on wall %2");
             auto *action=motions->addAction(label.arg(++number).arg(door.ref.wall+1));
             action->setObjectName(QString("toggle-door-%1-%2").arg(door.ref.wall).arg(door.ref.index));
             connect(action,&QAction::triggered,this,[this,ref=door.ref] {

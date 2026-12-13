@@ -31,7 +31,7 @@ The Qt preview reads version 1 documents and preserves fields it does not edit. 
 
 Optional `room.lightGraph` stores `nodes` and `links`. Every node has a unique `id`, a `kind` of `source`, `gain`, `temperature` or `output`, editor coordinates `x` and `y`, a `gain` and a `kelvin` value. `links` maps each downstream node ID to its upstream ID. The reserved `links.color` entry links the output colour to a temperature node. A Multiply node may store a Boolean `clamp`, defaulting to false. Its result is clamped to [0, 1] before passing to the next node. The optional unlinked Emission `color` stores three linear RGB channels. The graph has a single `output` and rejects loops. Missing graph data uses the standard key light.
 
-Optional `room.section` stores `enabled`, `axis` (0 for X, 1 for Z) and an `offset` in metres. The section clips the live 3D view. The standard GLB export contains the full room. Recovery snapshots are separate, atomic copies in the application's local-data directory.
+Optional `room.section` stores `enabled`, `axis` (0 for X, 1 for Z) and an `offset` in metres. The legacy value initializes the editor on load. New section angles, wall visibility and room focus are transient. The standard GLB export contains the full room. Recovery snapshots are separate, atomic copies in the application's local-data directory.
 
 
 ## Version 2 CAD documents
@@ -113,6 +113,11 @@ Enabling the interior profile is one Undo action and upgrades to version 5; mere
 opening an older file does not add this field or migrate it. It selects an
 original lighting/material presentation, not another geometry representation.
 Layers, lighting graphs and object graphs coexist in the same version 5 document.
+
+A picture may have an optional `artwork` object. The `png` string holds base64 PNG pixels and `crop` is a boolean. A hanging rug keeps its original `x`, `z` and `angle` in `floorPose`. The flag `hung` indicates a vertical textile. The measured height and depth describe its current orientation. A tablecloth is a nonsolid rug with `textile` set to `tablecloth`.
+
+Optional `room.windowLook` and `room.windowLookCopy` hold `exposure` (−4 to +4 EV), `windows` and `lamps` (0 to 4). Only the first applies when the room uses interior lighting. Render dialog overrides are transient.
+
 ## Version 5 camera bookmark
 
 The optional top-level `photoView` stores a single explicitly saved camera. The

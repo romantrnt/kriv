@@ -1647,7 +1647,7 @@ void Viewport::ensureWallPalette() {
             button->setIcon(QIcon(QPixmap::fromImage(images.last())));
             button->setCheckable(true);
             button->setText(tr("Brush size")+" "+QString::number(preset.mm)+tr(" mm")+
-                                      " · "+tr("Opacity")+" "+QString::number(preset.percent)+"%");
+                                      "   "+tr("Opacity")+" "+QString::number(preset.percent)+"%");
             names.append(button->text());
             connect(button,&QAction::triggered,popup,[=] {
                 size->setValue(preset.mm);

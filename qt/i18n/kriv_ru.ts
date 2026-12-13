@@ -733,7 +733,7 @@
     </context>
     <context>
         <name>kriv::Viewport</name>
-        <message><source>Room %1 · %2 m²</source><translation>Комната %1 · %2 м²</translation></message>
+        <message><source>Room %1 (%2 m²)</source><translation>Комната %1 (%2 м²)</translation></message>
         <message><source>Cannot move the object and its linked parts.</source><translation>Не удалось переместить объект и связанные с ним детали.</translation></message>
         <message><source>Floor</source><translation>Пол</translation></message>
         <message><source>Move</source><translation>Перемещение</translation></message>
@@ -813,7 +813,7 @@
         <message><source>All walls</source><translation>Все стены</translation></message>
         <message><source>Section</source><translation>Разрез</translation></message>
         <message><source>Wall visibility</source><translation>Видимость стен</translation></message>
-        <message><source>Wall visibility · editor only</source><translation>Видимость стен · только в редакторе</translation></message>
+        <message><source>Wall visibility (editor only)</source><translation>Видимость стен (только в редакторе)</translation></message>
         <message><source>Focus on room</source><translation>Фокус на комнате</translation></message>
         <message><source>Flip</source><translation>Перевернуть</translation></message>
         <message><source>Reset</source><translation>Сбросить</translation></message>
@@ -828,8 +828,8 @@
         <message><source>Drag an object. G then X, Y or Z constrains movement. T opens exact transform.</source><translation>Перетащите объект. G, затем X, Y или Z ограничивает движение по оси. T открывает точный ввод.</translation></message>
         <message><source>Drag to orbit the camera. The right or middle button also follows Preferences.</source><translation>Перетаскивайте для вращения камеры. Правая или средняя кнопка задаётся в настройках.</translation></message>
         <message><source>Drag to pan the camera. Scroll to zoom.</source><translation>Перетаскивайте для сдвига камеры. Колесо меняет масштаб.</translation></message>
-        <message><source>Close door %1 · wall %2</source><translation>Закрыть дверь %1 · стена %2</translation></message>
-        <message><source>Open door %1 · wall %2</source><translation>Открыть дверь %1 · стена %2</translation></message>
+        <message><source>Close door %1 on wall %2</source><translation>Закрыть дверь %1 в стене %2</translation></message>
+        <message><source>Open door %1 on wall %2</source><translation>Открыть дверь %1 в стене %2</translation></message>
         <message><source>Save camera view</source><translation>Сохранить ракурс</translation></message>
         <message><source>Remove saved view</source><translation>Удалить сохранённый ракурс</translation></message>
         <message><source>Recall camera view</source><translation>Вернуться к ракурсу</translation></message>

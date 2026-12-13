@@ -12,6 +12,10 @@ Use the panel buttons to restore Library, Scene or Properties. Shift+T toggles
 the editor tools. In Materials choose Paint wall side, then Q for the preset
 ring. Use the grid button in the node editor to toggle its own background.
 
+Shift+C opens the 3D section handle. Choose All walls to see the full scene.
+Select a picture in Properties to embed a local PNG or JPEG. The Window light
+option in the render dialog applies only to that render.
+
 The included .kriv examples are public synthetic projects. No apartment or game
 files are part of this distribution. Work on a copy of your own projects.
 

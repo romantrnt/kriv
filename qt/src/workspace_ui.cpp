@@ -184,7 +184,7 @@ void Window::buildWorkspaceShell() {
     auto *walls=new QComboBox(m_editorHeader);walls->setObjectName("wall-visibility");
     walls->addItems({tr("By angle"),tr("All walls"),tr("Section")});
     walls->setAccessibleName(tr("Wall visibility"));
-    walls->setToolTip(tr("Wall visibility · editor only"));
+    walls->setToolTip(tr("Wall visibility (editor only)"));
     auto *wallAction=m_editorHeader->addWidget(walls);wallAction->setObjectName("wall-selector");
     connect(walls,&QComboBox::activated,this,[this](int i){m_viewport->setWallMode(Viewport::WallMode(i));});
     auto *bar=new QFrame(m_viewport);bar->setObjectName("wall-view-controls");bar->setAutoFillBackground(true);

@@ -332,8 +332,8 @@ void Window::updateProperties() {
         const int n=outline(room).size();
         for(int i=0;i<n;++i)surfaces->addItem(tr("Wall %1").arg(i+1),i+1);
         for(int i=0;i<room["partitions"].toArray().size();++i){
-            surfaces->addItem(tr("Partition %1").arg(i+1)+" · A",n+i+1);
-            surfaces->addItem(tr("Partition %1").arg(i+1)+" · B",-(n+i+1));
+            surfaces->addItem(tr("Partition %1").arg(i+1)+" (A)",n+i+1);
+            surfaces->addItem(tr("Partition %1").arg(i+1)+" (B)",-(n+i+1));
         }
         if(prev.isValid())surfaces->setCurrentIndex(std::max(0,surfaces->findData(prev)));
     }

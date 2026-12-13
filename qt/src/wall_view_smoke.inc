@@ -134,7 +134,8 @@ static void exerciseWallView(Window &w,const QDir &out) {
           d.undo.index()==base+1 && v->wallMode()==Viewport::Section && !v->sectionHandlesVisible() &&
           v->sectionOffset()==offset && std::abs(v->sectionYaw()-35)<.01 && std::abs(v->sectionTilt()-12)<.01,
           "Planner commits the lamp while keeping the inclined section fixed");
-    const auto placed=d.data();v->axisView(1,1);QTest::keyClick(walls,Qt::Key_Up);
+    const auto placed=d.data();const auto pose=d.selectedObject();
+    v->axisView(1,1);QTest::keyClick(walls,Qt::Key_Up);
     frame("section-placed-all.png");
     check(v->wallMode()==Viewport::AllWalls && d.data()==placed,"All walls keeps the placed lamp");
     const auto file=out.filePath("placed-after-section.kriv");
@@ -143,7 +144,12 @@ static void exerciseWallView(Window &w,const QDir &out) {
     check(d.data()==original && v->wallMode()==Viewport::AllWalls,"Undo moves the lamp back without restoring the section");
     d.undo.redo();check(!d.dirty() && w.openPath(file) && d.data()==placed,"reopen the saved placement and full partition");
     d.select(id);const auto restored=d.selectedObject();
-    check(std::abs(restored["x"].toDouble()-2.15)<.03 && std::abs(restored["z"].toDouble()-2.5)<.03 &&
+    // Compare to the actual snapped pose, not the centre of the mouse target.
+    const auto snappedX=restored["x"].toDouble();
+    qInfo()<<"restored lamp XYZ"<<snappedX<<restored["y"].toDouble()<<restored["z"].toDouble();
+    check(restored["x"]==pose["x"] && restored["z"]==pose["z"] &&
+          (std::abs(snappedX-2.1)<.0001 || std::abs(snappedX-2.2)<.0001) &&
+          std::abs(restored["z"].toDouble()-2.5)<.0001 &&
           std::abs(restored["y"].toDouble()-.75)<.0001 && v->wallMode()!=Viewport::Section,
           "lamp coordinates survive reopen, temporary cut does not");
     v->isometricView();v->axisView(1,1);frame("section-reopened.png");

@@ -58,6 +58,20 @@ install -Dm644 kriv.desktop "$data_dir/applications/kriv.desktop"
 
 Set `Exec=` in the installed desktop file to the absolute path of this archive's `run.sh`, followed by `%f`. The desktop entry resolves `kriv-mark` through the icon theme.
 
+## Room views and decor
+
+The selector beside Free and Planner applies only to the 3D editor. **By angle** keeps the customary camera cutaway. When the plan has named area zones or multiple enclosed regions, pick a target under **Focus on room** or double-click its entry under **Scene → Views**. Interior doors count as closed boundaries for finding rooms. Sight lines sample the selected floor. Very narrow, irregular areas can require manual adjustment. The editor does not infer walls from arbitrary GLB meshes. Expand **Room shell → Walls** or **Partitions** for individual visibility buttons. **All walls** temporarily ignores these hides.
+
+**Shift+C** enters Section. Drag the centre or arrow to translate along the normal. Drag the upper arc horizontally to turn and the side arc vertically to tilt. Hold Shift for 15° steps. Choose X, Z or Y for a perpendicular cut. **Exact** accepts degrees and the signed plane offset in mm. **Flip** reverses the visible side. Turn off **Handles** to hide the guide and its grab points while keeping the cut. In Planner you can then drag a lamp onto a visible tabletop. **Shift+C** brings the handles back. **Reset** centres the section on the selected axis. Switching to All walls removes the clip. These actions stay outside document Undo, Plan and the exported scene. The ordinary exterior camera cutaway still applies to Cycles.
+
+The Library shows the original compact furniture artwork and a larger preview. For imported GLBs the row uses the manifest’s `preview` file. Without one, a cube marks an unloaded model. Selecting it measures the GLB and caches a thumbnail from the 3D view. Use **3D preview** to switch between the supplied picture and the live model. Drag an item into Plan or 3D. Under **Properties → Item** the available actions depend on the selection.
+
+- Choose a wall and **Hang on wall** for a rug or picture. A partition has two sides. **Lay on floor** returns the same rug to its previous position.
+- **Add tablecloth** places an independent flat textile just inside the rectangular footprint of a table. It does not simulate folds or follow later edits to the table. Imported models use their oriented bounding box.
+- For a Picture, choose a local JPEG or PNG of up to 8 MB and 24 megapixels. The long side is reduced to at most 1536 pixels. Fit adds a mat. Crop fills the opening from the centre. Save the project to embed the pixels. The 40 MB document limit still applies.
+
+**Lighting → Window light** combines light from plan windows with the existing lighting graph. The viewport approximates window fill and soft shadows. Cycles uses rectangular light sources facing inward at up to eight windows and indirect light. Adjust exposure and the window and lamp multipliers. **Save copy** stores one set of these three numbers in this project. **Reset look** restores defaults. **Use copy** restores the saved numbers. Materials, nodes and per-lamp switches remain editable. Select Neutral or Window light in the F12 dialog for a single render without changing the scene.
+
 ## Controls
 
 - **Plan** — `D` sketches a room and `P` sketches a partition. Enter or the first point closes a room. Click a finished dimension and press Enter to commit typed millimetres. A wall resize carries adjoining partition endpoints with it in the same Undo step and checks affected furniture before applying.

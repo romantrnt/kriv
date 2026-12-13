@@ -107,7 +107,7 @@ void Viewport::paintSection(QPainter &p) const {
         p.setPen(QPen(tilt?QColor("#b1d5ef"):QColor("#efad92"),3,Qt::SolidLine,Qt::RoundCap));p.drawPath(path);
         p.drawEllipse(path.pointAtPercent(.5),3,3);
     }
-    const auto label=QString("%1°  %2°  ·  %3 mm").arg(m_cutYaw,0,'f',1).arg(m_cutTilt,0,'f',1).arg(qRound(m_cutOffset*1000));
+    const auto label=QString("%1°   %2°     %3 mm").arg(m_cutYaw,0,'f',1).arg(m_cutTilt,0,'f',1).arg(qRound(m_cutOffset*1000));
     const int w=p.fontMetrics().horizontalAdvance(label)+14;
     QRectF tag(std::clamp(pt.x()-w*.5,2.,double(std::max(2,width()-w-2))),pt.y()+93<height()?pt.y()+71:pt.y()-85,w,22);
     p.setPen(Qt::NoPen);p.setBrush(QColor(35,36,38,230));p.drawRoundedRect(tag,3,3);
@@ -178,7 +178,7 @@ void Viewport::syncRoomView(bool replaced) {
     if(m_rooms.isEmpty() && !parts.isEmpty()){
         for(auto poly:floor.toSubpathPolygons()) {
             const auto path=polygonPath(poly);
-            add(path.intersected(floor),tr("Room %1 · %2 m²").arg(m_rooms.size()+1).arg(walllayers::pathArea(path),'f',1));
+            add(path.intersected(floor),tr("Room %1 (%2 m²)").arg(m_rooms.size()+1).arg(walllayers::pathArea(path),'f',1));
         }
         if(m_rooms.size()<2)m_rooms.clear();
     }

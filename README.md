@@ -1,65 +1,164 @@
+[**English**](README.md) | [Русский](README.ru.md) | [简体中文](README.zh-CN.md)
+
 <img align="right" width="64" height="64" src="assets/branding/kriv-mark.svg" alt="kriv">
 
-# kriv 0.7.0
-
-[![Qt desktop checks](https://github.com/romantrnt/kriv/actions/workflows/qt.yml/badge.svg?branch=integration%2Fdesktop-070)](https://github.com/romantrnt/kriv/actions/workflows/qt.yml?query=branch%3Aintegration%2Fdesktop-070)
+[![Arch Linux: x86-64](https://img.shields.io/badge/Arch_Linux-x86--64-1793D1?style=flat-square&logo=archlinux&logoColor=white)](https://github.com/romantrnt/kriv/releases)
+[![Windows x64: experimental](https://img.shields.io/badge/Windows_x64-experimental-9A6A26?style=flat-square)](docs/WINDOWS_RELEASE.md)
+[![C++: 20](https://img.shields.io/badge/C%2B%2B-20-3776AB?style=flat-square)](qt/CMakeLists.txt)
+[![Rust: CADCraft bridge](https://img.shields.io/badge/Rust-CADCraft_bridge-6B7280?style=flat-square&logo=rust&logoColor=white)](qt/cadcraft/Cargo.toml)
+[![Qt: 6](https://img.shields.io/badge/Qt-6-486A43?style=flat-square&logo=qt&logoColor=white)](qt/CMakeLists.txt)
+[![Source license: MIT](https://img.shields.io/badge/Source_license-MIT-6B7280?style=flat-square)](LICENSE)
+[![Qt integration checks](https://github.com/romantrnt/kriv/actions/workflows/qt.yml/badge.svg?branch=integration%2Fdesktop-070)](https://github.com/romantrnt/kriv/actions/workflows/qt.yml?query=branch%3Aintegration%2Fdesktop-070)
 [![Headless checks](https://github.com/romantrnt/kriv/actions/workflows/check.yml/badge.svg?branch=integration%2Fdesktop-070)](https://github.com/romantrnt/kriv/actions/workflows/check.yml?query=branch%3Aintegration%2Fdesktop-070)
 [![Windows build](https://github.com/romantrnt/kriv/actions/workflows/windows-compatibility.yml/badge.svg?branch=integration%2Fdesktop-070)](https://github.com/romantrnt/kriv/actions/workflows/windows-compatibility.yml?query=branch%3Aintegration%2Fdesktop-070)
 
-Draw in measured units, model a part and place it in a room. The plan, 3D views, editable sketches and materials share a single `.kriv` document.
+# kriv 0.7.0
 
-[Releases](https://github.com/romantrnt/kriv/releases) · [0.7.0 notes / Примечания / 版本说明](docs/releases/0.7.0.md) · [Build and controls](qt/README.md) · [Format](docs/FORMAT.md) · [Русский](#русский) · [中文](#中文)
+**Measured rooms, editable CAD and local rendering in one native workspace.**
 
-This branch is for integration. Check the release tag and the package's `REVISION.txt` before comparing results. The badges show branch checks. A Windows build alone does not establish desktop compatibility.
+Draw a room from inside measurements, build a constrained part and place it beside furniture. Plan, 3D, materials and node editors share one `.kriv` document and Undo history.
 
-![English plan with the scene tree, furniture library and drawing tools](docs/qt/070-plan-graphite.jpg)
+[Downloads](https://github.com/romantrnt/kriv/releases) &ensp; [0.7.0 release notes](docs/releases/0.7.0.md) &ensp; [Controls and source build](qt/README.md) &ensp; [Document format](docs/FORMAT.md)
 
-*Planning, public living room example. Linux build d566fc67 with System following a dark desktop.*
+![Native kriv Materials workspace: public furnished room, selected sofa and its material properties](docs/qt/070-materials-graphite.jpg)
 
-## Try it
+Linux build `d566fc67` showing a synthetic living room. All screenshots on this page were captured on Linux.
 
-The three switches next to Render restore Library, Scene and Properties. **L** toggles the library independently of the **Shift+T** editor tools. **System** follows desktop appearance. Choose **Light** or **Graphite** for a persistent override.
+## Packages and platform status
 
-1. Open the built-in room, or press **Ctrl+N** to create one using inside measurements. **D** draws a custom outline. Click an edge dimension to type its length. **P** draws a partition, **O** places a door. Use **Shift+D** and **Shift+P** for door swing and passage checks.
-2. Select a piece of furniture in Plan. Choose **Modeling**. In **Free**, move with **G** and constrain with **X**, **Y** or **Z**. **T** gives exact placement in either policy. Choose **Planner** in the editor header for surface placement and fit checks. Drag a small lamp over a table and check the proposed height before releasing.
-3. Use **Materials** for a studio preview. Choose **Paint wall side**, select a wall face and press **Q** for brush size, colour, opacity and fill. Open **View → Material nodes…** or **Geometry nodes…** to edit the supported graphs below the view. **Shift+L** opens lighting nodes.
-4. Choose **View → Place camera** to set a position and direction in Plan. Use **View → Save camera view** and save the document to keep one framing and lens preset. **F12** renders a PNG locally in packages with Cycles. **Ctrl+,** opens preferences.
+For a published build, download the files under the same **v0.7.0** tag. Compare the package’s `REVISION.txt` with the commit behind that tag. CI badges report integration branch checks only.
 
-![3D grid, axis navigator, selection and item properties](docs/qt/070-materials-graphite.jpg)
+| Platform | Package | Status and requirements |
+| --- | --- | --- |
+| Arch Linux x86-64 | `kriv-0.7.0-arch-x86_64.tar.gz` | Extract and run on a fully updated Arch desktop with the required system libraries and OpenGL 3.3. |
+| Arch Linux x86-64 | `kriv-0.7.0-1-x86_64.pkg.tar.zst` | Matching pacman package. Installs `kriv` and `kriv-qt`. |
+| Windows x64 | `kriv-0.7.0-windows-x64.zip` | **Experimental. Normal Windows desktop runtime not yet verified.** Keep the entire folder, including DLLs, plugins and `render/`. |
 
-*The same room after editing the plan and the sofa material. Linux build d566fc67.*
+Download `SHA256SUMS` with your package. The Arch kit contains standalone Cycles CPU. The ordinary development ZIP does not. Ubuntu 24.04 is outside this Arch binary target. This is not a universal Linux AppImage.
 
-![Shading workspace with editable material nodes](docs/qt/070-shading-graphite.jpg)
+### Run on Arch
 
-*Material nodes driving a textured object in the native viewport, Linux build 0a9c6d17.*
+From the download directory:
 
-![Native wall palette and five brush thumbnails](docs/qt/070-ring-graphite.jpg)
+```sh
+sha256sum --check --ignore-missing SHA256SUMS
+sudo pacman -Syu
+sudo pacman -S --needed qt6-base qt6-svg opencascade openimageio opencolorio pugixml onetbb
+tar -xzf kriv-0.7.0-arch-x86_64.tar.gz
+cd kriv-0.7.0-arch-x86_64
+./run.sh --revision
+./run.sh
+# Open the included public example:
+./run.sh living-room.kriv
+```
 
-*The [Krita Popup Palette extraction](qt/third_party/krita_popup/NOTICE.md) in 0a9c6d17. Wall 1, side A is selected and Fill is available. The five presets adjust diameter and opacity.*
+On Wayland, install `qt6-wayland` as needed. A working graphics driver is still required. Keep the extracted files together. `START.txt`, `ARCH-RUNTIME.txt` and `BUILD.txt` describe that package's environment.
 
-![Room with daylight and an active lamp, rendered in Cycles](docs/qt/070-cycles.jpg)
+To install the matching pacman package instead, run from its download directory:
 
-*F12 output from the public room in Linux build c93dc06d. This is a JPEG copy of a 640 × 400 CPU render. [Render dialog](docs/qt/070-render-dialog.jpg).*
+```sh
+sudo pacman -U ./kriv-0.7.0-1-x86_64.pkg.tar.zst
+kriv
+```
 
-[Saved close-up before the wall visibility fix](docs/qt/070-closeup-before.jpg) · [Same view after reopening](docs/qt/070-closeup.jpg)
+For a personal copy with the build's pinned Qt, CAD and imaging libraries, run this inside the extracted tarball:
 
-The public sofa scene in 0a9c6d17 and 083b9a8b shows the corrected cutaway in the interactive viewport. Both captures use the same saved lens and framing.
+```sh
+python make-portable.py --download ../kriv-personal
+../kriv-personal/run.sh
+```
+
+This optional helper requires Python 3.11+, `bsdtar` and `curl`. It checks the pacman cache first and downloads missing packages only with `--download`, verifying package and library SHA-256 against the build manifest. The host's glibc, C++ runtime, graphics drivers and desktop libraries remain necessary. Keep this personal copy for your own use.
+
+### Run on Windows x64
+
+In PowerShell, compare the ZIP's hash with the published `SHA256SUMS`, extract the whole archive and launch the application:
+
+```powershell
+Get-FileHash .\kriv-0.7.0-windows-x64.zip -Algorithm SHA256
+Expand-Archive .\kriv-0.7.0-windows-x64.zip -DestinationPath .
+.\kriv-0.7.0-windows-x64\kriv-qt.exe
+```
+
+Windows packaging checks build the application and renderer, audit DLL dependencies, licences and sources, and perform a minimal offscreen project round trip. The interactive desktop, GPU and F12 still need testing on Windows.
+
+A current OpenGL 3.3 driver is required for 3D. The separate `render/cycles.exe` renders on the CPU. There is no installer or Authenticode signing identity. Do not copy only the EXE. Follow `README-Windows.txt` and `verify.ps1` inside the package for the still-required desktop acceptance pass. [Windows build and evidence boundaries](docs/WINDOWS_RELEASE.md)
+
+## First project
+
+1. **Ctrl+N** opens room templates with inside measurements or an empty model. **D** draws a custom outline. Click an edge dimension to type a length. **P** draws partitions and **O** places doors. **Shift+D** checks door swing. **Shift+P** checks passages.
+2. Select furniture and choose **Modeling**. **Free** permits unconstrained placement. **G**, then **X/Y/Z**, moves along an axis. **Planner** adds snapping, support-height and fit checks. Hover a small lamp over a table and inspect the proposed surface and height before releasing. **T** opens numeric placement in both policies.
+3. Choose **Materials** for a studio preview. Use **Paint wall side**, select a face and press **Q** for colour, size, opacity, five presets and fill. **View → Material nodes…** and **Geometry nodes…** open the supported object graphs. **Shift+L** opens lighting nodes.
+4. **View → Place camera** sets position and direction in Plan. **View → Save camera view** stores one framing/lens setup with the document. **F12** renders a PNG locally in a kit containing Cycles. **Ctrl+,** opens preferences.
+
+**L** toggles Library independently of **Shift+T** for editor tools. The three switches beside Render restore Library, Scene and Properties. **System** follows desktop appearance. **Light** and **Graphite** are persistent overrides. The node canvas has its own grid toggle.
+
+![English Plan with measured walls, furniture library, scene tree and room properties](docs/qt/070-plan-graphite.jpg)
+
+*Public room in Linux build `d566fc67`, with System following a dark desktop.*
+
+## What is new in 0.7.0
+
+- Room planning, constrained sketches, solids and furniture stay in the same project. The Free/Planner selector changes placement policy without moving the geometry.
+- Tools follow Planning, Modeling and Materials. Library, Scene and Properties can be reopened independently.
+- Close framing preserves the wall behind the object. Mouse picking follows the visible part of the model. Temporary sections and room focus do not alter the drawing, GLB or final render. [Before](docs/qt/070-closeup-before.jpg) &ensp; [After reopening](docs/qt/070-closeup.jpg)
+- **By angle** can focus on one enclosed room. **Shift+C** opens **Section** in 3D. Pull the arrow, drag either arc, flip the side or use **Exact**. Switch off **Handles** to furnish the cut view. **All walls** restores the full view without moving the furniture.
+
+[Inclined section](docs/qt/070-section.jpg) &ensp; [Working with handles hidden](docs/qt/070-section-furnish.jpg) &ensp; [Room focus](docs/qt/070-focus.jpg)
+
+- The native QtNodes workspace edits the supported lighting, material and procedural geometry graphs. The wall palette and side panel share five size/opacity presets.
+- Construction axes/levels, wall layers and explicit area data are documented with their format and verification limits.
+- The Arch kit brings standalone local Cycles CPU rendering and a matching pacman package. Windows x64 has a separate experimental packaging path.
+
+### Furniture and finishes
+
+Open **File → Open furniture library**. Each imported row uses the manifest’s `preview` where available. Without one, the cube changes to a cached 3D thumbnail after selection. Use **3D preview** below the list to switch between the supplied image and the live model. Check width, depth and height before dragging.
+
+![Imported chair shown in two rows, with a cached thumbnail and a supplied preview](docs/qt/070-import-rows.jpg)
+
+*Linux build `7fe0a776`. The same public GLB demonstrates both thumbnail sources. [Built-in icons and sofa preview](docs/qt/070-catalogue.jpg).*
+
+Select a rug to hang it on a wall or return it to the floor. A flat tablecloth is a separate object. In Picture properties, embed a local JPEG or PNG and choose [Fit](docs/qt/070-print-fit.jpg) or [Crop](docs/qt/070-print-crop.jpg). The three **Window light** settings are exposure, window fill and lamp gain. Save one settings copy in the project or override the look for F12. [Room views and decor](qt/README.md#room-views-and-decor)
+
+[Sketches](docs/SKETCH.md) &ensp; [CAD / STEP](docs/CAD.md) &ensp; [Construction references](docs/DATUMS.md) &ensp; [Wall layers](docs/WALL_LAYERS.md) &ensp; [Area data](docs/AREA_ZONES.md) &ensp; [Object nodes](docs/OBJECT_NODES.md) &ensp; [Lighting](docs/LIGHTING_NODES.md)
 
 ## Try a CAD part
 
-![Studio template with 3.8 by 2.8 m inside measurements](docs/qt/070-new-project.jpg)
+![New-project dialog with a studio template and inside dimensions](docs/qt/070-new-project.jpg)
 
-*New project in Linux build 0a9c6d17. Choose Empty model for an independent part.*
+*Native dialog in Linux build `0a9c6d17`. Choose Empty model for an independent part.*
 
-Open `cad-constrained.kriv`, select the bracket and edit its 120 mm edge to 140 mm. Use **K** to inspect constraints. Undo and redo, then save a new `.kriv` before exporting STEP. The STEP solid carries geometry. Reopen the project to continue editing its constraint history. `mixed-constrained.kriv` places the two workflows in one file.
+Open `cad-constrained.kriv`, select the bracket and change its 120 mm edge to 140 mm. **K** inspects constraints. Undo and redo, then save a new `.kriv` before exporting STEP. STEP carries the solid's geometry. Reopen the project to continue editing its constraints. `mixed-constrained.kriv` keeps the room and part together.
 
-[Sketches](docs/SKETCH.md) · [CAD and STEP](docs/CAD.md) · [Construction references](docs/DATUMS.md) · [Wall layers](docs/WALL_LAYERS.md) · [Material and geometry nodes](docs/OBJECT_NODES.md) · [Lighting](docs/LIGHTING_NODES.md)
+## Materials, wall paint and rendering
 
-## Packages and builds
+![Native material-node editor driving a textured object](docs/qt/070-shading-graphite.jpg)
 
-For the Arch x86-64 review kit, install the runtime packages in [the native guide](qt/README.md) and run `./run.sh` inside the extracted folder, or use `pacman -U` on its matching package. For Windows x64, use the separate experimental build if listed. Ubuntu 24.04 is outside this binary target. The ordinary development ZIP has no standalone renderer.
+*Real material-node workspace in Linux build `0a9c6d17`.*
 
-For a personal copy without a system install, run `python make-portable.py --download ../kriv-personal` inside the unpacked Arch kit. The helper checks cached packages first, then requests missing files from official Arch mirrors. It verifies every package and library against the build manifest. The resulting folder still uses the host graphics stack, glibc and C++ runtime. Keep this copy private.
+![Wall palette with a colour triangle, five preset thumbnails and fill controls](docs/qt/070-ring-graphite.jpg)
+
+*The separate Krita Popup Palette extraction in Linux build `0a9c6d17`. Wall 1, side A is selected. kriv implements wall strokes and fill. The Krita brush engine is not included.*
+
+| Neutral | Window light |
+| --- | --- |
+| ![Cycles A](docs/qt/070-cycles-neutral.jpg) | ![Cycles B](docs/qt/070-cycles-window.jpg) |
+
+*Public example on Linux `bdaec564`. Same camera, 640 × 400 pixels, 32 samples per pixel in Cycles CPU. JPEG copies of the local F12 output. [Render settings](docs/qt/070-render-dialog.jpg).*
+
+Supported static GLB furniture can carry embedded base-colour textures. Material multiplier and roughness remain editable. GLB exports an evaluated scene, camera and supported materials/lights. Preserve the `.kriv` file to keep editable constraints and graphs. Blender is a separate optional application for the documented interchange workflow. [Materials](docs/MATERIALS.md) &ensp; [Blender](docs/BLENDER.md) &ensp; [Cycles display transfer](docs/CYCLES_TRANSFER.md)
+
+## Limits and project safety
+
+- Use **Save As** and keep an older project copy before using new-format features. The current Qt reader supports document versions 1–5. Supported new fields may not be editable in older releases.
+- Planner collision, door and passage checks are design aids, not building-code certification. Free intentionally permits overlap and positions outside the room.
+- The editor supports a focused node/GLB subset, not arbitrary Blender graphs or every GLB variant. Physical Bluetooth measurements and wider hardware compatibility require separate testing.
+- The Windows desktop pass remains outstanding. Package audit and offscreen checks do not replace it.
+- Recovery snapshots are separate from the saved project. Restore opens an unsaved copy. Review it before overwriting your work.
+
+## Build from source
+
+On Arch, install the development prerequisites described in [the native guide](qt/README.md). They include CMake 3.21+, Ninja, a C++20 compiler, Qt 6.4+ development packages, Boost, Open CASCADE, OpenImageIO/OpenColorIO and Rust/Cargo for the pinned CADCraft bridge.
 
 ```sh
 ./qt/package-linux.sh build/qt build/artifacts 2
@@ -68,18 +167,12 @@ unzip build/artifacts/kriv-qt-linux-x86_64.zip -d build/preview
 ./build/preview/run.sh
 ```
 
-## Русский
+This development ZIP uses system libraries and omits standalone Cycles. The build fetches checksum-pinned Eigen 3.4.0. `KRIV_EIGEN_SOURCE` can supply a local archive. The Arch release kit is assembled by `qt/arch/package.sh`. Windows follows [its separate procedure](docs/WINDOWS_RELEASE.md). CI badges link to actual workflows and do not certify every physical desktop.
 
-Три кнопки рядом с рендером возвращают каталог, дерево сцены и свойства. **L** переключает каталог независимо от панели инструментов **Shift+T**. Оформление по умолчанию следует за системой. Светлую тему и графит можно закрепить вручную.
+## License and earlier work
 
-В одном файле можно начертить помещение, построить деталь по эскизу и расставить мебель. **Ctrl+N** открывает шаблоны с внутренними размерами. **D** начинает произвольный контур, **T** открывает точный ввод. В свободном режиме предметы можно двигать по осям. В планировщике перед отпусканием лампы проверьте название опоры и высоту. **Q** открывает палитру при покраске стены. Сохраните проект для дальнейшего редактирования. В сборке с Cycles **F12** выводит PNG.
+Original kriv code, synthetic examples and the moving-box mark use the [MIT License](LICENSE). This does not relicense bundled components: Qt, Open CASCADE, PlaneGCS, the separate Krita palette/triangle libraries, QtNodes, CADCraft, Cycles, colour/image libraries and artwork retain their own notices and source/relinking requirements.
 
-## 中文
+[Third-party notices](THIRD_PARTY_NOTICES.md) &ensp; [Krita extraction](qt/third_party/krita_popup/NOTICE.md) &ensp; [Artwork provenance](licenses/krita-icons/NOTICE.md) &ensp; [Tabler sources](licenses/Tabler-SOURCES.md)
 
-渲染按钮旁的三个开关可恢复家具库、场景树和属性面板。**L** 切换家具库，**Shift+T** 独立切换工具栏。主题默认跟随系统，也可以手动固定为浅色或石墨色。
-
-在同一个 `.kriv` 项目中绘制房间、编辑参数化零件并摆放家具。按 **Ctrl+N** 选择模板并输入室内净尺寸，按 **D** 绘制轮廓。自由模式支持沿轴移动，规划模式会提示支撑面和高度。两种模式都可以按 **T** 精确输入。涂墙时按 **Q** 打开调色板。保存项目可保留草图和编辑参数。在包含 Cycles 的版本中，按 **F12** 可在本机渲染 PNG。
-
-## Earlier releases and licenses
-
-The [Godot 0.4.2 archive](docs/RELEASE-0.4.2.md) documents an earlier application. Current desktop sources live in [qt](qt/). kriv code is [MIT licensed](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md), [Tabler sources](licenses/Tabler-SOURCES.md) and [Krita artwork](licenses/krita-icons/NOTICE.md) for separate components and their terms.
+[Godot 0.4.2](docs/RELEASE-0.4.2.md) documents an earlier implementation. Current native sources are in [qt/](qt/).

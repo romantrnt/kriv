@@ -15,6 +15,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets OpenGLWidgets OpenGL Test Svg)
 qt_standard_project_setup()
+add_subdirectory(third_party/krita_triangle)
 
 # Link only the B-rep, tessellation and exchange libraries used by the editor.
 find_path(KRIV_OCCT_INCLUDE Standard_Version.hxx PATH_SUFFIXES opencascade REQUIRED)
@@ -34,13 +35,14 @@ string(REGEX MATCH "[0-9]+_[0-9]+" KRIV_BOOST_VERSION "${KRIV_BOOST_DEFINE}")
 string(REPLACE "_" "." KRIV_BOOST_VERSION "${KRIV_BOOST_VERSION}")
 
 qt_add_executable(kriv-qt
+    src/wall_paint.cpp src/wall_paint_smoke.cpp
     src/cycles_scene.cpp src/render_smoke.cpp src/final_render.cpp src/final_render.hpp src/main.cpp src/document.cpp src/plan.cpp src/viewport.cpp src/window.cpp src/smoke.cpp src/room_tools.cpp src/editors.cpp src/recovery.cpp src/glb.cpp src/floor_material.cpp src/light_graph.cpp src/light_bridge.cpp src/panels.cpp src/cad.cpp src/cad_ui.cpp src/cad_smoke.cpp src/sketch.cpp src/sketch_ui.cpp src/sketch_smoke.cpp
     src/document.hpp src/plan.hpp src/viewport.hpp src/window.hpp src/view_mode.hpp src/drafting.hpp src/cad.hpp
 )
 target_include_directories(kriv-qt SYSTEM PRIVATE "${KRIV_OCCT_INCLUDE}")
 target_include_directories(kriv-qt PRIVATE third_party/planegcs)
 set_target_properties(kriv-qt PROPERTIES INSTALL_RPATH "$ORIGIN/lib")
-target_link_libraries(kriv-qt PRIVATE kriv-planegcs ${KRIV_OCCT_LIBRARIES} Qt6::Widgets Qt6::OpenGLWidgets Qt6::OpenGL Qt6::Test Qt6::Svg)
+target_link_libraries(kriv-qt PRIVATE kriv-planegcs kriv_krita_triangle ${KRIV_OCCT_LIBRARIES} Qt6::Widgets Qt6::OpenGLWidgets Qt6::OpenGL Qt6::Test Qt6::Svg)
 target_compile_definitions(kriv-qt PRIVATE KRIV_VERSION="${KRIV_VERSION}" KRIV_REVISION="${KRIV_REVISION}")
 if(MSVC)
     target_compile_options(kriv-qt PRIVATE /W4 /utf-8)

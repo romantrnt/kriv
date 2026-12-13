@@ -2,6 +2,7 @@
 #include "document.hpp"
 #include "glb.hpp"
 #include "view_mode.hpp"
+#include "wall_paint.hpp"
 #include <QElapsedTimer>
 #include <QMatrix4x4>
 #include <QOpenGLBuffer>
@@ -22,6 +23,8 @@ struct Batch {
     QVector3D minimum={},maximum={};
     QVector<MaterialRun> runs={};
     QVector<int> ceilingCaps={};
+    int paintWall=-1;
+    QHash<int,int> paintSides={};
 };
 class Viewport final : public QOpenGLWidget, protected QOpenGLFunctions_3_3_Core {
     Q_OBJECT
@@ -40,6 +43,8 @@ public:
     QPointF project(QVector3D v) const;
     bool exportBlender(const QString &path,QString *error);
     bool exportCycles(const QString &path,const QSize &size,QString *error);
+    void setWallPainting(bool enabled);
+    void showWallPalette();
 signals:
     void notice(const QString &message);
 protected:
@@ -69,7 +74,9 @@ private:
     struct Ray { QVector3D origin, direction; };
     std::optional<Ray> rayAt(QPointF screen) const;
     std::optional<QPointF> floorPoint(QPointF screen,float level=0) const;
-    QString objectAt(QPointF screen) const;
+    struct SurfaceHit { const Batch *batch; int triangle; QVector3D point; };
+    std::optional<SurfaceHit> pick(QPointF screen) const;
+    void sampleWallStroke(QPointF screen);
     void clearGesture();
     void previewFurniture(const QMimeData *mime,QPointF screen);
     Document &m_document;
@@ -96,5 +103,13 @@ private:
     float m_support=0;
     bool m_moving=false;
     QJsonObject m_preview;
+    QHash<QByteArray,SurfaceMaterial> m_wallMaterials;
+    WallFace m_wallFace;
+    QJsonArray m_stroke;
+    QPainterPath m_strokePreview;
+    QColor m_paintColor="#607d87";
+    double m_brushDiameter=.08,m_brushOpacity=1;
+    bool m_wallPainting=false,m_painting=false,m_breakStroke=false;
+    QWidget *m_wallPalette=nullptr;
 };
 }

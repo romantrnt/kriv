@@ -10,6 +10,7 @@
 #include <optional>
 
 namespace kriv {
+struct WallFace;
 struct CatalogItem { const char *kind; const char *label; double width, depth, height; const char *color; };
 const QVector<CatalogItem> &catalog();
 bool hasFurnitureMaterial(const QJsonObject &item);
@@ -83,6 +84,8 @@ public:
     bool bindMotionParent(const QString &id,const QString &parentId);
     bool toggleMotion(const QString &id);
     void setLighting(int preset);
+    bool setWallFill(WallFace face,const QColor &color,QString *error);
+    bool addWallStroke(WallFace face,const QJsonObject &stroke,QString *error);
     bool setLightGraph(const QJsonObject &graph);
 
 signals:
@@ -96,6 +99,7 @@ private:
     bool checkRoomEdit(const QJsonObject &next,QString *reason) const;
     bool editRoom(QJsonObject next, const QString &label, QString *reason);
     void edit(QJsonObject next, const QString &label, QString nextSelection);
+    bool commitWallFinish(WallFace face,const QJsonObject &finish,const QString &command,QString *error);
     void apply(const QJsonObject &state, const QString &selection);
     QString m_path;
     QString m_recoverySource;

@@ -596,6 +596,20 @@ void Window::actions() {
     auto *tools=view->addAction("Toolbar",QKeySequence("Shift+T"),this,[strip](bool enabled){strip->setVisible(enabled);});
     tools->setCheckable(true);
     tools->setChecked(true);
+    auto *paint=menuBar()->addMenu("&Paint");
+    auto *brush=paint->addAction("Paint wall side");
+    brush->setObjectName("paint-wall-side");
+    brush->setCheckable(true);
+    auto *palette=paint->addAction("Wall palette…",m_viewport,&Viewport::showWallPalette);
+    palette->setObjectName("open-wall-palette");
+    palette->setEnabled(false);
+    connect(brush,&QAction::toggled,this,[this,palette](bool enabled) {
+        if (enabled && m_mode!=ViewMode::MaterialPreview && m_mode!=ViewMode::Rendered)
+            setViewMode(ViewMode::MaterialPreview);
+        m_viewport->setWallPainting(enabled);
+        palette->setEnabled(enabled && m_mode!=ViewMode::Plan);
+    });
+    m_toolbar->addAction(brush);
     addCadActions(file,insert);
     help->addAction("Controls",this,[this] {
         QMessageBox::information(this,"kriv controls",
@@ -815,6 +829,8 @@ void Window::closeEvent(QCloseEvent *event) {
 }
 void Window::setViewMode(ViewMode mode) {
     m_mode=mode;
+    if (auto *palette=findChild<QAction *>("open-wall-palette"))
+        palette->setEnabled(mode!=ViewMode::Plan && findChild<QAction *>("paint-wall-side")->isChecked());
     const auto isPlan=mode==ViewMode::Plan;
     m_swapView->setText(isPlan?"Return to 3D":"Plan");
     m_swapView->setIconText(isPlan?"3D view":"Plan");

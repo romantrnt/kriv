@@ -150,4 +150,5 @@ int runSmoke(Window &window,const QString &evidence);
 int runRenderSmoke(Window &window,const QString &evidence);
 int runCadSmoke(Window &window,const QString &evidence);
 int runSketchSmoke(Window &window,const QString &evidence);
+int runWallPaintSmoke(Window &window,const QString &evidence);
 }

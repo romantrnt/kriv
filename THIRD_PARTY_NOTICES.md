@@ -13,3 +13,14 @@ The archive contains kriv application code, original furniture meshes, the synth
 ## Historical Godot downloads
 
 The earlier Linux artifacts used Godot Engine's official native export template under MIT. Find the matching engine notice and source links with the [v0.4.2-alpha release](https://github.com/romantrnt/kriv/releases/tag/v0.4.2-alpha) and the [license directory at its source tag](https://github.com/romantrnt/kriv/tree/v0.4.2-alpha/licenses). For the former Godot Workbench's CADCraft port, see [Workbench source attribution](https://github.com/romantrnt/kriv/blob/4f7922b53eba59e8756e4015628193cfb036dfa5/docs/WORKBENCH.md).
+
+## Krita colour triangle
+
+Cyrille Berger (2008), LGPL-2.1-or-later. kriv uses a Qt 6 adaptation of
+`KoTriangleColorSelector.cpp` and `KoTriangleColorSelector.h` from
+[Krita commit 5bb9beee](https://github.com/KDE/krita/tree/5bb9beeeebf9bda4abf61a1c982dd4bea9fc4128/libs/widgets).
+The hue wheel, saturation/value triangle, cursor geometry and pointer selection
+come from those files. The adapter uses sRGB QColor instead of Krita's
+internal colour pipeline. The LGPL component is built as a separate shared
+library. Its source, build instructions and license are installed with the
+application under `sources/krita-triangle` and `licenses/krita-triangle`.

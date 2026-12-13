@@ -1,6 +1,7 @@
 #include <QCryptographicHash>
 #include <QFileInfo>
 #include "document.hpp"
+#include "wall_paint.hpp"
 #include "cad.hpp"
 #include "sketch.hpp"
 #include "drafting.hpp"
@@ -1149,6 +1150,48 @@ bool Document::setLightGraph(const QJsonObject &graph) {
     current.insert("room",plan);
     edit(current,"Edit light graph",selection());
     return true;
+}
+
+bool Document::commitWallFinish(WallFace face,const QJsonObject &finish,const QString &command,QString *error) {
+    auto shell=room();
+    const auto locator=wallPaintLocator(shell,face);
+    if (locator.isEmpty()) return fail(error,"Select a wall side.");
+    auto paint=shell.value("wallPaint").toObject();
+    auto walls=paint.value("walls").toObject();
+    if (!walls.contains(locator)) walls.insert(locator,QUuid::createUuid().toString(QUuid::WithoutBraces));
+    paint.insert("walls",walls);
+    auto faces=paint.value("faces").toObject();
+    faces.insert(wallPaintKey(paint,locator,face.side),finish);
+    paint.insert("faces",faces);
+    shell.insert("wallPaint",paint);
+    auto next=data();
+    next.insert("room",shell);
+    if (QJsonDocument(next).toJson(QJsonDocument::Indented).size()>40'000'000)
+        return fail(error,"This paint edit would exceed the 40 MB document limit.");
+    edit(next,command,selection());
+    return true;
+}
+bool Document::setWallFill(WallFace face,const QColor &color,QString *error) {
+    if (!color.isValid()) return fail(error,"Choose a paint colour.");
+    auto finish=wallFinish(room(),face);
+    finish.insert("fill",color.name());
+    return commitWallFinish(face,finish,"Fill wall side",error);
+}
+bool Document::addWallStroke(WallFace face,const QJsonObject &stroke,QString *error) {
+    const auto points=stroke.value("points").toArray();
+    if (points.isEmpty() || points.size()>4096) return fail(error,"The brush stroke has an invalid length.");
+    auto finish=wallFinish(room(),face);
+    auto layers=finish.value("layers").toArray();
+    if (layers.isEmpty()) layers.append(QJsonObject{{"id",QUuid::createUuid().toString(QUuid::WithoutBraces)},
+                                                    {"name","Paint"},{"strokes",QJsonArray{}}});
+    auto layer=layers.last().toObject();
+    auto strokes=layer.value("strokes").toArray();
+    if (strokes.size()>=256) return fail(error,"This paint layer already contains 256 strokes.");
+    strokes.append(stroke);
+    layer.insert("strokes",strokes);
+    layers.replace(layers.size()-1,layer);
+    finish.insert("layers",layers);
+    return commitWallFinish(face,finish,"Paint wall stroke",error);
 }
 void Document::setLighting(int preset) {
     auto next=data(), properties=room();

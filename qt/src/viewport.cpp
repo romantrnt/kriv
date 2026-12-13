@@ -5,7 +5,16 @@
 #include "drafting.hpp"
 #include "plan.hpp"
 #include "light_graph.hpp"
+#include "KoTriangleColorSelector.h"
 #include <QApplication>
+#include <QCursor>
+#include <QDoubleSpinBox>
+#include <QFrame>
+#include <QFormLayout>
+#include <QJsonDocument>
+#include <QLabel>
+#include <QPushButton>
+#include <QScreen>
 #include <QDragEnterEvent>
 #include <QFile>
 #include <QKeyEvent>
@@ -169,18 +178,39 @@ void floorRimMesh(QVector<Vertex> &mesh,const QPolygonF &outline,double thicknes
 }
 struct Opening { double start,end,bottom,top; QJsonObject data; bool window; };
 void wallGeometry(QVector<Vertex> &mesh,QVector<Batch> &batches,const QLineF &axis, double thickness,
-                  double height,QColor color,QVector<Opening> openings,bool exterior) {
+                  double height,QColor color,QVector<Opening> openings,bool exterior,
+                  int wall,const std::array<int,2> &paint) {
     const auto direction=unit(axis.p2()-axis.p1());
     const auto angle=-qRadiansToDegrees(std::atan2(direction.y(),direction.x()));
     const auto first=mesh.size();
     QVector<int> ceilingCaps;
+    QHash<int,int> wallSides;
+    const auto across=perpendicular(direction);
     auto panel=[&](double start,double end,double low,double high,QColor tint,double width,float surface=0,
                    bool wallBody=false) {
         if (end-start<.001 || high-low<.001) return;
         const auto middle=axis.p1()+direction*((start+end)*.5);
+        const int firstTriangle=mesh.size();
         box(mesh,position(middle,float((low+high)*.5)),
             {float(end-start),float(high-low),float(width)},tint,surface,float(angle),
             exterior && wallBody && high==height?&ceilingCaps:nullptr);
+        if (!wallBody) return;
+        for (int i=firstTriangle;i<mesh.size();i+=3) {
+            const auto facing=mesh[i].nx*across.x()+mesh[i].nz*across.y();
+            if (std::abs(facing)<.999f) continue;
+            const int side=facing>0?1:-1;
+            wallSides.insert(i,side);
+            const auto appearance=paint[side==1?0:1];
+            if (appearance<0) continue;
+            for (int j=i;j<i+3;++j) {
+                auto &v=mesh[j];
+                const auto offset=QPointF(v.x,v.z)-axis.p1();
+                v.u=float(QPointF::dotProduct(offset,direction)/axis.length());
+                v.v=1.f-float(v.y/height);
+                v.r=v.g=v.b=1.f;
+                v.appearance=appearance;
+            }
+        }
     };
     QVector<double> cuts{0.0,axis.length()};
     for (const auto &opening : openings) cuts << opening.start << opening.end;
@@ -228,6 +258,8 @@ void wallGeometry(QVector<Vertex> &mesh,QVector<Batch> &batches,const QLineF &ax
     }
     batches.append({int(first),int(mesh.size()-first),axis,exterior});
     batches.last().ceilingCaps=std::move(ceilingCaps);
+    batches.last().paintWall=wall;
+    batches.last().paintSides=std::move(wallSides);
 }
 QHash<int,QVector<Vertex>> disjointWallCaps(const QVector<Vertex> &mesh,const QVector<Batch> &batches,
                                           const QVector<bool> &cutaways) {
@@ -489,6 +521,8 @@ Viewport::Viewport(Document &document,QWidget *parent)
     connect(&document,&Document::selectionChanged,this,qOverload<>(&Viewport::update));
     connect(&document,&Document::replaced,this,[this] {
         clearGesture();
+        m_wallFace={};
+        if (m_wallPalette) m_wallPalette->hide();
         m_pitch=outline(m_document.room()).isEmpty()?.96:.54;
         fit();
     });
@@ -701,11 +735,29 @@ void Viewport::rebuild() {
         }
         m_batches.append({start,int(m_vertices.size())-start,{},false,item.value("id").toString()});
     }
-    for (int i=0;i<polygon.size();++i)
-        wallGeometry(m_vertices,m_batches,{polygon[i],polygon[(i+1)%polygon.size()]},
-                     thickness,height,walls,openingsFor(room,i),true);
-    for (int i=int(polygon.size());i<polygon.size()+room.value("partitions").toArray().size();++i)
-        wallGeometry(m_vertices,m_batches,wallAxis(room,i),thickness,height,walls,openingsFor(room,i),false);
+    auto previousPaint=std::move(m_wallMaterials);
+    m_wallMaterials.clear();
+    const int wallCount=polygon.size()+room.value("partitions").toArray().size();
+    for (int i=0;i<wallCount;++i) {
+        const auto axis=wallAxis(room,i);
+        std::array<int,2> paint{-1,-1};
+        for (const int side : {1,-1}) {
+            const auto finish=wallFinish(room,{i,side});
+            if (finish.isEmpty()) continue;
+            const auto key=QJsonDocument(QJsonObject{{"finish",finish},{"base",walls.name()},
+                                                     {"length",axis.length()},{"height",height}})
+                                                   .toJson(QJsonDocument::Compact);
+            if (!m_wallMaterials.contains(key)) {
+                auto material=previousPaint.contains(key)?previousPaint.take(key):
+                    wallPaintMaterial(finish,walls,axis.length(),height);
+                m_wallMaterials.insert(key,std::move(material));
+            }
+            paint[side==1?0:1]=m_surfaces.size();
+            m_surfaces.append(m_wallMaterials.value(key));
+        }
+        wallGeometry(m_vertices,m_batches,axis,thickness,height,walls,openingsFor(room,i),
+                     i<polygon.size(),i,paint);
+    }
     for (const auto &opening : roomOpenings(room)) {
         if (opening.ref.window || boundDoors.contains(opening.ref.wall-int(polygon.size()))) continue;
         QPointF hinge;
@@ -1018,9 +1070,13 @@ QPointF Viewport::project(QVector3D v) const {
     return {(clip.x()/clip.w()*.5+.5)*width(),(.5-clip.y()/clip.w()*.5)*height()};
 }
 void Viewport::paintSelection() {
-    if (m_preview.isEmpty()) return;
+    if (m_preview.isEmpty() && m_strokePreview.isEmpty()) return;
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing,true);
+    if (!m_strokePreview.isEmpty()) {
+        painter.setPen(QPen(m_paintColor,2,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+        painter.drawPath(m_strokePreview);
+    }
     auto stroke=[&](const QJsonObject &item,QColor tint,bool dashed) {
         if (item.isEmpty()) return;
         QPolygonF path;
@@ -1049,12 +1105,12 @@ std::optional<QPointF> Viewport::floorPoint(QPointF screen,float level) const {
     const auto point=ray->origin+ray->direction*t;
     return QPointF(point.x(),point.z());
 }
-QString Viewport::objectAt(QPointF screen) const {
+std::optional<Viewport::SurfaceHit> Viewport::pick(QPointF screen) const {
     const auto ray=rayAt(screen);
     if (!ray) return {};
     const auto [origin, direction]=*ray;
     auto closest=std::numeric_limits<float>::infinity();
-    QString id;
+    std::optional<SurfaceHit> result;
     const auto section=m_document.room().value("section").toObject();
     const bool clipped=section.value("enabled").toBool();
     const int sectionAxis=section.value("axis").toInt()==1?2:0;
@@ -1090,11 +1146,99 @@ QString Viewport::objectAt(QPointF screen) const {
             if (v<0 || u+v>1) continue;
             const auto t=QVector3D::dotProduct(edge,crossOrigin)/determinant;
             if (t>0 && t<closest && (!clipped || (origin+direction*t)[sectionAxis]<=offset)) {
-                closest=t; id=batch.object;
+                closest=t;
+                result=SurfaceHit{&batch,i,origin+direction*t};
             }
         }
     }
-    return id;
+    return result;
+}
+void Viewport::setWallPainting(bool enabled) {
+    clearGesture();
+    m_wallPainting=enabled;
+    if (!enabled && m_wallPalette) m_wallPalette->hide();
+    if (enabled) {
+        setFocus();
+        emit notice("Select a wall side. Q opens the palette; drag on the selected side to paint.");
+    }
+}
+void Viewport::showWallPalette() {
+    if (!m_wallPainting) return;
+    if (!m_wallPalette) {
+        auto *popup=new QFrame(this,Qt::Popup);
+        popup->setObjectName("wall-palette");
+        popup->setFrameShape(QFrame::StyledPanel);
+        auto *form=new QFormLayout(popup);
+        auto *target=new QLabel(popup);
+        target->setObjectName("wall-palette-target");
+        form->addRow(target);
+        auto *selector=new KoTriangleColorSelector(popup);
+        selector->setObjectName("wall-colour-triangle");
+        selector->setFixedSize(192,192);
+        selector->setColor(m_paintColor);
+        form->addRow(selector);
+        connect(selector,&KoTriangleColorSelector::colorChanged,this,[this](const QColor &color) {
+            m_paintColor=color;
+        });
+        auto *size=new QDoubleSpinBox(popup);
+        size->setRange(10,500);
+        size->setDecimals(0);
+        size->setSuffix(" mm");
+        size->setValue(m_brushDiameter*1000);
+        connect(size,&QDoubleSpinBox::valueChanged,this,[this](double mm) { m_brushDiameter=mm/1000; });
+        form->addRow("Brush size",size);
+        auto *opacity=new QDoubleSpinBox(popup);
+        opacity->setDecimals(0);
+        opacity->setRange(1,100);
+        opacity->setSuffix("%");
+        opacity->setValue(m_brushOpacity*100);
+        connect(opacity,&QDoubleSpinBox::valueChanged,this,[this](double value) { m_brushOpacity=value/100; });
+        form->addRow("Opacity",opacity);
+        auto *fill=new QPushButton("Fill side",popup);
+        fill->setObjectName("fill-wall-side");
+        connect(fill,&QPushButton::clicked,this,[this,popup] {
+            QString error;
+            if (!m_document.setWallFill(m_wallFace,m_paintColor,&error)) { emit notice(error); return; }
+            popup->hide();
+            setFocus();
+        });
+        form->addRow(fill);
+        m_wallPalette=popup;
+    }
+    const auto wall=m_wallFace.wall;
+    m_wallPalette->findChild<QPushButton *>("fill-wall-side")->setEnabled(wall>=0);
+    m_wallPalette->findChild<QLabel *>("wall-palette-target")->setText(wall<0?"Select a wall side":
+        QString("Wall %1 · side %2").arg(wall+1).arg(m_wallFace.side==1?"A":"B"));
+    m_wallPalette->adjustSize();
+    const auto mouse=QCursor::pos();
+    const auto cursor=rect().contains(mapFromGlobal(mouse))?mouse:mapToGlobal(rect().center());
+    const auto area=screen()->availableGeometry();
+    const auto w=m_wallPalette->width(),h=m_wallPalette->height();
+    m_wallPalette->move(qBound(area.left(),cursor.x()-w/2,qMax(area.left(),area.right()-w+1)),
+                        qBound(area.top(),cursor.y()-h/2,qMax(area.top(),area.bottom()-h+1)));
+    m_wallPalette->show();
+}
+void Viewport::sampleWallStroke(QPointF screen) {
+    if (m_stroke.size()>=4095) return;
+    const auto hit=pick(screen);
+    if (!hit || hit->batch->paintWall!=m_wallFace.wall ||
+        hit->batch->paintSides.value(hit->triangle)!=m_wallFace.side) {
+        m_breakStroke=true;
+        return;
+    }
+    const auto &axis=hit->batch->wall;
+    const auto direction=unit(axis.p2()-axis.p1());
+    const auto along=QPointF::dotProduct(QPointF(hit->point.x(),hit->point.z())-axis.p1(),direction);
+    const auto sample=QJsonArray{along,hit->point.y()};
+    if (!m_breakStroke && !m_stroke.isEmpty() && m_stroke.last()==sample) return;
+    if (m_breakStroke || m_stroke.isEmpty()) {
+        if (!m_stroke.isEmpty()) m_stroke.append(QJsonValue(QJsonValue::Null));
+        m_strokePreview.moveTo(screen);
+        m_strokePreview.lineTo(screen+QPointF(.01,0));
+    } else m_strokePreview.lineTo(screen);
+    m_stroke.append(sample);
+    m_breakStroke=false;
+    update();
 }
 void Viewport::mouseDoubleClickEvent(QMouseEvent *e) {
     if (e->button()==Qt::LeftButton && m_document.toggleMotion(objectAt(e->position()))) {
@@ -1110,7 +1254,22 @@ void Viewport::mousePressEvent(QMouseEvent *e) {
     m_panning=e->button()==Qt::MiddleButton;
     if (m_orbit || m_panning) setCursor(Qt::ClosedHandCursor);
     if (e->button()!=Qt::LeftButton) return;
-    m_document.select(objectAt(m_press));
+    const auto hit=pick(m_press);
+    if (m_wallPainting) {
+        const auto side=hit?hit->batch->paintSides.value(hit->triangle):0;
+        if (!side) { emit notice("Choose a visible wall side."); return; }
+        const WallFace target{hit->batch->paintWall,side};
+        if (target!=m_wallFace) {
+            m_wallFace=target;
+            emit notice(QString("Wall %1 · side %2. Q opens the palette.").arg(target.wall+1)
+                         .arg(target.side==1?"A":"B"));
+        } else {
+            m_painting=true;
+            sampleWallStroke(m_press);
+        }
+        return;
+    }
+    m_document.select(hit?hit->batch->object:QString{});
     const auto item=m_document.selectedObject();
     m_support=float(item.value("y").toDouble());
     if (const auto hit=floorPoint(m_press,m_support); !item.isEmpty() && hit) {
@@ -1120,6 +1279,10 @@ void Viewport::mousePressEvent(QMouseEvent *e) {
 }
 void Viewport::mouseMoveEvent(QMouseEvent *e) {
     const auto location=e->position();
+    if (m_painting && (e->buttons()&Qt::LeftButton)) {
+        sampleWallStroke(location);
+        return;
+    }
     if (m_orbit) {
         const auto delta=location-m_last;
         m_yaw-=delta.x()*.009;
@@ -1141,6 +1304,13 @@ void Viewport::mouseMoveEvent(QMouseEvent *e) {
     m_last=location;
 }
 void Viewport::mouseReleaseEvent(QMouseEvent *e) {
+    if (e->button()==Qt::LeftButton && m_painting && !m_stroke.isEmpty()) {
+        sampleWallStroke(e->position());
+        QString error;
+        if (!m_document.addWallStroke(m_wallFace,{{"color",m_paintColor.name()},{"diameter",m_brushDiameter},
+                                                  {"opacity",m_brushOpacity},{"points",m_stroke}},&error))
+            emit notice(error);
+    }
     if (e->button()==Qt::LeftButton && m_moving) {
         QString error;
         if (!m_document.canPlace(m_preview,&error)) emit notice(error);
@@ -1151,12 +1321,15 @@ void Viewport::mouseReleaseEvent(QMouseEvent *e) {
 void Viewport::clearGesture() {
     m_grabbed.clear();
     m_preview={};
-    m_orbit=m_panning=m_moving=false;
+    m_orbit=m_panning=m_moving=m_painting=m_breakStroke=false;
+    m_stroke={};
+    m_strokePreview={};
     unsetCursor();
     update();
 }
 void Viewport::keyPressEvent(QKeyEvent *e) {
     if (e->key()==Qt::Key_Escape) clearGesture();
+    else if (m_wallPainting && e->key()==Qt::Key_Q && e->modifiers()==Qt::NoModifier) showWallPalette();
     else QOpenGLWidget::keyPressEvent(e);
 }
 void Viewport::wheelEvent(QWheelEvent *e) {

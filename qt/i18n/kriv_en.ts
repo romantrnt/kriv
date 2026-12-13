@@ -52,6 +52,18 @@ Ceiling: %1 m</translation>
             <source>Eye level</source>
             <translation>Eye level</translation>
         </message>
+        <message>
+            <source>Geometry nodes…</source>
+            <translation>Geometry nodes…</translation>
+        </message>
+        <message>
+            <source>Material nodes…</source>
+            <translation>Material nodes…</translation>
+        </message>
+        <message>
+            <source>Object nodes apply to the selected target, export and final rendering.</source>
+            <translation>Object nodes apply to the selected target, export and final rendering.</translation>
+        </message>
     </context>
     <context>
         <name>kriv::LightGraphEditor</name>
@@ -154,6 +166,22 @@ Temperature: %2 K</translation>
         <message>
             <source>Value</source>
             <translation>Value</translation>
+        </message>
+        <message>
+            <source>Geometry</source>
+            <translation>Geometry</translation>
+        </message>
+        <message>
+            <source>Lighting</source>
+            <translation>Lighting</translation>
+        </message>
+        <message>
+            <source>Material</source>
+            <translation>Material</translation>
+        </message>
+        <message>
+            <source>Node editor</source>
+            <translation>Node editor</translation>
         </message>
     </context>
     <context>
@@ -366,6 +394,231 @@ Balcony: %2 m²</translation>
 Unclassified: %1 m²</source>
             <translation>
 Unclassified: %1 m²</translation>
+        </message>
+    </context>
+    <context>
+        <name>kriv::ObjectNodes</name>
+        <message>
+            <source>Colour</source>
+            <translation>Colour</translation>
+        </message>
+        <message>
+            <source>Cube</source>
+            <translation>Cube</translation>
+        </message>
+        <message>
+            <source>Depth</source>
+            <translation>Depth</translation>
+        </message>
+        <message>
+            <source>Depth (m)</source>
+            <translation>Depth (m)</translation>
+        </message>
+        <message>
+            <source>Height</source>
+            <translation>Height</translation>
+        </message>
+        <message>
+            <source>Height (m)</source>
+            <translation>Height (m)</translation>
+        </message>
+        <message>
+            <source>Image texture</source>
+            <translation>Image texture</translation>
+        </message>
+        <message>
+            <source>Material output</source>
+            <translation>Material output</translation>
+        </message>
+        <message>
+            <source>Metallic</source>
+            <translation>Metallic</translation>
+        </message>
+        <message>
+            <source>Move X (m)</source>
+            <translation>Move X (m)</translation>
+        </message>
+        <message>
+            <source>Move Y (m)</source>
+            <translation>Move Y (m)</translation>
+        </message>
+        <message>
+            <source>Move Z (m)</source>
+            <translation>Move Z (m)</translation>
+        </message>
+        <message>
+            <source>Open base-colour image</source>
+            <translation>Open base-colour image</translation>
+        </message>
+        <message>
+            <source>Open image…</source>
+            <translation>Open image…</translation>
+        </message>
+        <message>
+            <source>Rotate X (deg)</source>
+            <translation>Rotate X (deg)</translation>
+        </message>
+        <message>
+            <source>Rotate Y (deg)</source>
+            <translation>Rotate Y (deg)</translation>
+        </message>
+        <message>
+            <source>Rotate Z (deg)</source>
+            <translation>Rotate Z (deg)</translation>
+        </message>
+        <message>
+            <source>Rotation (deg)</source>
+            <translation>Rotation (deg)</translation>
+        </message>
+        <message>
+            <source>Roughness</source>
+            <translation>Roughness</translation>
+        </message>
+        <message>
+            <source>Scale</source>
+            <translation>Scale</translation>
+        </message>
+        <message>
+            <source>Scale X</source>
+            <translation>Scale X</translation>
+        </message>
+        <message>
+            <source>Scale Y</source>
+            <translation>Scale Y</translation>
+        </message>
+        <message>
+            <source>Scale Z</source>
+            <translation>Scale Z</translation>
+        </message>
+        <message>
+            <source>Scene output</source>
+            <translation>Scene output</translation>
+        </message>
+        <message>
+            <source>Surface</source>
+            <translation>Surface</translation>
+        </message>
+        <message>
+            <source>Surface BSDF</source>
+            <translation>Surface BSDF</translation>
+        </message>
+        <message>
+            <source>Texture</source>
+            <translation>Texture</translation>
+        </message>
+        <message>
+            <source>Transform</source>
+            <translation>Transform</translation>
+        </message>
+        <message>
+            <source>Translation</source>
+            <translation>Translation</translation>
+        </message>
+        <message>
+            <source>Value</source>
+            <translation>Value</translation>
+        </message>
+        <message>
+            <source>Vector</source>
+            <translation>Vector</translation>
+        </message>
+        <message>
+            <source>Width</source>
+            <translation>Width</translation>
+        </message>
+        <message>
+            <source>Width (m)</source>
+            <translation>Width (m)</translation>
+        </message>
+        <message>
+            <source>X</source>
+            <translation>X</translation>
+        </message>
+        <message>
+            <source>Y</source>
+            <translation>Y</translation>
+        </message>
+        <message>
+            <source>Z</source>
+            <translation>Z</translation>
+        </message>
+        <message>
+            <source>Geometry</source>
+            <translation>Geometry</translation>
+        </message>
+    </context>
+    <context>
+        <name>kriv::ObjectGraphPane</name>
+        <message>
+            <source>Add</source>
+            <translation>Add</translation>
+        </message>
+        <message>
+            <source>Assign</source>
+            <translation>Assign</translation>
+        </message>
+        <message>
+            <source>Choose an object. Geometry graphs require a node object.</source>
+            <translation>Choose an object. Geometry graphs require a node object.</translation>
+        </message>
+        <message>
+            <source>Create node object</source>
+            <translation>Create node object</translation>
+        </message>
+        <message>
+            <source>Delete node</source>
+            <translation>Delete node</translation>
+        </message>
+        <message>
+            <source>Edits apply to this object, export and final rendering.</source>
+            <translation>Edits apply to this object, export and final rendering.</translation>
+        </message>
+        <message>
+            <source>Frame graph</source>
+            <translation>Frame graph</translation>
+        </message>
+        <message>
+            <source>No geometry connected to the scene output.</source>
+            <translation>No geometry connected to the scene output.</translation>
+        </message>
+        <message>
+            <source>Not assigned. Assign or edit to replace this object’s whole surface.</source>
+            <translation>Not assigned. Assign or edit to replace this object’s whole surface.</translation>
+        </message>
+        <message>
+            <source>Redo</source>
+            <translation>Redo</translation>
+        </message>
+        <message>
+            <source>Restore source</source>
+            <translation>Restore source</translation>
+        </message>
+        <message>
+            <source>Undo</source>
+            <translation>Undo</translation>
+        </message>
+        <message>
+            <source>Material</source>
+            <translation>Material</translation>
+        </message>
+    </context>
+    <context>
+        <name>kriv::Document</name>
+        <message>
+            <source>Add node object</source>
+            <translation>Add node object</translation>
+        </message>
+        <message>
+            <source>Edit geometry graph</source>
+            <translation>Edit geometry graph</translation>
+        </message>
+        <message>
+            <source>Edit material graph</source>
+            <translation>Edit material graph</translation>
+        </message>
+        <message>
+            <source>Node object</source>
+            <translation>Node object</translation>
         </message>
     </context>
 </TS>

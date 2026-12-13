@@ -103,6 +103,8 @@ public:
     bool setInteriorLighting(bool enabled,QString *error=nullptr);
     bool setWallFill(WallFace face,const QColor &color,QString *error);
     bool addWallStroke(WallFace face,const QJsonObject &stroke,QString *error);
+    bool addNodeObject(QString *error=nullptr);
+    bool setObjectGraph(const QString &id,const QString &domain,const QJsonObject &graph,QString *error=nullptr);
     bool setLightGraph(const QJsonObject &graph);
 
 signals:

@@ -265,7 +265,7 @@ void Window::updateProperties() {
     refreshCadProperties(selected);
     const auto draft=m_document.selectedDrafting();
     const auto id=draft.isEmpty()?selected.value("id").toString():draft.value("id").toString();
-    for (auto *field : m_transformFields) field->setEnabled(!selected.isEmpty());
+    for (auto it=m_transformFields.begin();it!=m_transformFields.end();++it) it.value()->setEnabled(!selected.isEmpty() && (selected["kind"]!="procedural" || (it.key()!="w" && it.key()!="d" && it.key()!="h")));
     m_propertiesTabs->setTabVisible(0,!outline(room).isEmpty());
     m_propertiesTabs->setTabVisible(1,!id.isEmpty());
     if (id!=m_inspectedId) {
@@ -292,6 +292,8 @@ void Window::updateProperties() {
     }
     const bool materialAvailable=hasFurnitureMaterial(selected);
     m_materialPane->setVisible(materialAvailable);
+    m_materialTint->setEnabled(!selected.contains("materialGraph"));
+    m_materialRoughness->setEnabled(!selected.contains("materialGraph"));
     if (materialAvailable) {
         const auto finish=selected.value("furnitureFinish").toObject();
         const auto tint=finish.value("tint").toString("#ffffff");
@@ -299,7 +301,7 @@ void Window::updateProperties() {
         if (m_materialTint->text()!=tint) m_materialTint->setText(tint);
         m_materialSwatch->setStyleSheet("background-color: "+tint+"; border: 1px solid palette(mid);");
         m_materialRoughness->setValue(finish.value("roughness").toDouble(-.01));
-        m_materialReset->setEnabled(!finish.isEmpty());
+        m_materialReset->setEnabled(!finish.isEmpty() && !selected.contains("materialGraph"));
     }
     const QSignalBlocker thickness(m_thickness),lighting(m_lighting);
     m_thickness->setRange(.06*displayUnitScale(),.5*displayUnitScale());m_thickness->setDecimals(displayPrecision());m_thickness->setSingleStep(.01*displayUnitScale());m_thickness->setSuffix(displayUnitSuffix());
@@ -407,7 +409,7 @@ void Window::rebuildOutliner() {
         row->setData(0,Qt::UserRole+1,item.value("rawName").toString());
         const auto kind=item.value("kind").toString();
         const auto icon=kind=="drafting"?paletteIcon(":/assets/icons/tabler/polygon.svg"):
-            isCad(item) || kind=="import"?paletteIcon(":/assets/icons/tabler/box.svg"):QIcon(":/assets/icons/"+kind+".svg");
+            isCad(item) || kind=="import" || kind=="procedural"?paletteIcon(":/assets/icons/tabler/box.svg"):QIcon(":/assets/icons/"+kind+".svg");
         row->setIcon(0,icon.isNull()?style()->standardIcon(QStyle::SP_FileIcon):icon);
         if (isCad(item)) {
             auto add=[&](const QString &feature) {

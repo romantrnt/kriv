@@ -1,4 +1,5 @@
 #include "window.hpp"
+#include "viewport.hpp"
 #include "light_graph_editor.hpp"
 #include <QStatusBar>
 #include <QTimer>
@@ -8,12 +9,15 @@ Window::~Window()=default;
 void Window::openLightGraph() {
     if (!m_lightEditor) {
         m_lightEditor=new LightGraphEditor(m_document,this);
+        connect(m_lightEditor,&LightGraphEditor::frameObjectRequested,m_viewport,&Viewport::frameSelection);
         addDockWidget(Qt::BottomDockWidgetArea,m_lightEditor);
         resizeDocks({m_lightEditor},{480},Qt::Vertical);
     }
     setViewMode(ViewMode::Rendered);
+    m_lightEditor->showDomain("lighting");
     m_lightEditor->show();m_lightEditor->raise();
     QTimer::singleShot(0,m_lightEditor,&LightGraphEditor::frameGraph);
     statusBar()->showMessage(tr("Lighting graph active."),6500);
 }
+void Window::openObjectGraph(const QString &domain) {openLightGraph();m_lightEditor->showDomain(domain);statusBar()->showMessage(tr("Object nodes apply to the selected target, export and final rendering."),5000);}
 }

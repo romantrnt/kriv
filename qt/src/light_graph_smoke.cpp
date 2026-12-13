@@ -118,7 +118,7 @@ int runLightGraphSmoke(Window &window,const QString &destination) {
         }
         const bool russian=UiPreferences::instance().effectiveLanguage()=="ru";
         need(UiPreferences::instance().translationsLoaded(),"Native language resource was not loaded.");
-        need(editor->windowTitle()==(russian?QString::fromUtf8("Ноды освещения"):QString("Lighting nodes")),"Lighting editor locale was not applied.");
+        need(editor->windowTitle()==(russian?QString::fromUtf8("Редактор нод"):QString("Node editor")),"Lighting editor locale was not applied.");
         need(model.nodeData(node("gain"),NodeRole::Caption).toString()==(russian?QString::fromUtf8("Умножение"):QString("Multiply")),"Node caption locale was not applied.");
         QFile layoutReceipt(out.filePath("layout-acceptance.json"));need(layoutReceipt.open(QIODevice::WriteOnly),"Layout receipt failed.");
         layoutReceipt.write(QJsonDocument(QJsonObject{{"revision",KRIV_REVISION},{"locale",UiPreferences::instance().effectiveLanguage()},{"display",qEnvironmentVariable("DISPLAY")},{"qt_platform",QGuiApplication::platformName()},{"layouts",layouts}}).toJson());layoutReceipt.close();

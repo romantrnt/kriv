@@ -61,6 +61,8 @@ int main(int argc,char **argv) {
     parser.addOption(testDatums);parser.addOption(verifyDatums);
     const QCommandLineOption verifyCadcraft("verify-cadcraft","Run upstream CADCraft native drafting acceptance.","directory");
     parser.addOption(verifyCadcraft);
+    const QCommandLineOption verifyObjects("verify-object-nodes","Verify native material and geometry node UI, export and rendering.","directory");
+    parser.addOption(verifyObjects);
     const QCommandLineOption verifyLight("verify-light-nodes","Verify native lighting nodes, save/reopen and CPU final rendering.","directory");
     parser.addOption(verifyLight);
     const QCommandLineOption roundtrip("roundtrip-to","Open and save a copy for format verification.","room");
@@ -93,7 +95,7 @@ int main(int argc,char **argv) {
     if (desktop.isValid())
         window.resize(window.size().boundedTo(desktop.size()-QSize(24,104)));
     if (!parser.isSet(verify) && !parser.isSet(verifyCad) && !parser.isSet(verifySketch)
-        && !parser.isSet(verifyLight) && !parser.isSet(verifyRender) && !parser.isSet(verifyPaint) && !parser.isSet(verifyDatums) && !parser.isSet(verifyCadcraft) && !parser.isSet(verifyLayers) && !parser.isSet(integration) && !parser.isSet(photoVerify)) {
+        && !parser.isSet(verifyObjects) && !parser.isSet(verifyLight) && !parser.isSet(verifyRender) && !parser.isSet(verifyPaint) && !parser.isSet(verifyDatums) && !parser.isSet(verifyCadcraft) && !parser.isSet(verifyLayers) && !parser.isSet(integration) && !parser.isSet(photoVerify)) {
         window.restoreWorkspace();
         if(!parser.isSet(verifyInterface)&&!parser.isSet(verifyWorkspace))window.enableRecovery();
     }
@@ -105,6 +107,10 @@ int main(int argc,char **argv) {
     if(parser.isSet(verifyInterface)) {
         const auto evidence=parser.value(verifyInterface);
         QTimer::singleShot(180,&window,[&application,&window,evidence]{application.exit(kriv::runInterfaceSmoke(window,evidence));});
+    }
+    if (parser.isSet(verifyObjects)) {
+        const auto evidence=parser.value(verifyObjects);
+        QTimer::singleShot(180,&window,[&application,&window,evidence]{application.exit(kriv::runObjectGraphSmoke(window,evidence));});
     }
     if (parser.isSet(verifyLight)) {
         const auto evidence=parser.value(verifyLight);

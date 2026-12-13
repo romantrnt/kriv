@@ -1,4 +1,7 @@
 #include "light_graph_editor.hpp"
+#include "graph_canvas.hpp"
+#include "object_graph_editor.hpp"
+#include <QTabWidget>
 #include "document.hpp"
 #include "light_graph.hpp"
 #include "light_graph_visual.hpp"
@@ -168,73 +171,6 @@ public:
     bool setPortData(NodeId,PortType,PortIndex,const QVariant &,PortRole) override {return false;}
     bool loopsEnabled() const override {return false;}
 };
-class LightView final : public GraphicsView {
-public:
-    std::function<void()> commit,remove;
-    Document &document;
-    LightView(BasicGraphicsScene *s,Document &d,QWidget *parent):GraphicsView(s,parent),document(d) {
-        for (auto *a:actions()) {a->setEnabled(false);a->setShortcuts({});}
-        setObjectName("light-graph-view");setMinimumSize(330,220);setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    }
-    bool autoFrame=true,frameQueued=false;
-    void frame() {
-        const auto bounds=scene()->itemsBoundingRect().adjusted(-35,-35,35,35);
-        const auto anchor=transformationAnchor();setTransformationAnchor(QGraphicsView::NoAnchor);
-        fitInView(bounds,Qt::KeepAspectRatio);
-        if (transform().m11()>1.0) scale(1.0/transform().m11(),1.0/transform().m22());
-        centerOn(bounds.center());setTransformationAnchor(anchor);
-    }
-    void resizeEvent(QResizeEvent *event) override {
-        GraphicsView::resizeEvent(event);
-        if (autoFrame && !frameQueued) {
-            frameQueued=true;QTimer::singleShot(0,this,[this]{frameQueued=false;if (autoFrame) frame();});
-        }
-    }
-    void wheelEvent(QWheelEvent *event) override {autoFrame=false;GraphicsView::wheelEvent(event);}
-    bool foldedPress=false;
-    void mousePressEvent(QMouseEvent *event) override {
-        if (event->button()==Qt::LeftButton) {
-            for (auto *candidate:scene()->items(mapToScene(event->position().toPoint()))) {
-                auto *node=qgraphicsitem_cast<NodeGraphicsObject *>(candidate);if (!node) continue;
-                const auto point=node->mapFromScene(mapToScene(event->position().toPoint()));
-                if (QRectF(5,0,17,28).contains(point)) {
-                    auto &model=static_cast<LightModel &>(nodeScene()->graphModel());
-                    model.parameter(node->nodeId(),"collapsed",!model.item(node->nodeId())["collapsed"].toBool());
-                    if (commit) commit();
-                    foldedPress=true;event->accept();return;
-                }
-                break;
-            }
-        }
-        GraphicsView::mousePressEvent(event);
-    }
-    void mouseReleaseEvent(QMouseEvent *event) override {
-        if (foldedPress) {foldedPress=false;event->accept();return;}
-        GraphicsView::mouseReleaseEvent(event);if (commit) commit();
-    }
-    void drawBackground(QPainter *painter,const QRectF &rect) override {
-        painter->fillRect(rect,QColor("#202020"));QVector<QPointF> points;
-        constexpr double step=24;
-        for (double x=std::floor(rect.left()/step)*step;x<rect.right();x+=step)
-            for (double y=std::floor(rect.top()/step)*step;y<rect.bottom();y+=step) points.append({x,y});
-        painter->setPen(QPen(QColor("#353535"),1,Qt::SolidLine,Qt::RoundCap));painter->drawPoints(points);
-    }
-
-    bool event(QEvent *event) override {
-        if (event->type()==QEvent::ShortcutOverride) {
-            auto *key=static_cast<QKeyEvent *>(event);
-            if (key->key()==Qt::Key_Delete || key->matches(QKeySequence::Undo) || key->matches(QKeySequence::Redo)) {event->accept();return true;}
-        }
-        return GraphicsView::event(event);
-    }
-    void keyPressEvent(QKeyEvent *event) override {
-        if (event->matches(QKeySequence::Undo)) {document.undo.undo();event->accept();return;}
-        if (event->matches(QKeySequence::Redo)) {document.undo.redo();event->accept();return;}
-        if (event->key()==Qt::Key_Delete) {if (remove) remove();event->accept();return;}
-        GraphicsView::keyPressEvent(event);
-    }
-    void contextMenuEvent(QContextMenuEvent *event) override {event->accept();}
-};
 void neutralStyle() {
     const QString style=QStringLiteral(R"({"NodeStyle":{"NormalBoundaryColor":"#787878","SelectedBoundaryColor":"#b8c1c5","GradientColor0":"#444444","GradientColor1":"#444444","GradientColor2":"#444444","GradientColor3":"#444444","ShadowEnabled":false,"PaintedShadowEnabled":false,"FontColor":"#eeeeee","FontColorFaded":"#aaaaaa","ConnectionPointColor":"#9b9b9b","FilledConnectionPointColor":"#ccd2d5","Opacity":1.0},"ConnectionStyle":{"ConstructionColor":"#8c8c8c","NormalColor":"#b2b8ba","SelectedColor":"#e0e3e4","SelectedHaloColor":"#828c91","HoveredColor":"#ffffff","LineWidth":2.0,"UseDataDefinedColors":false},"GraphicsViewStyle":{"BackgroundColor":"#2c2c2c","FineGridColor":"#303030","CoarseGridColor":"#383838"}})");
     NodeStyle defaults;
@@ -251,14 +187,15 @@ struct LightGraphEditor::Impl {
     Document &document;
     LightModel model;
     BasicGraphicsScene *scene;
-    LightView *view;
+    GraphCanvas *view;
     QComboBox *selected;
     QDoubleSpinBox *gain,*kelvin;
+    QTabWidget *domains=nullptr;
     QCheckBox *clamp;
     QLabel *summary;
     bool busy=false;
     Impl(Document &d,LightGraphEditor *owner):document(d) {
-        neutralStyle();scene=new BasicGraphicsScene(model,owner);scene->setGroupingEnabled(false);installLightGraphVisuals(*scene);view=new LightView(scene,d,owner);
+        neutralStyle();scene=new BasicGraphicsScene(model,owner);scene->setGroupingEnabled(false);installLightGraphVisuals(*scene);view=new GraphCanvas(scene,d,owner);
         auto *body=new QWidget(owner);auto *layout=new QVBoxLayout(body);layout->setContentsMargins(6,6,6,6);
         auto *toolbar=new QToolBar(body);toolbar->setObjectName("light-graph-toolbar");
         auto *undo=d.undo.createUndoAction(toolbar,LightGraphEditor::tr("Undo"));undo->setObjectName("light-graph-undo");toolbar->addAction(undo);
@@ -292,7 +229,13 @@ struct LightGraphEditor::Impl {
         row->addWidget(inspector);inspector->hide();
         auto *inspect=toolbar->addAction(LightGraphEditor::tr("Inspector"));inspect->setObjectName("light-graph-inspector");inspect->setCheckable(true);
         QObject::connect(inspect,&QAction::toggled,inspector,&QWidget::setVisible);
-        layout->addLayout(row,1);owner->setWidget(body);
+        layout->addLayout(row,1);
+        domains=new QTabWidget(owner);domains->setObjectName("node-domains");domains->addTab(body,LightGraphEditor::tr("Lighting"));
+        domains->addTab(new ObjectGraphPane(d,"material",domains),LightGraphEditor::tr("Material"));
+        auto *geometryPane=new ObjectGraphPane(d,"geometry",domains);domains->addTab(geometryPane,LightGraphEditor::tr("Geometry"));
+        QObject::connect(geometryPane,&ObjectGraphPane::frameObjectRequested,owner,&LightGraphEditor::frameObjectRequested);
+        owner->setWidget(domains);
+        QObject::connect(domains,&QTabWidget::currentChanged,owner,[owner]{QTimer::singleShot(0,owner,&LightGraphEditor::frameGraph);});
         QObject::connect(selected,&QComboBox::currentIndexChanged,owner,[this] {
             properties();
             if (auto *node=scene->nodeGraphicsObject(chosen());node && !node->isSelected()) {
@@ -308,6 +251,7 @@ struct LightGraphEditor::Impl {
         });
         QObject::connect(&d,&Document::changed,owner,[this]{sync();});
         model.parameterEdited=[this]{commit();};
+        view->fold=[this](NodeId id){model.parameter(id,"collapsed",!model.item(id)["collapsed"].toBool());};
         view->commit=[this]{commit();};view->remove=[this]{remove();};sync();
     }
     ~Impl() {delete view;delete scene;}
@@ -345,10 +289,11 @@ struct LightGraphEditor::Impl {
         commit();
     }
 };
-LightGraphEditor::LightGraphEditor(Document &document,QWidget *parent):QDockWidget(tr("Lighting nodes"),parent),m(std::make_unique<Impl>(document,this)) {
+LightGraphEditor::LightGraphEditor(Document &document,QWidget *parent):QDockWidget(tr("Node editor"),parent),m(std::make_unique<Impl>(document,this)) {
     setObjectName("native-light-graph");setAllowedAreas(Qt::BottomDockWidgetArea|Qt::RightDockWidgetArea);setMinimumHeight(360);
     QTimer::singleShot(0,this,&LightGraphEditor::frameGraph);
 }
 LightGraphEditor::~LightGraphEditor()=default;
-void LightGraphEditor::frameGraph() {m->view->autoFrame=true;m->view->frame();}
+void LightGraphEditor::showDomain(const QString &domain){m->domains->setCurrentIndex(domain=="material"?1:domain=="geometry"?2:0);frameGraph();}
+void LightGraphEditor::frameGraph() {if(m->domains->currentIndex()==0){m->view->autoFrame=true;m->view->frame();}else if(auto *pane=qobject_cast<ObjectGraphPane *>(m->domains->currentWidget()))pane->frameGraph();}
 }

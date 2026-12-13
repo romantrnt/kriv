@@ -176,6 +176,11 @@
             <source>%L1 × %L2 × %L3 m  (W × D × H)</source>
             <translation>%L1 × %L2 × %L3 м  (Ш × Г × В)</translation>
         </message>
+        <message>
+            <location filename="../src/window.cpp" line="108" />
+            <source>%1 × %2 m</source>
+            <translation>%1 × %2 м</translation>
+        </message>
     </context>
     <context>
         <name>kriv::FinalRenderDialog</name>
@@ -1584,6 +1589,40 @@ Ceiling: %1</source>
             <source>Eye level</source>
             <translation>На уровне глаз</translation>
         </message>
+        <message>
+            <location filename="../src/window.cpp" line="710" />
+            <source>%1 × %2 × %3 m  (W × D × H)</source>
+            <translation>%1 × %2 × %3 м  (Ш × Г × В)</translation>
+        </message>
+        <message>
+            <location filename="../src/window.cpp" line="740" />
+            <source>Add library…</source>
+            <translation>Добавить библиотеку…</translation>
+        </message>
+        <message>
+            <location filename="../src/panels.cpp" line="253" />
+            <source>%1 m² finished
+Ceiling %2 m</source>
+            <translation>%1 м² по внутренним граням
+Потолок %2 м</translation>
+        </message>
+        <message>
+            <location filename="../src/panels.cpp" line="258" />
+            <source>%1 × %2 m</source>
+            <translation>%1 × %2 м</translation>
+        </message>
+        <message>
+            <source>Geometry nodes…</source>
+            <translation>Ноды геометрии…</translation>
+        </message>
+        <message>
+            <source>Material nodes…</source>
+            <translation>Ноды материала…</translation>
+        </message>
+        <message>
+            <source>Object nodes apply to the selected target, export and final rendering.</source>
+            <translation>Ноды объекта управляют выбранным объектом, экспортом и финальным рендером.</translation>
+        </message>
     </context>
     <context>
         <name>kriv::UiPreferences</name>
@@ -1740,6 +1779,22 @@ Temperature: %2 K</source>
             <source>Value</source>
             <translation>Значение</translation>
         </message>
+        <message>
+            <source>Geometry</source>
+            <translation>Геометрия</translation>
+        </message>
+        <message>
+            <source>Lighting</source>
+            <translation>Свет</translation>
+        </message>
+        <message>
+            <source>Material</source>
+            <translation>Материал</translation>
+        </message>
+        <message>
+            <source>Node editor</source>
+            <translation>Редактор нод</translation>
+        </message>
     </context>
     <context>
         <name>kriv::AreaZones</name>
@@ -1760,6 +1815,231 @@ Balcony: %2 m²</source>
 Unclassified: %1 m²</source>
             <translation>
 Без категории: %1 м²</translation>
+        </message>
+    </context>
+    <context>
+        <name>kriv::ObjectNodes</name>
+        <message>
+            <source>Colour</source>
+            <translation>Цвет</translation>
+        </message>
+        <message>
+            <source>Cube</source>
+            <translation>Куб</translation>
+        </message>
+        <message>
+            <source>Depth</source>
+            <translation>Глубина</translation>
+        </message>
+        <message>
+            <source>Depth (m)</source>
+            <translation>Глубина (м)</translation>
+        </message>
+        <message>
+            <source>Height</source>
+            <translation>Высота</translation>
+        </message>
+        <message>
+            <source>Height (m)</source>
+            <translation>Высота (м)</translation>
+        </message>
+        <message>
+            <source>Image texture</source>
+            <translation>Текстура изображения</translation>
+        </message>
+        <message>
+            <source>Material output</source>
+            <translation>Выход материала</translation>
+        </message>
+        <message>
+            <source>Metallic</source>
+            <translation>Металл</translation>
+        </message>
+        <message>
+            <source>Move X (m)</source>
+            <translation>Смещение X (м)</translation>
+        </message>
+        <message>
+            <source>Move Y (m)</source>
+            <translation>Смещение Y (м)</translation>
+        </message>
+        <message>
+            <source>Move Z (m)</source>
+            <translation>Смещение Z (м)</translation>
+        </message>
+        <message>
+            <source>Open base-colour image</source>
+            <translation>Открыть текстуру цвета</translation>
+        </message>
+        <message>
+            <source>Open image…</source>
+            <translation>Открыть изображение…</translation>
+        </message>
+        <message>
+            <source>Rotate X (deg)</source>
+            <translation>Вращение X (°)</translation>
+        </message>
+        <message>
+            <source>Rotate Y (deg)</source>
+            <translation>Вращение Y (°)</translation>
+        </message>
+        <message>
+            <source>Rotate Z (deg)</source>
+            <translation>Вращение Z (°)</translation>
+        </message>
+        <message>
+            <source>Rotation (deg)</source>
+            <translation>Вращение (°)</translation>
+        </message>
+        <message>
+            <source>Roughness</source>
+            <translation>Шероховатость</translation>
+        </message>
+        <message>
+            <source>Scale</source>
+            <translation>Масштаб</translation>
+        </message>
+        <message>
+            <source>Scale X</source>
+            <translation>Масштаб X</translation>
+        </message>
+        <message>
+            <source>Scale Y</source>
+            <translation>Масштаб Y</translation>
+        </message>
+        <message>
+            <source>Scale Z</source>
+            <translation>Масштаб Z</translation>
+        </message>
+        <message>
+            <source>Scene output</source>
+            <translation>Выход сцены</translation>
+        </message>
+        <message>
+            <source>Surface</source>
+            <translation>Поверхность</translation>
+        </message>
+        <message>
+            <source>Surface BSDF</source>
+            <translation>Поверхность BSDF</translation>
+        </message>
+        <message>
+            <source>Texture</source>
+            <translation>Текстура</translation>
+        </message>
+        <message>
+            <source>Transform</source>
+            <translation>Трансформация</translation>
+        </message>
+        <message>
+            <source>Translation</source>
+            <translation>Смещение</translation>
+        </message>
+        <message>
+            <source>Value</source>
+            <translation>Значение</translation>
+        </message>
+        <message>
+            <source>Vector</source>
+            <translation>Вектор</translation>
+        </message>
+        <message>
+            <source>Width</source>
+            <translation>Ширина</translation>
+        </message>
+        <message>
+            <source>Width (m)</source>
+            <translation>Ширина (м)</translation>
+        </message>
+        <message>
+            <source>X</source>
+            <translation>X</translation>
+        </message>
+        <message>
+            <source>Y</source>
+            <translation>Y</translation>
+        </message>
+        <message>
+            <source>Z</source>
+            <translation>Z</translation>
+        </message>
+        <message>
+            <source>Geometry</source>
+            <translation>Геометрия</translation>
+        </message>
+    </context>
+    <context>
+        <name>kriv::ObjectGraphPane</name>
+        <message>
+            <source>Add</source>
+            <translation>Добавить</translation>
+        </message>
+        <message>
+            <source>Assign</source>
+            <translation>Назначить</translation>
+        </message>
+        <message>
+            <source>Choose an object. Geometry graphs require a node object.</source>
+            <translation>Выберите объект. Для графа геометрии нужен нодовый объект.</translation>
+        </message>
+        <message>
+            <source>Create node object</source>
+            <translation>Создать нодовый объект</translation>
+        </message>
+        <message>
+            <source>Delete node</source>
+            <translation>Удалить ноду</translation>
+        </message>
+        <message>
+            <source>Edits apply to this object, export and final rendering.</source>
+            <translation>Изменения применяются к объекту, экспорту и финальному рендеру.</translation>
+        </message>
+        <message>
+            <source>Frame graph</source>
+            <translation>Показать граф</translation>
+        </message>
+        <message>
+            <source>No geometry connected to the scene output.</source>
+            <translation>К выходу сцены не подключена геометрия.</translation>
+        </message>
+        <message>
+            <source>Not assigned. Assign or edit to replace this object’s whole surface.</source>
+            <translation>Не назначен. Назначение или правка заменит материал всей поверхности объекта.</translation>
+        </message>
+        <message>
+            <source>Redo</source>
+            <translation>Повторить</translation>
+        </message>
+        <message>
+            <source>Restore source</source>
+            <translation>Восстановить исходный</translation>
+        </message>
+        <message>
+            <source>Undo</source>
+            <translation>Отменить</translation>
+        </message>
+        <message>
+            <source>Material</source>
+            <translation>Материал</translation>
+        </message>
+    </context>
+    <context>
+        <name>kriv::Document</name>
+        <message>
+            <source>Add node object</source>
+            <translation>Добавить нодовый объект</translation>
+        </message>
+        <message>
+            <source>Edit geometry graph</source>
+            <translation>Править граф геометрии</translation>
+        </message>
+        <message>
+            <source>Edit material graph</source>
+            <translation>Править граф материала</translation>
+        </message>
+        <message>
+            <source>Node object</source>
+            <translation>Нодовый объект</translation>
         </message>
     </context>
 </TS>

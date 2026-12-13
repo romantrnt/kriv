@@ -101,3 +101,7 @@ Optional `room.areaZones` classifies existing floor polygons as `interior` or
 `balcony`. Reports clip to the physical finished floor, retain the unchanged total
 and expose any unclassified remainder. No estimate is a geometry input and no
 legal coefficient is assumed. See [explicit zone data](AREA_ZONES.md).
+## Version 5 object graphs
+
+Node-object geometry and whole-object material graphs require document version 5.
+See [Object nodes](OBJECT_NODES.md). The graph is the editable source; GLB contains evaluated output.

@@ -251,6 +251,30 @@ void Window::editSketchConstraints() {
         apply->setEnabled(canApply && !pending);
         status->setText(pending?"Update the row to preview the new value.":solverStatus);
     };
+    auto loadRow=[&](int row) {
+        update->setEnabled(row>=0);
+        remove->setEnabled(row>=0);
+        if (row>=0) {
+            const auto c=constraints[row].toObject();
+            const auto t=typeOf(c);
+            kind->setCurrentIndex(t);
+            first->setCurrentIndex(c.value("a").toInt());
+            if (paired(t)) second->setCurrentIndex(c.value("b").toInt());
+            value->setValue(c.value("x").toDouble());
+            vertical->setValue(c.value("y").toDouble());
+        } else {
+            kind->setCurrentIndex(0);
+            first->setCurrentIndex(0);
+            second->setCurrentIndex(1);
+            value->setValue(0);
+            vertical->setValue(0);
+        }
+        refreshSelection();
+        refreshApply();
+        QTimer::singleShot(0,table,[table]{
+            if (auto *selection=table->currentItem()) table->scrollToItem(selection);
+        });
+    };
     auto refresh=[&](int current) {
         const QSignalBlocker blocker(table);
         table->setRowCount(constraints.size());
@@ -268,9 +292,7 @@ void Window::editSketchConstraints() {
                 table->setItem(i,col,new QTableWidgetItem(cells[col]));
             }
         }
-        table->setCurrentCell(current,0);
-        update->setEnabled(current>=0);
-        remove->setEnabled(current>=0);
+        table->setCurrentCell(current,current<0?-1:0);
         QString error;
         const auto solved=solveSketch(seed,constraints,&error);
         canApply=solved.has_value();
@@ -280,7 +302,7 @@ void Window::editSketchConstraints() {
             solverStatus=solved->degreesOfFreedom==0?"Fully constrained · 0 DOF":
                 QString("%1 degrees of freedom").arg(solved->degreesOfFreedom);
         } else solverStatus=error;
-        refreshApply();
+        loadRow(current);
     };
     connect(kind,&QComboBox::currentIndexChanged,&dialog,[&]{refreshSelection();useGeometry();refreshApply();});
     connect(first,&QComboBox::currentIndexChanged,&dialog,[&]{refreshSelection();useGeometry();refreshApply();});
@@ -292,23 +314,7 @@ void Window::editSketchConstraints() {
             second->setCurrentIndex(index);
         else first->setCurrentIndex(index);
     };
-    connect(table,&QTableWidget::currentCellChanged,&dialog,[&](int row){
-        update->setEnabled(row>=0);
-        remove->setEnabled(row>=0);
-        if (row<0) { refreshApply(); return; }
-        const auto c=constraints[row].toObject();
-        const auto t=typeOf(c);
-        kind->setCurrentIndex(t);
-        first->setCurrentIndex(c.value("a").toInt());
-        if (paired(t)) second->setCurrentIndex(c.value("b").toInt());
-        value->setValue(c.value("x").toDouble());
-        vertical->setValue(c.value("y").toDouble());
-        refreshSelection();
-        refreshApply();
-        QTimer::singleShot(0,table,[table]{
-            if (auto *selection=table->currentItem()) table->scrollToItem(selection);
-        });
-    });
+    connect(table,&QTableWidget::currentCellChanged,&dialog,loadRow);
     auto interpretFields=[&] {
         value->interpretText();
         vertical->interpretText();
@@ -329,7 +335,7 @@ void Window::editSketchConstraints() {
         const auto row=table->currentRow();
         if (row<0) return;
         constraints.removeAt(row);
-        refresh(-1);
+        refresh(std::min(row,static_cast<int>(constraints.size())-1));
     });
     connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
     connect(buttons,&QDialogButtonBox::accepted,&dialog,[&]{
@@ -347,7 +353,6 @@ void Window::editSketchConstraints() {
         dialog.accept();
     });
     canvas->setToolTip("Click an edge or vertex to select it. Shift-click selects the second edge.");
-    refreshSelection();
     refresh(-1);
     dialog.resize(655,425);
     dialog.exec();

@@ -396,6 +396,9 @@ bool Document::importStep(const QByteArray &bytes,const QString &name,QString *e
     return storeCad({{"kind","cad"},{"name",name},{"color","#a89a80"},{"cad",cad},
                      {"x",origin.x()},{"z",origin.z()},{"y",origin.y()},{"angle",0}},"Import STEP solid",error);
 }
+bool Document::canAddFirstRoom() const {
+    return data().value("version").toInt()>=2 && outline(room()).isEmpty();
+}
 bool Document::newRoom(const QPolygonF &points,QString *error) {
     QJsonArray encoded;
     for (const auto &position : points) encoded.append(jsonPoint(position));
@@ -403,7 +406,7 @@ bool Document::newRoom(const QPolygonF &points,QString *error) {
                            {"doors",QJsonArray{}},{"windows",QJsonArray{}},{"partitions",QJsonArray{}},
                            {"wallColor","#d4c9b7"},{"floorColor","#9a7355"}};
     if (!validRoom(room,error)) return false;
-    if (data().value("version").toInt()>=2 && outline(this->room()).isEmpty()) {
+    if (canAddFirstRoom()) {
         auto next=data();
         auto shell=room;
         const auto light=this->room();

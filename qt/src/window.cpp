@@ -462,8 +462,7 @@ void Window::setViewMode(ViewMode mode) {
     }
 }
 void Window::startSketch(bool partition) {
-    const bool emptyModel=m_document.data().value("version").toInt()==2 && outline(m_document.room()).isEmpty();
-    if (!partition && !emptyModel && !canReplace()) { m_selectAction->setChecked(true); return; }
+    if (!partition && !m_document.canAddFirstRoom() && !canReplace()) { m_selectAction->setChecked(true); return; }
     setViewMode(ViewMode::Plan);
     if (partition) {
         m_partitionAction->setChecked(true);

@@ -44,6 +44,7 @@ public:
     bool editSketch(const QString &id,const QJsonArray &constraints,QString *error);
     bool editCad(const QString &id,const QJsonObject &parameters,const QString &operation,QString *error);
     bool importStep(const QByteArray &bytes,const QString &name,QString *error);
+    bool canAddFirstRoom() const;
     bool newRoom(const QPolygonF &points, QString *error);
     QJsonObject previewLength(int edge,double insideMetres,QString *error) const;
     bool resizeWall(int edge, double insideMetres, QString *error);

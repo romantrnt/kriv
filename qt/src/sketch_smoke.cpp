@@ -13,11 +13,13 @@
 #include <QFileInfo>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QTableWidget>
 #include <QTest>
 #include <QTimer>
 #include <QTreeWidget>
+#include <QWheelEvent>
 #include <functional>
 #include <numbers>
 
@@ -103,6 +105,34 @@ int runSketchSmoke(Window &window,const QString &evidence) {
         QTest::mouseClick(plan,Qt::LeftButton,Qt::NoModifier,plan->fromWorld(p).toPoint());
     QTest::keyClick(plan,Qt::Key_Return);
     check(isCad(document.selectedObject()),"arbitrary quadrilateral closes as an editable sketch");
+    constrain([&](QDialog &d) {
+        auto *kind=d.findChild<QComboBox *>("constraint-kind");
+        auto *table=d.findChild<QTableWidget *>("sketch-constraints");
+        auto *field=d.findChild<QDoubleSpinBox *>("constraint-value");
+        auto *apply=d.findChild<QPushButton *>("constraint-apply");
+        if (!check(kind && table && field && apply && click(d,"constraint-add"),
+                   "add horizontal E1 in a fresh sketch")) return;
+        kind->setFocus();
+        QTest::keyClick(kind,Qt::Key_Home);
+        QTest::keyClick(kind,Qt::Key_Down);
+        QTest::keyClick(kind,Qt::Key_Down);
+        text(field,"72");
+        if (!check(click(d,"constraint-add") && table->item(1,2) && table->item(1,2)->text()=="72 mm",
+                   "stage a 72 mm driving length for E1")) return;
+        text(field,"88");
+        if (!check(click(d,"constraint-add") && table->item(2,2) && table->item(2,2)->text()=="88 mm" &&
+                   !apply->isEnabled(),"88 mm conflicts with the existing 72 mm length")) return;
+        const bool removed=click(d,"constraint-remove");
+        const auto selected=table->selectionModel()->selectedRows();
+        check(removed && table->rowCount()==2 && table->currentRow()==1 && selected.size()==1 &&
+              selected.first().row()==1 && field->value()==72 && apply->isEnabled(),
+              "removing the conflict selects 72 mm and synchronizes the visible Length");
+        check(d.grab().save(out.filePath("conflict-removed.png")),"capture the surviving driving length");
+        click(d,"constraint-remove");
+        click(d,"constraint-remove");
+        check(table->rowCount()==0 && table->currentRow()<0 && !field->isVisible(),
+              "removing the last constraint resets the form for a new row");
+    });
     bool entered=false;
     constrain([&](QDialog &d) {
         auto *kind=d.findChild<QComboBox *>("constraint-kind");
@@ -235,6 +265,54 @@ int runSketchSmoke(Window &window,const QString &evidence) {
     window.viewport()->fit();
     QTest::qWait(170);
     check(window.grab().save(out.filePath("mixed.png")),"capture the mixed scene");
+    if (!check(window.openPath(bracket),"reopen the CAD-only version 3 sample for the first-room check")) return 1;
+    document.select(id);
+    window.setViewMode(ViewMode::Plan);
+    plan->frameSelection();
+    QTest::qWait(150);
+    QTest::mouseClick(plan,Qt::LeftButton,Qt::NoModifier,plan->dimensionRect(-107).center().toPoint());
+    if (!check(plan->editor()!=nullptr,"open the driving length from the CAD-only Plan")) return 1;
+    auto *field=plan->editor()->findChild<QLineEdit *>();
+    field->selectAll();
+    QTest::keyClicks(field,"148");
+    QTest::keyClick(field,Qt::Key_Return);
+    if (!check(document.dirty() && close(cad().value("width").toDouble(),148),
+               "make an unsaved 120 → 148 mm edit before drawing the first room")) return 1;
+    const auto editedOnly=document.data();
+    const auto widthIndex=document.undo.index();
+    bool askedToSave=false;
+    QTimer promptCheck;
+    promptCheck.setSingleShot(true);
+    QObject::connect(&promptCheck,&QTimer::timeout,&promptCheck,[&]{
+        if (auto *prompt=qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
+            askedToSave=true;
+            prompt->reject();
+        }
+    });
+    promptCheck.start(150);
+    QTest::keyClick(plan,Qt::Key_D);
+    QTest::qWait(180);
+    if (!check(window.drawAction()->isChecked() && !askedToSave && !QApplication::activeModalWidget(),
+               "D begins the first room without a Save/Discard prompt")) return 1;
+    const auto centre=plan->rect().center();
+    QWheelEvent zoom(centre,plan->mapToGlobal(centre),{},QPoint(0,-2400),Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
+    QApplication::sendEvent(plan,&zoom);
+    for (const auto &p : {QPointF(-1.8,-1.2),QPointF(1.8,-1.2),QPointF(1.8,1.2),QPointF(-1.8,1.2)})
+        QTest::mouseClick(plan,Qt::LeftButton,Qt::NoModifier,plan->fromWorld(p).toPoint());
+    QTest::keyClick(plan,Qt::Key_Return);
+    const auto combined=document.data();
+    check(outline(document.room()).size()==4 && document.path()==bracket &&
+          document.objects()==editedOnly.value("objects").toArray() && document.undo.index()==widthIndex+1,
+          "closing the room keeps the unsaved CAD edit and creates exactly one Undo entry");
+    check(action("edit-undo") && document.undo.index()==widthIndex && document.data()==editedOnly,
+          "one Undo removes only the room and keeps 148 mm");
+    check(action("edit-redo") && document.data()==combined,"Redo restores the room and the same CAD body");
+    const auto combinedSaved=out.filePath("first-room-148.kriv");
+    check(window.savePath(combinedSaved) && window.openPath(combinedSaved) && document.data()==combined,
+          "first room and the unsaved CAD edit survive save and reopen");
+    plan->fit();
+    QTest::qWait(130);
+    check(window.grab().save(out.filePath("first-room-148.png")),"capture the first room and retained CAD body");
     qInfo().noquote()<<QString("Sketch acceptance: %1 passed, %2 failed").arg(good).arg(bad);
     return bad?1:0;
 }

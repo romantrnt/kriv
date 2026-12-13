@@ -18,7 +18,7 @@ Full-scene import retains root placements and optionally reads `scenes[].extras.
 
 Import stages changes before committing them. An invalid file leaves the current project intact. Projects are limited to 40 MB; save writes a temporary file and renames it into place. Autosave is local Godot `user://autosave.kriv`.
 
-The outline vertices are wall centre lines. Plan derives finished lengths from the inside wall faces. Finished-floor area offsets the perimeter inwards by half the wall thickness, deducts the union of solid partition footprints and includes interior door thresholds. Furniture is excluded from the calculation.
+The outline vertices are wall centre lines. Plan derives finished lengths from the inside wall faces. Finished-floor area offsets the perimeter inwards by half the wall thickness, deducts the union of solid partition footprints inside that finished outline and includes interior door thresholds. The clear width of an interior door is kept in the floor area. Exterior thresholds beyond the inside perimeter faces are outside the measured area. Recesses in the perimeter follow the same inside offset as the rest of the room. Furniture is excluded from the calculation.
 
 Optional `room.lighting` selects afternoon (0), overcast (1) or after dark (2). Lamps accept optional `brightness` (0–2) and `on` (boolean). Earlier documents use afternoon and full lamp brightness by default.
 

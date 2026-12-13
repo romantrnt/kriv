@@ -101,26 +101,59 @@ static QPainterPath strip(QPointF a, QPointF b, double halfWidth) {
     const auto across = perpendicular(unit(b-a))*halfWidth;
     return polygonPath({a-across,b-across,b+across,a+across});
 }
-double finishedArea(const QJsonObject &room) {
-    auto floor = polygonPath(insideOutline(room));
-    for (const auto &value : room.value("partitions").toArray()) {
-        const auto part = value.toObject();
-        const auto a = point(part.value("a"));
-        const auto b = point(part.value("b"));
-        const auto axis = unit(b-a);
-        const auto half = room.value("thickness").toDouble() * .5;
-        const auto door = part.value("door").toObject();
+static QPainterPath partitionWalls(const QJsonObject &room) {
+    QPainterPath walls;
+    walls.setFillRule(Qt::WindingFill);
+    const auto half=room.value("thickness").toDouble()*.5;
+    for (const auto &raw : room.value("partitions").toArray()) {
+        const auto part=raw.toObject();
+        const auto a=point(part.value("a")), b=point(part.value("b"));
+        const auto door=part.value("door").toObject();
         if (door.isEmpty()) {
-            floor = floor.subtracted(strip(a,b,half));
+            walls.addPath(strip(a,b,half));
         } else {
-            const auto center = door.value("offset").toDouble();
-            const auto radius = door.value("width").toDouble()*.5;
-            floor = floor.subtracted(strip(a,a+axis*(center-radius),half));
-            floor = floor.subtracted(strip(a+axis*(center+radius),b,half));
+            const auto axis=unit(b-a);
+            const auto at=door.value("offset").toDouble();
+            const auto radius=door.value("width").toDouble()*.5;
+            walls.addPath(strip(a,a+axis*(at-radius),half));
+            walls.addPath(strip(a+axis*(at+radius),b,half));
         }
     }
-    double result = 0;
-    for (const auto &contour : floor.toFillPolygons()) result += area(contour);
+    return walls;
+}
+
+double finishedArea(const QJsonObject &room) {
+    const auto floor=polygonPath(insideOutline(room));
+    const auto free=floor.subtracted(partitionWalls(room)).simplified();
+    // Simplification resolves polygon intersections and uses odd-even fill.
+    // Integrate the filled width between vertex levels so holes subtract
+    // regardless of contour orientation or Qt's fill-polygon rewinding.
+    QVector<QLineF> edges;
+    QVector<double> levels;
+    for (const auto &contour : free.toSubpathPolygons()) {
+        for (qsizetype i=0;i<contour.size();++i) {
+            const auto a=contour[i], b=contour[(i+1)%contour.size()];
+            if (a.y()==b.y()) continue;
+            edges.append({a,b});
+            levels << a.y() << b.y();
+        }
+    }
+    std::sort(levels.begin(),levels.end());
+    levels.erase(std::unique(levels.begin(),levels.end()),levels.end());
+    double result=0;
+    QVector<double> crossings;
+    for (qsizetype i=1;i<levels.size();++i) {
+        const double lower=levels[i-1], upper=levels[i], middle=(lower+upper)*.5;
+        crossings.clear();
+        for (const auto &edge : edges) {
+            if (middle>std::min(edge.y1(),edge.y2()) && middle<std::max(edge.y1(),edge.y2()))
+                crossings.append(edge.x1()+(middle-edge.y1())*edge.dx()/edge.dy());
+        }
+        std::sort(crossings.begin(),crossings.end());
+        // Each filled interval has linear width across this band.
+        for (qsizetype j=1;j<crossings.size();j+=2)
+            result+=(crossings[j]-crossings[j-1])*(upper-lower);
+    }
     return result;
 }
 
@@ -563,26 +596,6 @@ bool Document::setThickness(double metres,QString *error) {
     auto next=room();
     next.insert("thickness",metres);
     return editRoom(next,"Set wall thickness",error);
-}
-static QPainterPath partitionWalls(const QJsonObject &room) {
-    QPainterPath walls;
-    walls.setFillRule(Qt::WindingFill);
-    const auto half=room.value("thickness").toDouble()*.5;
-    for (const auto &raw : room.value("partitions").toArray()) {
-        const auto part=raw.toObject();
-        const auto a=point(part.value("a")), b=point(part.value("b"));
-        const auto door=part.value("door").toObject();
-        if (door.isEmpty()) {
-            walls.addPath(strip(a,b,half));
-        } else {
-            const auto axis=unit(b-a);
-            const auto at=door.value("offset").toDouble();
-            const auto radius=door.value("width").toDouble()*.5;
-            walls.addPath(strip(a,a+axis*(at-radius),half));
-            walls.addPath(strip(a+axis*(at+radius),b,half));
-        }
-    }
-    return walls;
 }
 bool Document::addPartition(QPointF a,QPointF b,QString *error) {
     auto next=room();

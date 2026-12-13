@@ -174,6 +174,7 @@ Window::Window(QWidget *parent) : QMainWindow(parent),m_document(this) {
     buildOutliner();
     actions();
     m_summary=new QLabel(this);
+    m_summary->setObjectName("finished-area-summary");
     m_coordinate=new QLabel(this);
     m_coordinate->setMinimumWidth(122);
     m_coordinate->setAlignment(Qt::AlignRight|Qt::AlignVCenter);

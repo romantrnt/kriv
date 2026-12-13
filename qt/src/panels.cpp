@@ -62,6 +62,7 @@ void Window::buildProperties() {
     auto *room=section(roomTab,"Dimensions","room-dimensions-section");
     auto *roomForm=new QFormLayout(room);
     m_roomMetrics=new QLabel(room);
+    m_roomMetrics->setObjectName("finished-area-metrics");
     m_roomMetrics->setWordWrap(true);
     roomForm->addRow(m_roomMetrics);
     m_thickness=new QDoubleSpinBox(room);

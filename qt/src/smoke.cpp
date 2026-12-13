@@ -17,6 +17,7 @@
 #include <QCheckBox>
 #include <QJsonDocument>
 #include <QLineEdit>
+#include <QLabel>
 #include <QListWidget>
 #include <QMessageBox>
 #include <QMimeData>
@@ -218,6 +219,50 @@ int runSmoke(Window &window,const QString &evidence) {
     QTest::qWait(200);
     check(document.objects().isEmpty() && outline(document.room()).size()==4 &&
           std::abs(finishedArea(document.room())-10.64)<.0001,"draw 4 × 3 m axes and obtain 10.64 m² at 200 mm");
+    const auto areaBase=document.room();
+    const auto stripBetween=[](QPointF a,QPointF b) {
+        return QJsonObject{{"a",jsonPoint(a)},{"b",jsonPoint(b)}};
+    };
+    const auto withPartitions=[](QJsonObject room,const QJsonArray &parts) {
+        room.insert("partitions",parts);
+        return room;
+    };
+    const auto areaIs=[](const QJsonObject &room,double value) {
+        return std::abs(finishedArea(room)-value)<.000001;
+    };
+    check(areaIs(withPartitions(areaBase,{stripBetween({1.2,.3},{1.2,1.1})}),10.48),
+          "an interior partition subtracts 0.16 m² from 10.64 m²");
+    check(areaIs(withPartitions(areaBase,{stripBetween({1,1},{1.6,1.8})}),10.44),
+          "a diagonal one-metre partition subtracts exactly 0.20 m²");
+    const auto horizontal=stripBetween({1,1.5},{3,1.5});
+    const auto vertical=stripBetween({2,.7},{2,2.3});
+    check(areaIs(withPartitions(areaBase,{horizontal,vertical}),9.96) &&
+          areaIs(withPartitions(areaBase,{vertical,horizontal,stripBetween({3,1.5},{1,1.5})}),9.96),
+          "intersecting and coincident walls deduct their union in either ordering");
+    check(areaIs(withPartitions(areaBase,{stripBetween({0,1.5},{2,1.5})}),10.26),
+          "a wall joined to the outer centre line subtracts only its finished-floor overlap");
+    check(areaIs(withPartitions(areaBase,{stripBetween({0,1.5},{4,1.5})}),9.88),
+          "a wall dividing the room preserves both disjoint finished-floor components");
+    auto throughDoor=horizontal;
+    throughDoor.insert("door",QJsonObject{{"width",.9},{"offset",1},{"height",2.05},{"angle",65}});
+    auto atEntry=areaBase;
+    atEntry.insert("doors",QJsonArray{QJsonObject{{"wall",0},{"width",.9},{"offset",2},{"height",2.05}}});
+    check(areaIs(atEntry,10.64) && areaIs(withPartitions(atEntry,{throughDoor}),10.42),
+          "area includes interior door thresholds and respects the exterior finished boundary");
+
+    const QJsonArray niche{jsonPoint({0,0}),jsonPoint({4,0}),jsonPoint({4,1.6}),
+                            jsonPoint({2.5,1.6}),jsonPoint({2.5,3}),jsonPoint({0,3})};
+    QJsonArray reverseNiche;
+    for (qsizetype i=niche.size();i>0;--i) reverseNiche.append(niche[i-1]);
+    auto concave=withPartitions(areaBase,{stripBetween({2,.7},{2,2.1})});
+    concave.insert("points",niche);
+    auto reversed=concave;
+    reversed.insert("points",reverseNiche);
+    check(areaIs(concave,8.26) && areaIs(reversed,8.26),
+          "a recessed room and interior partition measure the same clockwise and counterclockwise");
+    auto angled=withPartitions(areaBase,{stripBetween({.7,.5},{1.3,1.3})});
+    angled.insert("points",QJsonArray{jsonPoint({0,0}),jsonPoint({4,0}),jsonPoint({0,3})});
+    check(areaIs(angled,4.66),"an oblique perimeter preserves the exact inward offset and diagonal partition area");
     const auto axes=outline(document.room());
     clickTool(window,window.propertiesDock()->toggleViewAction());
     chooseProperties(window,0);
@@ -295,6 +340,10 @@ int runSmoke(Window &window,const QString &evidence) {
     clickWorld({0,.35}); clickWorld({4.15,.35});
     check(document.room().value("partitions").toArray().size()==1 && document.undo.index()==undoIndex+1,
           "clear partition is committed once through the tool");
+    const auto *areaSummary=window.findChild<QLabel *>("finished-area-summary");
+    const auto *areaMetrics=window.findChild<QLabel *>("finished-area-metrics");
+    check(areaSummary && areaMetrics && areaSummary->text().contains("10.27 m²") &&
+          areaMetrics->text().contains("10.27 m²"),"status bar and Room properties report the same reduced area");
     int dialogUsed=0;
     QTimer::singleShot(120,&window,[&]{dialogUsed=activateDialogButton(QMessageBox::Cancel);});
     const bool closed=window.close();

@@ -41,6 +41,8 @@ QDoubleSpinBox *millimetres(QWidget *parent,const QString &name,double initial,d
 void dialogError(QLabel *label,const QString &message) {
     label->setText(message);
     label->setToolTip(message);
+    label->setMinimumHeight(label->heightForWidth(label->width()));
+    label->window()->adjustSize();
 }
 }
 

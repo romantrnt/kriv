@@ -159,10 +159,14 @@ static void exerciseWallView(Window &w,const QDir &out) {
           d.undo.index()==base+1 && d.plannerPlacement(),"release commits exact preview in one Planner edit");
     d.undo.undo();QTest::qWait(120);
     check(d.data()==original,"one Undo restores precision drag");
-    QTest::mousePress(v,Qt::LeftButton,{},start);
+    // Use the snapped fixture centres. A grab 50 mm off centre plus
+    // rounding of the table position can turn an overhang into a valid drop.
+    const auto centreGrip=v->project({float(lamp.value("x").toDouble()),.41f,2.5f}).toPoint();
+    QTest::mousePress(v,Qt::LeftButton,{},centreGrip);
     QTest::mouseMove(v,floorMark,60);QTest::keyPress(v,Qt::Key_Control);
-    // The overhanging edge is not a valid support even between grid lines.
-    fineMove(v->project({1.52f,.75f,2.5f}).toPoint());
+    const double leftEdge=table.value("x").toDouble()-table.value("w").toDouble()/2;
+    const auto edgePoint=v->project({float(leftEdge+.07),.75f,2.5f}).toPoint();
+    fineMove(edgePoint);
     const auto edgePose=v->placementPreview();
     check(edgePose.isEmpty() || !d.canPlace(edgePose),"Ctrl does not bypass support footprint or collision checks");
     QTest::keyClick(v,Qt::Key_Escape);QTest::keyRelease(v,Qt::Key_Control);

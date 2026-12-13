@@ -5,6 +5,10 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QEvent>
+#include <QMenu>
+#include <QRegion>
+#include <QPainterPath>
+#include <QDockWidget>
 #include <QFormLayout>
 #include <QFile>
 #include <QLabel>
@@ -164,6 +168,25 @@ void UiPreferences::scheduleRefresh() {
     });
 }
 bool UiPreferences::eventFilter(QObject *object,QEvent *event) {
+    // The native popup surface can remain rectangular underneath styled
+    // contents. Clip only widget menus and embedded dock frames. Floating
+    // docks retain their platform-managed resize border and window shape.
+    if(event->type()==QEvent::Show || event->type()==QEvent::Resize) {
+        auto *menu=qobject_cast<QMenu *>(object);
+        auto *dock=qobject_cast<QDockWidget *>(object);
+        if(menu || dock) {
+            QWidget *widget=menu?static_cast<QWidget *>(menu):static_cast<QWidget *>(dock);
+            if(dock && dock->isFloating()) {
+                if(!dock->mask().isEmpty())dock->clearMask();
+            } else if(widget->width()>20 && widget->height()>20) {
+                const int r=menu?8:6;
+                QPainterPath edge;
+                edge.addRoundedRect(QRectF(widget->rect()),r,r);
+                const QRegion shape(edge.toFillPolygon().toPolygon());
+                if(widget->mask()!=shape)widget->setMask(shape);
+            }
+        }
+    }
     if(!m_applying && object==&m_application && event->type()==QEvent::ApplicationPaletteChange) {
         const auto incoming=m_application.palette();
         if(incoming!=m_installedPalette) {
@@ -196,7 +219,8 @@ void UiPreferences::applyTheme(const QString &value) {
         return file.open(QIODevice::ReadOnly)?QString::fromUtf8(file.readAll()):QString();
     };
     auto rules=dark?sheet(":/interface/graphite.qss"):QString();
-    rules+=sheet(":/interface/dropdowns.qss").replace("@chevron@",dark?"graphite-chevron-down":"chevron-down");
+    rules+=sheet(":/interface/dropdowns.qss").replace("@chevron@",dark?"graphite-chevron-down":"chevron-down")
+        .replace("@seam@",dark?"#181818":"palette(mid)");
     if(m_application.styleSheet()!=rules)m_application.setStyleSheet(rules);
     m_installedPalette=m_application.palette();
     m_applying=false;

@@ -65,7 +65,37 @@ static void exerciseMotion(Window &w,const QDir &out){
     toggle->trigger();check(w.libraryDock()->isHidden()&&!toggle->isChecked(),"one View click hides library");
     toggle->trigger();check(!w.libraryDock()->isHidden()&&toggle->isChecked(),"same click restores library");
     QTest::qWait(230);
+    query->clear();library->setCurrentRow(2);v->setFocus();QTest::qWait(120);
     frame("free");
+    auto *x=w.findChild<QDoubleSpinBox *>("item-transform-x");
+    auto *z=w.findChild<QDoubleSpinBox *>("item-transform-z");
+    auto *y=w.findChild<QDoubleSpinBox *>("item-transform-y");
+    auto *disclosure=w.findChild<QToolButton *>("item-transform-section");
+    check(x && z && y && disclosure && x->isVisible(),"transform stack available");
+    check(x->geometry().right()==z->geometry().right() && z->geometry().right()==y->geometry().right() &&
+          z->y()-x->geometry().bottom()<=2 && y->y()-z->geometry().bottom()<=2,"position fields share one compact column");
+    x->setFocus();QTest::qWait(100);
+    check(x->hasFocus(),"exact position has keyboard focus");
+    frame("position");
+    disclosure->click();QTest::qWait(90);
+    check(!x->isVisible(),"fold hides its values");disclosure->click();QTest::qWait(90);
+    check(x->isVisible() && d.data()==before,"restoring fold preserves values");
+    auto *viewButton=w.findChild<QToolButton *>("view-menu-button");
+    check(viewButton && viewButton->isVisible(),"View remains on the editor header");
+    menu->popup(viewButton->mapToGlobal(QPoint(0,viewButton->height())));QTest::qWait(125);
+    QAction *navigation=nullptr;
+    for(auto *a:menu->actions())if(a->menu()){navigation=a;break;}
+    check(navigation && !menu->mask().isEmpty(),"shaped View popup with navigation");
+    menu->setActiveAction(navigation);
+    QTest::keyClick(menu,Qt::Key_Right);QTest::qWait(275);
+    check(navigation->menu()->isVisible(),"open Navigation from View by keyboard");
+    const auto grabMenu=[&](QString path){
+        QTest::qWait(150);
+        check(screen->grabWindow(0,w.mapToGlobal(QPoint(0,0)).x(),w.mapToGlobal(QPoint(0,0)).y(),w.width(),w.height()).save(out.filePath(path+".png")),"captured menu and inspector");
+    };
+    grabMenu("navigation");
+    navigation->menu()->close();menu->close();v->setFocus();QTest::qWait(120);
+    check(!QApplication::activePopupWidget() && d.data()==before && d.undo.index()==history,"return to viewport without any edit");
     auto point=[&]{auto o=d.selectedObject();return QVector3D(o["x"].toDouble(),o["y"].toDouble()+o["h"].toDouble()*.5,o["z"].toDouble());};
     const auto chair=point();
     const auto center=v->project(chair).toPoint();
@@ -111,4 +141,8 @@ static void exerciseMotion(Window &w,const QDir &out){
         check(d.room()["lighting"].toInt()==i,"scene mood has the expected preset");
         frame(i==0?"day":i==1?"overcast":"evening");
     }
+    auto &prefs=UiPreferences::instance();
+    const auto theme=prefs.theme();prefs.applyTheme("light");QTest::qWait(220);
+    frame("light-ui");
+    prefs.applyTheme(theme);
 }

@@ -48,6 +48,8 @@ QToolButton *actionButton(QAction *action,QWidget *parent,bool label=false) {
 }
 QToolButton *popupButton(const QString &title,QMenu *menu,QWidget *parent) {
     auto *b=new QToolButton(parent);b->setText(title);b->setMenu(menu);
+    b->setAccessibleName(title);
+    b->setToolButtonStyle(Qt::ToolButtonTextOnly);
     b->setPopupMode(QToolButton::InstantPopup);b->setFocusPolicy(Qt::StrongFocus);return b;
 }
 }
@@ -175,7 +177,9 @@ void Window::buildWorkspaceShell() {
     nav->addSeparator();
     for(auto *id:{"save-camera-view","recall-camera-view","remove-camera-view"})
         if(auto *a=findChild<QAction *>(id))nav->addAction(a);
-    m_editorHeader->addWidget(popupButton(tr("View"),nav,m_editorHeader));
+    auto *viewMenu=popupButton(tr("View"),nav,m_editorHeader);
+    viewMenu->setObjectName("view-menu-button");
+    m_editorHeader->addWidget(viewMenu);
     auto *overlay=new QMenu(m_editorHeader);overlay->setObjectName("overlay-options");
     for(const auto *id:{"show-grid","show-datums","section-plane","toggle-section-handles"})if(auto *a=findChild<QAction *>(id))overlay->addAction(a);
     m_editorHeader->addWidget(popupButton(tr("Overlays"),overlay,m_editorHeader));
@@ -261,8 +265,22 @@ void Window::buildWorkspaceShell() {
     syncWallControls();
     auto *stretch=new QWidget(m_editorHeader);stretch->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);m_editorHeader->addWidget(stretch);
     m_shadingControls->setParent(m_editorHeaderGroup);
+    auto *group=static_cast<QHBoxLayout *>(m_shadingControls->layout());
+    group->setContentsMargins(3,2,3,2);
+    group->setSpacing(0);
+    group->insertSpacing(1,5); // The grid toggles independently of shading.
     for(auto *b:m_shadingControls->findChildren<QToolButton *>()) {
-        if(b->defaultAction())b->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        if(auto *action=b->defaultAction()) {
+            b->setToolButtonStyle(Qt::ToolButtonIconOnly);
+            b->setIconSize({18,18});b->setFixedSize(28,26);
+            b->setObjectName("mode-"+action->objectName());
+            const auto hint=[b,action]{
+                const auto key=action->shortcut().toString(QKeySequence::NativeText);
+                b->setToolTip(action->toolTip()+(key.isEmpty()?QString():QStringLiteral("  (")+key+")"));
+                b->setAccessibleName(action->text());
+            };
+            connect(action,&QAction::changed,b,hint);hint();
+        }
         b->setMinimumHeight(24);b->setFocusPolicy(Qt::StrongFocus);
     }
     headerLayout->addWidget(m_editorHeader,1);headerLayout->addWidget(m_shadingControls,0,Qt::AlignRight);

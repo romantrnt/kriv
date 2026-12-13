@@ -182,6 +182,14 @@ jobs:
           name: kriv-wheel-${{ github.sha }}
           path: ${{ runner.temp }}/kriv-look/wheel-hover.mp4
           if-no-files-found: error
+      - name: Keep native editor captures independent of the render kit
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name == 'push' && contains(github.event.head_commit.message, '[review-ui]') }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: kriv-editor-${{ github.sha }}
+          path: ${{ runner.temp }}/kriv-motion/*.png
+          if-no-files-found: warn
+          retention-days: 5
       - name: Retain the isolated English Planner recording
         if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name == 'push' && contains(github.event.head_commit.message, '[review-ui]') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -257,7 +265,7 @@ jobs:
           from pathlib import Path
           from PIL import Image
           import base64,io,textwrap
-          for name in ('motion/welcome','motion/free','motion/day','motion/overcast','motion/evening','motion/context','motion/failure','controls/controls','controls/failure','surface/flat','surface/flat-palette','graphite/floor-wheel','graphite/carried','graphite/landed','graphite/attach','graphite/wheel','graphite/dial','graphite/system-brushes','graphite/catalogue-sofa','graphite/catalogue-rows','graphite/packs','graphite/middle','graphite/scrolled','graphite/lit-wall','graphite/wall-print','ru200/catalogue-rows','graphite/catalogue-drop','wallview/tight-before','wallview/tight-drag','wallview/tight-landed','wallview/walls-all','wallview/walls-section','wallview/walls-rotated','wallview/walls-focus','wallview/precision-table','wallview/section-placement','wallview/section-placed-all','wallview/section-reopened','textiles/print-fit','textiles/print-crop','look/neutral','look/soft','look/arrange','look/turn','look/tools','look/quarter','look/canvas','look/settled','look/compare','look/failure','wallview/failure','textiles/failure','graphite/failure','workspace/failure','ru200/failure','kit-nodes/shading-graphite','kit-nodes/failed-window','kit-render/in-flight','kit-render/native-render-dialog','kit-render/native-cycles','kit-render/seated-legacy','kit-render/seated-window','kit-render/seated-ceiling','kit-render/seated-photo','kit-render/legacy-window','kit-render/window-light'):
+          for name in ('motion/welcome','motion/free','motion/position','motion/navigation','motion/light-ui','motion/day','motion/overcast','motion/evening','motion/context','motion/failure','controls/controls','controls/failure','surface/flat','surface/flat-palette','graphite/floor-wheel','graphite/carried','graphite/landed','graphite/attach','graphite/wheel','graphite/dial','graphite/system-brushes','graphite/catalogue-sofa','graphite/catalogue-rows','graphite/packs','graphite/middle','graphite/scrolled','graphite/lit-wall','graphite/wall-print','ru200/catalogue-rows','graphite/catalogue-drop','wallview/tight-before','wallview/tight-drag','wallview/tight-landed','wallview/walls-all','wallview/walls-section','wallview/walls-rotated','wallview/walls-focus','wallview/precision-table','wallview/section-placement','wallview/section-placed-all','wallview/section-reopened','textiles/print-fit','textiles/print-crop','look/neutral','look/soft','look/arrange','look/turn','look/tools','look/quarter','look/canvas','look/settled','look/compare','look/failure','wallview/failure','textiles/failure','graphite/failure','workspace/failure','ru200/failure','kit-nodes/shading-graphite','kit-nodes/failed-window','kit-render/in-flight','kit-render/native-render-dialog','kit-render/native-cycles','kit-render/seated-legacy','kit-render/seated-window','kit-render/seated-ceiling','kit-render/seated-photo','kit-render/legacy-window','kit-render/window-light'):
               path=Path(('' if name.startswith('kit-') else 'kriv-')+name+'.png')
               if name=='kit-render/native-cycles':path=Path('kit-render/Native render frame.png')
               if not path.is_file():continue

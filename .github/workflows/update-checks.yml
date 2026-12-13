@@ -23,7 +23,7 @@ jobs:
       - name: Validate selection, integrity and explicit notification preference
         run: QT_QPA_PLATFORM=offscreen ctest --test-dir build/update-checks --output-on-failure
 
-      - name: Query GitHub Releases through the manual update command
+      - name: Exercise the manual update command against GitHub Releases
         if: ${{ github.event_name == 'push' && github.ref != 'refs/heads/main' && contains(github.event.head_commit.message, '[check-updater]') }}
         run: QT_QPA_PLATFORM=offscreen KRIV_UPDATE_LIVE=1 build/update-checks/update-tests manualLiveCheck
 

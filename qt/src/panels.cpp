@@ -16,6 +16,7 @@
 #include <QDockWidget>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
+#include <QFrame>
 #include <QColorDialog>
 #include <QFileDialog>
 #include <QFile>
@@ -53,7 +54,16 @@ public:
     explicit PropertyTabs(QWidget *parent):QTabWidget(parent){setTabBar(new IconContextBar(this));}
 };
 QWidget *section(QVBoxLayout *parent,const QString &title,const char *name) {
-    auto *heading=new QToolButton;
+    // The disclosure and its contents share one outer edge. Folding leaves
+    // the header's rounded outline intact, including at narrow dock widths.
+    auto *fold=new QFrame;
+    fold->setObjectName("inspector-fold");
+    fold->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Maximum);
+    auto *stack=new QVBoxLayout(fold);
+    stack->setContentsMargins(0,0,0,0);
+    stack->setSpacing(0);
+    auto *heading=new QToolButton(fold);
+    heading->setFocusPolicy(Qt::StrongFocus);
     heading->setText(title);
     heading->setObjectName(name);
     heading->setProperty("inspectorSection",true);
@@ -62,10 +72,11 @@ QWidget *section(QVBoxLayout *parent,const QString &title,const char *name) {
     heading->setCheckable(true);
     heading->setChecked(true);
     heading->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);
-    auto *body=new QWidget;
+    auto *body=new QWidget(fold);
     body->setProperty("propertyGroup",true);
-    parent->addWidget(heading);
-    parent->addWidget(body);
+    stack->addWidget(heading);
+    stack->addWidget(body);
+    parent->addWidget(fold);
     QObject::connect(heading,&QToolButton::toggled,body,[heading,body](bool expanded){
         heading->setArrowType(expanded?Qt::DownArrow:Qt::RightArrow);
         body->setVisible(expanded);
@@ -80,8 +91,8 @@ QVBoxLayout *tab(QTabWidget *tabs,const QString &label) {
     body->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
     auto *layout=new QVBoxLayout(body);
     layout->setSizeConstraint(QLayout::SetNoConstraint);
-    layout->setContentsMargins(5,3,5,6);
-    layout->setSpacing(3);
+    layout->setContentsMargins(5,5,5,6);
+    layout->setSpacing(5);
     scroll->setWidget(body);
     tabs->addTab(scroll,label);
     return layout;
@@ -127,6 +138,8 @@ void Window::buildProperties() {
     auto *itemTab=tab(m_propertiesTabs,tr("Item"));
     auto *context=section(itemTab,tr("Selection"),"item-selection-section");
     auto *selected=new QVBoxLayout(context);
+    selected->setContentsMargins(7,4,7,7);
+    selected->setSpacing(4);
     m_inspectorName=new QLabel(context);
     m_inspectorName->setObjectName("selected-name");
     m_inspectorName->setTextFormat(Qt::PlainText);
@@ -301,7 +314,7 @@ void Window::buildProperties() {
     auto *transform=section(itemTab,tr("Transform"),"item-transform-section");
     auto *itemForm=new QFormLayout(transform);
     itemForm->setRowWrapPolicy(QFormLayout::WrapLongRows);
-    itemForm->setVerticalSpacing(1);itemForm->setLabelAlignment(Qt::AlignRight|Qt::AlignVCenter);
+    transform->setObjectName("position-controls");
     for (const QString key : {"x","z","y","angle"}) {
         const bool angle=key=="angle";
         auto *field=new QDoubleSpinBox(transform);
@@ -353,6 +366,7 @@ void Window::buildProperties() {
         });
     };
     param("exposure",tr("Exposure (EV)"),-4);param("windows",tr("Windows"),0);param("lamps",tr("Lamps"),0);
+    params->addItem(new QSpacerItem(1,5,QSizePolicy::Fixed,QSizePolicy::Fixed));
     param("azimuth",tr("Sun bearing"),0,360,5);
     param("altitude",tr("Sun height"),1,89,2);
     param("softness",tr("Sun diameter"),.1,30,.5);
@@ -384,8 +398,9 @@ void Window::buildProperties() {
     for(auto *form:m_propertiesTabs->findChildren<QFormLayout *>()) {
         form->setLabelAlignment(Qt::AlignRight|Qt::AlignVCenter);
         form->setHorizontalSpacing(7);
-        form->setVerticalSpacing(4);
-        form->setContentsMargins(6,4,6,6);
+        const bool linked=form==itemForm || form==params || form==sourceForm;
+        form->setVerticalSpacing(linked?1:4);
+        form->setContentsMargins(form==params || form==sourceForm?QMargins(0,2,0,2):QMargins(7,5,7,7));
         form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     }
     m_properties->setWidget(m_propertiesTabs);
@@ -414,7 +429,9 @@ void Window::updateProperties() {
     m_propertiesTabs->findChild<QPushButton *>("hang-item")->setVisible(surfaces->count()>0);
     m_propertiesTabs->findChild<QPushButton *>("unhang-item")->setVisible(kind=="import" && !selected.contains("behavior") && selected.value("hung").toBool());
     m_propertiesTabs->findChild<QPushButton *>("lay-rug")->setVisible(rug && selected["hung"].toBool());
-    m_propertiesTabs->findChild<QPushButton *>("add-tablecloth")->setVisible(kind=="table" || kind=="desk" || kind=="side_table" || kind=="import");
+    const bool looseImport=kind=="import" && !selected.value("hung").toBool() &&
+        !selected.contains("behavior");
+    m_propertiesTabs->findChild<QPushButton *>("add-tablecloth")->setVisible(kind=="table" || kind=="desk" || kind=="side_table" || looseImport);
     m_propertiesTabs->findChild<QPushButton *>("load-frame-picture")->setVisible(picture);
     auto *fit=m_propertiesTabs->findChild<QComboBox *>("picture-fit");
     fit->setVisible(picture && selected.contains("artwork"));fit->setCurrentIndex(selected["artwork"].toObject()["crop"].toBool()?1:0);

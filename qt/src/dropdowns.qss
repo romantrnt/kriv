@@ -77,7 +77,7 @@ QDockWidget QAbstractSpinBox:focus, QDockWidget QComboBox:focus, QDockWidget QLi
 QWidget#wall-palette-controls QDoubleSpinBox:focus, QWidget#wall-palette-controls QPushButton:focus { border-color: palette(text); }
 QDockWidget QPushButton:disabled, QDockWidget QLineEdit:disabled, QDockWidget QAbstractSpinBox:disabled,
 QWidget#wall-palette-controls QPushButton:disabled { color: palette(placeholder-text); background: palette(window); }
-QMainWindow::separator { width: 3px; height: 3px; background: palette(mid); }
+QMainWindow::separator { width: 4px; height: 4px; background: @seam@; }
 QMainWindow::separator:hover { background: palette(placeholder-text); }
 
 QFrame#planner-actions { background: palette(window); border: 1px solid palette(mid); border-radius: 8px; }
@@ -90,12 +90,49 @@ QDockWidget#properties QAbstractSpinBox { padding-top: 3px; padding-bottom: 3px;
 QDockWidget#properties QAbstractSpinBox QLineEdit { padding: 0; }
 QToolBar#editor-header QComboBox#placement-mode { font-weight: 600; }
 
-QDoubleSpinBox#item-transform-x { border-radius: 0; border-top-left-radius: 5px; border-top-right-radius: 5px; }
-QDoubleSpinBox#item-transform-z { border-radius: 0; }
-QDoubleSpinBox#item-transform-y { border-radius: 0; border-bottom-left-radius: 5px; border-bottom-right-radius: 5px; }
-QDockWidget#properties QDoubleSpinBox:hover { border-color: palette(mid); }
-QMenu { border-radius: 5px; }
-QMenu::item { border-radius: 3px; }
+/* Keep the silhouette on the outside of each editor and numeric stack. */
+QDockWidget::title { padding: 4px 8px; border-top-left-radius: 6px; border-top-right-radius: 6px; }
+QDockWidget::close-button:hover, QDockWidget::float-button:hover { background: palette(highlight); border-radius: 3px; }
+QFrame#inspector-fold { border-radius: 6px; }
+QDockWidget#properties QToolButton[inspectorSection="true"] { border-radius: 6px; padding: 3px 5px; }
+QDockWidget#properties QToolButton[inspectorSection="true"]:checked { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+QDockWidget#properties QDoubleSpinBox { border: 1px solid transparent; padding: 1px 4px; min-height: 19px; }
+QDockWidget#properties QDoubleSpinBox:hover { border-color: palette(placeholder-text); }
+QDockWidget#properties QDoubleSpinBox:focus { border-color: palette(text); }
+QDockWidget#properties QWidget#position-controls QDoubleSpinBox,
+QDockWidget#properties QWidget#look-controls QDoubleSpinBox,
+QDockWidget#properties QWidget#item-emitter QDoubleSpinBox { border-radius: 0; }
+QDockWidget#properties QWidget#position-controls QDoubleSpinBox#item-transform-x,
+QDockWidget#properties QWidget#look-controls QDoubleSpinBox#look-exposure,
+QDockWidget#properties QWidget#look-controls QDoubleSpinBox#look-azimuth,
+QDockWidget#properties QWidget#item-emitter QDoubleSpinBox#emitter-power {
+    border-top-left-radius: 6px; border-top-right-radius: 6px;
+}
+QDockWidget#properties QWidget#position-controls QDoubleSpinBox#item-transform-y,
+QDockWidget#properties QWidget#look-controls QDoubleSpinBox#look-lamps,
+QDockWidget#properties QWidget#look-controls QDoubleSpinBox#look-sun,
+QDockWidget#properties QWidget#item-emitter QDoubleSpinBox#emitter-kelvin {
+    border-bottom-left-radius: 6px; border-bottom-right-radius: 6px;
+}
+QDockWidget#properties QWidget#position-controls QDoubleSpinBox#item-transform-angle { border-radius: 5px; }
+QMenu { background: palette(window); color: palette(window-text); border: 1px solid palette(mid); border-radius: 8px; padding: 5px; }
+QMenu::item { padding: 4px 26px 4px 9px; border-radius: 4px; }
+QMenu::item:selected { background: palette(highlight); color: palette(highlighted-text); }
+QMenu::item:disabled { color: palette(placeholder-text); }
+QMenu::separator { height: 1px; margin: 4px 7px; background: palette(mid); }
+QMenuBar::item { border-radius: 4px; }
+QToolBar#editor-header QToolButton:open { background: palette(highlight); border-color: palette(text); }
+QWidget#editor-header-group { border-top-left-radius: 6px; border-top-right-radius: 6px; }
+QToolBar#editor-header { background: transparent; }
+QFrame#viewport-shading { background: palette(button); border: none; }
+QWidget#viewport-shading QToolButton { background: palette(base); border-radius: 0; padding: 0; }
+QWidget#viewport-shading QToolButton#mode-view-wireframe { border-top-left-radius: 5px; border-bottom-left-radius: 5px; }
+QWidget#viewport-shading QToolButton#mode-show-grid { border-radius: 5px; }
+QWidget#viewport-shading QToolButton#viewport-shading-settings { border-top-right-radius: 5px; border-bottom-right-radius: 5px; }
+QWidget#viewport-shading QToolButton:checked, QWidget#open-tools QToolButton:checked {
+    background: palette(highlight); border-bottom: 2px solid palette(text);
+}
+QWidget#viewport-shading QToolButton:focus, QWidget#open-tools QToolButton:focus { border-color: palette(text); }
 
 QDialog#welcome { background: palette(window); border: 1px solid palette(mid); }
 QDialog#welcome QToolButton { text-align: left; border-radius: 5px; padding: 5px 9px; }

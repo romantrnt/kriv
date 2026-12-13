@@ -1,4 +1,5 @@
 #include "light_graph_visual.hpp"
+#include "light_graph_editor.hpp"
 #include <QtNodes/AbstractGraphModel>
 #include <QtNodes/BasicGraphicsScene>
 #include <QtNodes/internal/AbstractNodeGeometry.hpp>
@@ -120,9 +121,9 @@ QWidget *makeLightNodeControls(const QJsonObject &node,QObject *context,std::fun
     auto *form=new QFormLayout(widget);form->setContentsMargins(0,0,0,0);form->setHorizontalSpacing(6);form->setVerticalSpacing(4);form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     auto *spin=new QDoubleSpinBox(widget);const bool temperature=kind=="temperature";const QString key=temperature?"kelvin":"gain";
     spin->setObjectName(temperature?"node-inline-kelvin":"node-inline-gain");spin->setRange(temperature?1800:0,temperature?10000:8);spin->setDecimals(temperature?0:3);spin->setSingleStep(temperature?100:.1);spin->setKeyboardTracking(false);spin->setButtonSymbols(QAbstractSpinBox::NoButtons);spin->setFixedHeight(24);if (temperature) spin->setSuffix(" K");
-    spin->setValue(node[key].toDouble(temperature?4700:1));form->addRow(temperature?QObject::tr("Kelvin"):kind=="gain"?QObject::tr("Factor"):QObject::tr("Value"),spin);
+    spin->setValue(node[key].toDouble(temperature?4700:1));form->addRow(temperature?LightGraphEditor::tr("Kelvin"):kind=="gain"?LightGraphEditor::tr("Factor"):LightGraphEditor::tr("Value"),spin);
     QObject::connect(spin,&QDoubleSpinBox::valueChanged,context,[changed,key](double value){changed(key,value);});
-    if (kind=="gain") {auto *clamp=new QCheckBox(QObject::tr("Clamp"),widget);clamp->setObjectName("node-inline-clamp");clamp->setChecked(node["clamp"].toBool());form->addRow(clamp);QObject::connect(clamp,&QCheckBox::toggled,context,[changed](bool value){changed("clamp",value);});}
+    if (kind=="gain") {auto *clamp=new QCheckBox(LightGraphEditor::tr("Clamp"),widget);clamp->setObjectName("node-inline-clamp");clamp->setChecked(node["clamp"].toBool());form->addRow(clamp);QObject::connect(clamp,&QCheckBox::toggled,context,[changed](bool value){changed("clamp",value);});}
     QTimer::singleShot(0,widget,[widget,collapsed=node["collapsed"].toBool()]{widget->setVisible(!collapsed);});return widget;
 }
 void updateLightNodeControls(QWidget *widget,const QJsonObject &node) {

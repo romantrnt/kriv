@@ -54,3 +54,18 @@ outside this implementation. The existing temperature-to-colour approximation is
 The Blender Shader Editor was observed as a visual reference only. No Blender application
 source or assets are included in the adapter. The product does not require Blender/Python.
 For headless GUI acceptance, provide an isolated X11 display and `QT_QPA_PLATFORM=xcb`.
+
+## Workspace integration
+
+The integration branch starts at stable `8616543`. The workspace shading popover and
+Lighting properties open the same native dock. New labels are in the EN/RU catalogues.
+The initial output has a horizontal gap from the conversion nodes. Existing saved
+positions are preserved. The dock frames the graph on opening and resizing; a manual
+wheel zoom disables automatic resize framing until Frame graph is used again.
+The toolbar groups node creation into Add and uses icon buttons for Undo/Redo.
+
+Acceptance also opens the actual shading popover at 1400 and 960 logical pixels.
+It checks node bounds and toolbar button visibility before taking each first-open frame.
+Run fresh processes with each language preference and `QT_SCALE_FACTOR=1` or `2`.
+`KRIV_LIGHT_LAYOUT_ONLY=1` runs that layout check without repeating the render scenario.
+Run GUI acceptance only on a private X11 display with private XDG preference directories.

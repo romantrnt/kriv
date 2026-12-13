@@ -3,6 +3,11 @@
 #include "light_graph.hpp"
 #include "viewport.hpp"
 #include "final_render.hpp"
+#include "ui_preferences.hpp"
+#include <QToolBar>
+#include <QToolButton>
+#include <QMenu>
+#include <QTimer>
 #include <QtNodes/BasicGraphicsScene>
 #include <QtNodes/GraphicsView>
 #include <QtNodes/internal/NodeGraphicsObject.hpp>
@@ -65,6 +70,47 @@ int runLightGraphSmoke(Window &window,const QString &destination) {
         auto *view=editor->findChild<GraphicsView *>("light-graph-view");auto *scene=editor->findChild<BasicGraphicsScene *>();need(view && scene,"QtNodes native graph not attached.");
         auto &model=scene->graphModel();auto node=[&](QString kind) {for (auto id:model.allNodeIds()) if (model.nodeData(id,NodeRole::Type).toString()==kind) return id;return InvalidNodeId;};
         auto *combo=editor->findChild<QComboBox *>("light-graph-node");auto *gain=editor->findChild<QDoubleSpinBox *>("light-graph-gain");auto *kelvin=editor->findChild<QDoubleSpinBox *>("light-graph-kelvin");auto *undo=editor->findChild<QAction *>("light-graph-undo");need(combo && gain && kelvin && undo,"Native property/Undo controls missing.");
+        // Exercise the visible current workspace entry, not only the shortcut.
+        QJsonArray layouts;
+        for (int width:{1400,960}) {
+            editor->hide();window.resize(width,width==1400?1000:900);QTest::qWait(100);
+            auto *shading=window.findChild<QToolButton *>("viewport-shading-settings");
+            need(shading && shading->isVisible() && shading->visibleRegion().contains(shading->rect().center()),"Current workspace shading entry is unreachable.");
+            bool clicked=false;
+            QTimer::singleShot(80,shading,[&]{
+                auto *menu=shading->menu();
+                if (menu && menu->isVisible() && menu->actions().contains(entry)) {
+                    const auto rect=menu->actionGeometry(entry);
+                    if (!rect.isEmpty()) {clicked=true;QTest::mouseClick(menu,Qt::LeftButton,Qt::NoModifier,rect.center());}
+                }
+                if (menu && menu->isVisible()) menu->close();
+            });
+            QTest::mouseClick(shading,Qt::LeftButton);QTest::qWait(180);
+            need(clicked && editor->isVisible(),"Actual shading popover click did not open lighting nodes.");
+            const auto visible=view->viewport()->rect();
+            for (auto id:model.allNodeIds()) {
+                auto *n=scene->nodeGraphicsObject(id);
+                need(visible.contains(view->mapFromScene(n->mapToScene(n->boundingRect())).boundingRect()),"Initial opening clips a graph node.");
+            }
+            auto *toolbar=editor->findChild<QToolBar *>("light-graph-toolbar");need(toolbar,"Graph toolbar missing.");
+            int checked=0;
+            for (auto *button:toolbar->findChildren<QToolButton *>(QString(),Qt::FindDirectChildrenOnly)) {
+                if (button->objectName()=="qt_toolbar_ext_button") continue;
+                need(button->isVisible() && button->visibleRegion().contains(button->rect()) && button->width()>=button->sizeHint().width(),"Graph toolbar button is hidden or clipped.");++checked;
+            }
+            need(checked>=6,"Graph toolbar did not expose its native controls.");
+            need(window.grab().save(out.filePath(QString("first-open-%1.png").arg(width))),"First-open window capture failed.");
+            need(editor->grab().save(out.filePath(QString("first-open-dock-%1.png").arg(width))),"First-open dock capture failed.");
+            layouts.append(QJsonObject{{"window_width",window.width()},{"window_height",window.height()},{"device_pixel_ratio",window.devicePixelRatioF()},{"whole_graph_visible",true},{"unclipped_buttons",checked},{"visible_popover_entry",true},{"graph_scale",view->transform().m11()}});
+        }
+        const bool russian=UiPreferences::instance().effectiveLanguage()=="ru";
+        need(UiPreferences::instance().translationsLoaded(),"Native language resource was not loaded.");
+        need(editor->windowTitle()==(russian?QString::fromUtf8("Ноды освещения"):QString("Lighting nodes")),"Lighting editor locale was not applied.");
+        need(model.nodeData(node("gain"),NodeRole::Caption).toString()==(russian?QString::fromUtf8("Умножение"):QString("Multiply")),"Node caption locale was not applied.");
+        QFile layoutReceipt(out.filePath("layout-acceptance.json"));need(layoutReceipt.open(QIODevice::WriteOnly),"Layout receipt failed.");
+        layoutReceipt.write(QJsonDocument(QJsonObject{{"revision",KRIV_REVISION},{"locale",UiPreferences::instance().effectiveLanguage()},{"display",qEnvironmentVariable("DISPLAY")},{"qt_platform",QGuiApplication::platformName()},{"layouts",layouts}}).toJson());layoutReceipt.close();
+        if (qEnvironmentVariableIsSet("KRIV_LIGHT_LAYOUT_ONLY")) return 0;
+        window.resize(1400,1000);QTest::qWait(100);
         editor->frameGraph();QTest::qWait(50);const auto initial=graphOf(doc);const auto index=doc.undo.index();
         const auto gid=node("gain");auto *graphic=scene->nodeGraphicsObject(gid);need(graphic->opacity()>.9 && graphic->boundingRect().width()>50,"Native node body is not visible.");const auto title=view->mapFromScene(graphic->scenePos()+QPointF(35,12));
         need(view->viewport()->rect().contains(title),"Gain node is outside native graph view.");
@@ -72,11 +118,13 @@ int runLightGraphSmoke(Window &window,const QString &destination) {
         need(doc.undo.index()==index && graphOf(doc)==initial,"Selecting a node must not create an edit.");
         drag(view->viewport(),title,title+QPoint(55,24));
         need(graphOf(doc)!=initial && doc.undo.index()==index+1,"A real node drag must make exactly one document undo step.");const auto moved=graphOf(doc);
-        undo->trigger();QTest::qWait(40);need(graphOf(doc)==initial,"Global undo did not restore node position.");doc.undo.redo();QTest::qWait(40);need(graphOf(doc)==moved,"Redo did not restore node position.");
+        QTest::mouseClick(qobject_cast<QToolButton *>(editor->findChild<QToolBar *>("light-graph-toolbar")->widgetForAction(undo)),Qt::LeftButton);QTest::qWait(40);need(graphOf(doc)==initial,"Global undo did not restore node position.");doc.undo.redo();QTest::qWait(40);need(graphOf(doc)==moved,"Redo did not restore node position.");
         auto *addGain=editor->findChild<QAction *>("light-graph-add-gain");
         auto *deleteNode=editor->findChild<QAction *>("light-graph-delete");
         need(addGain && deleteNode,"Node creation controls missing.");
-        const auto beforeAdd=graphOf(doc);addGain->trigger();QTest::qWait(30);
+        const auto beforeAdd=graphOf(doc);auto *addButton=editor->findChild<QToolButton *>("light-graph-add-menu");need(addButton,"Add menu missing.");
+        bool addedByMenu=false;QTimer::singleShot(70,addButton,[&]{auto *menu=addButton->menu();if(menu && menu->isVisible()){addedByMenu=true;QTest::mouseClick(menu,Qt::LeftButton,Qt::NoModifier,menu->actionGeometry(addGain).center());}if(menu && menu->isVisible())menu->close();});
+        QTest::mouseClick(addButton,Qt::LeftButton);QTest::qWait(40);need(addedByMenu,"Actual Add menu did not open.");
         need(graphOf(doc)["nodes"].toArray().size()==beforeAdd["nodes"].toArray().size()+1,"Add gain did not create a node.");
         const auto furniture=doc.objects();
         if (!furniture.isEmpty()) doc.select(furniture[0].toObject()["id"].toString());
@@ -92,7 +140,7 @@ int runLightGraphSmoke(Window &window,const QString &destination) {
             auto *embedded=model.nodeData(node(id),NodeRole::Widget).value<QWidget *>();
             need(embedded,"The selected node has no live embedded widget.");
             spin=embedded->findChild<QDoubleSpinBox *>(id=="temperature"?"node-inline-kelvin":"node-inline-gain");
-            need(spin && spin->isVisible() && spin->isEnabled(),"Live embedded value is missing or hidden.");spin->setFocus();QTest::keyClick(spin,Qt::Key_A,Qt::ControlModifier);QTest::keyClicks(spin,QString::number(value));QTest::keyClick(spin,Qt::Key_Return);QTest::qWait(60);
+            need(spin && spin->isVisible() && spin->isEnabled(),"Live embedded value is missing or hidden.");spin->setFocus();QTest::keyClick(spin,Qt::Key_A,Qt::ControlModifier);QTest::keyClicks(spin,spin->locale().toString(value,'f',spin->decimals()));QTest::keyClick(spin,Qt::Key_Return);QTest::qWait(60);
         };
         set("gain",gain,.25);set("temperature",kelvin,3150);need(std::abs(evaluateLightGraph(doc.room()).gain-.25)<1e-6 && evaluateLightGraph(doc.room()).kelvin==3150,"Native parameters do not drive the shared evaluator.");
         combo->setCurrentIndex(combo->findData("gain"));
@@ -154,7 +202,7 @@ int runLightGraphSmoke(Window &window,const QString &destination) {
         need(window.grab().save(out.filePath("native-light-editor-cool.png")),"Could not capture final native editor window.");
         need(window.savePath(out.filePath("native-light-cool.kriv")),"Final graph save failed.");
         QFile receipt(out.filePath("light-node-acceptance.json"));need(receipt.open(QIODevice::WriteOnly),"Evidence receipt write failed.");
-        receipt.write(QJsonDocument(QJsonObject{{"source","public synthetic assets/demo.kriv"},{"node_component","QtNodes a3f11b9bc41785cac65d7b1e4fdea7828a501199"},{"menu_shortcut",true},{"properties_entry",true},{"real_node_drag_one_undo_step",true},{"typed_reconnect_and_invalid_drop",true},{"document_keyboard_undo",true},{"save_reopen_exact_graph",true},{"shared_evaluator",true},{"embedded_live_values",true},{"graph_delete_preserves_furniture",true},{"collapse_undo_save_reopen",true},{"display",qEnvironmentVariable("DISPLAY")},{"qt_platform",QGuiApplication::platformName()},{"add_delete_undo",true},{"clamp_and_undo",true},{"selection_is_not_an_edit",true},{"node_bodies_visible",true},{"viewport_intensity_mean_pixel_delta",vi},{"viewport_temperature_mean_pixel_delta",vc},{"cycles_intensity_mean_pixel_delta",fi},{"cycles_temperature_mean_pixel_delta",fc},{"runtime","Native Qt/C++ and standalone Cycles CPU; no Blender/Python"}}).toJson());
+        receipt.write(QJsonDocument(QJsonObject{{"revision",KRIV_REVISION},{"locale",UiPreferences::instance().effectiveLanguage()},{"source","public synthetic assets/demo.kriv"},{"node_component","QtNodes a3f11b9bc41785cac65d7b1e4fdea7828a501199"},{"menu_shortcut",true},{"properties_entry",true},{"real_node_drag_one_undo_step",true},{"typed_reconnect_and_invalid_drop",true},{"document_keyboard_undo",true},{"save_reopen_exact_graph",true},{"shared_evaluator",true},{"embedded_live_values",true},{"graph_delete_preserves_furniture",true},{"collapse_undo_save_reopen",true},{"display",qEnvironmentVariable("DISPLAY")},{"qt_platform",QGuiApplication::platformName()},{"add_delete_undo",true},{"clamp_and_undo",true},{"selection_is_not_an_edit",true},{"node_bodies_visible",true},{"viewport_intensity_mean_pixel_delta",vi},{"viewport_temperature_mean_pixel_delta",vc},{"cycles_intensity_mean_pixel_delta",fi},{"cycles_temperature_mean_pixel_delta",fc},{"runtime","Native Qt/C++ and standalone Cycles CPU; no Blender/Python"}}).toJson());
         qInfo("PASS native light nodes: menu, properties, drag, typed sockets, document Undo, save/reopen, viewport and real CPU final-render changes.");return 0;
     } catch (const std::exception &error) {
         QFile failure(QDir(destination).filePath("failure.txt"));

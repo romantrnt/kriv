@@ -7,8 +7,10 @@
 #include "window.hpp"
 #include "viewport.hpp"
 #include "plan.hpp"
+#include "user_settings.hpp"
 #include "final_render.hpp"
 #include <QAction>
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -20,6 +22,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QMouseEvent>
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QPushButton>
@@ -103,6 +106,12 @@ int runInteriorSmoke(Window &w,const QString &destination){
     QTest::mouseClick(w.plan(),Qt::LeftButton,{},w.plan()->fromWorld(aim).toPoint());QTest::qWait(160);
     require(w.viewport()->insideCamera()&&w.viewport()->isVisible()&&(w.viewport()->cameraPosition()-QVector3D(eye.x(),1.25,eye.y())).length()<.03,"two real plan clicks put the camera inside, without orbiting around the room centre");
     const auto fixedEye=w.viewport()->cameraPosition();
+    const auto start=w.viewport()->rect().center();const auto end=start+QPoint(35,12);
+    const auto beforeAim=w.viewport()->project({1.65f,.8f,-1.93f});
+    const auto orbitButton=userPreference("navigation/orbitScheme")==QStringLiteral("middle")?Qt::MiddleButton:Qt::RightButton;
+    QTest::mousePress(w.viewport(),orbitButton,{},start);QMouseEvent turn(QEvent::MouseMove,end,w.viewport()->mapToGlobal(end),Qt::NoButton,orbitButton,Qt::NoModifier);QApplication::sendEvent(w.viewport(),&turn);QTest::mouseRelease(w.viewport(),orbitButton,{},end);QTest::qWait(80);
+    require(w.viewport()->cameraPosition()==fixedEye&&QLineF(beforeAim,w.viewport()->project({1.65f,.8f,-1.93f})).length()>5,"actual inside navigation gesture turns the gaze while keeping the eye fixed");
+
     QString desk;for(const auto &v:w.document().objects()){const auto o=v.toObject();if(o.value("kind")=="desk"){desk=o.value("id").toString();break;}}
     require(!desk.isEmpty(),"public desk target available");w.document().select(desk);menuAction("frame-selection");QTest::qWait(100);
     require(w.viewport()->cameraPosition()==fixedEye,"inside Frame selection aims at the desk without moving through the partition");

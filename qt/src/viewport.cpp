@@ -1488,8 +1488,8 @@ void Viewport::mouseMoveEvent(QMouseEvent *e) {
         const auto sensitivity=preferenceNumber("navigation/orbitSensitivity",.1,4);
         if(m_insideCamera) {
             const auto direction=m_target-m_insidePosition;const auto distance=std::max(.1f,direction.length());
-            const double yaw=std::atan2(direction.x(),direction.z())-delta.x()*.009*sensitivity;
-            const double pitch=std::clamp(std::asin(direction.y()/distance)+delta.y()*.007*sensitivity,-1.3,1.3);
+            const double yaw=std::atan2(direction.x(),direction.z())-delta.x()*.009*sensitivity*(userPreference("navigation/invertX").toBool()?-1:1);
+            const double pitch=std::clamp(std::asin(direction.y()/distance)+delta.y()*.007*sensitivity*(userPreference("navigation/invertY").toBool()?-1:1),-1.3,1.3);
             m_target=m_insidePosition+QVector3D(std::sin(yaw)*std::cos(pitch),std::sin(pitch),std::cos(yaw)*std::cos(pitch))*distance;
             m_last=location;update();return;
         }
@@ -1558,7 +1558,7 @@ void Viewport::keyPressEvent(QKeyEvent *e) {
 }
 void Viewport::wheelEvent(QWheelEvent *e) {
     if(m_insideCamera) {
-        const auto step=(m_target-m_insidePosition).normalized()*float(e->angleDelta().y()*.001);
+        const auto step=(m_target-m_insidePosition).normalized()*float(e->angleDelta().y()*.001*preferenceNumber("navigation/zoomSensitivity",.1,4)*(userPreference("navigation/invertZoom").toBool()?-1:1));
         const auto next=m_insidePosition+step;const auto room=m_document.room();const QPointF floor(next.x(),next.z());
         if(walllayers::offsetOutline(room,false,true).containsPoint(floor,Qt::OddEvenFill)&&!walllayers::solidFootprint(room,next.y()).contains(floor)) {
             m_insidePosition=next;m_target+=step;update();

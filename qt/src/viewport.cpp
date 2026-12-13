@@ -609,6 +609,7 @@ Viewport::Viewport(Document &document,QWidget *parent)
         // A pending move holds a snapshot. Never replay it over Undo or a new edit.
         if(!m_grabbed.isEmpty())clearGesture();
         rebuild();
+        syncRoomView(false);
         update();
     });
     connect(&document,&Document::selectionChanged,this,[this] {
@@ -617,6 +618,7 @@ Viewport::Viewport(Document &document,QWidget *parent)
     });
     connect(&document,&Document::replaced,this,[this] {
         clearGesture();
+        syncRoomView(true);
         m_wallFace={};
         if (m_wallPalette) m_wallPalette->hide();
         m_insideCamera=false;m_eyeLevel=false;
@@ -637,6 +639,7 @@ Viewport::~Viewport() {
     m_gridArray.destroy();m_gridBuffer.destroy();
     doneCurrent();
 }
+#include "wall_view.inc"
 void Viewport::setShading(ViewMode mode) { m_shading=mode; update(); }
 void Viewport::resizeEvent(QResizeEvent *event) {
     QOpenGLWidget::resizeEvent(event);m_feedback->setGeometry(rect());m_navigation->move(std::max(0,width()-120),43);m_navigation->raise();
@@ -1173,7 +1176,7 @@ void Viewport::drawScene(bool shadow,const QString &marked) {
                 float(m_preview.value("z").toDouble()-origin.value("z").toDouble())};
     }
     for (const auto &batch : m_batches) {
-        if (!shadow && hidden(batch)) continue;
+        if (!shadow && editorHidden(batch)) continue;
         program.setUniformValue("modelOffset",m_moving && batch.object==m_grabbed?offset:QVector3D{});
         if (!marked.isEmpty()) glStencilFunc(GL_ALWAYS,batch.object==marked?1:0,0xff);
         if (shadow) {
@@ -1203,7 +1206,7 @@ void Viewport::drawSelectionOutline(const QString &marked) {
     m_program.setUniformValue("modelOffset",QVector3D{});
     const float x=4.f/std::max(width(),1),y=4.f/std::max(height(),1);
     for (const auto &batch : m_batches) {
-        if (batch.object!=marked || hidden(batch)) continue;
+        if (batch.object!=marked || editorHidden(batch)) continue;
         for (const auto &shift : {QVector2D(x,0),QVector2D(-x,0),QVector2D(0,y),QVector2D(0,-y),
                                 QVector2D(x*.7,y*.7),QVector2D(-x*.7,y*.7),QVector2D(x*.7,-y*.7),QVector2D(-x*.7,-y*.7)}) {
             m_program.setUniformValue("screenShift",shift);
@@ -1242,6 +1245,7 @@ void Viewport::paintGL() {
     const auto radius=float(framing*1.72*m_zoom);
     const QVector3D offset(std::sin(m_yaw)*std::cos(m_pitch),std::sin(m_pitch),std::cos(m_yaw)*std::cos(m_pitch));
     m_eye=m_insideCamera?m_insidePosition:m_target+offset*radius;
+    updateSightLines();
     QMatrix4x4 view,perspective,lightView,lightProject;
     view=cameraView();
     perspective.perspective(float(m_photoCamera.fieldOfView),float(width())/std::max(1,height()),float(std::min(.035,framing*.025)),400.0f);
@@ -1263,12 +1267,7 @@ void Viewport::paintGL() {
         m_buffer.release();
         m_uploaded=true;
     }
-    const auto sectionInfo=room.value("section").toObject();
-    QVector4D sectionPlane(0,0,0,1);
-    if (sectionInfo.value("enabled").toBool()) {
-        const bool z=sectionInfo.value("axis").toInt()==1;
-        sectionPlane=QVector4D(z?0:1,0,z?1:0,float(sectionInfo.value("offset").toDouble()));
-    }
+    const auto sectionPlane=editorClip();
     glBindFramebuffer(GL_FRAMEBUFFER,m_shadowFramebuffer);
     glViewport(0,0,m_catalogueOnly?384:ShadowSide,m_catalogueOnly?384:ShadowSide);
     glClear(GL_DEPTH_BUFFER_BIT);
@@ -1391,6 +1390,7 @@ QPointF Viewport::project(QVector3D v) const {
     return {(clip.x()/clip.w()*.5+.5)*width(),(.5-clip.y()/clip.w()*.5)*height()};
 }
 void Viewport::paintSelection(QPainter &painter) {
+    if(m_wallMode==Section)paintSection(painter);
     if (m_preview.isEmpty() && m_strokePreview.isEmpty()) return;
     painter.setRenderHint(QPainter::Antialiasing,true);
     if (!m_strokePreview.isEmpty()) {
@@ -1446,10 +1446,7 @@ std::optional<Viewport::SurfaceHit> Viewport::pick(QPointF screen,const QString 
     const auto [origin, direction]=*ray;
     auto closest=std::numeric_limits<float>::infinity();
     std::optional<SurfaceHit> result;
-    const auto section=m_document.room().value("section").toObject();
-    const bool clipped=section.value("enabled").toBool();
-    const int sectionAxis=section.value("axis").toInt()==1?2:0;
-    const auto offset=section.value("offset").toDouble();
+    const auto clip=editorClip();
     auto hitsBounds=[&](const Batch &batch) {
         float low=0, high=closest;
         for (int axis=0;axis<3;++axis) {
@@ -1466,7 +1463,7 @@ std::optional<Viewport::SurfaceHit> Viewport::pick(QPointF screen,const QString 
     };
     auto pointOf=[](const Vertex &v) { return QVector3D(v.x,v.y,v.z); };
     for (const auto &batch : m_batches) {
-        if (!batch.count || (!ignore.isEmpty() && batch.object==ignore) || hidden(batch) || !hitsBounds(batch)) continue;
+        if (!batch.count || (!ignore.isEmpty() && batch.object==ignore) || editorHidden(batch) || !hitsBounds(batch)) continue;
         for (int i=batch.first;i<batch.first+batch.count;i+=3) {
             const auto a=pointOf(m_vertices[i]);
             const auto side=pointOf(m_vertices[i+1])-a, edge=pointOf(m_vertices[i+2])-a;
@@ -1480,7 +1477,7 @@ std::optional<Viewport::SurfaceHit> Viewport::pick(QPointF screen,const QString 
             const auto v=QVector3D::dotProduct(direction,crossOrigin)/determinant;
             if (v<0 || u+v>1) continue;
             const auto t=QVector3D::dotProduct(edge,crossOrigin)/determinant;
-            if (t>0 && t<closest && (!clipped || (origin+direction*t)[sectionAxis]<=offset)) {
+            if (t>0 && t<closest && QVector3D::dotProduct(clip.toVector3D(),origin+direction*t)<=clip.w()) {
                 closest=t;
                 result=SurfaceHit{&batch,i,origin+direction*t};
             }
@@ -1755,6 +1752,15 @@ void Viewport::commitMove() {
 }
 void Viewport::mousePressEvent(QMouseEvent *e) {
     setFocus(Qt::MouseFocusReason);
+    if(m_wallMode==Section && e->button()==Qt::LeftButton && QLineF(e->position(),sectionHandle()).length()<=16) {
+        clearGesture();m_dragCut=true;m_dragStart=m_cutOffset;m_dragOrigin=e->position();
+        auto at=sectionBounds().center();
+        if(m_cutAxis)at.setY(m_cutOffset);else at.setX(m_cutOffset);
+        const auto v=position(at,float(m_document.room()["height"].toDouble(1)*.44));
+        m_cutScreenAxis=project(v+(m_cutAxis?QVector3D(0,0,1):QVector3D(1,0,0)))-project(v);
+        if(QPointF::dotProduct(m_cutScreenAxis,m_cutScreenAxis)<36)m_cutScreenAxis={width()/std::max(.2,m_cutAxis?sectionBounds().height():sectionBounds().width()),0};
+        setCursor(Qt::ClosedHandCursor);e->accept();return;
+    }
     if(m_modalMove && e->button()==Qt::LeftButton){commitMove();e->accept();return;}
     m_lightPress.clear();
     m_pressedDoor.reset();
@@ -1798,6 +1804,7 @@ void Viewport::mousePressEvent(QMouseEvent *e) {
     }
 }
 void Viewport::mouseMoveEvent(QMouseEvent *e) {
+    if(m_dragCut){dragSection(e->position());e->accept();return;}
     const auto location=e->position();
     if (m_painting && (e->buttons()&Qt::LeftButton)) {
         sampleWallStroke(location);
@@ -1848,6 +1855,7 @@ void Viewport::mouseMoveEvent(QMouseEvent *e) {
     m_last=location;
 }
 void Viewport::mouseReleaseEvent(QMouseEvent *e) {
+    if(m_dragCut && e->button()==Qt::LeftButton){dragSection(e->position());m_dragCut=false;unsetCursor();emit wallViewChanged();e->accept();return;}
     if (e->button()==Qt::LeftButton && m_pressedDoor) {
         const auto ref=*m_pressedDoor;
         const auto hit=pick(e->position());
@@ -1879,6 +1887,7 @@ void Viewport::mouseReleaseEvent(QMouseEvent *e) {
     clearGesture();
 }
 void Viewport::clearGesture() {
+    if(m_dragCut){m_cutOffset=m_dragStart;m_dragCut=false;}
     m_grabbed.clear();m_lightPress.clear();m_pressedDoor.reset();
     m_preview={};m_grabOriginal={};m_supportName.clear();m_grabOffset={};m_moveAxis=-1;m_modalMove=false;
     m_orbit=m_panning=m_moving=m_painting=m_breakStroke=false;

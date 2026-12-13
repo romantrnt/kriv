@@ -42,6 +42,7 @@
 #include <QToolButton>
 #include <stdexcept>
 namespace kriv {
+#include "wall_view_smoke.inc"
 int runPreferencesSmoke(Window &,const QString &);
 int runPublicQualityFrame(Window &,const QString &);
 int runDirectLightSmoke(Window &,const QString &);
@@ -350,7 +351,9 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                 require(ring->activePreset()==3 && tile->isChecked(),"releasing outside a slot cancels selection");
             }
             if(i==2 || i==3) require(point.y()>ring->height()/2,"lower half contains selectable brushes");
-            QTest::mouseClick(ring,Qt::LeftButton,{},point);
+            const auto edge=point+QPoint(int(path.width()*.45),0);
+            require(ring->findPresetSlot(edge)==i,"near-rim point belongs to the visible preset");
+            QTest::mouseClick(ring,Qt::LeftButton,{},edge);
             require(b->isChecked() && ring->activePreset()==i,"brush selection matches the editable controls");
             if(i==3)require(sizeControl->value()==140 && strength->value()==45,"wide glaze adjusts diameter and opacity");
         }
@@ -510,6 +513,7 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                     require(doc.data()==rectangle,"import drop undo removes its embedded bytes");
                 }
 #endif
+                exerciseWallView(window,out);
             }
             return 0;
         }

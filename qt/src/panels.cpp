@@ -1,5 +1,6 @@
 #include "user_settings.hpp"
 #include "window.hpp"
+#include "viewport.hpp"
 #include <QCoreApplication>
 #include <QLocale>
 #include "area_zones.hpp"
@@ -342,6 +343,7 @@ void Window::buildOutliner() {
     m_sceneTree=new QTreeWidget(m_outliner);
     m_sceneTree->setObjectName("scene-tree");
     m_sceneTree->setHeaderHidden(true);
+    connect(m_viewport,&Viewport::wallViewChanged,this,[this]{rebuildOutliner();});
     m_sceneTree->setUniformRowHeights(true);
     m_sceneTree->setMinimumHeight(98);
     auto *model=new QTreeWidgetItem(m_sceneTree,{tr("Model")});
@@ -367,6 +369,10 @@ void Window::buildOutliner() {
     const QString viewIcons[]={"layout-dashboard","cube","cut"};
     for(int i=0;i<3;++i)m_viewsBranch->child(i)->setIcon(0,outlineIcon(viewIcons[i]));
     connect(m_sceneTree,&QTreeWidget::itemDoubleClicked,this,[this](QTreeWidgetItem *item){
+        if(item->data(0,Qt::UserRole+4).isValid()) {
+            const int index=item->data(0,Qt::UserRole+4).toInt();
+            setViewMode(m_last3D);m_viewport->focusRoom(index);return;
+        }
         if (item->parent()==m_draftBranch) { m_document.select(item->data(0,Qt::UserRole).toString());editDraftingEntity();return; }
         if (item->parent()!=m_viewsBranch) return;
         const int index=m_viewsBranch->indexOfChild(item);
@@ -374,6 +380,7 @@ void Window::buildOutliner() {
         if (index==2) editSection();
     });
     connect(m_sceneTree,&QTreeWidget::currentItemChanged,this,[this](QTreeWidgetItem *item){
+        if(item && item->data(0,Qt::UserRole+4).isValid())return;
         if (!item || item==m_viewsBranch || item->parent()==m_viewsBranch) return;
         const bool roomRow=item==m_roomBranch || item->parent()==m_roomBranch;
         m_document.select(item->data(0,Qt::UserRole).toString());
@@ -410,10 +417,46 @@ void Window::rebuildOutliner() {
     const QString names[]={tr("Walls"),tr("Doors"),tr("Windows"),tr("Partitions")};
     for (int i=0;i<4;++i) m_roomBranch->child(i)->setText(0,QString("%1 (%2)").arg(names[i]).arg(counts[i]));
     m_roomBranch->setHidden(outline(room).isEmpty());
-    const auto section=room.value("section").toObject();
-    m_viewsBranch->child(2)->setText(0,section.value("enabled").toBool()?
-        tr("Section %1 at %L2 mm").arg(section.value("axis").toInt()==1?"Z":"X").arg(section.value("offset").toDouble()*1000):
-        tr("Section…"));
+    {
+        const QSignalBlocker guard(m_sceneTree);
+        m_viewsBranch->child(2)->setText(0,m_viewport->wallMode()==Viewport::Section?
+            tr("Section %1 at %L2 mm").arg(m_viewport->sectionAxis()?"Z":"X").arg(m_viewport->sectionOffset()*1000):tr("Section…"));
+        const auto titles=m_viewport->focusRooms();
+        while(m_viewsBranch->childCount()>3+titles.size())delete m_viewsBranch->takeChild(3);
+        for(int i=0;i<titles.size();++i) {
+            auto *row=m_viewsBranch->child(i+3);
+            if(!row)row=new QTreeWidgetItem(m_viewsBranch);
+            row->setText(0,titles[i]);row->setToolTip(0,tr("Double-click to focus on this room"));
+            row->setData(0,Qt::UserRole+4,i);
+            row->setIcon(0,outlineIcon(i==m_viewport->focusIndex() && m_viewport->wallMode()==Viewport::ByAngle?"eye":"layout-dashboard"));
+        }
+        for(int group:{0,3}) {
+            auto *branch=m_roomBranch->child(group);
+            while(branch->childCount()>counts[group])delete branch->takeChild(branch->childCount()-1);
+            for(int i=0;i<counts[group];++i) {
+                auto *row=branch->child(i);
+                if(!row) {
+                    row=new QTreeWidgetItem(branch);
+                    auto *eye=new QToolButton(m_sceneTree);
+                    eye->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);eye->setCheckable(true);eye->setAutoRaise(true);
+                    eye->setIcon(outlineIcon("eye"));eye->setIconSize({15,15});
+                    eye->setToolTip(tr("Show or hide this wall in 3D only"));
+                    connect(eye,&QToolButton::clicked,this,[this,eye](bool visible){
+                        m_viewport->setManualHide(eye->property("wall").toInt(),!visible);
+                        if(!visible && m_viewport->wallMode()==Viewport::AllWalls)m_viewport->setWallMode(Viewport::ByAngle);
+                    });
+                    m_sceneTree->setItemWidget(row,0,eye);
+                }
+                const int id=group?counts[0]+i:i;
+                auto *eye=qobject_cast<QToolButton *>(m_sceneTree->itemWidget(row,0));
+                if(!eye)continue;
+                eye->setObjectName("eye-wall-"+QString::number(id));eye->setProperty("wall",id);
+                eye->setChecked(!m_viewport->manuallyHidden(id) || m_viewport->wallMode()==Viewport::AllWalls);
+                const auto label=(group?tr("Partition %1"):tr("Wall %1")).arg(i+1);
+                row->setData(0,Qt::UserRole+1,label);eye->setText(label);
+            }
+        }
+    }
     QJsonArray items;
     for (auto value : m_document.objects()) {
         const auto item=value.toObject();

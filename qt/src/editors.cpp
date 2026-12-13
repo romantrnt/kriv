@@ -178,26 +178,28 @@ void Window::showWalkable() {
         : QString("No exterior door connects to a %1 mm passage.").arg(mm),10000);
 }
 void Window::editSection() {
-    const auto section=m_document.room().value("section").toObject();
+    if(viewMode()==ViewMode::Plan)setViewMode(m_last3D);
     QDialog dialog(this);
     dialog.setWindowTitle("Section plane");
     auto *form=new QFormLayout(&dialog);
     auto *show=new QCheckBox("Enable section",&dialog);
-    show->setChecked(section.value("enabled").toBool());
+    show->setChecked(m_viewport->wallMode()==Viewport::Section);
     form->addRow(show);
     auto *axis=new QComboBox(&dialog);
     axis->addItems({"X","Z"});
-    axis->setCurrentIndex(section.value("axis").toInt(0)==1?1:0);
+    axis->setCurrentIndex(m_viewport->sectionAxis());
     form->addRow("Cut axis",axis);
     auto *offset=field(form,"Cut coordinate","section-offset",0,30000);
     offset->setMinimum(-30000);
-    offset->setValue(section.value("offset").toDouble()*1000);
+    offset->setValue(m_viewport->sectionOffset()*1000);
     auto *buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
     form->addRow(buttons);
     connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
     connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
-    if (dialog.exec()==QDialog::Accepted)
-        m_document.setSection(show->isChecked(),axis->currentIndex(),offset->value()/1000);
+    if (dialog.exec()==QDialog::Accepted) {
+        if(show->isChecked())m_viewport->setSectionView(axis->currentIndex(),offset->value()/1000,m_viewport->sectionReversed());
+        else m_viewport->setWallMode(Viewport::ByAngle);
+    }
 }
 void Window::transformFurniture() {
     auto item=m_document.selectedObject();

@@ -12,6 +12,7 @@
 #include <QOpenGLVertexArrayObject>
 #include <QOpenGLWidget>
 #include <optional>
+#include <QSet>
 
 class QMimeData;
 class QPainter;
@@ -52,6 +53,21 @@ public:
     void fit();
     void frameSelection();
     void frameCatalogueItem();
+    enum WallMode { ByAngle, AllWalls, Section };
+    WallMode wallMode() const { return m_wallMode; }
+    void setWallMode(WallMode mode);
+    void setSectionView(int axis,double coordinate,bool reverse=false);
+    void resetSection(int axis);
+    int sectionAxis() const {return m_cutAxis;}
+    double sectionOffset() const {return m_cutOffset;}
+    bool sectionReversed() const {return m_cutReverse;}
+    QPointF sectionHandle() const;
+    void setManualHide(int wall,bool hidden);
+    bool manuallyHidden(int wall) const {return m_manualWalls.contains(wall);}
+    bool wallOmitted(int index) const;
+    QStringList focusRooms() const;
+    int focusIndex() const {return m_focusRoom;}
+    void focusRoom(int index);
     void eyeLevel(double height=1.25);
     bool placeCamera(QPointF eye,QPointF target,double height=1.25);
     bool insideCamera() const {return m_insideCamera;}
@@ -74,6 +90,7 @@ public:
     void showWallPalette();
     QWidget *createWallPresets(QWidget *parent);
 signals:
+    void wallViewChanged();
     void notice(const QString &message);
 protected:
     void initializeGL() override;
@@ -102,6 +119,23 @@ private:
     void drawSelectionOutline(const QString &marked);
     double sceneSpan() const;
     bool hidden(const Batch &batch) const;
+    bool editorHidden(const Batch &batch) const;
+    void syncRoomView(bool replaced);
+    void updateSightLines();
+    QRectF sectionBounds() const;
+    QVector4D editorClip() const;
+    void dragSection(QPointF point);
+    void paintSection(QPainter &painter) const;
+    struct RoomFocus {QString title; QVector<QPointF> targets;};
+    QVector<RoomFocus> m_rooms;
+    QJsonObject m_layoutKey;
+    QSet<int> m_manualWalls,m_obstacles;
+    int m_focusRoom=-1;
+    WallMode m_wallMode=ByAngle;
+    int m_cutAxis=0;
+    double m_cutOffset=0,m_dragStart=0;
+    bool m_cutReverse=false,m_dragCut=false,m_cutSet=false;
+    QPointF m_dragOrigin,m_cutScreenAxis;
     friend class ViewFeedback;
     void paintSelection(QPainter &painter);
     struct Ray { QVector3D origin, direction; };

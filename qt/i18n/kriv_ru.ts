@@ -728,6 +728,7 @@
     </context>
     <context>
         <name>kriv::Viewport</name>
+        <message><source>Room %1 · %2 m²</source><translation>Комната %1 · %2 м²</translation></message>
         <message><source>Cannot move the object and its linked parts.</source><translation>Не удалось переместить объект и связанные с ним детали.</translation></message>
         <message><source>Floor</source><translation>Пол</translation></message>
         <message><source>Move</source><translation>Перемещение</translation></message>
@@ -775,6 +776,18 @@
 </context>
     <context>
         <name>kriv::Window</name>
+        <message><source>By angle</source><translation>По ракурсу</translation></message>
+        <message><source>All walls</source><translation>Все стены</translation></message>
+        <message><source>Section</source><translation>Разрез</translation></message>
+        <message><source>Wall visibility</source><translation>Видимость стен</translation></message>
+        <message><source>Wall visibility · editor only</source><translation>Видимость стен · только в редакторе</translation></message>
+        <message><source>Focus on room</source><translation>Фокус на комнате</translation></message>
+        <message><source>Flip</source><translation>Перевернуть</translation></message>
+        <message><source>Reset</source><translation>Сбросить</translation></message>
+        <message><source>Double-click to focus on this room</source><translation>Двойной щелчок для фокуса на комнате</translation></message>
+        <message><source>Show or hide this wall in 3D only</source><translation>Показать или скрыть эту стену только в 3D</translation></message>
+        <message><source>Partition %1</source><translation>Перегородка %1</translation></message>
+        <message><source>Wall %1</source><translation>Стена %1</translation></message>
         <message><source>Move object</source><translation>Переместить объект</translation></message>
         <message><source>Orbit camera</source><translation>Вращать камеру</translation></message>
         <message><source>Pan camera</source><translation>Сдвинуть камеру</translation></message>

@@ -180,6 +180,35 @@ void Window::buildWorkspaceShell() {
         policy->setCurrentIndex(enabled?1:0);
     });
     m_editorHeader->addWidget(policy);
+    auto *walls=new QComboBox(m_editorHeader);walls->setObjectName("wall-visibility");
+    walls->addItems({tr("By angle"),tr("All walls"),tr("Section")});
+    walls->setAccessibleName(tr("Wall visibility"));
+    walls->setToolTip(tr("Wall visibility · editor only"));
+    auto *wallAction=m_editorHeader->addWidget(walls);wallAction->setObjectName("wall-selector");
+    connect(walls,&QComboBox::activated,this,[this](int i){m_viewport->setWallMode(Viewport::WallMode(i));});
+    auto *bar=new QFrame(m_viewport);bar->setObjectName("wall-view-controls");bar->setAutoFillBackground(true);
+    auto *barLayout=new QHBoxLayout(bar);barLayout->setContentsMargins(4,3,4,3);barLayout->setSpacing(3);
+    auto *focus=new QComboBox(bar);focus->setObjectName("focus-room");focus->setMaximumWidth(194);
+    focus->setToolTip(tr("Focus on room"));barLayout->addWidget(focus);
+    connect(focus,&QComboBox::activated,this,[this](int index){m_viewport->focusRoom(index-1);});
+    auto *axis=new QComboBox(bar);axis->setObjectName("cut-axis");axis->addItems({"X","Z"});barLayout->addWidget(axis);
+    connect(axis,&QComboBox::activated,m_viewport,&Viewport::resetSection);
+    auto *flip=new QToolButton(bar);flip->setText(tr("Flip"));flip->setObjectName("cut-flip");barLayout->addWidget(flip);
+    connect(flip,&QToolButton::clicked,this,[this]{m_viewport->setSectionView(m_viewport->sectionAxis(),m_viewport->sectionOffset(),!m_viewport->sectionReversed());});
+    auto *reset=new QToolButton(bar);reset->setText(tr("Reset"));reset->setObjectName("cut-reset");barLayout->addWidget(reset);
+    connect(reset,&QToolButton::clicked,this,[this]{m_viewport->resetSection(m_viewport->sectionAxis());});
+    auto syncWallControls=[=,this]{
+        walls->setCurrentIndex(m_viewport->wallMode());
+        const bool cut=m_viewport->wallMode()==Viewport::Section;
+        const auto rooms=m_viewport->focusRooms();
+        focus->clear();focus->addItem(tr("Focus on room"));focus->addItems(rooms);focus->setCurrentIndex(m_viewport->focusIndex()+1);
+        axis->setCurrentIndex(m_viewport->sectionAxis());
+        axis->setVisible(cut);flip->setVisible(cut);reset->setVisible(cut);focus->setVisible(!cut);
+        bar->setVisible(cut || (!rooms.isEmpty() && m_viewport->wallMode()==Viewport::ByAngle));
+        bar->adjustSize();bar->move(8,6);bar->raise();
+    };
+    connect(m_viewport,&Viewport::wallViewChanged,this,syncWallControls);
+    syncWallControls();
     auto *stretch=new QWidget(m_editorHeader);stretch->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);m_editorHeader->addWidget(stretch);
     m_shadingControls->setParent(m_editorHeaderGroup);
     for(auto *b:m_shadingControls->findChildren<QToolButton *>()) {
@@ -291,6 +320,7 @@ void Window::updateWorkspacePresentation() {
     if(m_editorMode){const QSignalBlocker blocked(m_editorMode);m_editorMode->setCurrentIndex(plan?0:1);}
     if(m_workspaces){const QSignalBlocker blocked(m_workspaces);m_workspaces->setCurrentIndex(plan?0:(m_mode==ViewMode::MaterialPreview||m_mode==ViewMode::Rendered?2:1));}
     if(m_shadingControls)m_shadingControls->setVisible(!plan);
+    if(auto *a=findChild<QAction *>("wall-selector"))a->setVisible(!plan);
     const bool surface=m_mode==ViewMode::MaterialPreview || m_mode==ViewMode::Rendered;
     auto visible=[this](const char *name,bool show) {
         if(auto *group=findChild<QWidget *>(name))group->setVisible(show);
@@ -310,7 +340,7 @@ void Window::updateWorkspacePresentation() {
 bool Window::eventFilter(QObject *watched,QEvent *event) {
     if(watched==m_editorHeaderGroup&&event->type()==QEvent::Resize) {
         auto *layout=qobject_cast<QBoxLayout *>(m_editorHeaderGroup->layout());
-        const auto direction=m_editorHeaderGroup->width()<720?QBoxLayout::TopToBottom:QBoxLayout::LeftToRight;
+        const auto direction=m_editorHeaderGroup->width()<846?QBoxLayout::TopToBottom:QBoxLayout::LeftToRight;
         if(layout&&layout->direction()!=direction)layout->setDirection(direction);
     }
     if(event->type()==QEvent::Resize&&m_properties) {

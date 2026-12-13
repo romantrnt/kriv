@@ -25,8 +25,9 @@ bool Document::attachPicture(const QByteArray &source,bool crop,QString *error) 
 bool Document::hangSelection(int wall,bool reverse,QString *error) {
     auto item=selectedObject();const auto shell=room();const auto axis=wallAxis(shell,wall);
     const auto kind=item.value("kind").toString();
-    if((kind!="rug" && kind!="picture") || axis.isNull() || (reverse && wall<outline(shell).size()))return false;
-    if(kind=="rug" && !item["hung"].toBool()) {
+    const bool rug=kind=="rug" || flatTextile(item);
+    if((!rug && kind!="picture") || axis.isNull() || (reverse && wall<outline(shell).size()))return false;
+    if(rug && !item["hung"].toBool()) {
         const auto depth=item["d"].toDouble();item["d"]=item["h"].toDouble();item["h"]=depth;
         item["floorPose"]=QJsonObject{{"x",item.value("x")},{"z",item.value("z")},{"angle",item.value("angle")}};
     }
@@ -63,11 +64,14 @@ bool Document::hangSelection(int wall,bool reverse,QString *error) {
     return fail(error,tr("No clear span here. Choose another wall."));
 }
 bool Document::layRug(QString *error) {
-    auto item=selectedObject();if(item["kind"]!="rug" || !item["hung"].toBool())return false;
+    auto item=selectedObject();if((item["kind"]!="rug" && !flatTextile(item)) || !item["hung"].toBool())return false;
     const auto depth=item["h"].toDouble();item["h"]=item["d"].toDouble();item["d"]=depth;
     const auto pose=item.take("floorPose").toObject();
-    item.remove("hung");item["y"]=.004;
-    for(auto field:{"x","z","angle"})item.insert(field,pose.value(field).toDouble());
+    item.remove("hung");item["y"]=flatTextile(item)?0.:.004;
+    if(pose.isEmpty()){
+        const auto center=insideOutline(room()).boundingRect().center();
+        item["x"]=center.x();item["z"]=center.y();item["angle"]=0;
+    }else for(auto field:{"x","z","angle"})item.insert(field,pose.value(field).toDouble());
     return move(item) || fail(error,tr("The rug no longer fits at its original position."));
 }
 bool Document::addTablecloth(QString *error) {

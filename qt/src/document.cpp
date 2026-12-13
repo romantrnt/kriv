@@ -321,6 +321,8 @@ static bool validDocument(const QJsonObject &json, QString *error) {
         }
         if(item["kind"]=="procedural" && item.contains("geometryGraph")){auto checked=item;if(!objectGraphDimensions(checked,item["geometryGraph"].toObject(),error))return false;for(const auto *key:{"w","h","d"})if(std::abs(checked[key].toDouble()-item[key].toDouble())>1e-5)return fail(error,"Node dimensions differ from their generated mesh.");}
         if(item["kind"]=="procedural" && !item.contains("geometryGraph"))return fail(error,"A node object needs a geometry graph.");
+        if(item.contains("behavior") && (item["kind"]!="import" || !validBehavior(item["behavior"].toObject()) ||
+           item.contains("attachedLight") || !item["on"].isBool()))return fail(error,"Invalid catalogue behavior.");
         if(item.contains("attachedLight") && (!isLuminaire(item) || item["kind"]!="import" ||
             !item["on"].isBool() || !validEmitter(item["attachedLight"].toObject())))
             return fail(error,"Invalid local light source.");
@@ -485,7 +487,7 @@ bool Document::setAttachedLight(QJsonObject emitter) {
     auto list=objects();
     for(int i=0;i<list.size();++i){
         auto item=list.at(i).toObject();
-        if(item["id"]!=m_selected || item["kind"]!="import")continue;
+        if(item["id"]!=m_selected || item["kind"]!="import" || item.contains("behavior"))continue;
         if(emitter.isEmpty()){item.remove("attachedLight");item["on"]=false;}
         else {
             if(!item.contains("attachedLight"))item["on"]=true;
@@ -980,6 +982,7 @@ QJsonObject Document::onSurface(QJsonObject item,const QString &supportId) const
 }
 QJsonObject Document::onHighestSurface(QJsonObject item) const {
     if (item.isEmpty()) return {};
+    if(flatTextile(item)){item["y"]=0;return item;}
     const auto footprint=objectFootprint(item);
     double elevation=0;
     for (const auto &raw:objects()) {
@@ -1090,6 +1093,26 @@ static bool carryMotions(bool planner,QJsonObject &next,const QJsonObject &befor
     auto motions=next.value("motions").toArray();
     if (motions.isEmpty()) return true;
     const auto id=before.value("id").toString();
+    // Preserve legacy world-space motion records. Store the anchor as
+    // normalized local coordinates once, then transform it with the item.
+    for(int i=0;i<motions.size();++i){
+        auto motion=motions.at(i).toObject();
+        if(motion["id"]!=id || motion["type"]!="light")continue;
+        auto uv=motion["localAnchor"].toArray();
+        if(uv.size()!=3){
+            const auto p=motion["position"].toArray();if(p.size()!=3)continue;
+            const double a=before["angle"].toDouble()*std::acos(-1.)/180.;
+            const double x=p.at(0).toDouble()-before["x"].toDouble(),z=p.at(2).toDouble()-before["z"].toDouble();
+            uv={.5+(std::cos(a)*x-std::sin(a)*z)/before["w"].toDouble(),
+                (p.at(1).toDouble()-before["y"].toDouble())/before["h"].toDouble(),
+                .5+(std::sin(a)*x+std::cos(a)*z)/before["d"].toDouble()};
+        }
+        const auto at=localEmitter(after,uv);
+        if(!std::isfinite(at.x()) || !std::isfinite(at.y()) || !std::isfinite(at.z()))return false;
+        motion["localAnchor"]=uv;motion["position"]=QJsonArray{at.x(),at.y(),at.z()};
+        motions.replace(i,motion);
+    }
+    next["motions"]=motions;
     bool related=false;
     for (const auto &entry:motions) {
         const auto m=entry.toObject();
@@ -1337,6 +1360,14 @@ void Document::removeSelection() {
         if (raw.toObject().value("id").toString()!=m_selected) list.append(raw);
     auto next=data();
     next.insert("objects",list);
+    if(next.contains("motions")){
+        auto bindings=next["motions"].toArray();
+        for(int i=bindings.size()-1;i>=0;--i){
+            const auto b=bindings.at(i).toObject();
+            if(b["id"]==m_selected && b["type"]=="light")bindings.removeAt(i);
+        }
+        next["motions"]=bindings;
+    }
     if (!selectedDrafting().isEmpty()) {
         QJsonArray entities;
         for (const auto &entry : drafting())

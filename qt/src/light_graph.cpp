@@ -43,6 +43,10 @@ SceneLightPreset sceneLightPreset(int index,bool interior) {
 }
 
 QVector3D emitterTint(const QJsonObject &item) {
+    if(item.contains("sourceTint")){
+        const auto col=QColor(item["sourceTint"].toString());
+        return {col.redF(),col.greenF(),col.blueF()};
+    }
     const auto params=item["attachedLight"].toObject();
     return params.isEmpty()?QVector3D(1,.72f,.41f):tint(params["kelvin"].toDouble(3000.));
 }

@@ -151,6 +151,8 @@ void Window::buildWorkspaceShell() {
     auto *headerLayout=new QBoxLayout(QBoxLayout::LeftToRight,m_editorHeaderGroup);headerLayout->setContentsMargins(0,0,0,0);headerLayout->setSpacing(0);
     m_editorHeader=new QToolBar(m_editorHeaderGroup);m_editorHeader->setObjectName("editor-header");m_editorHeader->setMovable(false);
     m_editorHeader->addWidget(actionButton(findChild<QAction *>("toggle-viewport-tools"),m_editorHeader));
+    auto *focusButton=actionButton(findChild<QAction *>("focus-canvas"),m_editorHeader);
+    focusButton->setObjectName("focus-toggle");m_editorHeader->addWidget(focusButton);
     m_editorMode=new QComboBox(m_editorHeader);m_editorMode->setObjectName("editor-kind");
     m_editorMode->addItem(tr("Plan"));m_editorMode->addItem(tr("3D View"));
     m_editorMode->setAccessibleName(tr("Editor"));m_editorHeader->addWidget(m_editorMode);
@@ -321,7 +323,7 @@ void Window::buildWorkspaceShell() {
     group("plan-commands",{"tool-select","tool-room","tool-partition","insert-door","assign-measurement","edit-wall-layers"});
     group("plan-cad",{"draw-profile","draw-cadcraft-circle","draw-cadcraft-arc","draw-cadcraft-spline","draw-cadcraft-dimension","edit-sketch-constraints"});
     group("spatial-commands",{"tool-move-object","tool-turn-object","tool-orbit-camera","tool-pan-camera","frame-selection","section-plane"});
-    group("shared-transform",{"exact-transform"});
+    group("shared-transform",{"exact-transform","duplicate-furniture"});
     group("solid-commands",{"extrude-profile","create-hole","place-cad-in-room"});
     group("surface-commands",{"open-material-graph","open-geometry-graph","open-light-graph","paint-wall-side","open-wall-palette","open-wall-canvas"});
     auto *presets=m_viewport->createWallPresets(tools);

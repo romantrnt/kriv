@@ -28,6 +28,8 @@
 #include <QPushButton>
 #include <QScreen>
 #include <QCursor>
+#include "asset_behavior.hpp"
+#include <QWheelEvent>
 #include <QCheckBox>
 #include <QKeySequenceEdit>
 #include <cmath>
@@ -240,6 +242,22 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
             QTest::mouseRelease(v,Qt::LeftButton,Qt::ShiftModifier,c+QPoint(51,-51));QTest::qWait(60);
             require(doc.undo.index()==index+1 && std::abs(std::remainder(doc.selectedObject()["angle"].toDouble()-item["angle"].toDouble()-45,360.))<.01,"drag rotates by 45 degrees in one edit");
             click("edit-undo");click("tool-move-object");
+            focusViewport();
+            QCursor::setPos(v->mapToGlobal(v->rect().center()));
+            auto duplicate=[&]{
+                QTest::keyClick(v,Qt::Key_D,Qt::ControlModifier);QTest::qWait(50);
+                QTest::keyClick(v,Qt::Key_X);
+                QTest::mouseMove(v,v->rect().center()+QPoint(95,0),70);
+                QTest::qWait(70);
+            };
+            duplicate();
+            require(!v->placementPreview().isEmpty() && doc.data()==start,"duplicate floats until committed");
+            QTest::keyClick(v,Qt::Key_Escape);require(doc.data()==start && doc.undo.index()==index,"Esc leaves no copy or Undo");
+            QCursor::setPos(v->mapToGlobal(v->rect().center()));QTest::qWait(50);
+            duplicate();QTest::keyClick(v,Qt::Key_Return);QTest::qWait(80);
+            require(doc.undo.index()==index+1 && doc.selection()!=selection && doc.selectedObject()["x"]!=item["x"] &&
+                    doc.selectedObject()["z"]==item["z"] && doc.selectedObject()["kind"]==item["kind"],"duplicate confirmed on one axis with a fresh ID");
+            click("edit-undo");require(doc.data()==start && doc.selection()==selection,"Undo removes only the new copy");
             const auto prior=v->wallMode();
             for(int i=0;i<2;i++){focusViewport();QTest::keyClick(v,Qt::Key_C,Qt::ShiftModifier);QTest::qWait(50);}
             require(v->wallMode()==prior && doc.data()==start,"second Shift+C restores previous mode");
@@ -310,6 +328,14 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                     treeNow->currentItem() && treeNow->currentItem()->data(0,Qt::UserRole).toString()==selection &&
                     roomContext->currentIndex()==1,"reopening Scene and Properties keeps selected Item");
         }
+        if(systemDark) {
+            auto *focus=window.findChild<QToolButton *>("focus-toggle");
+            require(focus && focus->isVisible(),"focus toggle available in the editor header");
+            QTest::mouseClick(focus,Qt::LeftButton);QTest::qWait(100);
+            require(!tools->isVisible() && !catalog->isVisible() && !window.propertiesDock()->isVisible(),"temporary quiet workspace");
+            QTest::mouseClick(focus,Qt::LeftButton);QTest::qWait(100);
+            require(tools->isVisible() && catalog->isVisible() && window.propertiesDock()->isVisible() && doc.data()==start && doc.selection()==selection,"focus restores layout and selection");
+        }
         editHeight(false);
         require(doc.data()==start && doc.undo.index()==index,"Planner rejects an above-ceiling move without mutations");
         changeMode(false);
@@ -346,6 +372,18 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         auto *tint=window.findChild<QLineEdit *>("furniture-tint");require(tint&&tint->isVisible(),"selected material control is visible");
         tint->setFocus();QTest::keyClick(tint,Qt::Key_A,Qt::ControlModifier);QTest::keyClicks(tint,"#b8a58b");QTest::keyClick(tint,Qt::Key_Return);QTest::qWait(200);
         require(window.document().selectedObject().value("furnitureFinish").toObject().value("tint")=="#b8a58b","native material input updates the selected object");
+        if(systemDark){
+            const auto finishState=doc.data();
+            auto *pick=window.findChild<QPushButton *>("pick-finish");
+            auto *apply=window.findChild<QPushButton *>("apply-finish");
+            require(pick && pick->isVisible() && apply && !apply->isEnabled(),"finish transfer is discoverable and empty by default");
+            QTest::mouseClick(pick,Qt::LeftButton);
+            const auto other=doc.objects().at(1).toObject();doc.select(other["id"].toString());
+            QTest::mouseClick(apply,Qt::LeftButton);QTest::qWait(60);
+            require(doc.selectedObject()["furnitureFinish"].toObject()["tint"]=="#b8a58b","apply sampled tint to second piece");
+            doc.undo.undo();doc.select(selection);
+            require(doc.data()==finishState,"finish transfer undoes independently");
+        }
         auto *properties=window.findChild<QTabWidget *>("properties-tabs");require(properties,"properties context rail available");
         auto *rail=properties->tabBar();require(!rail->expanding(),"vertical rail does not expand cells to fill the pane");
         auto inspect=[&](const QString &label) {
@@ -564,6 +602,14 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                                       {"file","chair.glb"},{"metresPerUnit",1},{"root",0}};
                     QJsonArray entries{entry};
                     if(withPhoto){
+                        auto light=entry;
+                        light["id"]="anchor-test";light["name"]="Local anchor test";
+                        light["behavior"]=QJsonObject{{"type","light"},{"mount","surface"},{"defaultOn",false},{"anchorSource","estimated"},
+                            {"emitters",QJsonArray{QJsonObject{{"position",QJsonArray{.75,.55,.5}},{"intensity",1.5},{"color","#ffe4b3"}}}}};
+                        auto fabric=entry;
+                        fabric["id"]="flat-test";fabric["name"]="Orientation test";
+                        fabric["behavior"]=QJsonObject{{"type","textile"},{"familyId","test-fabric"},{"state","flat"},{"placement","floor"},{"turn",0}};
+                        entries.prepend(light);entries.prepend(fabric);
                         entry["id"]="chair-alt";entry["name"]="Woven chair II";entry["preview"]="chair.png";entries.append(entry);
                     }
                     QJsonObject lib{{"name","Public samples"},{"schema","kriv.asset-library"},{"version",1},{"assets",entries}};
@@ -645,6 +691,30 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                     frame("catalogue-drop.png");
                     doc.undo.undo();
                     require(doc.data()==rectangle,"built-in drop undoes as one edit");
+                    dropRow(catalog->count()-3);
+                    const auto lamp=doc.selectedObject();const auto localId=doc.selection();
+                    require(lamp["catalogId"]=="anchor-test" && catalogLight(lamp) && doc.lightState(localId)==false,"manifest behavior reaches a placed instance");
+                    require(doc.toggleMotion(localId),"local emitter works without a prepared scene");
+                    auto pose=doc.selectedObject();pose["angle"]=90;pose["w"]=1.2;pose["x"]=1.5;pose["z"]=1.8;
+                    require(doc.move(pose),"rotate and resize a local light");
+                    const auto resolved=lightInstances(doc.objects(),{}).first().toObject();
+                    require(qAbs(resolved["x"].toDouble()-1.5)<1e-5 && qAbs(resolved["z"].toDouble()-1.5)<1e-5 &&
+                            qAbs(resolved["y"].toDouble()-.55*pose["h"].toDouble())<1e-5,"local source follows rotated bounds");
+                    const auto anchorScene=doc.data();
+                    require(window.savePath(out.filePath("anchored.kriv")) && window.openPath(out.filePath("anchored.kriv")) &&
+                           doc.data()==anchorScene && doc.lightState(localId)==true,"local behavior persists offline");
+                    require(window.openPath(out.filePath("new-room.kriv")),"restore clean placement room");
+                    window.setViewMode(ViewMode::Plan);QTest::qWait(150);
+                    dropRow(catalog->count()-4);
+                    auto textile=doc.selectedObject();
+                    require(flatTextile(textile) && !textile["solid"].toBool() && textile["y"].toDouble()==0,"flat catalog textile preserves asset and floor");
+                    const auto textileId=doc.selection();
+                    QString reason;
+                    require(doc.hangSelection(0,false,&reason) && doc.selectedObject()["hung"].toBool() &&
+                        doc.selectedObject()["asset"]==textile["asset"] && doc.selection()==textileId,"one textile instance hangs by physical dimensions");
+                    require(doc.layRug(&reason) && doc.selectedObject()==textile,"same GLB returns to its floor pose");
+                    doc.undo.undo();doc.undo.undo();doc.undo.undo();
+                    require(doc.data()==rectangle,"surface switching undo chain");
                     dropRow(catalog->count()-1);
                     require(doc.objects().size()==1 && doc.selectedObject()["kind"]=="import","real drag from supplied GLB row places that model");
                     const auto imported=doc.data();

@@ -220,6 +220,19 @@ public:
         if (file.error()!=QFileDevice::NoError) { error=file.errorString(); return nullptr; }
         auto value=m_document.prepareFurniture(bytes,asset.root,asset.metresPerUnit,asset.name,&error);
         if (!value) return nullptr;
+        if(!asset.sha256.isEmpty() && asset.sha256!=value->item["asset"].toString()){
+            error=tr("This model does not match its catalogue checksum.");return nullptr;
+        }
+        value->item["catalogId"]=asset.id;
+        if(!asset.behavior.isEmpty()){
+            auto &object=value->item;
+            object["behavior"]=asset.behavior;
+            if(catalogLight(object))object["on"]=asset.behavior["defaultOn"];
+            if(flatTextile(object)){
+                object["solid"]=false;
+                if(asset.behavior["placement"]=="wall")object["hung"]=true;
+            }
+        }
         if(!asset.light.isEmpty()){
             auto settings=asset.light;
             value->item["on"]=settings.take("on").toBool(true);
@@ -266,7 +279,7 @@ private:
 namespace {
 enum class Glyph { Pointer, Outline, Partition, Fit, Library, Properties, Plan, Cube, Wireframe, Solid, Material, Rendered, Section, Move, Orbit, Pan, Grid };
 QIcon toolIcon(Glyph glyph) {
-    static const char *const names[]={"pointer","polygon","wall","zoom-scan","sofa","adjustments-horizontal","layout-dashboard","cube","cube-3d-sphere","box","sphere","sun","cut","arrows-move","rotate-3d","hand-stop","grid-4x4"};
+    static const char *const names[]={"pointer","polygon","wall","zoom-scan","sofa","adjustments-horizontal","layout-dashboard","cube","cube-3d-sphere","box","sphere","sun","cut","arrows-move","cube-3d-sphere","hand-stop","grid-4x4"};
     static_assert(std::size(names)==static_cast<int>(Glyph::Grid)+1);
     return outlineIcon(names[static_cast<int>(glyph)]);
 }
@@ -654,13 +667,22 @@ void Window::actions() {
             button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     view->addSeparator();
     view->addAction(tr("Show workbench"),QKeySequence("Ctrl+Shift+B"),this,&Window::showWorkbench)->setObjectName("show-workbench");
-    view->addAction(tr("Focus canvas"),QKeySequence("Ctrl+Shift+F"),this,[this]{
-        m_library->hide();
-        m_outliner->hide();
-        m_properties->hide();
-        if (m_mode==ViewMode::Plan) m_plan->setFocus();
-        else m_viewport->setFocus();
-    })->setObjectName("focus-canvas");
+    auto *focus=view->addAction(outlineIcon("focus-2"),tr("Focus canvas"));
+    focus->setObjectName("focus-canvas");focus->setCheckable(true);
+    focus->setShortcut(QKeySequence("Ctrl+Shift+F"));
+    focus->setToolTip(tr("Hide panels temporarily. Press again to restore your layout."));
+    connect(focus,&QAction::toggled,this,[this](bool enabled){
+        auto *tools=findChild<QAction *>("toggle-viewport-tools");
+        if(enabled){
+            m_beforeFocus=saveState(1);m_restoreTools=tools && tools->isChecked();
+            for(auto *dock:findChildren<QDockWidget *>(QString{},Qt::FindDirectChildrenOnly))dock->hide();
+            if(tools)tools->setChecked(false);
+        }else if(!m_beforeFocus.isEmpty()){
+            restoreState(m_beforeFocus,1);m_beforeFocus.clear();
+            if(tools)tools->setChecked(m_restoreTools);
+        }
+        if(m_mode==ViewMode::Plan)m_plan->setFocus();else m_viewport->setFocus();
+    });
     auto *cameraTools=new QActionGroup(this);cameraTools->setExclusive(true);
     const QStringList labels={tr("Move object"),tr("Orbit camera"),tr("Pan camera")};
     const Glyph icons[]={Glyph::Move,Glyph::Orbit,Glyph::Pan};
@@ -677,7 +699,8 @@ void Window::actions() {
     turn->setToolTip(tr("Drag the ring to rotate. Hold Shift for 15° steps."));
     cameraTools->addAction(turn);
     auto *moveTool=findChild<QAction *>("tool-move-object");
-    connect(turn,&QAction::triggered,this,[this]{
+    connect(turn,&QAction::triggered,this,[this,moveTool]{
+        if(m_mode!=ViewMode::Plan && m_viewport->interactionTool()==3){moveTool->trigger();return;}
         if(m_mode==ViewMode::Plan)setViewMode(m_last3D);
         findChild<QAction *>("paint-wall-side")->setChecked(false);
         m_viewport->setInteractionTool(3);
@@ -689,6 +712,14 @@ void Window::actions() {
         m_viewport->openTransformWheel(turn,transformAction,moveTool);
     });
     wheel->setObjectName("transform-wheel-action");
+    auto *copyItem=edit->addAction(outlineIcon("cube-plus"),tr("Duplicate furniture"),QKeySequence("Ctrl+D"),this,[this,moveTool]{
+        if(m_document.selectedObject().isEmpty()){
+            statusBar()->showMessage(tr("Select furniture to duplicate."),4000);return;
+        }
+        if(m_mode==ViewMode::Plan)setViewMode(m_last3D);
+        moveTool->trigger();m_viewport->startDuplicate();
+    });
+    copyItem->setObjectName("duplicate-furniture");
     section->setIcon(toolIcon(Glyph::Section));
     auto *tools=view->addAction(tr("Toolbar"));
     tools->setShortcut(QKeySequence("Shift+T"));
@@ -979,6 +1010,7 @@ bool Window::canReplace() {
     return choice==QMessageBox::Discard || (choice==QMessageBox::Save && save());
 }
 void Window::showWorkbench() {
+    if(auto *focus=findChild<QAction *>("focus-canvas"))focus->setChecked(false);
     if(auto *tools=findChild<QAction *>("toggle-viewport-tools")) tools->setChecked(true);
     m_library->show();
     m_outliner->show();
@@ -1009,7 +1041,7 @@ void Window::closeEvent(QCloseEvent *event) {
     if (!canReplace()) { event->ignore(); return; }
     if (m_rememberWorkspace) {
         QSettings settings;
-        settings.setValue(width()>=1120?"workspace/wide":"workspace/compact",saveState(1));
+        settings.setValue(width()>=1120?"workspace/wide":"workspace/compact",m_beforeFocus.isEmpty()?saveState(1):m_beforeFocus);
     }
     removeRecovery();
     event->accept();

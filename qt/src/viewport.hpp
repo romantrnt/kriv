@@ -45,7 +45,9 @@ public:
     void orbitBy(QPointF delta);
     void cancelInteraction() { clearGesture(); }
     void setInteractionTool(int tool) {clearGesture();m_interactionTool=tool;setFocus();}
+    int interactionTool() const {return m_interactionTool;}
     void startMove(int axis=-1);
+    void startDuplicate();
     void openTransformWheel(QAction *,QAction *,QAction *);
     bool orthographic() const {return m_orthographic;}
     QVector3D viewDirection() const {return (m_eye-m_target).normalized();}
@@ -126,7 +128,7 @@ private:
     void drawGrid();
     QJsonObject surfacePreview(QJsonObject item,QPointF screen);
     void commitMove();
-    bool m_turning=false;
+    bool m_turning=false,m_duplicate=false;
     QPointF m_turnCenter;
     QPointF turnPivot() const;
     void paintDial(QPainter &);
@@ -156,6 +158,15 @@ private:
     QVector<RoomFocus> m_rooms;
     QJsonObject m_layoutKey;
     QSet<int> m_manualWalls,m_obstacles;
+    std::optional<QPointF> m_dropTarget;
+    QString m_hoverSubject;
+    int m_dragWheel=0;
+    QElapsedTimer m_hoverTime,m_flash;
+    QPointF m_flashAt;
+    bool m_flashOn=false;
+    bool movesOnFloor(const QJsonObject &item) const;
+    void targetFloor(QPointF screen);
+    void hoverThroughPartition(QPointF screen);
     int m_focusRoom=-1;
     WallMode m_wallMode=ByAngle,m_beforeSection=ByAngle;
     int m_cutAxis=0;
@@ -171,7 +182,7 @@ private:
     std::optional<Ray> rayAt(QPointF screen) const;
     std::optional<QPointF> floorPoint(QPointF screen,float level=0) const;
     struct SurfaceHit { const Batch *batch; int triangle; QVector3D point; };
-    std::optional<SurfaceHit> pick(QPointF screen,const QString &ignore={}) const;
+    std::optional<SurfaceHit> pick(QPointF screen,const QString &ignore={},bool omitWalls=false) const;
     friend class WallCanvas;
     void ensureWallPalette();
     void paletteAt(QPoint cursor);

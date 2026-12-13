@@ -16,6 +16,7 @@
 #include <QDockWidget>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
+#include <QColorDialog>
 #include <QFileDialog>
 #include <QFile>
 #include <QLabel>
@@ -213,8 +214,20 @@ void Window::buildProperties() {
     m_materialTint->setMaxLength(7);
     m_materialTint->setToolTip(tr("Enter an sRGB hex multiplier. White keeps the source colours."));
     tintLayout->addWidget(m_materialTint,1);
-    m_materialSwatch=new QLabel(tintRow);
-    m_materialSwatch->setFixedSize(17,17);
+    m_materialSwatch=new QPushButton(tintRow);
+    m_materialSwatch->setObjectName("choose-furniture-tint");
+    m_materialSwatch->setFixedSize(24,24);
+    m_materialSwatch->setToolTip(tr("Choose a colour multiplier"));
+    m_materialSwatch->setAccessibleName(m_materialSwatch->toolTip());
+    connect(m_materialSwatch,&QPushButton::clicked,this,[this]{
+        const auto item=m_document.selectedObject();
+        if(!hasFurnitureMaterial(item) || item.contains("materialGraph"))return;
+        const auto id=item["id"].toString();auto finish=item["furnitureFinish"].toObject();
+        const auto c=QColorDialog::getColor(QColor(finish["tint"].toString("#ffffff")),this,tr("Colour multiplier"));
+        if(!c.isValid() || id!=m_document.selection())return;
+        finish["tint"]=c.name();
+        if(!m_document.setFurnitureMaterial(id,finish))updateProperties();
+    });
     tintLayout->addWidget(m_materialSwatch);
     materialForm->addRow(tr("Colour multiplier"),tintRow);
 
@@ -230,6 +243,27 @@ void Window::buildProperties() {
     m_materialReset=new QPushButton(tr("Reset material"),material);
     m_materialReset->setObjectName("furniture-reset-material");
     materialForm->addRow(m_materialReset);
+    auto *transfer=new QWidget(material);transfer->setObjectName("finish-transfer");
+    auto *line=new QHBoxLayout(transfer);line->setContentsMargins(0,0,0,0);
+    auto *sample=new QPushButton(tr("Pick finish"),transfer);
+    auto *apply=new QPushButton(tr("Apply finish"),transfer);
+    sample->setObjectName("pick-finish");apply->setObjectName("apply-finish");
+    apply->setEnabled(false);line->addWidget(sample);line->addWidget(apply);
+    materialForm->addRow(transfer);
+    connect(sample,&QPushButton::clicked,this,[this,apply]{
+        const auto item=m_document.selectedObject();
+        if(!hasFurnitureMaterial(item)||item.contains("materialGraph"))return;
+        m_finishSample=item["furnitureFinish"].toObject();m_hasFinishSample=true;
+        apply->setEnabled(true);apply->setToolTip(tr("Apply tint and roughness from %1").arg(item["name"].toString()));
+        statusBar()->showMessage(tr("Select another item and apply this finish. Its texture stays in place."),5500);
+    });
+    connect(apply,&QPushButton::clicked,this,[this]{
+        if(m_hasFinishSample && !m_document.selectedObject().contains("materialGraph"))
+            m_document.setFurnitureMaterial(m_document.selection(),m_finishSample);
+    });
+    connect(&m_document,&Document::replaced,this,[this,apply]{
+        m_finishSample={};m_hasFinishSample=false;apply->setEnabled(false);apply->setToolTip({});
+    });
     auto *editGraph=new QPushButton(outlineIcon("hierarchy-2"),tr("Material nodes…"),material);
     editGraph->setObjectName("inspect-material-graph");
     materialForm->addRow(editGraph);
@@ -353,7 +387,7 @@ void Window::updateProperties() {
     const auto selected=m_document.selectedObject();
     refreshCadProperties(selected);
     const auto kind=selected["kind"].toString();
-    const bool picture=kind=="picture",rug=kind=="rug" && selected["textile"]!="tablecloth";
+    const bool picture=kind=="picture",rug=(kind=="rug" && selected["textile"]!="tablecloth") || flatTextile(selected);
     auto *surfaces=m_propertiesTabs->findChild<QComboBox *>("hang-wall");
     const auto prev=surfaces->currentData();surfaces->clear();
     if(picture || rug) {
@@ -377,7 +411,7 @@ void Window::updateProperties() {
     const bool attached=selected.contains("attachedLight");
     bool bound=false;
     for(const auto b:m_document.data()["motions"].toArray())if(b.toObject()["id"]==selected["id"])bound=true;
-    attach->setVisible(selected["kind"]=="import" && !bound);
+    attach->setVisible(selected["kind"]=="import" && !bound && !selected.contains("behavior"));
     attach->setText(attached?tr("Detach light"):tr("Attach light"));
     m_propertiesTabs->findChild<QWidget *>("item-emitter")->setVisible(attached);
     if(attached) {
@@ -391,6 +425,14 @@ void Window::updateProperties() {
     }
     m_lightSwitch->setVisible(lightState.has_value());
     m_lightSwitch->setChecked(lightState.value_or(false));
+    m_lightSwitch->setToolTip(tr("In Planner, click a light to switch it. Alt-click selects it."));
+    if(lightState.has_value()){
+        auto note=m_lightSwitch->toolTip();
+        if(catalogLight(selected) && selected["behavior"].toObject()["anchorSource"]=="estimated")
+            note+=QStringLiteral("\n")+tr("This catalogue uses estimated light positions.");
+        note+=QStringLiteral("\n")+tr("Rendered view shows up to eight local sources. Cycles renders all sources.");
+        m_lightSwitch->setToolTip(note);
+    }
     const auto draft=m_document.selectedDrafting();
     const auto id=draft.isEmpty()?selected.value("id").toString():draft.value("id").toString();
     for (auto it=m_transformFields.begin();it!=m_transformFields.end();++it) it.value()->setEnabled(!selected.isEmpty() && (selected["kind"]!="procedural" || (it.key()!="w" && it.key()!="d" && it.key()!="h")));
@@ -433,6 +475,7 @@ void Window::updateProperties() {
         form->setRowVisible(m_materialTint->parentWidget(),!driven);
         form->setRowVisible(m_materialRoughness,!driven);
         form->setRowVisible(m_materialReset,!driven);
+        form->setRowVisible(m_materialPane->findChild<QWidget *>("finish-transfer"),!driven);
     }
     m_materialTint->setEnabled(!selected.contains("materialGraph"));
     m_materialRoughness->setEnabled(!selected.contains("materialGraph"));

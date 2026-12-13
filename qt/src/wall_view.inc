@@ -187,14 +187,29 @@ void Viewport::syncRoomView(bool replaced) {
 void Viewport::updateSightLines() {
     const auto previous=m_obstacles;
     m_obstacles.clear();
-    if(m_wallMode!=ByAngle || m_focusRoom<0 || m_wallPainting)return;
+    if(m_wallMode!=ByAngle || m_wallPainting)return;
+    QVector<QPointF> targets;
+    if(m_focusRoom>=0)targets=m_rooms[m_focusRoom].targets;
+    if(m_document.plannerPlacement() && !m_insideCamera){
+        if(m_dropTarget)targets.append(*m_dropTarget);
+        else if(m_focusRoom<0){
+            const auto id=m_hoverSubject.isEmpty()?m_document.selection():m_hoverSubject;
+            for(auto raw:m_document.objects()){
+                const auto object=raw.toObject();
+                if(object["id"]==id && !isCad(object) && !object["hung"].toBool()){
+                    targets.append(QPointF(object["x"].toDouble(),object["z"].toDouble()));break;
+                }
+            }
+        }
+    }
+    if(targets.isEmpty())return;
     const auto room=m_document.room();
     const auto h=room["height"].toDouble();
     const int count=outline(room).size()+room["partitions"].toArray().size();
     for(int i=0;i<count;++i){
         const auto axis=wallAxis(room,i);
         const auto tolerance=previous.contains(i)?.035:-.01;
-        for(auto at:m_rooms[m_focusRoom].targets){
+        for(auto at:targets){
             const auto target=position(at,.15f);
             const auto eye=m_orthographic?target+viewDirection()*100.f:m_eye;
             const QLineF ray(at,{eye.x(),eye.z()});QPointF hit;
@@ -207,7 +222,7 @@ void Viewport::updateSightLines() {
 }
 bool Viewport::wallOmitted(int i) const {
     if(m_wallMode==AllWalls)return false;
-    return m_manualWalls.contains(i) || (m_wallMode==ByAngle && m_focusRoom>=0 && m_obstacles.contains(i));
+    return m_manualWalls.contains(i) || (m_wallMode==ByAngle && m_obstacles.contains(i));
 }
 bool Viewport::editorHidden(const Batch &batch) const {
     const int wall=batch.door?batch.door->wall:batch.paintWall;

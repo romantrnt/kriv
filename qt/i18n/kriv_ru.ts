@@ -155,6 +155,7 @@
     </context>
     <context>
         <name>kriv::CatalogList</name>
+        <message><source>This model does not match its catalogue checksum.</source><translation>Контрольная сумма модели не совпадает с указанной в каталоге.</translation></message>
         <message>
             <source>%1 × %2 × %3  (W × D × H)</source>
             <translation>%1 × %2 × %3  (Ш × Г × В)</translation>
@@ -738,6 +739,12 @@
     </context>
     <context>
         <name>kriv::Viewport</name>
+        <message><source>    %1°    Wheel rotates</source><translation>    %1°    Колесо вращает</translation></message>
+        <message><source>Rotation blocked here. Try another angle.</source><translation>Здесь есть препятствие. Попробуйте другой угол.</translation></message>
+        <message><source>Select a freestanding, unlinked furniture item to duplicate.</source><translation>Выберите отдельный предмет мебели без связей.</translation></message>
+        <message><source>Copy   </source><translation>Копия   </translation></message>
+        <message><source>Move the copy, click to place or press Esc to cancel.</source><translation>Переместите копию. Щелчок ставит её на место, Esc отменяет.</translation></message>
+        <message><source>Cannot place another object.</source><translation>Невозможно поставить ещё один предмет.</translation></message>
         <message><source>Palette</source><translation>Палитра</translation></message>
         <message><source>Fit</source><translation>Вписать</translation></message>
         <message><source>Back to 3D</source><translation>Вернуться в 3D</translation></message>
@@ -798,6 +805,16 @@
 </context>
     <context>
         <name>kriv::Window</name>
+        <message><source>This catalogue uses estimated light positions.</source><translation>Положение источников света в этом каталоге оценочное.</translation></message>
+        <message><source>Rendered view shows up to eight local sources. Cycles renders all sources.</source><translation>Вид с освещением показывает до восьми локальных источников. Cycles рассчитывает все.</translation></message>
+        <message><source>Hide panels temporarily. Press again to restore your layout.</source><translation>Временно скрыть панели. Нажмите ещё раз для восстановления раскладки.</translation></message>
+        <message><source>Choose a colour multiplier</source><translation>Выбрать оттенок</translation></message>
+        <message><source>Duplicate furniture</source><translation>Дублировать мебель</translation></message>
+        <message><source>Select furniture to duplicate.</source><translation>Выберите мебель для копирования.</translation></message>
+        <message><source>Pick finish</source><translation>Взять отделку</translation></message>
+        <message><source>Apply finish</source><translation>Применить</translation></message>
+        <message><source>Apply tint and roughness from %1</source><translation>Перенести оттенок и шероховатость с объекта %1</translation></message>
+        <message><source>Select another item and apply this finish. Its texture stays in place.</source><translation>Выберите другой предмет и примените отделку. Его текстура сохранится.</translation></message>
         <message><source>Default gestures</source><translation>Жесты по умолчанию</translation></message>
         <message><source>Wall canvas</source><translation>Холст стены</translation></message>
         <message><source>Select a wall side to edit it flat. Double-click opens the palette.</source><translation>Выберите сторону стены для рисования на плоскости. Двойной щелчок откроет палитру.</translation></message>

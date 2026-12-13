@@ -1,6 +1,7 @@
 #pragma once
 #include <QDir>
 #include "light_graph.hpp"
+#include "asset_behavior.hpp"
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -18,7 +19,8 @@ struct LibraryAsset {
     QStringList tags;
     double metresPerUnit;
     int root;
-    QJsonObject light{};
+    QJsonObject light{},behavior{};
+    QString sha256{};
 };
 struct AssetLibrary {
     QString name;
@@ -89,7 +91,13 @@ inline std::optional<AssetLibrary> loadAssetLibrary(const QString &path,QString 
         const auto light=row.value("light").toObject();
         if(row.contains("light") && (light.isEmpty() || !validEmitter(light)))
             return reject(prefix+"Expected a light object with valid power, kelvin, height or on.");
-        result.assets.append({id,name,category,file,preview,tags,scale,root,light});
+        const auto behavior=row.value("behavior").toObject();
+        if(row.contains("behavior") && (!validBehavior(behavior) || !light.isEmpty()))
+            return reject(prefix+"Unsupported or conflicting asset behavior.");
+        const auto hash=row["sha256"].toString().toLower();
+        if(row.contains("sha256") && (hash.size()!=64 || QByteArray::fromHex(hash.toLatin1()).toHex()!=hash.toLatin1()))
+            return reject(prefix+"Invalid SHA-256.");
+        result.assets.append({id,name,category,file,preview,tags,scale,root,light,behavior,hash});
     }
     return result;
 }

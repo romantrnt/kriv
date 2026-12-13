@@ -142,7 +142,9 @@ private:
     QCheckBox *m_lightSwitch=nullptr;
     QWidget *m_materialPane=nullptr;
     QLineEdit *m_materialTint=nullptr;
-    QLabel *m_materialSwatch=nullptr;
+    QPushButton *m_materialSwatch=nullptr;
+    QJsonObject m_finishSample;
+    bool m_hasFinishSample=false;
     QDoubleSpinBox *m_materialRoughness=nullptr;
     QPushButton *m_materialReset=nullptr;
     CatalogList *m_catalog=nullptr;
@@ -157,6 +159,8 @@ private:
     QString m_recoveryPath;
     std::unique_ptr<QLockFile> m_recoveryLock;
     LightGraphEditor *m_lightEditor=nullptr;
+    QByteArray m_beforeFocus;
+    bool m_restoreTools=false;
     qint64 m_lastOpenMs=0,m_lastSaveMs=0;
 };
 

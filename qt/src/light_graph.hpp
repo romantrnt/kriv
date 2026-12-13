@@ -1,5 +1,6 @@
 #pragma once
 #include <QJsonObject>
+#include "asset_behavior.hpp"
 #include <QVector3D>
 #include <QVector4D>
 #include <QVector>
@@ -16,7 +17,7 @@ QVector3D sunVector(const QJsonObject &look);
 QVector3D emitterTint(const QJsonObject &item);
 QVector3D emitterPosition(const QJsonObject &item);
 inline bool isLuminaire(const QJsonObject &item) {
-    return item["kind"]=="lamp" || (item["kind"]=="import" && item["attachedLight"].isObject());
+    return item["kind"]=="lamp" || catalogLight(item) || (item["kind"]=="import" && item["attachedLight"].isObject());
 }
 inline bool validEmitter(const QJsonObject &settings) {
     auto bounded=[&](const char *key,double low,double high){

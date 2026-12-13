@@ -153,4 +153,32 @@ static void exerciseWallView(Window &w,const QDir &out) {
           std::abs(restored["y"].toDouble()-.75)<.0001 && v->wallMode()!=Viewport::Section,
           "lamp coordinates survive reopen, temporary cut does not");
     v->isometricView();v->axisView(1,1);frame("section-reopened.png");
+
+    // A one-metre-deep sightline through the divider. No room focus or cut.
+    d.newModel();
+    check(d.newRoom({{0,0},{4.6,0},{4.6,3.5},{0,3.5}},&error) &&
+          d.addPartition({2.4,0},{2.4,3.5},&error),"two compact rooms");
+    check(d.place(d.candidate("chair",{1.6,1.2})),"chair behind a partition");
+    const auto chair=d.selectedObject();const auto tight=d.data();const int at=d.undo.index();
+    v->fit();v->isometricView();v->setWallMode(Viewport::AllWalls);QTest::qWait(200);
+    check(!v->wallOmitted(4),"All walls still shows the partition");
+    frame("tight-before.png");
+    v->setWallMode(Viewport::ByAngle);QTest::qWait(170);
+    check(d.plannerPlacement() && v->wallOmitted(4) && !v->wallOmitted(3),"selection clears just the obstructing partition");
+    const auto seat=v->project({1.6f,float(chair["h"].toDouble()*.43),1.2f}).toPoint();
+    const auto dest=seat+(v->project({1.45f,0,2.18f})-v->project({1.6f,0,1.2f})).toPoint();
+    QTest::mousePress(v,Qt::LeftButton,{},seat);
+    QMouseEvent moving(QEvent::MouseMove,dest,v->mapToGlobal(dest),Qt::NoButton,Qt::LeftButton,Qt::NoModifier);
+    QApplication::sendEvent(v,&moving);
+    const auto eye=v->cameraPosition();
+    QWheelEvent turn(dest,v->mapToGlobal(dest),{},QPoint(0,120),Qt::LeftButton,Qt::NoModifier,Qt::ScrollUpdate,false);
+    QApplication::sendEvent(v,&turn);QTest::qWait(130);
+    frame("tight-drag.png");
+    check(v->placementPreview()["angle"].toDouble()==15 && d.data()==tight && v->cameraPosition()==eye,"wheel turns the chair in hand, not the camera");
+    QTest::mouseRelease(v,Qt::LeftButton,{},dest);QTest::qWait(90);
+    check(d.undo.index()==at+1 && d.selectedObject()["angle"].toDouble()==15 && d.selectedObject()["y"].toDouble()==0 &&
+          d.selectedObject()["z"].toDouble()>1.9,"one drag turns and places on floor");
+    auto blocked=d.selectedObject();blocked["x"]=2.4;
+    check(!d.canPlace(blocked),"an omitted partition still collides");
+    d.undo.undo();check(d.data()==tight,"one Undo restores the chair and divider");
 }

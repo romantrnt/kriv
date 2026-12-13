@@ -125,6 +125,12 @@ int runObjectGraphSmoke(Window &window,const QString &destination) {
   prefs.applyTheme("graphite");
   material->frameGraph();
   QTest::qWait(250);
+  auto *surfaceNode=scene(material)->nodeGraphicsObject(node(material,"bsdf"));
+  need(surfaceNode,"Active surface missing after theme switch");
+  const auto titleHit=materialCanvas->mapFromScene(surfaceNode->scenePos()+QPointF(40,12));
+  QTest::mouseClick(materialCanvas->viewport(),Qt::LeftButton,{},titleHit);
+  QTest::qWait(80);
+  need(surfaceNode->isSelected(),"Picking an active node in Graphite failed");
   need(window.grab().save(out.filePath("shading-graphite.png")),"Graphite Shading capture failed");
   need(doc.data()==stateBeforeGrid && doc.undo.index()==historyBeforeGrid,"Theme changed the graph");
   prefs.applyTheme(previousTheme);

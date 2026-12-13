@@ -58,10 +58,16 @@ int runWallPaintSmoke(Window &window,const QString &evidence) {
         QTest::keyClick(popup,Qt::Key_Escape);QTest::qWait(40);
         if(popup->isVisible() || doc.data()!=unchanged || doc.undo.index()!=unchangedUndo)return fail("Escape changed a wall or created an Undo entry.");
     }
-    view->setFocus();QCursor::setPos(view->mapToGlobal(view->rect().center()));
+    view->setFocus();
+    const QRect safe=screen.adjusted(196,196,-196,-296).intersected(QRect(view->mapToGlobal(QPoint()),view->size()));
+    if(safe.isEmpty())return fail("Test screen has no central position for the palette.");
+    QCursor::setPos(safe.center());
     auto *palette=choose(false);
     auto *fill=palette?palette->findChild<QPushButton *>("fill-wall-side"):nullptr;
     if (!fill || !fill->isEnabled()) return fail("The palette did not pick a wall side.");
+    auto *ring=palette->findChild<QWidget *>("krita-preset-ring");
+    if(!ring || (ring->mapToGlobal(ring->rect().center())-QCursor::pos()).manhattanLength()>4)
+        return fail("Q did not centre the selector on the cursor away from screen edges.");
     if (!palette->grab().save(output.filePath("palette.png"))) return fail("Could not capture the native palette.");
     QTest::mouseClick(fill,Qt::LeftButton);
     QTest::qWait(100);

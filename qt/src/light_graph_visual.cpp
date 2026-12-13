@@ -100,7 +100,7 @@ public:
         const QRectF rect(0,0,s.width(),s.height());QPainterPath shape;shape.addRoundedRect(rect,4,4);
         p->setRenderHint(QPainter::Antialiasing);p->fillPath(shape,QColor("#303030"));
         p->save();p->setClipPath(shape);p->fillRect(QRectF(0,0,s.width(),collapsed?s.height():header),headerColour(n["kind"].toString()));p->restore();
-        p->setBrush(Qt::NoBrush);p->setPen(QPen(node.isSelected()?QColor("#e2e2e2"):QColor("#1b1b1b"),node.isSelected()?1.6:1.0));p->drawPath(shape);
+        p->setBrush(Qt::NoBrush);p->setPen(QPen(node.isSelected()?QColor("#ffb15a"):QColor("#1b1b1b"),node.isSelected()?2.2:1.0));p->drawPath(shape);
         const double middle=collapsed?s.height()/2.0:header/2.0;
         QPolygonF arrow=collapsed?QPolygonF{{10,middle-4},{16,middle},{10,middle+4}}:QPolygonF{{8,middle-3},{16,middle-3},{12,middle+3}};
         p->setBrush(QColor("#e7e7e7"));p->setPen(Qt::NoPen);p->drawPolygon(arrow);
@@ -111,7 +111,7 @@ public:
             const auto count=model.nodeData(id,type==PortType::In?NodeRole::InPortCount:NodeRole::OutPortCount).toUInt();
             for (PortIndex i=0;i<count;++i) {
                 const auto pos=node.nodeScene()->nodeGeometry().portPosition(id,type,i);const auto colour=portType(model,id,type,i);
-                p->setPen(QPen(QColor("#161616"),1.2));p->setBrush(socketColour(colour));p->drawEllipse(pos,4.3,4.3);
+                p->setPen(QPen(QColor("#161616"),1.2));p->setBrush(socketColour(colour));p->drawEllipse(pos,4.9,4.9);
                 if (!collapsed) {
                     p->setPen(QColor("#dedede"));const auto text=model.portData(id,type,i,PortRole::Caption).toString();
                     p->drawText(QRectF(12,pos.y()-10,s.width()-24,20),Qt::AlignVCenter|(type==PortType::In?Qt::AlignLeft:Qt::AlignRight),text);

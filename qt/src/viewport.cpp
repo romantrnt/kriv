@@ -1639,7 +1639,8 @@ void Viewport::showWallPalette() {
 
     const auto mouse=QCursor::pos();
     const auto cursor=rect().contains(mapFromGlobal(mouse))?mouse:mapToGlobal(rect().center());
-    const auto area=screen()->availableGeometry();
+    const auto *targetScreen=QGuiApplication::screenAt(cursor);
+    const auto area=(targetScreen?targetScreen:screen())->availableGeometry();
     const auto w=m_wallPalette->width(),h=m_wallPalette->height();
     m_wallPalette->move(qBound(area.left(),cursor.x()-w/2,qMax(area.left(),area.right()-w+1)),
                         qBound(area.top(),cursor.y()-w/2,qMax(area.top(),area.bottom()-h+1)));

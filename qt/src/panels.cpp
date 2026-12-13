@@ -375,7 +375,12 @@ void Window::buildOutliner() {
     });
     connect(m_sceneTree,&QTreeWidget::currentItemChanged,this,[this](QTreeWidgetItem *item){
         if (!item || item==m_viewsBranch || item->parent()==m_viewsBranch) return;
+        const bool roomRow=item==m_roomBranch || item->parent()==m_roomBranch;
         m_document.select(item->data(0,Qt::UserRole).toString());
+        if(roomRow && m_propertiesTabs->isTabVisible(0))m_propertiesTabs->setCurrentIndex(0);
+    });
+    connect(m_outliner,&QDockWidget::visibilityChanged,this,[this](bool shown) {
+        if(shown)syncOutliner();
     });
     auto *browser=new QWidget(m_outliner);
     auto *browserLayout=new QVBoxLayout(browser);browserLayout->setContentsMargins(0,0,0,0);browserLayout->setSpacing(0);
@@ -490,7 +495,13 @@ void Window::syncOutliner() {
         return;
     }
     const auto *current=m_sceneTree->currentItem();
-    if (current && current->data(0,Qt::UserRole).toString()==id) return;
+    if (current && current->data(0,Qt::UserRole).toString()==id) {
+        if(m_outliner->isVisible() && !current->isHidden()) {
+            for(auto *p=current->parent();p && !p->isHidden();p=p->parent())p->setExpanded(true);
+            m_sceneTree->scrollToItem(current);
+        }
+        return;
+    }
     for (auto *branch : {m_furnitureBranch,m_bodyBranch,m_draftBranch}) for (int i=0;i<branch->childCount();++i) {
         auto *row=branch->child(i);
         if (row->data(0,Qt::UserRole).toString()!=id) continue;

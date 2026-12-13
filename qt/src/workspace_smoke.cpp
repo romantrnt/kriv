@@ -23,6 +23,7 @@
 #include <QTimer>
 #include <QPushButton>
 #include <QScreen>
+#include <QCursor>
 #include <QSignalSpy>
 #include <QSpinBox>
 #include <QTabBar>
@@ -177,6 +178,17 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         click("toggle-viewport-tools");
         require(tools->isVisible() && doc.data()==start && doc.selection()==selection && doc.undo.index()==index,
                 "panel switches retain selection and history");
+        for(const auto &name:{"switch-outliner","switch-properties"}) {
+            auto *button=window.findChild<QToolButton *>(name);
+            auto *dock=button && button->defaultAction() ? button->defaultAction() : nullptr;
+            require(button && button->isVisible() && dock && dock->isChecked(),"panel switch is visible and active");
+            QTest::mouseClick(button,Qt::LeftButton);QTest::qWait(70);
+            require(!dock->isChecked(),"active dock closes from its panel switch");
+            QTest::mouseClick(button,Qt::LeftButton);QTest::qWait(70);
+            require(dock->isChecked() && doc.selection()==selection && doc.data()==start &&
+                    treeNow->currentItem() && treeNow->currentItem()->data(0,Qt::UserRole).toString()==selection &&
+                    roomContext->currentIndex()==1,"reopening Scene and Properties keeps selected Item");
+        }
         editHeight(false);
         require(doc.data()==start && doc.undo.index()==index,"Planner rejects an above-ceiling move without mutations");
         changeMode(false);
@@ -189,6 +201,20 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         click("edit-redo");
         require(doc.selectedObject()==expected,"Redo replays the exact transform");
         click("edit-undo");
+        auto *turn=window.findChild<QDoubleSpinBox *>("item-transform-angle");
+        require(turn && turn->isEnabled() && turn->isVisible(),"Item exposes its Rotation field");
+        const double oldAngle=turn->value();
+        const double newAngle=oldAngle>180?oldAngle-5:oldAngle+5;
+        turn->setFocus();
+        turn->selectAll();
+        QTest::keyClicks(turn,QString::number(qRound(newAngle)));
+        QTest::keyClick(turn,Qt::Key_Return);
+        QTest::qWait(80);
+        require(doc.undo.index()==index+1 && doc.selectedObject()["angle"].toDouble()==qRound(newAngle),
+                "committed property edits the selected object exactly once");
+        click("edit-undo");
+        require(doc.data()==start && doc.selection()==selection && turn->value()==oldAngle,
+                "undo restores the model and inspector field");
         auto *dimensions=window.findChild<QLabel *>("selected-dimensions");
         require(dimensions && dimensions->isVisible() && dimensions->text().section('(',0,0).count(QChar(0x00d7))==2
                 && dimensions->text().contains(displayLength(object.value("h").toDouble())),
@@ -243,7 +269,33 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         auto *tile=window.findChild<QToolButton *>("brush-tile-3");
         require(tile && tile->isVisible(),"brush presets visible when painting");
         QTest::mouseClick(tile,Qt::LeftButton);
-        click("open-wall-palette");
+        if(systemDark) {
+            // Drive actual wall picks in the public example. The first click on
+            // a visible side only chooses a target, never paints the surface.
+            auto *view=window.viewport();
+            const auto untouched=doc.data();
+            bool picked=false;
+            for(int wall=0;wall<outline(doc.room()).size() && !picked;++wall) {
+                const auto edge=insideEdge(doc.room(),wall);
+                for(double t:{.18,.65,.85,.36}) {
+                    const auto at=edge.pointAt(t);
+                    const auto point=view->project({float(at.x()),float(doc.room()["height"].toDouble()*.8),float(at.y())}).toPoint();
+                    if(!view->rect().contains(point))continue;
+                    QTest::mouseClick(view,Qt::LeftButton,{},point);
+                    view->setFocus();
+                    QCursor::setPos(view->mapToGlobal(view->rect().center()));
+                    QTest::keyClick(view,Qt::Key_Q);
+                    QTest::qWait(65);
+                    auto *wheel=view->findChild<QWidget *>("wall-palette");
+                    require(wheel && wheel->isVisible(),"Q opens the palette over the current viewport");
+                    auto *fill=wheel->findChild<QPushButton *>("fill-wall-side");
+                    if(fill && fill->isEnabled()){picked=true;break;}
+                    QTest::keyClick(wheel,Qt::Key_Escape);
+                    QTest::qWait(50);
+                }
+            }
+            require(picked && untouched==doc.data(),"visible wall enables Fill without committing a stroke");
+        } else click("open-wall-palette");
         auto *popup=window.viewport()->findChild<QWidget *>("wall-palette");require(popup&&popup->isVisible(),"native circular palette opens in active wall paint");
         auto *selector=popup->findChild<KoTriangleColorSelector *>("wall-colour-triangle");require(selector,"real LGPL Krita selector is instantiated");
         auto *sizeControl=popup->findChild<QDoubleSpinBox *>("wall-brush-size");
@@ -268,12 +320,22 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
             const auto point=path.center().toPoint()+QPoint(ring->width()/2,ring->height()/2);
             require(path.width()>=86 && ring->findPresetSlot(point)==i && ring->findPresetSlot(ring->rect().center())==-1,
                     "visible large preview and upstream hit path agree");
+            if(i==0) {
+                QTest::mousePress(ring,Qt::LeftButton,{},point);
+                QTest::mouseRelease(ring,Qt::LeftButton,{},QPoint(192,277));
+                require(ring->activePreset()==3 && tile->isChecked(),"releasing outside a slot cancels selection");
+            }
             if(i==2 || i==3) require(point.y()>ring->height()/2,"lower half contains selectable brushes");
             QTest::mouseClick(ring,Qt::LeftButton,{},point);
             require(b->isChecked() && ring->activePreset()==i,"brush selection matches the editable controls");
             if(i==3)require(sizeControl->value()==140 && strength->value()==45,"wide glaze adjusts diameter and opacity");
         }
         require(sizeControl->value()==10 && strength->value()==100 && doc.data()==beforePreset,"fine brush ready without painting the wall");
+        auto *wheel=popup->findChild<KisPopupPalette *>();
+        QTest::keyClick(wheel,Qt::Key_Right);
+        require(wheel->activePreset()==0 && sizeControl->value()==28,"keyboard wraps to first brush");
+        QTest::keyClick(wheel,Qt::Key_Left);
+        require(wheel->activePreset()==4 && sizeControl->value()==10,"keyboard wraps to last brush");
         strength->setValue(89);
         require(!popup->findChild<QAction *>("wall-brush-4")->isChecked(),"manual override clears preset indicator");
         for(auto icon:{palette->icon(),window.findChild<QAction *>("paint-wall-side")->icon(),popup->findChild<QPushButton *>("fill-wall-side")->icon()}) {

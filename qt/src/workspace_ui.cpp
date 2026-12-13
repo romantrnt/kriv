@@ -266,6 +266,16 @@ void Window::buildWorkspaceShell() {
     rail->setWidget(tools);
     editor->insertWidget(0,rail);
     auto *paint=findChild<QAction *>("paint-wall-side");
+    if(auto *move=tools->findChild<QToolButton *>("quick-tool-move-object")) {
+        // While painting, the Move action still denotes the fallback pointer
+        // mode. Only show the brush as active, and keep Move clickable to exit.
+        connect(paint,&QAction::toggled,move,[move](bool painting){
+            move->setStyleSheet(painting ? QStringLiteral(
+                "QToolButton:checked {background:transparent;border-color:transparent;}"
+                "QToolButton:checked:hover {background:palette(midlight);}"
+                "QToolButton:checked:focus {border-color:palette(text);}") : QString());
+        });
+    }
     connect(paint,&QAction::toggled,presets,&QWidget::setVisible);
     connect(paint,&QAction::toggled,rail,[rail,presets](bool enabled) {
         if(enabled)QTimer::singleShot(0,rail,[rail,presets]{rail->ensureWidgetVisible(presets,0,3);});

@@ -26,7 +26,15 @@ cycles_sha=21981b16bd43ffe5012c689155d9c470d7ab811c
 if [[ ! -d "$build/deps/cycles/.git" ]]; then git clone --no-checkout https://github.com/blender/cycles.git "$build/deps/cycles"; fi
 git -C "$build/deps/cycles" checkout --detach "$cycles_sha"
 [[ $(git -C "$build/deps/cycles" rev-parse HEAD) == "$cycles_sha" ]]
+# UCRT64 uses MinGW GCC. Select Cycles' GNU alignment and SIMD code paths.
+# The MSVC __declspec(align) form is ignored by GCC, breaking kernel layouts.
+prefix=$(cygpath -am /ucrt64)
+test -f /ucrt64/lib/libtbb12.dll.a
+test -f /ucrt64/include/tbb/tbb.h
 cmake -S "$build/deps/cycles" -B "$build/cycles" -G Ninja \
+  -DCMAKE_CXX_FLAGS="-DFREE_WINDOWS -DFREE_WINDOWS64" \
+  -DTBB_LIBRARY:FILEPATH="$prefix/lib/libtbb12.dll.a" \
+  -DTBB_INCLUDE_DIR:PATH="$prefix/include" \
   -DCMAKE_POLICY_VERSION_MINIMUM=3.10 -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_PREFIX_PATH="$(cygpath -am /ucrt64)" -DWITH_LIBS_PRECOMPILED=OFF \
   -DWITH_CYCLES_STANDALONE_GUI=OFF -DWITH_CYCLES_PUGIXML=ON \

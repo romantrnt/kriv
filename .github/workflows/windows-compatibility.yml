@@ -1,5 +1,8 @@
 name: Windows x64 0.7 package (experimental)
 on:
+  push:
+    branches: [integration/desktop-070]
+    paths: ['qt/windows/**', '.github/workflows/windows-compatibility.yml']
   pull_request:
     paths:
       - 'qt/**'

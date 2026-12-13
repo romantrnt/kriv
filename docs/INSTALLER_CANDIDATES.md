@@ -79,3 +79,14 @@ For the explicit live manual GitHub check, set KRIV_UPDATE_LIVE=1 when running u
 These tiny fixtures prove that a 0.7.0 BUILD.txt cannot produce a package labelled 0.8.0. Both real wrappers also require the exact full source revision and external SHA-256. AppRun and the native Windows lifecycle check the executable's own --version.
 
 The native Windows and Arch archive names now read the version through packaging/read_version.py. The installer workflow has no stale source-SHA or portable-run fallback and never rebuilds 0.7.0 on a component-branch push.
+
+## Build the accepted common 0.8 source
+
+After the Planner/render/application owner freezes the joint branch, record its full SHA. The component branch itself is not an accepted application freeze.
+
+    gh workflow run qt.yml --ref COMMON_BRANCH -f arch_kit=true
+    gh workflow run windows-compatibility.yml --ref COMMON_BRANCH -f source_sha=COMMON_SHA
+
+The Linux dispatch builds the native preview and complete Arch kit without requiring a commit-message marker. Verify the Linux run head SHA and all package REVISION.txt values against COMMON_SHA. The Windows build explicitly checks out and audits COMMON_SHA. Both executables must report 0.8.0.
+
+After both native runs succeed, wrap that Windows portable run with installer-candidates.yml and wrap the same-source Arch tarball with build_appimage.py. The old 0.7 installer is used solely for the upgrade regression. Do not create a public release or tag until the shared acceptance is complete.

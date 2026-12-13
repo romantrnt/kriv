@@ -1,5 +1,12 @@
 name: Qt desktop checks
 on:
+  workflow_dispatch:
+    inputs:
+      arch_kit:
+        description: Build and audit the complete Arch kit for this exact branch SHA
+        type: boolean
+        required: true
+        default: true
   push:
     paths:
       - 'qt/**'
@@ -125,7 +132,7 @@ jobs:
             exit "$failed"
           SCENARIOS
       - name: Package standalone Cycles, validate extracted Arch file hashes and render
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name == 'push' && contains(github.event.head_commit.message, '[arch-kit]') }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.arch_kit == true) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[arch-kit]'))) }}
         run: |
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$PWD"
           pacman -S --noconfirm --needed pugixml onetbb fmt util-linux python qt6-wayland
@@ -154,7 +161,7 @@ jobs:
               print('::endgroup::')
           PY
       - name: Retain Arch package and QA for review
-        if: ${{ always() && github.event_name == 'push' && contains(github.event.head_commit.message, '[arch-kit]') }}
+        if: ${{ always() && ((github.event_name == 'workflow_dispatch' && inputs.arch_kit == true) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[arch-kit]'))) }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: arch-review-${{ github.sha }}

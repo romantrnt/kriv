@@ -20,6 +20,8 @@
 #include <QImageReader>
 #include <QMenu>
 #include <QLabel>
+#include <QInputDialog>
+#include <QMap>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenuBar>
@@ -94,6 +96,35 @@ public:
         m_builtInCount=count();
     }
 
+    void attachLibrary(const QString &manifest,AssetLibrary library) {
+        m_libraries.insert(manifest,std::move(library));
+    }
+    void detachLibrary(const QString &manifest) { m_libraries.remove(manifest); }
+    QStringList libraries() const { return m_libraries.keys(); }
+    int refreshLibraries(QComboBox &category) {
+        const auto last=category.currentData().toString();
+        QSet<QString> categories;
+        QVector<LibraryAsset> assets;
+        for (auto it=m_libraries.cbegin(); it!=m_libraries.cend(); ++it)
+            for (auto asset : it->assets) {
+                if (asset.category!="Built-in") categories.insert(asset.category);
+                asset.tags.append(it->name);
+                assets.append(std::move(asset));
+            }
+        auto labels=categories.values();
+        labels.sort(Qt::CaseInsensitive);
+        const int count=assets.size();
+        setAssets(std::move(assets));
+        category.clear();
+        category.addItem("All categories");
+        category.addItem("Built-in","Built-in");
+        for (const auto &label : labels) category.addItem(label,label);
+        const int restore=category.findData(last);
+        if (restore>0) category.setCurrentIndex(restore);
+        return count;
+    }
+
+private:
     void setAssets(QVector<LibraryAsset> assets) {
         setCurrentItem(nullptr);
         m_prepared.reset();
@@ -114,6 +145,7 @@ public:
         }
     }
 
+public:
     const PreparedFurniture *prepare(QString &error) {
         const auto *item=currentItem();
         if (!item || !item->data(AssetIndex).isValid()) return nullptr;
@@ -159,6 +191,7 @@ protected:
 
 private:
     Document &m_document;
+    QMap<QString,AssetLibrary> m_libraries;
     QVector<LibraryAsset> m_assets;
     int m_builtInCount=0,m_preparedIndex=-1;
     std::optional<PreparedFurniture> m_prepared;
@@ -329,6 +362,27 @@ void Window::actions() {
     file->addSeparator();
     auto *openLibrary=file->addAction("Open furniture library…",this,&Window::openFurnitureLibrary);
     openLibrary->setObjectName("open-furniture-library");
+    auto *forgetLibrary=file->addAction("Remove a furniture library…",this,[this]{
+        QSettings settings;
+        auto paths=settings.value("catalog/manifests").toStringList();
+        for (const auto &path : m_catalog->libraries())
+            if (!paths.contains(path)) paths.append(path);
+        if (paths.isEmpty()) {
+            statusBar()->showMessage("No added libraries to remove.",3500);
+            return;
+        }
+        bool ok=false;
+        const auto selected=QInputDialog::getItem(this,"Remove a furniture library",
+            "Remove from the browser; existing furniture stays in your projects.",paths,0,false,&ok);
+        if (!ok) return;
+        m_catalog->detachLibrary(selected);
+        m_catalog->refreshLibraries(*m_catalogCategory);
+        if (m_rememberWorkspace) {
+            paths.removeAll(selected);
+            settings.setValue("catalog/manifests",paths);
+        }
+    });
+    forgetLibrary->setObjectName("forget-furniture-library");
     file->addAction("Import furniture GLB…",this,&Window::importFurniture);
     file->addAction("Export Blender scene…",this,&Window::exportBlender);
     file->addSeparator();
@@ -592,6 +646,10 @@ void Window::buildLibrary() {
         else details->setText(error);
     });
     showSelection(nullptr);
+    auto *addLibrary=new QPushButton("Add library…",content);
+    addLibrary->setObjectName("catalog-add-library");
+    connect(addLibrary,&QPushButton::clicked,this,&Window::openFurnitureLibrary);
+    layout->addWidget(addLibrary);
     layout->addWidget(m_catalogCategory);
     layout->addWidget(search);
     layout->addWidget(m_catalog);
@@ -609,19 +667,20 @@ void Window::openFurnitureLibrary() {
     QString error;
     auto library=loadAssetLibrary(path,error);
     if (!library) { QMessageBox::warning(this,"Furniture library",error); return; }
-    QStringList categories;
-    for (const auto &asset : library->assets)
-        if (asset.category!="Built-in" && !categories.contains(asset.category)) categories.append(asset.category);
-    categories.sort(Qt::CaseInsensitive);
-    const auto count=library->assets.size();
-    m_catalog->setAssets(std::move(library->assets));
-    m_catalogCategory->clear();
-    m_catalogCategory->addItem("All categories");
-    m_catalogCategory->addItem("Built-in","Built-in");
-    for (const auto &category : categories) m_catalogCategory->addItem(category,category);
+    const auto manifest=QFileInfo(path).canonicalFilePath();
+    if (manifest.isEmpty()) return;
+    const auto name=library->name;
+    m_catalog->attachLibrary(manifest,std::move(*library));
+    const int count=m_catalog->refreshLibraries(*m_catalogCategory);
+    if (m_rememberWorkspace) {
+        QSettings settings;
+        auto paths=settings.value("catalog/manifests").toStringList();
+        if (!paths.contains(manifest)) paths.append(manifest);
+        settings.setValue("catalog/manifests",paths);
+    }
     m_library->show();
     m_library->raise();
-    statusBar()->showMessage(QString("%1 · %2 models").arg(library->name).arg(count),5000);
+    statusBar()->showMessage(QString("%1 added · %2 models across loaded libraries").arg(name).arg(count),5000);
 }
 bool Window::openPath(const QString &path) {
     if (!canReplace()) return false;
@@ -679,6 +738,16 @@ void Window::restoreWorkspace() {
     // At high scale leave the small canvas usable while keeping named toolbar access.
     const bool wide=width()>=1120;
     QSettings settings;
+    const auto manifests=settings.value("catalog/manifests").toStringList();
+    int unavailable=0;
+    for (const auto &path : manifests.first(std::min<qsizetype>(32,manifests.size()))) {
+        QString error;
+        auto library=loadAssetLibrary(path,error);
+        if (library) m_catalog->attachLibrary(path,std::move(*library));
+        else ++unavailable;
+    }
+    if (!manifests.isEmpty()) m_catalog->refreshLibraries(*m_catalogCategory);
+    if (unavailable) statusBar()->showMessage(QString("%1 furniture libraries unavailable. Already placed items are safe.").arg(unavailable),6000);
     const auto key=wide?"workspace/wide":"workspace/compact";
     const auto state=settings.value(key).toByteArray();
     if (!state.isEmpty() && restoreState(state,1)) return;

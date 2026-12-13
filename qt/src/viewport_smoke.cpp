@@ -128,7 +128,7 @@ int runViewportSmoke(Window &window,const QString &destination) {
         d.undo.redo();
         d.select(lampId);
         policy->trigger();check(d.plannerPlacement()&&d.data()==supported,"return to Planner preserves scene");
-        auto *transform=window.findChild<QAction *>("exact-transform");check(transform&&transform->isEnabled()&&transform->shortcut()==QKeySequence("T"),"exact Transform remains available");
+        auto *transform=window.findChild<QAction *>("exact-transform");check(transform&&transform->isEnabled()&&transform->shortcut()==QKeySequence("Ctrl+T"),"exact Transform remains available");
         check(d.save(out.filePath("supported-room.kriv"),&error),"save supported furniture");Document reopened;check(reopened.load(out.filePath("supported-room.kriv"),&error)&&reopened.data()==d.data(),"reopen preserves exact placement");
         const auto beforeInside=d.data();const auto selectionInside=d.selection();check(v->placeCamera({1,1},{3,2},1.25),"inside camera placed in synthetic room");wait();const auto insideEye=v->cameraPosition();
         QTest::mousePress(nav,Qt::LeftButton,{},QPoint(55,52));QTest::mouseMove(nav,QPoint(72,61),30);QTest::mouseRelease(nav,Qt::LeftButton,{},QPoint(72,61));wait();

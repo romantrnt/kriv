@@ -179,7 +179,7 @@ void Window::showWalkable() {
 }
 void Window::editSection() {
     if(viewMode()==ViewMode::Plan)setViewMode(m_last3D);
-    m_viewport->setWallMode(Viewport::Section);
+    m_viewport->toggleSection();
     m_viewport->setFocus();
 }
 void Window::transformFurniture() {

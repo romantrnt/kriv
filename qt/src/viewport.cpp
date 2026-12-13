@@ -460,6 +460,7 @@ layout(location=4) in vec2 texCoord;
 uniform mat4 viewProjection;
 uniform mat4 lightSpace;
 uniform vec3 modelOffset;
+uniform mat4 turnModel;
 uniform vec2 screenShift;
 out vec3 vPos;
 out vec3 vNormal;
@@ -468,7 +469,7 @@ out vec2 vTexCoord;
 out vec4 vLight;
 flat out float vSurface;
 void main() {
- vPos=position+modelOffset; vNormal=normal; vColor=color; vTexCoord=texCoord; vSurface=surface;
+ vPos=(turnModel*vec4(position,1.0)).xyz+modelOffset; vNormal=mat3(turnModel)*normal; vColor=color; vTexCoord=texCoord; vSurface=surface;
  vLight=lightSpace*vec4(vPos,1.0);
  gl_Position=viewProjection*vec4(vPos,1.0);
  gl_Position.xy+=screenShift*gl_Position.w;
@@ -594,9 +595,10 @@ layout(location=0) in vec3 position;
 layout(location=3) in float surface;
 uniform mat4 lightSpace;
 uniform vec3 modelOffset;
+uniform mat4 turnModel;
 flat out float vSurface;
 out vec3 worldPosition;
-void main(){worldPosition=position+modelOffset;vSurface=surface;gl_Position=lightSpace*vec4(worldPosition,1.0);}
+void main(){worldPosition=(turnModel*vec4(position,1.0)).xyz+modelOffset;vSurface=surface;gl_Position=lightSpace*vec4(worldPosition,1.0);}
 )glsl";
 constexpr auto depthFrag=R"glsl(#version 330 core
 flat in float vSurface;
@@ -1203,6 +1205,12 @@ void Viewport::drawScene(bool shadow,const QString &marked) {
     }
     for (const auto &batch : m_batches) {
         if (!shadow && editorHidden(batch)) continue;
+        QMatrix4x4 turn;
+        if(m_turning && batch.object==m_grabbed){
+            QVector3D pivot(float(m_preview["x"].toDouble()),0,float(m_preview["z"].toDouble()));
+            turn.translate(pivot);turn.rotate(m_preview["angle"].toDouble()-m_grabOriginal["angle"].toDouble(),0,1,0);turn.translate(-pivot);
+        }
+        program.setUniformValue("turnModel",turn);
         program.setUniformValue("modelOffset",m_moving && batch.object==m_grabbed?offset:QVector3D{});
         if (!marked.isEmpty()) glStencilFunc(GL_ALWAYS,batch.object==marked?1:0,0xff);
         if (shadow) {
@@ -1230,6 +1238,7 @@ void Viewport::drawSelectionOutline(const QString &marked) {
     glDepthMask(GL_FALSE);
     m_program.setUniformValue("selectionLine",true);
     m_program.setUniformValue("modelOffset",QVector3D{});
+    m_program.setUniformValue("turnModel",QMatrix4x4());
     const float x=4.f/std::max(width(),1),y=4.f/std::max(height(),1);
     for (const auto &batch : m_batches) {
         if (batch.object!=marked || editorHidden(batch)) continue;
@@ -1425,7 +1434,9 @@ QPointF Viewport::project(QVector3D v) const {
     if (clip.w()<=.0001f) return QPointF(-100000,-100000);
     return {(clip.x()/clip.w()*.5+.5)*width(),(.5-clip.y()/clip.w()*.5)*height()};
 }
+#include "turn_tool.inc"
 void Viewport::paintSelection(QPainter &painter) {
+    paintDial(painter);if(m_turning)return;
     if(m_wallMode==Section && m_showCutHandles)paintSection(painter);
     if (m_preview.isEmpty() && m_strokePreview.isEmpty()) return;
     painter.setRenderHint(QPainter::Antialiasing,true);
@@ -1796,7 +1807,8 @@ void Viewport::mousePressEvent(QMouseEvent *e) {
     const bool middle=userPreference("navigation/orbitScheme")==QStringLiteral("middle");
     m_orbit=middle?(e->button()==Qt::MiddleButton&&!(e->modifiers()&Qt::ShiftModifier)):e->button()==Qt::RightButton;
     m_panning=e->button()==Qt::MiddleButton&&(!middle||(e->modifiers()&Qt::ShiftModifier));
-    if(e->button()==Qt::LeftButton && m_interactionTool!=0){m_orbit=m_interactionTool==1;m_panning=m_interactionTool==2;setCursor(Qt::ClosedHandCursor);return;}
+    if(e->button()==Qt::LeftButton && m_interactionTool==3 && startTurn(e->position()))return;
+    if(e->button()==Qt::LeftButton && (m_interactionTool==1 || m_interactionTool==2)){m_orbit=m_interactionTool==1;m_panning=m_interactionTool==2;setCursor(Qt::ClosedHandCursor);return;}
     if (m_orbit || m_panning) setCursor(Qt::ClosedHandCursor);
     if (e->button()!=Qt::LeftButton) return;
     const auto hit=pick(m_press);
@@ -1832,6 +1844,7 @@ void Viewport::mousePressEvent(QMouseEvent *e) {
     }
 }
 void Viewport::mouseMoveEvent(QMouseEvent *e) {
+    if(m_turning){turnTo(e->position(),e->modifiers());return;}
     if(m_dragCut){dragSection(e->position());e->accept();return;}
     const auto location=e->position();
     if (m_painting && (e->buttons()&Qt::LeftButton)) {
@@ -1883,6 +1896,11 @@ void Viewport::mouseMoveEvent(QMouseEvent *e) {
     m_last=location;
 }
 void Viewport::mouseReleaseEvent(QMouseEvent *e) {
+    if(m_turning && e->button()==Qt::LeftButton){
+        if(length(e->position()-m_press)>1){turnTo(e->position(),e->modifiers());commitMove();}
+        else clearGesture();
+        return;
+    }
     if(m_dragCut && e->button()==Qt::LeftButton){dragSection(e->position());m_dragCut=0;unsetCursor();emit wallViewChanged();e->accept();return;}
     if (e->button()==Qt::LeftButton && m_pressedDoor) {
         const auto ref=*m_pressedDoor;
@@ -1918,7 +1936,7 @@ void Viewport::clearGesture() {
     if(m_dragCut){m_cutYaw=m_startYaw;m_cutTilt=m_startTilt;m_cutOffset=m_dragStart;m_dragCut=0;}
     m_grabbed.clear();m_lightPress.clear();m_pressedDoor.reset();
     m_preview={};m_grabOriginal={};m_supportName.clear();m_grabOffset={};m_moveAxis=-1;m_modalMove=false;
-    m_orbit=m_panning=m_moving=m_painting=m_breakStroke=false;
+    m_turning=m_orbit=m_panning=m_moving=m_painting=m_breakStroke=false;
     m_stroke={};
     m_strokePreview={};
     unsetCursor();

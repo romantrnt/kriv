@@ -19,6 +19,12 @@ inline void configureGraphHeader(QToolBar *bar) {
         "QComboBox:focus { border-color:palette(text); }");
 }
 inline QComboBox *graphContext(QToolBar *bar,QString domain,std::function<void(QString)> changed) {
+    auto *close=new QToolButton(bar);
+    close->setObjectName("close-node-editor");
+    close->setIcon(bar->style()->standardIcon(QStyle::SP_TitleBarCloseButton));
+    close->setToolTip(QCoreApplication::translate("kriv::Window","Close node editor"));
+    close->setAccessibleName(close->toolTip());
+    bar->addWidget(close);
     auto *context=new QComboBox(bar);context->setObjectName("graph-context");
     for(const auto &key:{QString("lighting"),QString("material"),QString("geometry")}) {
         const char *label=key=="lighting"?"Lighting":key=="material"?"Material":"Geometry";

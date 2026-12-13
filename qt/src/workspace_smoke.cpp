@@ -28,6 +28,7 @@
 #include <QPushButton>
 #include <QScreen>
 #include <QCursor>
+#include <cmath>
 #include <QSignalSpy>
 #include <QSpinBox>
 #include <QTabBar>
@@ -188,6 +189,40 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
             window.viewport()->setFocus();
             require(wait([&]{return window.viewport()->hasFocus();},1000),"viewport owns shortcut focus");
         };
+        if(qEnvironmentVariableIsSet("KRIV_VERIFY_SYSTEM_DARK")) {
+            auto *v=window.viewport();focusViewport();
+            QCursor::setPos(v->mapToGlobal(v->rect().center()));
+            QTest::keyClick(v,Qt::Key_T);QTest::qWait(80);
+            auto *wheel=v->findChild<QWidget *>("transform-wheel");
+            require(wheel && wheel->isVisible(),"T opens radial transform");
+            frame("wheel.png");
+            QTest::mouseClick(wheel,Qt::LeftButton,{},wheel->rect().center()-QPoint(0,80));
+            QTest::qWait(90);
+            const auto item=doc.selectedObject();
+            const auto c=v->project({float(item["x"].toDouble()),float(item["y"].toDouble()+item["h"].toDouble()*.5),float(item["z"].toDouble())}).toPoint();
+            QTest::mousePress(v,Qt::LeftButton,{},c+QPoint(72,0));
+            QTest::mouseMove(v,c+QPoint(51,-51),80);
+            frame("dial.png");
+            require(!v->placementPreview().isEmpty() && doc.data()==start,"live rotation without mutation");
+            QTest::mouseRelease(v,Qt::LeftButton,Qt::ShiftModifier,c+QPoint(51,-51));QTest::qWait(60);
+            require(doc.undo.index()==index+1 && std::abs(std::remainder(doc.selectedObject()["angle"].toDouble()-item["angle"].toDouble()-45,360.))<.01,"drag rotates by 45 degrees in one edit");
+            click("edit-undo");click("tool-move-object");
+            const auto prior=v->wallMode();
+            for(int i=0;i<2;i++){focusViewport();QTest::keyClick(v,Qt::Key_C,Qt::ShiftModifier);QTest::qWait(50);}
+            require(v->wallMode()==prior && doc.data()==start,"second Shift+C restores previous mode");
+            auto *nodes=window.findChild<QAction *>("open-material-graph");
+            nodes->trigger();QTest::qWait(100);
+            require(nodes->isChecked(),"open graph action checked");
+            nodes->trigger();QTest::qWait(60);
+            require(!nodes->isChecked(),"same action closes graph");
+            nodes->trigger();QTest::qWait(120);
+            bool closed=false;
+            for(auto *button:window.findChildren<QToolButton *>("close-node-editor"))if(button->isVisible()){
+                QTest::mouseClick(button,Qt::LeftButton);closed=true;break;
+            }
+            require(closed && !nodes->isChecked() && doc.data()==start,"visible node header close returns to unmodified model");
+            window.setViewMode(ViewMode::Solid);QTest::qWait(90);
+        }
         auto editHeight=[&](bool allowed) {
             bool opened=false,accepted=false;
             QTimer timer;
@@ -208,8 +243,8 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
             });
             focusViewport();
             timer.start(250);
-            QTest::keyClick(window.viewport(),Qt::Key_T);
-            require(opened && accepted==allowed,"T opens exact input in the current units and respects the placement policy");
+            QTest::keyClick(window.viewport(),Qt::Key_T,Qt::ControlModifier);
+            require(opened && accepted==allowed,"Ctrl+T opens exact input in the current units and respects the placement policy");
         };
         changeMode(true);
         auto *tools=window.findChild<QWidget *>("viewport-toolbar");

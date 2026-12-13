@@ -431,7 +431,7 @@ void Window::actions() {
     auto *example=file->addAction(tr("Open &example"),this,[this]{openPath(":/assets/demo.kriv");});
     example->setObjectName("open-example");
     file->addSeparator();
-    file->addAction(tr("&Quit"),QKeySequence::Quit,this,&Window::close);
+    file->addAction(tr("&Quit"),QKeySequence::Quit,this,&Window::close)->setObjectName("file-quit");
     auto *undo=m_document.undo.createUndoAction(this,tr("&Undo"));
     auto *redo=m_document.undo.createRedoAction(this,tr("&Redo"));
     undo->setShortcuts(QKeySequence::Undo); redo->setShortcuts(QKeySequence::Redo);
@@ -442,10 +442,10 @@ void Window::actions() {
     preferences->setObjectName("interface-preferences-action");
     preferences->setMenuRole(QAction::PreferencesRole);
     edit->addSeparator();
-    auto *transformAction=edit->addAction(tr("Exact transform…"),QKeySequence("T"),this,&Window::transformFurniture);
+    auto *transformAction=edit->addAction(tr("Exact transform…"),QKeySequence("Ctrl+T"),this,&Window::transformFurniture);
     transformAction->setObjectName("exact-transform");
     transformAction->setIcon(toolIcon(Glyph::Cube));
-    edit->addAction(outlineIcon("trash"),tr("Delete selection"),QKeySequence::Delete,&m_document,&Document::removeSelection);
+    edit->addAction(outlineIcon("trash"),tr("Delete selection"),QKeySequence::Delete,&m_document,&Document::removeSelection)->setObjectName("edit-delete");
 
     auto *group=new QActionGroup(this);
     group->setExclusive(true);
@@ -473,7 +473,7 @@ void Window::actions() {
     connect(datumVisibility,&QAction::toggled,m_plan,&Plan::showConstructionAxes);
     auto *door=insert->addAction(tr("Door opening"),QKeySequence("O"),this,[this]{setViewMode(ViewMode::Plan);m_plan->armOpening(false);});
     door->setObjectName("insert-door");
-    insert->addAction(outlineIcon("window"),tr("Window opening"),QKeySequence("Shift+O"),this,[this]{setViewMode(ViewMode::Plan);m_plan->armOpening(true);});
+    insert->addAction(outlineIcon("window"),tr("Window opening"),QKeySequence("Shift+O"),this,[this]{setViewMode(ViewMode::Plan);m_plan->armOpening(true);})->setObjectName("insert-window");
     auto *measure=insert->addAction(tr("Assign measurement…"),QKeySequence("M"),this,&Window::assignMeasurement);
     measure->setObjectName("assign-measurement");
     auto *sweep=checks->addAction(tr("Door sweep"),QKeySequence("Shift+D"),this,&Window::showDoorSweep);
@@ -563,7 +563,7 @@ void Window::actions() {
     });
     auto *planAction=view->addAction(tr("Plan"),QKeySequence("1"),this,[this]{setViewMode(ViewMode::Plan);});
     planAction->setObjectName("view-plan");
-    view->addAction(outlineIcon("cube"),tr("Return to 3D"),QKeySequence("Ctrl+1"),this,[this]{setViewMode(m_last3D);});
+    view->addAction(outlineIcon("cube"),tr("Return to 3D"),QKeySequence("Ctrl+1"),this,[this]{setViewMode(m_last3D);})->setObjectName("return-to-3d");
     auto *shading=view->addMenu(tr("Viewport shading"));
     auto *group3D=new QActionGroup(this);
     m_shadingControls=new QFrame(m_viewportPage);
@@ -626,13 +626,14 @@ void Window::actions() {
     view->addAction(library); view->addAction(properties);
     auto *section=view->addAction(tr("Section plane…"),QKeySequence("Shift+C"),this,&Window::editSection);
     section->setObjectName("section-plane");
-    auto *lightGraph=view->addAction(tr("Lighting nodes…"),QKeySequence("Shift+L"),this,&Window::openLightGraph);
+    auto *lightGraph=view->addAction(tr("Lighting nodes…"),QKeySequence("Shift+L"),this,[this]{toggleGraph("lighting");});
     lightGraph->setObjectName("open-light-graph");
     shadingOptions->addAction(fit);
     shadingOptions->addAction(section);
     shadingOptions->addAction(lightGraph);
-    auto *materialGraph=view->addAction(tr("Material nodes…"),this,[this]{openObjectGraph("material");});materialGraph->setObjectName("open-material-graph");shadingOptions->addAction(materialGraph);
-    auto *geometryGraph=view->addAction(tr("Geometry nodes…"),this,[this]{openObjectGraph("geometry");});geometryGraph->setObjectName("open-geometry-graph");shadingOptions->addAction(geometryGraph);
+    auto *materialGraph=view->addAction(tr("Material nodes…"),this,[this]{toggleGraph("material");});materialGraph->setObjectName("open-material-graph");shadingOptions->addAction(materialGraph);
+    auto *geometryGraph=view->addAction(tr("Geometry nodes…"),this,[this]{toggleGraph("geometry");});geometryGraph->setObjectName("open-geometry-graph");shadingOptions->addAction(geometryGraph);
+    for(auto *entry:{materialGraph,geometryGraph,lightGraph,section})entry->setCheckable(true);
     auto *outliner=m_outliner->toggleViewAction();
     outliner->setShortcut(QKeySequence("Alt+O"));
     outliner->setIcon(outlineIcon("list-tree"));
@@ -646,25 +647,42 @@ void Window::actions() {
         if(auto *button=qobject_cast<QToolButton *>(m_toolbar->widgetForAction(action)))
             button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     view->addSeparator();
-    view->addAction(tr("Show workbench"),QKeySequence("Ctrl+Shift+B"),this,&Window::showWorkbench);
+    view->addAction(tr("Show workbench"),QKeySequence("Ctrl+Shift+B"),this,&Window::showWorkbench)->setObjectName("show-workbench");
     view->addAction(tr("Focus canvas"),QKeySequence("Ctrl+Shift+F"),this,[this]{
         m_library->hide();
         m_outliner->hide();
         m_properties->hide();
         if (m_mode==ViewMode::Plan) m_plan->setFocus();
         else m_viewport->setFocus();
-    });
+    })->setObjectName("focus-canvas");
     auto *cameraTools=new QActionGroup(this);cameraTools->setExclusive(true);
     const QStringList labels={tr("Move object"),tr("Orbit camera"),tr("Pan camera")};
     const Glyph icons[]={Glyph::Move,Glyph::Orbit,Glyph::Pan};
     const char *names[]={"tool-move-object","tool-orbit-camera","tool-pan-camera"};
     for(int i=0;i<3;++i){auto *action=view->addAction(toolIcon(icons[i]),labels[i]);action->setObjectName(names[i]);action->setCheckable(true);action->setChecked(i==0);cameraTools->addAction(action);
-        action->setToolTip(i==0?tr("Drag an object. G then X, Y or Z constrains movement. T opens exact transform."):i==1?tr("Drag to orbit the camera. The right or middle button also follows Preferences."):tr("Drag to pan the camera. Scroll to zoom."));
+        action->setToolTip(i==0?tr("Drag an object. G then X, Y or Z constrains movement. T opens the transform wheel. Ctrl+T opens exact input."):i==1?tr("Drag to orbit the camera. The right or middle button also follows Preferences."):tr("Drag to pan the camera. Scroll to zoom."));
         connect(action,&QAction::triggered,this,[this,i] {
             if(auto *brush=findChild<QAction *>("paint-wall-side"))brush->setChecked(false);
             m_viewport->setInteractionTool(i);
         });
     }
+    auto *turn=view->addAction(outlineIcon("rotate-3d"),tr("Rotate object"));
+    turn->setCheckable(true);turn->setShortcut(QKeySequence("R"));turn->setObjectName("tool-turn-object");
+    turn->setToolTip(tr("Drag the ring to rotate. Hold Shift for 15° steps."));
+    cameraTools->addAction(turn);
+    auto *moveTool=findChild<QAction *>("tool-move-object");
+    connect(turn,&QAction::triggered,this,[this]{
+        if(m_mode==ViewMode::Plan)setViewMode(m_last3D);
+        findChild<QAction *>("paint-wall-side")->setChecked(false);
+        m_viewport->setInteractionTool(3);
+        statusBar()->showMessage(tr("Select an object and drag its ring. Shift snaps, Esc cancels."),5000);
+    });
+    auto *wheel=edit->addAction(outlineIcon("transform"),tr("Transform wheel"),QKeySequence("T"),this,[this,turn,transformAction,moveTool]{
+        if(m_document.selectedObject().isEmpty()){statusBar()->showMessage(tr("Select an object to set its exact transform."),4500);return;}
+        if(m_mode==ViewMode::Plan)setViewMode(m_last3D);
+        m_viewport->openTransformWheel(turn,transformAction,moveTool);
+    });
+    wheel->setObjectName("transform-wheel-action");
     section->setIcon(toolIcon(Glyph::Section));
     auto *tools=view->addAction(tr("Toolbar"));
     tools->setShortcut(QKeySequence("Shift+T"));
@@ -704,7 +722,7 @@ void Window::actions() {
             "D draws a room. P draws a partition. Shift holds the sketch square. Enter closes a room.\n"
             "L opens furniture. Drag furniture directly onto either canvas. N opens properties. Alt+O opens the Outliner.\n"
             "3D: drag furniture in Planner to place it on the floor or a surface. Free placement moves in the view plane.\n"
-            "G moves selection; X/Y/Z constrain an axis; Enter confirms and Esc cancels. T opens exact transform.\n"
+            "G moves selection; X/Y/Z constrain an axis; Enter confirms and Esc cancels. T opens the transform wheel. Ctrl+T opens exact input.\n"
             "Use the left camera tools, or right/middle drag according to Preferences. Click XYZ for axis views; drag it to orbit; Iso restores perspective.");
     });
 }

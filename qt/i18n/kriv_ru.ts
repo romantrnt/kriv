@@ -733,6 +733,11 @@
     </context>
     <context>
         <name>kriv::Viewport</name>
+        <message><source>Shift snaps 15°</source><translation>Shift для шага 15°</translation></message>
+        <message><source>Blocked</source><translation>Есть препятствие</translation></message>
+        <message><source>Move</source><translation>Сдвиг</translation></message>
+        <message><source>Rotate</source><translation>Поворот</translation></message>
+        <message><source>Exact…</source><translation>Точно…</translation></message>
         <message><source>Room %1 (%2 m²)</source><translation>Комната %1 (%2 м²)</translation></message>
         <message><source>Cannot move the object and its linked parts.</source><translation>Не удалось переместить объект и связанные с ним детали.</translation></message>
         <message><source>Floor</source><translation>Пол</translation></message>
@@ -781,6 +786,14 @@
 </context>
     <context>
         <name>kriv::Window</name>
+        <message><source>Close node editor</source><translation>Закрыть редактор узлов</translation></message>
+        <message><source>Show or hide handles while keeping the cut active</source><translation>Показать или скрыть ручки, оставив разрез</translation></message>
+        <message><source>Exit section</source><translation>Выйти из разреза</translation></message>
+        <message><source>Rotate object</source><translation>Повернуть объект</translation></message>
+        <message><source>Drag the ring to rotate. Hold Shift for 15° steps.</source><translation>Вращайте за кольцо. Удерживайте Shift для шага 15°.</translation></message>
+        <message><source>Select an object and drag its ring. Shift snaps, Esc cancels.</source><translation>Выберите объект и потяните за кольцо. Shift включает привязку, Esc отменяет.</translation></message>
+        <message><source>Transform wheel</source><translation>Колесо трансформаций</translation></message>
+        <message><source>Drag an object. G then X, Y or Z constrains movement. T opens the transform wheel. Ctrl+T opens exact input.</source><translation>Перетащите объект. G и X, Y или Z задают ось. T открывает колесо, Ctrl+T открывает точный ввод.</translation></message>
         <message><source>%1 added. %2 models across loaded libraries</source><translation>Библиотека «%1» добавлена. Всего моделей в библиотеках — %2</translation></message>
         <message><source>%1 furniture libraries unavailable. Already placed items are safe.</source><translation>Недоступно библиотек мебели — %1. Размещённые предметы сохранены.</translation></message>
         <message><source>No added libraries to remove.</source><translation>Нет подключённых библиотек.</translation></message>

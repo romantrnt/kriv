@@ -33,6 +33,7 @@
 #include <QTextEdit>
 #include <QToolBar>
 #include <QToolButton>
+#include <QStyle>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <QWidgetAction>
@@ -215,12 +216,18 @@ void Window::buildWorkspaceShell() {
     connect(reset,&QToolButton::clicked,this,[this]{m_viewport->resetSection(m_viewport->sectionAxis());});
     auto *handles=new QToolButton(bar);handles->setObjectName("section-handles");
     handles->setText(tr("Handles"));handles->setCheckable(true);
-    handles->setToolTip(tr("Show the plane and handles without changing the cut (Shift+C to show again)"));
+    handles->setToolTip(tr("Show or hide handles while keeping the cut active"));
     barLayout->addWidget(handles);
     connect(handles,&QToolButton::clicked,m_viewport,&Viewport::showSectionHandles);
+    auto *exitCut=new QToolButton(bar);
+    exitCut->setObjectName("exit-section");exitCut->setToolTip(tr("Exit section"));
+    exitCut->setIcon(style()->standardIcon(QStyle::SP_TitleBarCloseButton));barLayout->addWidget(exitCut);
+    connect(exitCut,&QToolButton::clicked,this,&Window::editSection);
     auto syncWallControls=[=,this]{
         walls->setCurrentIndex(m_viewport->wallMode());
         const bool cut=m_viewport->wallMode()==Viewport::Section;
+        exitCut->setVisible(cut);
+        if(auto *entry=findChild<QAction *>("section-plane"))entry->setChecked(cut);
         const auto rooms=m_viewport->focusRooms();
         focus->clear();focus->addItem(tr("Focus on room"));focus->addItems(rooms);focus->setCurrentIndex(m_viewport->focusIndex()+1);
         const QSignalBlocker by(yaw),bt(tilt),bd(distance);
@@ -312,7 +319,7 @@ void Window::buildWorkspaceShell() {
     };
     group("plan-commands",{"tool-select","tool-room","tool-partition","insert-door","assign-measurement","edit-wall-layers"});
     group("plan-cad",{"draw-profile","draw-cadcraft-circle","draw-cadcraft-arc","draw-cadcraft-spline","draw-cadcraft-dimension","edit-sketch-constraints"});
-    group("spatial-commands",{"tool-move-object","tool-orbit-camera","tool-pan-camera","frame-selection","section-plane"});
+    group("spatial-commands",{"tool-move-object","tool-turn-object","tool-orbit-camera","tool-pan-camera","frame-selection","section-plane"});
     group("shared-transform",{"exact-transform"});
     group("solid-commands",{"extrude-profile","create-hole","place-cad-in-room"});
     group("surface-commands",{"open-material-graph","open-geometry-graph","open-light-graph","paint-wall-side","open-wall-palette"});

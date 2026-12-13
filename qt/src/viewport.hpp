@@ -46,6 +46,7 @@ public:
     void cancelInteraction() { clearGesture(); }
     void setInteractionTool(int tool) {clearGesture();m_interactionTool=tool;setFocus();}
     void startMove(int axis=-1);
+    void openTransformWheel(QAction *,QAction *,QAction *);
     bool orthographic() const {return m_orthographic;}
     QVector3D viewDirection() const {return (m_eye-m_target).normalized();}
     QMatrix4x4 cameraView() const;
@@ -56,6 +57,7 @@ public:
     enum WallMode { ByAngle, AllWalls, Section };
     WallMode wallMode() const { return m_wallMode; }
     void setWallMode(WallMode mode);
+    void toggleSection(){setWallMode(m_wallMode==Section?m_beforeSection:Section);}
     void setSectionView(int axis,double coordinate,bool reverse=false);
     void resetSection(int axis);
     int sectionAxis() const {return m_cutAxis;}
@@ -123,6 +125,12 @@ private:
     void drawGrid();
     QJsonObject surfacePreview(QJsonObject item,QPointF screen);
     void commitMove();
+    bool m_turning=false;
+    QPointF m_turnCenter;
+    QPointF turnPivot() const;
+    void paintDial(QPainter &);
+    bool startTurn(QPointF);
+    void turnTo(QPointF,Qt::KeyboardModifiers);
     void initializeShadow();
     void pruneTextures();
     GLuint textureFor(const SurfaceTexture &texture);
@@ -148,7 +156,7 @@ private:
     QJsonObject m_layoutKey;
     QSet<int> m_manualWalls,m_obstacles;
     int m_focusRoom=-1;
-    WallMode m_wallMode=ByAngle;
+    WallMode m_wallMode=ByAngle,m_beforeSection=ByAngle;
     int m_cutAxis=0;
     double m_cutOffset=0,m_dragStart=0;
     bool m_cutReverse=false,m_cutSet=false,m_showCutHandles=true;

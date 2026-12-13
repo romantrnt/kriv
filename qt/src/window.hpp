@@ -89,6 +89,7 @@ private:
     void renderImage();
     void showDoorSweep();
     void showWalkable();
+    void toggleGraph(const QString &domain);
     void openLightGraph();
     void openObjectGraph(const QString &domain);
     void editSection();

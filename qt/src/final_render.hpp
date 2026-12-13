@@ -1,0 +1,68 @@
+#pragma once
+#include <QByteArray>
+#include <QDialog>
+#include <QImage>
+#include <QSize>
+#include <memory>
+
+class QCloseEvent;
+class QFile;
+class QLabel;
+class QLineEdit;
+class QPlainTextEdit;
+class QProcess;
+class QProgressBar;
+class QPushButton;
+class QResizeEvent;
+class QSaveFile;
+class QSpinBox;
+class QTemporaryDir;
+class QThread;
+
+namespace kriv {
+class Viewport;
+class FinalRenderDialog final : public QDialog {
+    Q_OBJECT
+public:
+    explicit FinalRenderDialog(Viewport &,QWidget *parent=nullptr);
+    ~FinalRenderDialog() override;
+    bool running() const { return m_running; }
+public slots:
+    void done(int result) override;
+    void reject() override;
+signals:
+    void completed(bool success,bool cancelled);
+protected:
+    void closeEvent(QCloseEvent *) override;
+    void resizeEvent(QResizeEvent *) override;
+private:
+    void start();
+    void cancel();
+    void readOutput(QProcess *);
+    void readImage();
+    void copyImage(quint64 run);
+    void finish(bool success,const QString &message);
+    void setControlsEnabled(bool enabled);
+    void updatePreview();
+    Viewport &m_viewport;
+    QLineEdit *m_output;
+    QSpinBox *m_width,*m_height,*m_samples,*m_threads;
+    QPushButton *m_browse,*m_start,*m_cancel;
+    QLabel *m_status,*m_preview;
+    QProgressBar *m_progress;
+    QPlainTextEdit *m_details;
+    QProcess *m_process=nullptr;
+    QThread *m_imageReader=nullptr;
+    std::shared_ptr<QTemporaryDir> m_directory;
+    std::unique_ptr<QFile> m_rendered;
+    std::unique_ptr<QSaveFile> m_saved;
+    QString m_destination;
+    QSize m_size;
+    QImage m_image;
+    QByteArray m_log;
+    quint64 m_run=0;
+    qint64 m_copied=0;
+    bool m_running=false,m_cancelled=false,m_closeWhenFinished=false;
+    int m_closeResult=Rejected;
+};
+}

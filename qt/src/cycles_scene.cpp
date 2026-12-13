@@ -1,0 +1,183 @@
+#include "cycles_scene.hpp"
+#include "light_graph.hpp"
+#include <QCryptographicHash>
+#include <QDir>
+#include <QFileInfo>
+#include <QMap>
+#include <QJsonArray>
+#include <QQuaternion>
+#include <QSaveFile>
+#include <QXmlStreamWriter>
+#include <algorithm>
+#include <cmath>
+#include <tuple>
+
+namespace kriv {
+namespace {
+bool fail(QString *error,const QString &message) { if (error) *error=message; return false; }
+QString number(double n) { return QString::number(n,'g',9); }
+QString xyz(QVector3D v) { return number(v.x())+' '+number(v.y())+' '+number(v.z()); }
+QVector3D position(const Vertex &v) { return {v.x,v.y,v.z}; }
+QVector3D normal(const Vertex &v) { return {v.nx,v.ny,v.nz}; }
+QVector3D colour(const Vertex &v) { return {v.r,v.g,v.b}; }
+bool finite(QVector3D v) { return std::isfinite(v.x()) && std::isfinite(v.y()) && std::isfinite(v.z()); }
+QString matrix(const QMatrix4x4 &m) {
+    QStringList values;
+    for (int i=0;i<16;++i) values.append(number(m.constData()[i]));
+    return values.join(' ');
+}
+void element(QXmlStreamWriter &xml,const QString &tag,std::initializer_list<std::pair<QString,QString>> attrs) {
+    xml.writeEmptyElement(tag);
+    for (const auto &[key,value] : attrs) xml.writeAttribute(key,value);
+}
+void connect(QXmlStreamWriter &xml,const QString &from,const QString &to) {
+    element(xml,"connect",{{"from",from},{"to",to}});
+}
+using Key=std::tuple<int,int,float,float,float>;
+struct Group { QVector<int> triangles; QVector3D tint; int appearance=-1,kind=0; };
+}
+
+bool saveCycles(const QString &path,const QVector<Vertex> &vertices,const QVector<ScenePart> &parts,
+                const QVector<SurfaceMaterial> &surfaces,const QJsonObject &room,
+                const QJsonArray &objects,const QMatrix4x4 &camera,const QSize &size,QString *error) {
+    if (size.width()<32 || size.height()<32 || size.width()>8192 || size.height()>8192)
+        return fail(error,"Choose an image size between 32 and 8192 pixels per side.");
+    if (vertices.isEmpty() || vertices.size()>3'000'000 || vertices.size()%3)
+        return fail(error,"The scene has no renderable triangles or exceeds the final renderer's 3 million vertex limit.");
+    for (int i=0;i<16;++i)
+        if (!std::isfinite(camera.constData()[i])) return fail(error,"The render camera is invalid.");
+    if (!std::isfinite(camera.determinant()) || std::abs(camera.determinant())<1e-12)
+        return fail(error,"The render camera is invalid.");
+    QMap<Key,Group> groups;
+    for (const auto &part : parts) {
+        if (part.first<0 || part.count<0 || part.first%3 || part.count%3 ||
+            part.first>vertices.size() || part.count>vertices.size()-part.first)
+            return fail(error,"The scene contains an invalid triangle range.");
+        // The same cutaway walls are hidden by the existing Blender render helper.
+        if (part.name.startsWith("Cutaway_")) continue;
+        for (int i=part.first;i<part.first+part.count;i+=3) {
+            const auto &a=vertices[i];
+            if (a.appearance < -1 || a.appearance>=surfaces.size())
+                return fail(error,"The scene contains an invalid material reference.");
+            for (int j=0;j<3;++j) {
+                const auto &v=vertices[i+j];
+                if (!finite(position(v)) || !finite(normal(v)) || !finite(colour(v)) ||
+                    !std::isfinite(v.u) || !std::isfinite(v.v))
+                    return fail(error,"The scene contains non-finite geometry or material values.");
+                // XML cannot carry arbitrary vertex attributes. Fail explicitly rather than lose a gradient.
+                if ((colour(v)-colour(a)).lengthSquared()>1e-8 || v.appearance!=a.appearance || v.material!=a.material)
+                    return fail(error,"Final rendering does not yet support colour or material gradients within a triangle.");
+            }
+            if (!std::isfinite(a.material)) return fail(error,"The scene contains an invalid surface type.");
+            const int kind=a.material==2?2:a.material==3?3:0;
+            const Key key{a.appearance,kind,a.r,a.g,a.b};
+            auto &group=groups[key];
+            group.appearance=a.appearance; group.kind=kind; group.tint=colour(a);
+            group.triangles.append(i);
+        }
+    }
+    if (groups.isEmpty()) return fail(error,"All scene geometry is hidden from the render camera.");
+    QSaveFile output(path);
+    if (!output.open(QIODevice::WriteOnly)) return fail(error,output.errorString());
+    QXmlStreamWriter xml(&output);
+    xml.setAutoFormatting(true); xml.writeStartDocument(); xml.writeStartElement("cycles");
+    element(xml,"integrator",{{"max_bounce","8"},{"diffuse_bounce","4"},{"glossy_bounce","4"},{"transmission_bounce","8"}});
+    auto cyclesCamera=camera;
+    cyclesCamera.scale(1,1,-1); // Cycles camera looks +Z; the Qt/glTF camera looks -Z.
+    xml.writeStartElement("transform"); xml.writeAttribute("matrix",matrix(cyclesCamera));
+    const double aspect=double(size.width())/size.height();
+    const double fov=2*std::atan(std::tan(.76794487*.5)*std::min(1.0,aspect));
+    element(xml,"camera",{{"width",QString::number(size.width())},{"height",QString::number(size.height())},
+        {"type","perspective"},{"fov",number(fov)},{"nearclip","0.035"},{"farclip","400"}});
+    xml.writeEndElement();
+    const int preset=room.value("lighting").toInt();
+    xml.writeStartElement("background");
+    element(xml,"background",{{"name","world"},{"color","0.58 0.65 0.76"},
+        {"strength",number(preset==2?.12:preset==1?.68:.55)}});
+    connect(xml,"world background","output surface"); xml.writeEndElement();
+    int material=0;
+    for (auto it=groups.cbegin();it!=groups.cend();++it,++material) {
+        const auto &group=it.value();
+        const SurfaceMaterial *look=group.appearance>=0?&surfaces[group.appearance]:nullptr;
+        QVector3D base=group.tint*(look?look->baseColor:QVector3D(1,1,1));
+        if (!finite(base) || (look && (!std::isfinite(look->roughness) || !std::isfinite(look->metallic))))
+            return fail(error,"The scene contains a non-finite material.");
+        for (int c=0;c<3;++c) base[c]=std::clamp(base[c],0.f,1.f);
+        const bool textured=look && !look->texture.bytes.isEmpty();
+        xml.writeStartElement("shader"); xml.writeAttribute("name",QString("material_%1").arg(material));
+        if (group.kind==2 && !look) {
+            element(xml,"emission",{{"name","emitter"},{"color",xyz(base)},{"strength","2"}});
+            connect(xml,"emitter emission","output surface");
+        } else {
+            if (textured) {
+                const auto &texture=look->texture;
+                if (texture.pixels.isNull() || (texture.mime!="image/png" && texture.mime!="image/jpeg"))
+                    return fail(error,"A render texture cannot be decoded.");
+                if (texture.wrapS!=texture.wrapT)
+                    return fail(error,"Final rendering currently requires the same texture wrapping in U and V.");
+                const auto filename=QString::fromLatin1(QCryptographicHash::hash(texture.bytes,QCryptographicHash::Sha256).toHex())+
+                    (texture.mime=="image/png"?".png":".jpg");
+                QSaveFile image(QFileInfo(path).dir().filePath(filename));
+                if (!image.open(QIODevice::WriteOnly) || image.write(texture.bytes)!=texture.bytes.size() || !image.commit())
+                    return fail(error,"Could not prepare a local render texture: "+image.errorString());
+                const auto extension=texture.wrapS==33071?"clamp":texture.wrapS==33648?"mirror":"periodic";
+                element(xml,"image_texture",{{"name","texture"},{"filename",filename},{"colorspace","__builtin_srgb"},
+                    {"extension",extension},{"interpolation",texture.magFilter==9728?"closest":"linear"}});
+                element(xml,"mix",{{"name","tint"},{"mix_type","multiply"},{"fac","1"},{"color2",xyz(base)}});
+            }
+            element(xml,"principled_bsdf",{{"name","surface"},{"base_color",xyz(base)},
+                {"roughness",number(look?std::clamp(look->roughness,0.f,1.f):group.kind==3?.08:.8)},
+                {"metallic",number(look?std::clamp(look->metallic,0.f,1.f):0)},
+                {"transmission_weight",group.kind==3 && !look?"1":"0"},{"ior","1.45"}});
+            if (textured) { connect(xml,"texture color","tint color1"); connect(xml,"tint color","surface base_color"); }
+            connect(xml,"surface BSDF","output surface");
+        }
+        xml.writeEndElement();
+        QString points,normals,uv,counts,indices;
+        int index=0;
+        for (const int start : group.triangles) {
+            const auto &a=vertices[start],&b=vertices[start+1],&c=vertices[start+2];
+            const auto face=QVector3D::crossProduct(position(b)-position(a),position(c)-position(a));
+            const bool reverse=QVector3D::dotProduct(face,normal(a)+normal(b)+normal(c))<0;
+            for (const auto *v : {&a,reverse?&c:&b,reverse?&b:&c}) {
+                points+=xyz(position(*v))+' ';
+                normals+=xyz(normal(*v).lengthSquared()>1e-12?normal(*v).normalized():face.normalized())+' ';
+                // Qt's UV0 origin is the image's top row; Cycles loads images bottom-up.
+                uv+=number(v->u)+' '+number(1-v->v)+' ';
+                indices+=QString::number(index++)+' ';
+            }
+            counts+="3 ";
+        }
+        xml.writeStartElement("state"); xml.writeAttribute("shader",QString("material_%1").arg(material));
+        xml.writeAttribute("interpolation","smooth");
+        element(xml,"mesh",{{"P",points},{"N",normals},{"nverts",counts},{"verts",indices},{"UV",uv}});
+        xml.writeEndElement();
+    }
+    xml.writeStartElement("shader"); xml.writeAttribute("name","light_emission");
+    element(xml,"emission",{{"name","emission"},{"color","1 1 1"},{"strength","1"}});
+    connect(xml,"emission emission","output surface"); xml.writeEndElement();
+    xml.writeStartElement("state"); xml.writeAttribute("shader","light_emission");
+    const auto key=evaluateLightGraph(room);
+    const double lux=preset==2?144:preset==1?936:1944;
+    QMatrix4x4 sun;
+    sun.rotate(QQuaternion::rotationTo({0,0,-1},{.48f,-.82f,.43f}));
+    xml.writeStartElement("transform"); xml.writeAttribute("matrix",matrix(sun));
+    element(xml,"light",{{"light_type","sun"},{"strength",xyz(key.colour*float(lux*key.gain/683))},
+        {"angle","0.05"},{"use_mis","true"}});
+    xml.writeEndElement();
+    for (const auto &entry : objects) {
+        const auto item=entry.toObject();
+        if (item.value("kind")!="lamp" || !item.value("on").toBool()) continue;
+        const QVector3D location(item.value("x").toDouble(),item.value("y").toDouble()+item.value("h").toDouble()*.83,item.value("z").toDouble());
+        const auto power=float(item.value("brightness").toDouble(1)*130*4*std::acos(-1.0)/683);
+        if (!finite(location) || !std::isfinite(power)) return fail(error,"The room contains an invalid light.");
+        xml.writeStartElement("transform"); xml.writeAttribute("translate",xyz(location));
+        element(xml,"light",{{"light_type","point"},{"strength",xyz(QVector3D(1,.72,.41)*std::max(0.f,power))},
+            {"radius","0.04"},{"normalize","true"},{"use_mis","true"}});
+        xml.writeEndElement();
+    }
+    xml.writeEndElement(); xml.writeEndElement(); xml.writeEndDocument();
+    if (xml.hasError() || !output.commit()) return fail(error,"Could not save the render scene: "+output.errorString());
+    return true;
+}
+}

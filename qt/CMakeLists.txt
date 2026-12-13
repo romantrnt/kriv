@@ -34,7 +34,7 @@ string(REGEX MATCH "[0-9]+_[0-9]+" KRIV_BOOST_VERSION "${KRIV_BOOST_DEFINE}")
 string(REPLACE "_" "." KRIV_BOOST_VERSION "${KRIV_BOOST_VERSION}")
 
 qt_add_executable(kriv-qt
-    src/main.cpp src/document.cpp src/plan.cpp src/viewport.cpp src/window.cpp src/smoke.cpp src/room_tools.cpp src/editors.cpp src/recovery.cpp src/glb.cpp src/floor_material.cpp src/light_graph.cpp src/light_bridge.cpp src/panels.cpp src/cad.cpp src/cad_ui.cpp src/cad_smoke.cpp src/sketch.cpp src/sketch_ui.cpp src/sketch_smoke.cpp
+    src/cycles_scene.cpp src/render_smoke.cpp src/final_render.cpp src/final_render.hpp src/main.cpp src/document.cpp src/plan.cpp src/viewport.cpp src/window.cpp src/smoke.cpp src/room_tools.cpp src/editors.cpp src/recovery.cpp src/glb.cpp src/floor_material.cpp src/light_graph.cpp src/light_bridge.cpp src/panels.cpp src/cad.cpp src/cad_ui.cpp src/cad_smoke.cpp src/sketch.cpp src/sketch_ui.cpp src/sketch_smoke.cpp
     src/document.hpp src/plan.hpp src/viewport.hpp src/window.hpp src/view_mode.hpp src/drafting.hpp src/cad.hpp
 )
 target_include_directories(kriv-qt SYSTEM PRIVATE "${KRIV_OCCT_INCLUDE}")
@@ -89,3 +89,11 @@ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/REVISION.txt" CONTENT "${KRIV_
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/BUILD.txt" CONTENT
   "kriv ${KRIV_VERSION}\nRevision ${KRIV_REVISION}\nPlatform ${CMAKE_SYSTEM_NAME} ${CMAKE_SYSTEM_PROCESSOR}\nQt ${Qt6_VERSION}\nOCCT ${KRIV_OCCT_VERSION}\nPlaneGCS FreeCAD 1.1.1 0108fd4b4850cc46e625b60e53cea7a7bbe69f8d\nEigen 3.4.0\nBoost headers ${KRIV_BOOST_VERSION}\nCompiler ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}\n")
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/REVISION.txt" "${CMAKE_CURRENT_BINARY_DIR}/BUILD.txt" DESTINATION .)
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(kriv-cycles-tests src/cycles_scene_test.cpp src/cycles_scene.cpp src/light_graph.cpp)
+    target_link_libraries(kriv-cycles-tests PRIVATE Qt6::Gui)
+    target_compile_options(kriv-cycles-tests PRIVATE -Wall -Wextra -Wpedantic)
+    add_test(NAME standalone-cycles COMMAND kriv-cycles-tests "${CMAKE_CURRENT_BINARY_DIR}/cycles-test-evidence")
+endif()

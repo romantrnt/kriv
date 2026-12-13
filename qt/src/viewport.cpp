@@ -1,4 +1,5 @@
 #include "viewport.hpp"
+#include "cycles_scene.hpp"
 #include "floor_material.hpp"
 #include "cad.hpp"
 #include "drafting.hpp"
@@ -739,6 +740,12 @@ void Viewport::rebuild() {
     m_uploaded=false;
 }
 bool Viewport::exportBlender(const QString &path,QString *error) {
+    return exportScene(path,error);
+}
+bool Viewport::exportCycles(const QString &path,const QSize &size,QString *error) {
+    return exportScene(path,error,size);
+}
+bool Viewport::exportScene(const QString &path,QString *error,const QSize &cyclesSize) {
     const auto room=m_document.room();
     const auto span=m_frameSpan>0?m_frameSpan:sceneSpan();
     const auto offset=QVector3D(std::sin(m_yaw)*std::cos(m_pitch),std::sin(m_pitch),std::cos(m_yaw)*std::cos(m_pitch));
@@ -780,7 +787,10 @@ bool Viewport::exportBlender(const QString &path,QString *error) {
         std::copy(m_vertices.cbegin()+from,m_vertices.cbegin()+end,std::back_inserter(exportVertices));
         parts.append({start,int(exportVertices.size()-start),name,architecture});
     }
-    return saveGlb(path,caps.isEmpty()?m_vertices:exportVertices,parts,m_surfaces,room,items,camera.inverted(),error);
+    const auto &vertices=caps.isEmpty()?m_vertices:exportVertices;
+    if (cyclesSize.isValid())
+        return saveCycles(path,vertices,parts,m_surfaces,room,items,camera.inverted(),cyclesSize,error);
+    return saveGlb(path,vertices,parts,m_surfaces,room,items,camera.inverted(),error);
 }
 bool Viewport::hidden(const Batch &batch) const {
     if (!batch.exterior) return false;

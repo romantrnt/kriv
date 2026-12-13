@@ -1,6 +1,7 @@
 #include "window.hpp"
 #include "asset_library.hpp"
 #include "cad.hpp"
+#include "final_render.hpp"
 #include "plan.hpp"
 #include "viewport.hpp"
 
@@ -403,6 +404,8 @@ void Window::actions() {
     forgetLibrary->setObjectName("forget-furniture-library");
     file->addAction("Import furniture GLB…",this,&Window::importFurniture);
     file->addAction("Export Blender scene…",this,&Window::exportBlender);
+    auto *render=file->addAction("Render image…",QKeySequence("F12"),this,&Window::renderImage);
+    render->setObjectName("final-render");
     file->addSeparator();
     auto *example=file->addAction("Open &example",this,[this]{openPath(":/assets/demo.kriv");});
     example->setObjectName("open-example");
@@ -837,4 +840,17 @@ void Window::updatePlacementWarning() {
     m_placementWarning->setToolTip(warning.toHtmlEscaped());
     m_placementWarning->setVisible(!warning.isEmpty());
 }
+void Window::renderImage() {
+    if (!m_finalRender) {
+        m_finalRender=new FinalRenderDialog(*m_viewport,this);
+        m_finalRender->setObjectName("final-render-dialog");
+        m_finalRender->setAttribute(Qt::WA_DeleteOnClose);
+        m_finalRender->setWindowModality(Qt::WindowModal);
+        connect(m_finalRender,&QObject::destroyed,this,[this]{m_finalRender=nullptr;});
+    }
+    m_finalRender->show();
+    m_finalRender->raise();
+    m_finalRender->activateWindow();
+}
+
 }

@@ -38,6 +38,7 @@ public:
     QVector3D cameraPosition() const { return m_eye; }
     QPointF project(QVector3D v) const;
     bool exportBlender(const QString &path,QString *error);
+    bool exportCycles(const QString &path,const QSize &size,QString *error);
 signals:
     void notice(const QString &message);
 protected:
@@ -54,6 +55,7 @@ protected:
     void dragLeaveEvent(QDragLeaveEvent *) override;
     void dropEvent(QDropEvent *) override;
 private:
+    bool exportScene(const QString &path,QString *error,const QSize &cyclesSize={});
     void rebuild();
     void initializeShadow();
     void pruneTextures();

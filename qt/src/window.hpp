@@ -30,6 +30,7 @@ namespace kriv {
 class CatalogList;
 class Plan;
 class Viewport;
+class FinalRenderDialog;
 class Window final : public QMainWindow {
     Q_OBJECT
 public:
@@ -75,6 +76,7 @@ private:
     void editOpening(OpeningRef ref,const QJsonObject &opening);
     void importFurniture();
     void exportBlender();
+    void renderImage();
     void showDoorSweep();
     void showWalkable();
     void openLightGraph();
@@ -96,6 +98,7 @@ private:
     ViewMode m_mode=ViewMode::Plan,m_last3D=ViewMode::Solid;
     Plan *m_plan=nullptr;
     Viewport *m_viewport=nullptr;
+    FinalRenderDialog *m_finalRender=nullptr;
     QStackedWidget *m_stack=nullptr;
     QToolBar *m_toolbar=nullptr;
     QWidget *m_viewportPage=nullptr,*m_shadingControls=nullptr;
@@ -144,6 +147,7 @@ private:
 };
 
 int runSmoke(Window &window,const QString &evidence);
+int runRenderSmoke(Window &window,const QString &evidence);
 int runCadSmoke(Window &window,const QString &evidence);
 int runSketchSmoke(Window &window,const QString &evidence);
 }

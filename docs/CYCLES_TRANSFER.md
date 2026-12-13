@@ -1,6 +1,6 @@
 # Standalone PNG display transfer
 
-The pinned standalone Cycles runtime used by this workbench writes scene-linear
+For the standard profile the pinned standalone Cycles runtime used by this workbench writes scene-linear
 Combined values to an 8-bit PNG while the PNG metadata declares sRGB. A real
 emissive reference at linear 0.18 produced RGB 46,46,46; correctly encoded sRGB is
 approximately 118,118,118. This explains the overly dark saved image without
@@ -28,8 +28,8 @@ reference independent of lighting, launches standalone Cycles without DISPLAY
 or WAYLAND_DISPLAY, and checks the declared raw value and corrected saved PNG.
 The change uses no new image library or copied renderer code.
 
-This repairs display encoding, not HDR tone mapping. The standalone intermediate
-is still the runtime's 8-bit PNG, with its existing quantisation and clipping
-limits. A float/EXR pipeline and a matched photometric view transform are outside
-this integration. The raster viewport and path tracer have different lighting
-and shadow algorithms, so their pixels are not asserted identical.
+The interior profile requests a scene-linear EXR instead. OpenImageIO reads the
+declared colour channels. OpenColorIO applies one stop of exposure and the ACES
+1.0 SDR Video view for sRGB via the built-in studio configuration. Both profiles
+save the same display image shown in the dialog. The interactive raster preview
+and the CPU path tracer use different light and shadow calculations.

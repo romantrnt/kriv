@@ -188,13 +188,43 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         auto *popup=window.viewport()->findChild<QWidget *>("wall-palette");require(popup&&popup->isVisible(),"native circular palette opens in active wall paint");
         auto *selector=popup->findChild<KoTriangleColorSelector *>("wall-colour-triangle");require(selector,"real LGPL Krita selector is instantiated");
         require(popup->grab().save(out.filePath("radial-palette.png")),"radial palette actual frame captured");QTest::keyClick(popup,Qt::Key_Escape);click("paint-wall-side");
+        auto *storeView=window.findChild<QAction *>("save-camera-view");
+        auto *recallView=window.findChild<QAction *>("recall-camera-view");
+        auto *removeView=window.findChild<QAction *>("remove-camera-view");
+        require(storeView && storeView->isEnabled() && recallView && !recallView->isEnabled() && removeView,"View menu exposes camera controls");
+        const auto noCamera=doc.data();
+        window.viewport()->frameSelection();
+        require(window.viewport()->setPhotoCamera({51.5,2.75,4}),"valid lens settings");
+        QTest::qWait(180);
+        const auto eye=window.viewport()->cameraPosition();
+        const auto history=doc.undo.index();
+        storeView->trigger();
+        require(doc.undo.index()==history+1 && recallView->isEnabled() && doc.data().contains("photoView"),
+                "saving a view adds one undo step");
+        doc.undo.undo();
+        require(doc.data()==noCamera && !recallView->isEnabled(),"Undo removes the view and restores the prior file version");
+        doc.undo.redo();
+        const auto saved=doc.data();
+        auto bad=saved.value("photoView").toObject();
+        bad.insert("focus",-2);
+        require(!doc.setSavedCamera(bad) && doc.data()==saved && doc.undo.index()==history+1,"invalid camera cannot replace a valid view");
+        removeView->trigger();
+        require(!doc.data().contains("photoView"),"remove command clears the stored view");
+        doc.undo.undo();
         require(window.savePath(out.filePath("edited-public-example.kriv")),"edited public example saved separately");
-        if(qEnvironmentVariableIsSet("KRIV_WORKSPACE_EDIT_ONLY")) {
-            const auto saved=window.document().data();
-            require(window.openPath(out.filePath("edited-public-example.kriv")) && window.document().data()==saved,
-                    "saved plan and material reopen unchanged");
-            return 0;
-        }
+        window.viewport()->setPhotoCamera({});
+        require(window.openPath(out.filePath("edited-public-example.kriv")) && doc.data()==saved,
+                "saved plan, material and camera reopen unchanged");
+        window.setViewMode(ViewMode::Plan);
+        recallView->trigger();
+        QTest::qWait(200);
+        const auto lens=window.viewport()->photoCamera();
+        require(window.viewMode()==ViewMode::Rendered && (window.viewport()->cameraPosition()-eye).length()<.001
+                && lens.fieldOfView==51.5 && lens.focusDistance==2.75 && lens.fStop==4
+                && !doc.dirty() && doc.undo.index()==0 && doc.data()==saved,
+                "recall restores framing and optics without editing the reopened file");
+        frame("04-recalled-view.png");
+        if(qEnvironmentVariableIsSet("KRIV_WORKSPACE_EDIT_ONLY"))return 0;
         {
             click("final-render");auto *dialog=window.findChild<FinalRenderDialog *>("final-render-dialog");require(dialog&&dialog->isVisible(),"ordinary render button opens native renderer");
             if(auto *advanced=dialog->findChild<QToolButton *>("render-advanced-toggle")){QTest::mouseClick(advanced,Qt::LeftButton);QTest::qWait(40);}

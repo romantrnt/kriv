@@ -763,6 +763,12 @@
     </context>
     <context>
         <name>kriv::Window</name>
+        <message><source>Save camera view</source><translation>Сохранить ракурс</translation></message>
+        <message><source>Remove saved view</source><translation>Удалить сохранённый ракурс</translation></message>
+        <message><source>Recall camera view</source><translation>Вернуться к ракурсу</translation></message>
+        <message><source>Camera stored in this project. Save the file to keep it.</source><translation>Ракурс добавлен в проект. Сохраните файл, чтобы оставить его.</translation></message>
+        <message><source>Cannot store this camera view.</source><translation>Не удалось сохранить ракурс.</translation></message>
+        <message><source>The saved camera is no longer clear of the walls.</source><translation>Камера в сохранённом ракурсе оказалась за пределами комнаты или в стене.</translation></message>
         <message><source>Light on</source><translation>Свет включён</translation></message>
         <message><source>Cannot switch this light.</source><translation>Не удалось переключить свет.</translation></message>
         <message><source>In Planner, click a light to switch it. Alt-click selects it.</source><translation>В планировщике щелчок переключает свет. Alt + щелчок выделяет светильник.</translation></message>
@@ -2072,6 +2078,8 @@ Unclassified: %1 m²</source>
     </context>
     <context>
         <name>kriv::Document</name>
+        <message><source>Save camera view</source><translation>Сохранить ракурс</translation></message>
+        <message><source>Remove saved view</source><translation>Удалить сохранённый ракурс</translation></message>
         <message><source>Switch lamp</source><translation>Переключить светильник</translation></message>
         <message>
             <source>Add node object</source>

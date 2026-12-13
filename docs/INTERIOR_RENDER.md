@@ -27,7 +27,11 @@ metres internally (millimetres in the UI). With the defined 24 mm vertical senso
 `focal length = 0.012 / tan(vertical FOV / 2)` and
 `aperturesize = focal length / (2 * f-stop)`, in metres. Zero aperture disables
 DOF. A 50 mm lens at f/2.8 therefore exports an 8.929 mm aperture radius.
-Optics and camera pose are session settings, not saved viewpoints in this candidate.
+In 3D choose **View → Save camera view**, then save the document. One bookmark
+holds the framing, field of view, focus and aperture. Saving over it or removing
+it supports Undo. Use **View → Recall camera view** from Plan or 3D after opening
+the file. Navigation alone never changes the bookmark. A wall edit can make an
+inside view inaccessible. Recalling it then leaves the current camera in place.
 
 ## Lighting and display
 

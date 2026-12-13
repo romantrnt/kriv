@@ -39,6 +39,8 @@ public:
     bool placeCamera(QPointF eye,QPointF target,double height=1.25);
     bool insideCamera() const {return m_insideCamera;}
     PhotoCamera photoCamera() const { return m_photoCamera; }
+    bool saveCameraView();
+    bool recallCameraView();
     bool setPhotoCamera(const PhotoCamera &camera);
     double focusDistance() const;
     bool interiorLighting() const { return m_document.room().value("renderStyle").toString()=="interior"; }

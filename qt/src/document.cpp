@@ -234,12 +234,44 @@ static bool validFinish(const QJsonObject &finish) {
     }
     return true;
 }
+static bool validCamera(const QJsonObject &camera) {
+    auto bounded=[](QJsonValue value,double lo,double hi) {
+        return value.isDouble() && std::isfinite(value.toDouble()) &&
+               value.toDouble()>=lo && value.toDouble()<=hi;
+    };
+    for (const auto *key:{"target","eye"}) {
+        const auto point=camera.value(key).toArray();
+        if (point.size()!=3) return false;
+        for (const auto &v:point) if (!bounded(v,-1e6,1e6)) return false;
+    }
+    return camera["inside"].isBool() && camera["eyeLevel"].isBool()
+        && camera["orthographic"].isBool() && !(camera["orthographic"].toBool() && camera["inside"].toBool())
+        && bounded(camera["yaw"],-1e6,1e6) && bounded(camera["pitch"],-1.571,1.571)
+        && bounded(camera["span"],.0001,1e6) && bounded(camera["zoom"],.0001,1000)
+        && bounded(camera["fov"],15,100) && bounded(camera["focus"],.05,1000)
+        && (bounded(camera["fStop"],0,0) || bounded(camera["fStop"],.7,32));
+}
+
+bool Document::setSavedCamera(const QJsonObject &camera) {
+    auto next=data();
+    if (camera.isEmpty()) next.remove("photoView");
+    else {
+        if (!validCamera(camera)) return false;
+        next.insert("photoView",camera);
+        next.insert("version",5);
+    }
+    edit(next,camera.isEmpty()?tr("Remove saved view"):tr("Save camera view"),selection());
+    return true;
+}
+
 static bool validDocument(const QJsonObject &json, QString *error) {
     const int version=json.value("version").toInt();
     if ((version<1 || version>5) || json.value("units").toString()!="m" ||
         !json.value("name").isString() || !json.value("room").isObject() ||
         !json.value("objects").isArray() || !json.value("assets").isObject())
         return fail(error,"Expected a version 1–5 .kriv document in metres.");
+    if (json.contains("photoView") && (version<5 || !validCamera(json.value("photoView").toObject())))
+        return fail(error,"Invalid saved camera view.");
     if (!datums::validate(json,error)) return false;
     if(!walllayers::validate(json.value("room").toObject(),error) || !areazones::validate(json.value("room").toObject(),error))return false;
     if(!json.value("room").toObject().value("areaZones").toArray().isEmpty() && version<5)return fail(error,"Area zones require a version 5 .kriv document.");

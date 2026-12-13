@@ -538,6 +538,29 @@ void Window::actions() {
     fit->setObjectName("frame-room");
     fit->setShortcut(QKeySequence("F"));
     view->addAction(fit);
+    auto *remember=view->addAction(tr("Save camera view"),this,[this]{
+        statusBar()->showMessage(m_viewport->saveCameraView()
+            ? tr("Camera stored in this project. Save the file to keep it.")
+            : tr("Cannot store this camera view."),4500);
+    });
+    remember->setObjectName("save-camera-view");
+    auto *recall=view->addAction(tr("Recall camera view"),this,[this]{
+        if (!m_viewport->recallCameraView()) {
+            statusBar()->showMessage(tr("The saved camera is no longer clear of the walls."),4500);
+            return;
+        }
+        setViewMode(ViewMode::Rendered);
+    });
+    recall->setObjectName("recall-camera-view");
+    auto *forget=view->addAction(tr("Remove saved view"),this,[this]{m_document.setSavedCamera({});});
+    forget->setObjectName("remove-camera-view");
+    const auto updateSavedView=[this,recall,forget] {
+        const bool saved=m_document.data().contains("photoView");
+        recall->setEnabled(saved);
+        forget->setEnabled(saved);
+    };
+    connect(&m_document,&Document::changed,this,updateSavedView);
+    updateSavedView();
     auto *placeCamera=view->addAction(tr("Place camera"),this,[this]{setViewMode(ViewMode::Plan);m_plan->armCameraPlacement();});placeCamera->setObjectName("place-camera");
     connect(m_plan,&Plan::cameraPlaced,this,[this](QPointF eye,QPointF target){
         if(m_viewport->placeCamera(eye,target)){setViewMode(ViewMode::Rendered);statusBar()->showMessage(tr("Camera placed."),3000);}

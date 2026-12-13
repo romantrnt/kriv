@@ -88,6 +88,9 @@ void Window::buildWorkspaceShell() {
     if(auto *a=findChild<QAction *>("frame-selection"))nav->addAction(a);
     if(auto *a=findChild<QAction *>("place-camera"))nav->addAction(a);
     if(auto *a=findChild<QAction *>("eye-level"))nav->addAction(a);
+    nav->addSeparator();
+    for(auto *id:{"save-camera-view","recall-camera-view","remove-camera-view"})
+        if(auto *a=findChild<QAction *>(id))nav->addAction(a);
     m_editorHeader->addWidget(popupButton(tr("View"),nav,m_editorHeader));
     auto *overlay=new QMenu(m_editorHeader);overlay->setObjectName("overlay-options");
     for(const auto *id:{"show-grid","show-datums","section-plane"})if(auto *a=findChild<QAction *>(id))overlay->addAction(a);
@@ -191,6 +194,7 @@ void Window::updateWorkspacePresentation() {
     if(m_editorMode){const QSignalBlocker blocked(m_editorMode);m_editorMode->setCurrentIndex(plan?0:1);}
     if(m_workspaces){const QSignalBlocker blocked(m_workspaces);m_workspaces->setCurrentIndex(plan?0:(m_mode==ViewMode::MaterialPreview||m_mode==ViewMode::Rendered?2:1));}
     if(m_shadingControls)m_shadingControls->setVisible(!plan);
+    if(auto *save=findChild<QAction *>("save-camera-view"))save->setEnabled(!plan);
     if(auto *grid=findChild<QAction *>("show-grid"))grid->setEnabled(plan);
     if(auto *axes=findChild<QAction *>("show-datums"))axes->setEnabled(plan);
     if(auto *a=findChild<QAction *>("paint-wall-side"))a->setEnabled(!plan);

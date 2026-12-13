@@ -591,6 +591,8 @@ Viewport::Viewport(Document &document,QWidget *parent)
         m_wallFace={};
         if (m_wallPalette) m_wallPalette->hide();
         m_insideCamera=false;m_eyeLevel=false;
+        m_photoCamera={};
+        m_yaw=.64;
         m_pitch=outline(m_document.room()).isEmpty()?.96:.54;
         fit();
     });
@@ -676,6 +678,44 @@ void Viewport::eyeLevel(double height) {
     if(m_insideCamera){m_insidePosition.setY(float(height));m_target.setY(float(height));update();return;}
     const auto shell=outline(m_document.room());if(shell.isEmpty())return;
     m_eyeLevel=true;m_frameSpan=0;m_target=position(shell.boundingRect().center(),height);m_pitch=0;m_zoom=.20;update();
+}
+bool Viewport::saveCameraView() {
+    auto triple=[](QVector3D v){return QJsonArray{v.x(),v.y(),v.z()};};
+    return m_document.setSavedCamera({
+        {"target",triple(m_target)},{"eye",triple(m_insideCamera?m_insidePosition:m_eye)},
+        {"inside",m_insideCamera},{"eyeLevel",m_eyeLevel},{"orthographic",false},
+        {"yaw",m_yaw},{"pitch",m_pitch},{"zoom",m_zoom},
+        {"span",m_frameSpan>0?m_frameSpan:sceneSpan()},
+        {"fov",m_photoCamera.fieldOfView},{"focus",m_photoCamera.focusDistance},{"fStop",m_photoCamera.fStop}});
+}
+bool Viewport::recallCameraView() {
+    const auto saved=m_document.data().value("photoView").toObject();
+    if (saved.isEmpty() || saved["orthographic"].toBool()) return false;
+    auto vector=[](QJsonValue v) {
+        const auto a=v.toArray();
+        return QVector3D(float(a.at(0).toDouble()),float(a.at(1).toDouble()),float(a.at(2).toDouble()));
+    };
+    const auto target=vector(saved["target"]),eye=vector(saved["eye"]);
+    const bool inside=saved["inside"].toBool();
+    if (inside) {
+        const auto room=m_document.room();
+        const QPointF at(eye.x(),eye.z());
+        if ((eye-target).length()<.001f || eye.y()<.2f || eye.y()>room["height"].toDouble() ||
+            !walllayers::offsetOutline(room,false,true).containsPoint(at,Qt::OddEvenFill) ||
+            walllayers::solidFootprint(room,eye.y()).contains(at)) return false;
+    }
+    if (!setPhotoCamera({saved["fov"].toDouble(),saved["focus"].toDouble(),saved["fStop"].toDouble()})) return false;
+    clearGesture();
+    m_insideCamera=inside;
+    m_insidePosition=eye;
+    m_eyeLevel=saved["eyeLevel"].toBool();
+    m_target=target;
+    m_yaw=saved["yaw"].toDouble();
+    m_pitch=saved["pitch"].toDouble();
+    m_zoom=saved["zoom"].toDouble();
+    m_frameSpan=saved["span"].toDouble();
+    update();
+    return true;
 }
 bool Viewport::setPhotoCamera(const PhotoCamera &camera) {
     if(!std::isfinite(camera.fieldOfView) || camera.fieldOfView<15 || camera.fieldOfView>100 || !std::isfinite(camera.focusDistance) || camera.focusDistance<.05 || camera.focusDistance>1000 || !std::isfinite(camera.fStop) || (camera.fStop!=0 && (camera.fStop<.7 || camera.fStop>32)))return false;

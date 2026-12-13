@@ -113,4 +113,13 @@ Enabling the interior profile is one Undo action and upgrades to version 5; mere
 opening an older file does not add this field or migrate it. It selects an
 original lighting/material presentation, not another geometry representation.
 Layers, lighting graphs and object graphs coexist in the same version 5 document.
-Camera optics and pose are session settings in this candidate, not saved viewpoints.
+## Version 5 camera bookmark
+
+The optional top-level `photoView` stores a single explicitly saved camera. The
+`eye` and `target` triples are in metres (Y up). An inside view uses those
+points directly. An orbit view uses `target`, `yaw` and `pitch` in radians,
+the saved framing `span` in metres and dimensionless `zoom`. The flags are
+`inside`, `eyeLevel` and `orthographic`. Lens settings are `fov` in degrees,
+`focus` in metres and `fStop` (zero disables depth of field). Recalling a view
+never writes to the document. Older projects have no bookmark until the
+user explicitly saves one.

@@ -37,18 +37,83 @@ jobs:
     steps:
       - name: Install Arch build and X11 dependencies
         run: |
-          pacman -Syu --noconfirm --needed git cmake ninja qt6-base qt6-svg qt6-tools opencascade boost openimageio opencolorio mesa xorg-server-xvfb xorg-xauth ttf-dejavu jq zip unzip rust
+          pacman -Syu --noconfirm --needed git cmake ninja ccache qt6-base qt6-svg qt6-tools opencascade boost openimageio opencolorio mesa xorg-server-xvfb xorg-xauth ttf-dejavu jq zip unzip rust
           pacman -Q qt6-base opencascade openimageio opencolorio rust
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - name: Reuse compiler objects for the current Arch headers
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/kriv-ccache
+          key: arch-qt-070-${{ github.sha }}
+          restore-keys: arch-qt-070-
       - name: Build and package the Linux preview
+        id: build
         run: |
+          export CCACHE_DIR="$RUNNER_TEMP/kriv-ccache" CCACHE_MAXSIZE=550M
+          export CMAKE_CXX_COMPILER_LAUNCHER=ccache
           ./qt/package-linux.sh build/qt "${RUNNER_TEMP}/package" 2
+          ccache -s
           unzip -q "${RUNNER_TEMP}/package/kriv-qt-linux-x86_64.zip" -d "${RUNNER_TEMP}/unpacked"
       - name: Check the upstream CADCraft bridge
         run: CARGO_TARGET_DIR="$PWD/build/qt/cadcraft-target" cargo test --manifest-path qt/cadcraft/Cargo.toml --locked --release --jobs 2
+      - name: Validate areas, walls and object graphs
+        run: ctest --test-dir build/qt -R '^(area-zones|wall-layers|object-graphs)
+        shell: bash
+        run: |
+          cd "${RUNNER_TEMP}/unpacked"
+          test "$(cat REVISION.txt)" = "$GITHUB_SHA"
+          xvfb-run -a -s '-screen 0 2304x1600x24' bash -eu <<'SCENARIOS'
+            test "$(./run.sh --revision)" = "$(cat REVISION.txt)"
+            ./run.sh --roundtrip-to "$RUNNER_TEMP/measured-copy.kriv" measured-room.kriv
+            ./run.sh --roundtrip-to "$RUNNER_TEMP/lighting-copy.kriv" light-graph-room.kriv
+            cmp <(jq -S . "$RUNNER_TEMP/measured-copy.kriv") <(jq -S . measured-room.kriv)
+            cmp <(jq -S . "$RUNNER_TEMP/lighting-copy.kriv") <(jq -S . light-graph-room.kriv)
+            jq '(.objects[] | select(.kind=="lamp" and .on==false)) as $lamp |
+              .motions=[{id:$lamp.id,label:"Public lamp control",type:"light",active:false,
+              position:[$lamp.x,($lamp.y + $lamp.h * 0.83),$lamp.z],energy:0}]' living-room.kriv > "$RUNNER_TEMP/light-control.kriv"
+            failed=0
+            scenario() {
+              local name="$1" flag="$2"
+              shift 2
+              echo "::group::$name"
+              XDG_CONFIG_HOME="$RUNNER_TEMP/profile-$name" timeout 180 ./run.sh "$flag" "$RUNNER_TEMP/kriv-$name" "$@" || {
+                echo "::error::Failed desktop scenario $name"
+                failed=1
+              }
+              echo "::endgroup::"
+            }
+            KRIV_WORKSPACE_EDIT_ONLY=1 scenario workspace --verify-workspace
+            mkdir -p "$RUNNER_TEMP/profile-ru200/kriv"
+            printf '[interface]\nlanguage=ru\n' > "$RUNNER_TEMP/profile-ru200/kriv/kriv.conf"
+            KRIV_WORKSPACE_EDIT_ONLY=1 QT_SCALE_FACTOR=2 scenario ru200 --verify-workspace
+            KRIV_PUBLIC_LIGHT_FIXTURE=1 scenario lamp --verify-workspace living-room.kriv
+            KRIV_PUBLIC_LIGHT_FIXTURE=1 scenario binding --verify-workspace "$RUNNER_TEMP/light-control.kriv"
+            scenario evidence --verify
+            scenario cad-evidence --verify-cad
+            scenario sketch-evidence --verify-sketch
+            scenario cadcraft-evidence --verify-cadcraft
+            exit "$failed"
+          SCENARIOS
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: kriv-qt-linux-x86_64
+          path: |
+            ${{ runner.temp }}/package/kriv-qt-linux-x86_64.zip
+            ${{ runner.temp }}/kriv-workspace
+            ${{ runner.temp }}/kriv-ru200
+            ${{ runner.temp }}/kriv-lamp
+            ${{ runner.temp }}/kriv-binding
+            ${{ runner.temp }}/kriv-evidence
+            ${{ runner.temp }}/kriv-cad-evidence
+            ${{ runner.temp }}/kriv-sketch-evidence
+            ${{ runner.temp }}/kriv-cadcraft-evidence
+          if-no-files-found: error
+ --output-on-failure
       - name: Run the extracted desktop package
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: bash
         run: |
           cd "${RUNNER_TEMP}/unpacked"

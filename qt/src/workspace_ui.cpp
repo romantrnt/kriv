@@ -20,6 +20,9 @@
 #include <QScrollArea>
 #include <QSignalBlocker>
 #include <QStackedWidget>
+#include <QSplitter>
+#include <QSettings>
+#include <QFormLayout>
 #include <QTabBar>
 #include <QTabWidget>
 #include <QTextEdit>
@@ -118,7 +121,7 @@ void Window::buildWorkspaceShell() {
     auto *context=new QLabel(inspector);context->setObjectName("property-context");inspectorLayout->addWidget(context);
     const QStringList contexts={tr("Room"),tr("Item"),tr("Lighting")};
     const QList<QIcon> contextIcons={m_drawAction->icon(),findChild<QAction *>("exact-transform")->icon(),m_modes[2]->icon()};
-    m_propertiesTabs->setTabPosition(QTabWidget::West);m_propertiesTabs->setIconSize({18,18});
+    m_propertiesTabs->setTabPosition(QTabWidget::West);m_propertiesTabs->tabBar()->setExpanding(false);m_propertiesTabs->tabBar()->setDrawBase(false);m_propertiesTabs->setIconSize({18,18});
     for(int i=0;i<contexts.size();++i){m_propertiesTabs->setTabToolTip(i,contexts[i]);m_propertiesTabs->setTabIcon(i,contextIcons[i]);m_propertiesTabs->setTabText(i,QString());}
     context->setText(contexts.value(m_propertiesTabs->currentIndex()));
     connect(m_propertiesTabs,&QTabWidget::currentChanged,context,[context,contexts](int i){context->setText(contexts.value(i));});
@@ -129,13 +132,25 @@ void Window::buildWorkspaceShell() {
     auto *tools=new QWidget(m_library);tools->setObjectName("open-tools");
     auto *toolLayout=new QVBoxLayout(tools);toolLayout->setContentsMargins(0,0,0,6);toolLayout->setSpacing(1);
     auto heading=[&](const QString &text){auto *label=new QLabel(text,tools);label->setWordWrap(true);label->setProperty("sectionHeading",true);toolLayout->addWidget(label);};
-    auto add=[&](QAction *a){if(!a)return;if(a->icon().isNull()){QPixmap spacer(18,18);spacer.fill(Qt::transparent);a->setIcon(QIcon(spacer));}auto *b=actionButton(a,tools,true);if(a->objectName()=="draw-cadcraft-circle")b->setText(tr("Circle"));if(a->objectName()=="draw-cadcraft-arc")b->setText(tr("Arc"));b->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);toolLayout->addWidget(b);};
+    auto add=[&](QAction *a){if(!a)return;if(a->icon().isNull()){QPixmap spacer(18,18);spacer.fill(Qt::transparent);a->setIcon(QIcon(spacer));}auto *b=actionButton(a,tools,true);if(a->objectName()=="exact-transform")b->setText(tr("Transform…"));if(a->objectName()=="create-hole")b->setText(tr("Hole…"));if(a->objectName()=="draw-cadcraft-circle")b->setText(tr("Circle"));if(a->objectName()=="draw-cadcraft-arc")b->setText(tr("Arc"));b->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);toolLayout->addWidget(b);};
     heading(tr("Room and objects"));
     add(m_selectAction);add(m_drawAction);add(m_partitionAction);add(findChild<QAction *>("exact-transform"));
     heading(tr("CAD"));
     for(const auto *id:{"draw-cadcraft-circle","draw-cadcraft-arc","draw-profile","extrude-profile","create-hole"})add(findChild<QAction *>(id));
     heading(tr("Surface"));add(findChild<QAction *>("paint-wall-side"));add(findChild<QAction *>("open-wall-palette"));
-    if(libraryLayout)libraryLayout->insertWidget(0,tools);
+    if(libraryLayout) {
+        auto *catalogue=m_library->widget();
+        auto *split=new QSplitter(Qt::Vertical,m_library);split->setObjectName("tools-library-split");
+        auto *scroller=new QScrollArea(split);scroller->setObjectName("tools-scroll");
+        scroller->setFrameShape(QFrame::NoFrame);scroller->setWidgetResizable(true);scroller->setMinimumHeight(90);
+        tools->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);scroller->setWidget(tools);
+        split->addWidget(scroller);split->addWidget(catalogue);split->setChildrenCollapsible(false);
+        split->setStretchFactor(0,0);split->setStretchFactor(1,1);
+        const auto saved=QSettings().value("workspace/toolsLibrarySplit").toList();
+        split->setSizes(saved.size()==2&&saved[0].toInt()>0&&saved[1].toInt()>0?QList<int>{saved[0].toInt(),saved[1].toInt()}:QList<int>{220,440});
+        connect(split,&QSplitter::splitterMoved,this,[this,split]{if(m_rememberWorkspace){QVariantList sizes;for(int n:split->sizes())sizes.append(n);QSettings().setValue("workspace/toolsLibrarySplit",sizes);}});
+        m_library->setWidget(split);
+    }
     if(auto *toggle=findChild<QAction *>("toggle-viewport-tools")) {
         toggle->disconnect(this);connect(toggle,&QAction::toggled,tools,&QWidget::setVisible);
     }
@@ -157,6 +172,14 @@ bool Window::eventFilter(QObject *watched,QEvent *event) {
         auto *layout=qobject_cast<QBoxLayout *>(m_editorHeaderGroup->layout());
         const auto direction=m_editorHeaderGroup->width()<720?QBoxLayout::TopToBottom:QBoxLayout::LeftToRight;
         if(layout&&layout->direction()!=direction)layout->setDirection(direction);
+    }
+    if(event->type()==QEvent::Resize&&m_properties) {
+        auto *widget=qobject_cast<QWidget *>(watched);
+        if(widget&&m_properties->isAncestorOf(widget))for(auto *form:m_properties->findChildren<QFormLayout *>()) {
+            const auto policy=form->parentWidget()&&form->parentWidget()->width()<330?QFormLayout::WrapAllRows:QFormLayout::WrapLongRows;
+            if(form->rowWrapPolicy()!=policy)form->setRowWrapPolicy(policy);
+            if(form->fieldGrowthPolicy()!=QFormLayout::AllNonFixedFieldsGrow)form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+        }
     }
     if(event->type()==QEvent::ShortcutOverride) {
         auto *key=static_cast<QKeyEvent *>(event);auto *focus=QApplication::focusWidget();

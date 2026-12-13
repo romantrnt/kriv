@@ -50,3 +50,13 @@ QLabel#property-context { font-weight: 600; padding: 5px 10px; background: palet
 QTabBar::tab:left { padding: 9px 6px; }
 
 QWidget#editor-header-group { background: palette(button); }
+
+QTabBar::tab:left { padding: 5px; border-left: 2px solid transparent; }
+QTabBar::tab:left:selected { border-left-color: palette(placeholder-text); }
+QTabBar::tab:left:hover { background: palette(midlight); }
+QTabBar::tab:left:focus { border-left-color: palette(text); }
+QSplitter::handle { background: palette(window); height: 5px; }
+QSplitter::handle:hover { background: palette(midlight); }
+
+QProgressBar { border: 1px solid palette(mid); background: palette(base); border-radius: 0; }
+QProgressBar::chunk { background: palette(highlight); border: none; }

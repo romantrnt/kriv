@@ -79,6 +79,7 @@ private:
     void rebuildOutliner();
     void syncOutliner();
     void filterSceneTree();
+    QString objectLabel(const QJsonObject &item) const;
     void updateProperties();
     void editOpening(OpeningRef ref,const QJsonObject &opening);
     void importFurniture();

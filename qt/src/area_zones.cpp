@@ -5,6 +5,7 @@
 #include "wall_layers.hpp"
 #include <QSet>
 #include <QCoreApplication>
+#include <QLocale>
 #include <cmath>
 namespace kriv::areazones {
 namespace {
@@ -39,8 +40,8 @@ Report report(const QJsonObject &room){
     r.unclassified=std::max(0.,r.total-r.interior-r.balcony);return r;
 }
 QString description(const Report &r){
-    QString text=QCoreApplication::translate("kriv::AreaZones","Finished floor: %1 m²").arg(r.total,0,'f',2);
-    if(r.classified){text+=QCoreApplication::translate("kriv::AreaZones","\nInterior: %1 m²\nBalcony: %2 m²").arg(r.interior,0,'f',2).arg(r.balcony,0,'f',2);if(r.unclassified>1e-8)text+=QCoreApplication::translate("kriv::AreaZones","\nUnclassified: %1 m²").arg(r.unclassified,0,'f',2);}
+    QString text=QCoreApplication::translate("kriv::AreaZones","Finished floor: %1 m²").arg(QLocale().toString(r.total,'f',2));
+    if(r.classified){text+=QCoreApplication::translate("kriv::AreaZones","\nInterior: %1 m²\nBalcony: %2 m²").arg(QLocale().toString(r.interior,'f',2)).arg(QLocale().toString(r.balcony,'f',2));if(r.unclassified>1e-8)text+=QCoreApplication::translate("kriv::AreaZones","\nUnclassified: %1 m²").arg(QLocale().toString(r.unclassified,'f',2));}
     return text;
 }
 }

@@ -30,7 +30,9 @@
 #include <QInputDialog>
 #include <QMap>
 #include <QLineEdit>
+#include <QJsonDocument>
 #include <QListWidget>
+#include <QScrollBar>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMimeData>
@@ -107,11 +109,22 @@ public:
             auto *item=new QListWidgetItem(QIcon(":/assets/icons/"+QString(entry.kind)+".svg"),catalogLabel(entry.label),this);
             item->setData(BuiltInKind,entry.kind);
             item->setData(Category,QStringLiteral("Built-in"));
-            item->setToolTip(tr("%1 × %2 m").arg(entry.width,0,'f',2).arg(entry.depth,0,'f',2));
+            item->setToolTip(tr("%L1 × %L2 × %L3 m  (W × D × H)").arg(entry.width,0,'f',2).arg(entry.depth,0,'f',2).arg(entry.height,0,'f',2));
         }
         m_builtInCount=count();
     }
 
+    QSize minimumSizeHint() const override {
+        auto result=QListWidget::minimumSizeHint();
+        result.setHeight(std::max(result.height(),sizeHintForRow(0)*4+2*frameWidth()+horizontalScrollBar()->sizeHint().height()));
+        return result;
+    }
+    bool event(QEvent *event) override {
+        const bool handled=QListWidget::event(event);
+        if(event->type()==QEvent::Polish||event->type()==QEvent::StyleChange||event->type()==QEvent::FontChange||event->type()==QEvent::Show)
+            QTimer::singleShot(0,this,[this]{setMinimumHeight(minimumSizeHint().height());});
+        return handled;
+    }
     void attachLibrary(const QString &manifest,AssetLibrary library) {
         m_libraries.insert(manifest,std::move(library));
     }
@@ -148,6 +161,7 @@ private:
         while (count()>m_builtInCount) delete takeItem(count()-1);
         m_assets=std::move(assets);
         setIconSize(QSize(52,39));
+        QTimer::singleShot(0,this,[this]{setMinimumHeight(minimumSizeHint().height());});
         static_cast<CatalogThumbnails *>(itemDelegate())->clearCache();
         const QIcon fallback(":/assets/icons/tabler/box.svg");
         for (qsizetype i=0;i<m_assets.size();++i) {
@@ -652,6 +666,18 @@ void Window::actions() {
             "3D: click to select, left drag moves furniture, right drag orbits, middle drag pans.");
     });
 }
+QString Window::objectLabel(const QJsonObject &item) const {
+    const auto name=item.value("name").toString();
+    if(!item.contains("asset")) {
+        for(const auto &entry:catalog())if(item.value("kind")==entry.kind&&name==QString::fromUtf8(entry.label))return catalogLabel(name);
+        // Legacy default table is identifiable in the shipped seed. Other user names remain verbatim.
+        if(item.value("kind")=="table"&&name=="Table") {
+            static const QJsonArray defaults=[] {QFile f(":/assets/demo.kriv");return f.open(QIODevice::ReadOnly)?QJsonDocument::fromJson(f.readAll()).object().value("objects").toArray():QJsonArray{};}();
+            for(const auto &raw:defaults){const auto seed=raw.toObject();if(seed.value("id")==item.value("id")&&seed.value("kind")==item.value("kind")&&seed.value("name")==name)return tr("Table");}
+        }
+    }
+    return name;
+}
 QListWidget *Window::libraryList() const { return m_catalog; }
 void Window::buildLibrary() {
     m_library=new QDockWidget(tr("Furniture library"),this);
@@ -713,7 +739,7 @@ void Window::buildLibrary() {
             return prepared;
         }
         const auto &item=prepared->item;
-        details->setText(tr("%1 × %2 × %3 m  (W × D × H)")
+        details->setText(tr("%L1 × %L2 × %L3 m  (W × D × H)")
                          .arg(item.value("w").toDouble(),0,'f',3)
                          .arg(item.value("d").toDouble(),0,'f',3)
                          .arg(item.value("h").toDouble(),0,'f',3));
@@ -726,7 +752,7 @@ void Window::buildLibrary() {
     connect(m_catalog,&QListWidget::currentItemChanged,this,[measureSelection,details](QListWidgetItem *item) {
         measureSelection->stop();
         if (item && item->data(AssetIndex).isValid()) {
-            details->setText("Measuring this model…");
+            details->setText(tr("Measuring this model…"));
             measureSelection->start();
         }
     });
@@ -743,8 +769,9 @@ void Window::buildLibrary() {
         else details->setText(error);
     });
     showSelection(nullptr);
-    auto *addLibrary=new QPushButton(tr("Add library…"),content);
+    auto *addLibrary=new QPushButton(tr("Add…"),content);
     addLibrary->setObjectName("catalog-add-library");
+    addLibrary->setToolTip(tr("Open furniture library…"));
     connect(addLibrary,&QPushButton::clicked,this,&Window::openFurnitureLibrary);
     layout->addWidget(addLibrary);
     layout->addWidget(m_catalogCategory);

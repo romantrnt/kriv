@@ -4,7 +4,7 @@ Open **Edit > Preferences…** (`Ctrl+,`). Theme previews immediately. Cancel re
 
 English, Russian and the system language are available. A language change takes effect on the next normal launch. This preserves the open editor and its document instead of reconstructing the hand-written panels. System language currently selects Russian for a Russian locale and English otherwise.
 
-The first Russian catalog covers the main menus and tools, furniture-library controls and built-in labels, scene-tree branches, properties and CAD feature inspector. User document, object and imported asset names remain unchanged. Counts use Qt numerus forms; translated messages use QString placeholders. Catalog category data and file-format identifiers stay language-independent.
+The first Russian catalog covers the main menus and tools, furniture-library controls and built-in labels, scene-tree branches, properties, CAD feature inspector and the main PNG export dialog. User document, object and imported asset names remain unchanged. Counts use Qt numerus forms; translated messages use QString placeholders. Catalog category data and file-format identifiers stay language-independent.
 
 ## Remaining English areas
 
@@ -12,7 +12,7 @@ This is not a complete application translation. Advanced opening, exact-transfor
 
 ## Build and focused verification
 
-Qt 6.4 or newer is supported. In addition to the existing modules, install Qt LinguistTools (`qt6-tools-dev` and `qt6-tools-dev-tools` on Ubuntu, `mingw-w64-ucrt-x86_64-qt6-tools` on MSYS2). CMake compiles and embeds `qt/i18n/kriv_en.ts` and `kriv_ru.ts`; no external translation files are needed at runtime.
+Qt 6.4 or newer is supported. In addition to the existing modules, install Qt LinguistTools (`qt6-tools-dev` and `qt6-tools-dev-tools` on Ubuntu, `mingw-w64-ucrt-x86_64-qt6-tools` on MSYS2). CMake compiles and embeds `qt/i18n/kriv_en.ts` and `kriv_ru.ts`; the application strings need no external translation files at runtime. A local Linux kit also carries the standard Qt Russian dialog translations.
 
 `kriv-qt --verify-interface <output-directory> <public-example.kriv>` exercises the real Qt Widgets window, native menus, keyboard preferences, live theme preview/cancel and persisted choices without editing the document. Run in a disposable `XDG_CONFIG_HOME`. For a two-launch check, start with English/System, then relaunch with the saved Russian/Graphite preferences and `QT_SCALE_FACTOR=2`. Native menus need an active window; Wayland direct synthetic test events do not provide compositor input serials, so the automated check uses an isolated authenticated Xwayland session.
 

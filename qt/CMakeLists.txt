@@ -63,7 +63,7 @@ set_target_properties(kriv-cadcraft PROPERTIES IMPORTED_LOCATION "${KRIV_CADCRAF
 add_dependencies(kriv-cadcraft kriv-cadcraft-build)
 
 qt_add_executable(kriv-qt
-    src/workspace_smoke.cpp src/workspace_ui.cpp src/ui_preferences.cpp src/ui_preferences.hpp src/ui_icons.cpp src/ui_icons.hpp src/ui_smoke.cpp src/ui_smoke.hpp
+    src/workspace_release_smoke.cpp src/workspace_smoke.cpp src/workspace_ui.cpp src/ui_preferences.cpp src/ui_preferences.hpp src/ui_icons.cpp src/ui_icons.hpp src/ui_smoke.cpp src/ui_smoke.hpp
     src/area_zones.cpp src/document_area_zones.cpp src/area_zones_smoke.cpp src/area_zones.hpp
     src/wall_layers.cpp src/document_layers.cpp src/wall_layers_ui.cpp src/wall_layers_smoke.cpp
     src/wall_layers.hpp src/wall_layers_ui.hpp src/wall_layers_smoke.hpp
@@ -82,7 +82,7 @@ target_include_directories(kriv-qt SYSTEM PRIVATE "${KRIV_OCCT_INCLUDE}")
 target_include_directories(kriv-qt PRIVATE third_party/planegcs)
 set_target_properties(kriv-qt PROPERTIES INSTALL_RPATH "$ORIGIN/lib")
 target_link_libraries(kriv-qt PRIVATE QtNodes::QtNodes kriv-planegcs kriv_krita_triangle kriv_krita_hud kriv-cadcraft ${CMAKE_DL_LIBS} Threads::Threads ${KRIV_OCCT_LIBRARIES} Qt6::Widgets Qt6::OpenGLWidgets Qt6::OpenGL Qt6::Test Qt6::Svg)
-target_compile_definitions(kriv-qt PRIVATE KRIV_VERSION="${KRIV_VERSION}" KRIV_REVISION="${KRIV_REVISION}")
+set_property(SOURCE src/main.cpp src/light_graph_smoke.cpp APPEND PROPERTY COMPILE_DEFINITIONS KRIV_VERSION="${KRIV_VERSION}" KRIV_REVISION="${KRIV_REVISION}")
 if(MSVC)
     target_compile_options(kriv-qt PRIVATE /W4 /utf-8)
 else()

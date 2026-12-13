@@ -77,3 +77,26 @@ passes 23 base native checks and 25 combined checks. Evidence is under
 `evidence/combined-layers/`, including `11-layered-light-graph.png` and
 `layered-node-room.kriv`. Full graph matrix receipts are in
 `evidence/nodes-{en,ru}-{1,2}/`; logs under `build/integration/`.
+
+## Verified shell follow-up
+
+The now committed and reported shell fix
+`7d15d9bf5e5457982b868ac2f7ce7f12826d036b` (including `d9be488` and `e00c5c0`)
+is integrated separately. The layer-aware area report keeps locale-aware numbers;
+its tooltip and classified areas are preserved. Renderer translations use the
+new placeholder forms while the linear reader and normalized PNG remain intact.
+The build defines revision metadata only in the main and graph-receipt sources.
+
+After this merge all eight CTest cases pass. Native layers pass 23+25 checks;
+paint and renderer cancel/retry pass; EN/RU Preferences pass. The formerly failing
+820-pixel Russian library bounds check now passes. The shell's own public runner
+passes EN, RU 200%, built-in/external size preview, the bound public lamp click,
+and the real 1280×800 CPU frame. That frame is technical evidence, not an approved
+release cover. All four full graph-language/DPI runs pass again with the short
+status and visible numeric statistics. Twelve exact JSON roundtrips include the
+combined v5 layers-and-nodes scene and unchanged shipped v1–4 documents.
+
+The public QA runner now recognizes a portable kit by its plugins and renderer,
+not the mere existence of `lib/`: QtNodes also creates a build-time static-library
+directory with that name. Logs use the `final-` prefix under `build/integration/`;
+artifacts are under `evidence/final-*`. No working launcher or private scene is used.

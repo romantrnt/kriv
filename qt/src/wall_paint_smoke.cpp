@@ -46,6 +46,7 @@ int runWallPaintSmoke(Window &window,const QString &evidence) {
     auto *palette=choose(false);
     auto *fill=palette?palette->findChild<QPushButton *>("fill-wall-side"):nullptr;
     if (!fill || !fill->isEnabled()) return fail("The palette did not pick a wall side.");
+    if (!palette->grab().save(output.filePath("palette.png"))) return fail("Could not capture the native palette.");
     QTest::mouseClick(fill,Qt::LeftButton);
     QTest::qWait(100);
     const auto filled=wallFinish(doc.room(),{0,1});

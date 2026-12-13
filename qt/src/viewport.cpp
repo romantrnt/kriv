@@ -21,6 +21,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstring>
+#include <iterator>
 #include <limits>
 
 namespace kriv {
@@ -46,7 +47,8 @@ void quad(QVector<Vertex> &mesh,QVector3D a,QVector3D b,QVector3D c,QVector3D d,
     triangle(mesh,a,b,c,normal,color,kind);
     triangle(mesh,a,c,d,normal,color,kind);
 }
-void box(QVector<Vertex> &mesh,QVector3D center,QVector3D extent,QColor tint,float kind=0,float angle=0) {
+void box(QVector<Vertex> &mesh,QVector3D center,QVector3D extent,QColor tint,float kind=0,float angle=0,
+         QVector<int> *caps=nullptr) {
     if (extent.x()<=.001f || extent.y()<=.001f || extent.z()<=.001f) return;
     const auto half=extent*.5f;
     const auto rotation=QQuaternion::fromAxisAndAngle({0,1,0},angle);
@@ -56,8 +58,13 @@ void box(QVector<Vertex> &mesh,QVector3D center,QVector3D extent,QColor tint,flo
         p[i]=center+rotation.rotatedVector(corner);
     }
     const auto color=srgb(tint);
-    for (const auto &face : {std::array<int,4>{0,2,3,1},{4,5,7,6},{0,1,5,4},{2,6,7,3},{0,4,6,2},{1,3,7,5}})
-        quad(mesh,p[face[0]],p[face[1]],p[face[2]],p[face[3]],color,kind);
+    quad(mesh,p[0],p[2],p[3],p[1],color,kind);
+    quad(mesh,p[4],p[5],p[7],p[6],color,kind);
+    quad(mesh,p[0],p[1],p[5],p[4],color,kind);
+    if (caps) caps->append(int(mesh.size()));
+    quad(mesh,p[2],p[6],p[7],p[3],color,kind);
+    quad(mesh,p[0],p[4],p[6],p[2],color,kind);
+    quad(mesh,p[1],p[3],p[7],p[5],color,kind);
 }
 bool inTriangle(QPointF point,QPointF a,QPointF b,QPointF c) {
     constexpr auto epsilon=1.0e-8;
@@ -92,6 +99,41 @@ void floorMesh(QVector<Vertex> &mesh,QPolygonF polygon,QColor color) {
         if (!added) break;
     }
 }
+template<class Triangle>
+void tessellateFootprint(const QPainterPath &path,Triangle emitTriangle) {
+    constexpr double epsilon=1e-8;
+    QVector<QLineF> edges;
+    QVector<double> scanlines;
+    for (const auto &contour : path.toSubpathPolygons()) {
+        for (qsizetype i=0;i<contour.size();++i) {
+            const QLineF edge(contour[i],contour[(i+1)%contour.size()]);
+            if (edge.length()<=epsilon) continue;
+            edges.append(edge);
+            scanlines.append(edge.y1());
+        }
+    }
+    std::sort(scanlines.begin(),scanlines.end());
+    const auto end=std::unique(scanlines.begin(),scanlines.end(),[](double a,double b){return std::abs(a-b)<=epsilon;});
+    scanlines.erase(end,scanlines.end());
+    auto xAt=[](QLineF edge,double z) {return edge.x1()+(z-edge.y1())*edge.dx()/edge.dy();};
+    // Odd-even pairing tiles the filled intervals, including holes.
+    QVector<QLineF> crossed;
+    for (int row=1;row<scanlines.size();++row) {
+        const double low=scanlines[row-1],high=scanlines[row],mid=(low+high)*.5;
+        crossed.clear();
+        for (const auto &edge : edges)
+            if (mid>std::min(edge.y1(),edge.y2()) && mid<std::max(edge.y1(),edge.y2())) crossed.append(edge);
+        std::sort(crossed.begin(),crossed.end(),[&](QLineF a,QLineF b){return xAt(a,mid)<xAt(b,mid);});
+        for (int i=1;i<crossed.size();i+=2) {
+            const auto left=crossed[i-1],right=crossed[i];
+            const QPointF a(xAt(left,low),low),b(xAt(left,high),high);
+            const QPointF c(xAt(right,high),high),d(xAt(right,low),low);
+            for (const auto &face : {std::array{a,b,c},std::array{a,c,d}})
+                if (std::abs(cross(face[1]-face[0],face[2]-face[0]))>epsilon)
+                    emitTriangle(face[0],face[1],face[2]);
+        }
+    }
+}
 void floorRimMesh(QVector<Vertex> &mesh,const QPolygonF &outline,double thickness,QColor tint) {
     QPainterPath rim;
     rim.setFillRule(Qt::WindingFill);
@@ -107,15 +149,11 @@ void floorRimMesh(QVector<Vertex> &mesh,const QPolygonF &outline,double thicknes
     constexpr float top=-.0005f,bottom=-.1755f;
     constexpr double epsilon=1e-8;
     const auto colour=srgb(tint);
-    QVector<QLineF> edges;
-    QVector<double> scanlines;
     for (const auto &contour : rim.toSubpathPolygons()) {
         for (int i=0;i<contour.size();++i) {
             const auto a=contour[i],b=contour[(i+1)%contour.size()];
             const QLineF edge(a,b);
             if (edge.length()<=epsilon) continue;
-            edges.append(edge);
-            scanlines.append(a.y());
             const auto outward=perpendicular(unit(b-a));
             const bool inside=rim.contains(edge.center()+outward*1e-5);
             const auto first=inside?b:a,second=inside?a:b;
@@ -123,32 +161,10 @@ void floorRimMesh(QVector<Vertex> &mesh,const QPolygonF &outline,double thicknes
                  position(second,top),position(first,top),colour,0);
         }
     }
-    std::sort(scanlines.begin(),scanlines.end());
-    const auto end=std::unique(scanlines.begin(),scanlines.end(),[](double a,double b){return std::abs(a-b)<=epsilon;});
-    scanlines.erase(end,scanlines.end());
-    auto xAt=[](QLineF edge,double z) {return edge.x1()+(z-edge.y1())*edge.dx()/edge.dy();};
-    auto cap=[&](QPointF a,QPointF b,QPointF c) {
-        if (std::abs(cross(b-a,c-a))<=epsilon) return;
+    tessellateFootprint(rim,[&](QPointF a,QPointF b,QPointF c) {
         triangle(mesh,position(a,top),position(b,top),position(c,top),{0,1,0},colour,0);
         triangle(mesh,position(a,bottom),position(c,bottom),position(b,bottom),{0,-1,0},colour,0);
-    };
-    // Each strip is bounded by consecutive contour vertices. Odd-even pairing
-    // tiles the caps of the rim, including concave corners and the central hole.
-    QVector<QLineF> crossed;
-    for (int row=1;row<scanlines.size();++row) {
-        const double low=scanlines[row-1],high=scanlines[row],mid=(low+high)*.5;
-        crossed.clear();
-        for (const auto &edge : edges)
-            if (mid>std::min(edge.y1(),edge.y2()) && mid<std::max(edge.y1(),edge.y2())) crossed.append(edge);
-        std::sort(crossed.begin(),crossed.end(),[&](QLineF a,QLineF b){return xAt(a,mid)<xAt(b,mid);});
-        for (int i=1;i<crossed.size();i+=2) {
-            const auto left=crossed[i-1],right=crossed[i];
-            const QPointF a(xAt(left,low),low),b(xAt(left,high),high);
-            const QPointF c(xAt(right,high),high),d(xAt(right,low),low);
-            cap(a,b,c);
-            cap(a,c,d);
-        }
-    }
+    });
 }
 struct Opening { double start,end,bottom,top; QJsonObject data; bool window; };
 void wallGeometry(QVector<Vertex> &mesh,QVector<Batch> &batches,const QLineF &axis, double thickness,
@@ -156,11 +172,14 @@ void wallGeometry(QVector<Vertex> &mesh,QVector<Batch> &batches,const QLineF &ax
     const auto direction=unit(axis.p2()-axis.p1());
     const auto angle=-qRadiansToDegrees(std::atan2(direction.y(),direction.x()));
     const auto first=mesh.size();
-    auto panel=[&](double start,double end,double low,double high,QColor tint,double width,float surface=0) {
+    QVector<int> ceilingCaps;
+    auto panel=[&](double start,double end,double low,double high,QColor tint,double width,float surface=0,
+                   bool wallBody=false) {
         if (end-start<.001 || high-low<.001) return;
         const auto middle=axis.p1()+direction*((start+end)*.5);
         box(mesh,position(middle,float((low+high)*.5)),
-            {float(end-start),float(high-low),float(width)},tint,surface,float(angle));
+            {float(end-start),float(high-low),float(width)},tint,surface,float(angle),
+            exterior && wallBody && high==height?&ceilingCaps:nullptr);
     };
     QVector<double> cuts{0.0,axis.length()};
     for (const auto &opening : openings) cuts << opening.start << opening.end;
@@ -184,9 +203,9 @@ void wallGeometry(QVector<Vertex> &mesh,QVector<Batch> &batches,const QLineF &ax
             constexpr double trimHeight=.065;
             if (span.first<.001) {
                 panel(a,b,0.0,trimHeight,QColor("#b6a38b"),thickness+.015);
-                panel(a,b,trimHeight,span.second,color,thickness);
+                panel(a,b,trimHeight,span.second,color,thickness,0,true);
             } else {
-                panel(a,b,span.first,span.second,color,thickness);
+                panel(a,b,span.first,span.second,color,thickness,0,true);
             }
         }
     }
@@ -207,6 +226,51 @@ void wallGeometry(QVector<Vertex> &mesh,QVector<Batch> &batches,const QLineF &ax
         }
     }
     batches.append({int(first),int(mesh.size()-first),axis,exterior});
+    batches.last().ceilingCaps=std::move(ceilingCaps);
+}
+QHash<int,QVector<Vertex>> disjointWallCaps(const QVector<Vertex> &mesh,const QVector<Batch> &batches,
+                                          const QVector<bool> &cutaways) {
+    struct Footprint { QPainterPath path; QRectF bounds; };
+    QVector<Footprint> covered;
+    QHash<int,QVector<Vertex>> replacements;
+    // The render helper hides cutaway batches. Give the walls it keeps first claim
+    // on shared coverage, then remove overlaps from the cutaway walls as well.
+    for (const bool cutaway : {false,true}) {
+        for (qsizetype i=0;i<batches.size();++i) {
+            if (cutaways[i]!=cutaway) continue;
+            for (const auto start : batches[i].ceilingCaps) {
+                QPainterPath cap;
+                QPolygonF corners;
+                for (const int corner : {0,1,2,5}) {
+                    const auto &v=mesh[start+corner];
+                    corners.append({v.x,v.z});
+                }
+                cap.addPolygon(corners);
+                cap.closeSubpath();
+                const auto bounds=cap.boundingRect();
+                QPainterPath overlap;
+                overlap.setFillRule(Qt::WindingFill);
+                for (const auto &prior : covered) {
+                    if (bounds.intersects(prior.bounds)) overlap.addPath(prior.path);
+                }
+                covered.append({cap,bounds});
+                if (overlap.isEmpty() || !cap.intersects(overlap)) continue;
+                // Cap vertices share one colour and material. Keep these and the
+                // original height while replacing only the horizontal triangles.
+                auto replacement=replacements.insert(start,{});
+                const auto &original=mesh[start];
+                tessellateFootprint(cap.subtracted(overlap).simplified(),[&](QPointF a,QPointF b,QPointF c) {
+                    for (const auto p : {a,b,c}) {
+                        auto v=original;
+                        v.x=float(p.x());
+                        v.z=float(p.y());
+                        replacement.value().append(v);
+                    }
+                });
+            }
+        }
+    }
+    return replacements;
 }
 QVector<Opening> openingsFor(const QJsonObject &room,int wall) {
     QVector<Opening> result;
@@ -672,14 +736,35 @@ bool Viewport::exportBlender(const QString &path,QString *error) {
         const auto item=value.toObject();
         labels.insert(item.value("id").toString(),item.value("name").toString());
     }
+    QVector<bool> cutaways;
+    cutaways.reserve(m_batches.size());
+    for (const auto &batch : m_batches) cutaways.append(hidden(batch));
+    const auto caps=disjointWallCaps(m_vertices,m_batches,cutaways);
+    QVector<Vertex> exportVertices;
+    if (!caps.isEmpty()) exportVertices.reserve(m_vertices.size());
     for (int i=0;i<m_batches.size();++i) {
         const auto &batch=m_batches[i];
         const bool architecture=batch.object.isEmpty();
         auto name=architecture ? QString("Architecture %1").arg(i+1) : labels.value(batch.object);
-        if (batch.exterior && hidden(batch)) name.prepend("Cutaway_");
-        parts.append({batch.first,batch.count,name,architecture});
+        if (cutaways[i]) name.prepend("Cutaway_");
+        if (caps.isEmpty()) {
+            parts.append({batch.first,batch.count,name,architecture});
+            continue;
+        }
+        const int start=exportVertices.size();
+        const int end=batch.first+batch.count;
+        int from=batch.first;
+        for (const int cap : batch.ceilingCaps) {
+            const auto replacement=caps.constFind(cap);
+            if (replacement==caps.cend()) continue;
+            std::copy(m_vertices.cbegin()+from,m_vertices.cbegin()+cap,std::back_inserter(exportVertices));
+            exportVertices.append(replacement.value());
+            from=cap+6;
+        }
+        std::copy(m_vertices.cbegin()+from,m_vertices.cbegin()+end,std::back_inserter(exportVertices));
+        parts.append({start,int(exportVertices.size()-start),name,architecture});
     }
-    return saveGlb(path,m_vertices,parts,m_surfaces,room,items,camera.inverted(),error);
+    return saveGlb(path,caps.isEmpty()?m_vertices:exportVertices,parts,m_surfaces,room,items,camera.inverted(),error);
 }
 bool Viewport::hidden(const Batch &batch) const {
     if (!batch.exterior) return false;

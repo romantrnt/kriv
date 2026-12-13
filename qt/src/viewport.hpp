@@ -21,6 +21,7 @@ struct Batch {
     QString object={};
     QVector3D minimum={},maximum={};
     QVector<MaterialRun> runs={};
+    QVector<int> ceilingCaps={};
 };
 class Viewport final : public QOpenGLWidget, protected QOpenGLFunctions_3_3_Core {
     Q_OBJECT

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 project(kriv-qt LANGUAGES CXX)
-set(KRIV_VERSION "0.6-cad-layout-candidate.2")
+set(KRIV_VERSION "0.6-cad-layout-candidate.3")
 find_package(Git QUIET)
 if(Git_FOUND)
     execute_process(COMMAND ${GIT_EXECUTABLE} rev-parse HEAD

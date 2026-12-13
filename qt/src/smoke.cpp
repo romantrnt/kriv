@@ -150,13 +150,22 @@ int runSmoke(Window &window,const QString &evidence) {
     QFile exported(out.filePath("living-room.glb"));
     const auto roots=exported.open(QIODevice::ReadOnly)?readGlb(exported.readAll()):QVector<GlbRoot>{};
     int backwards=0;
+    double wallCapArea=0.0;
+    const auto ceiling=document.room().value("height").toDouble();
     for (const auto &root : roots) for (int i=0;i+2<root.mesh.size();i+=3) {
         const auto &a=root.mesh[i], &b=root.mesh[i+1], &c=root.mesh[i+2];
         const auto edge=QVector3D(b.x-a.x,b.y-a.y,b.z-a.z), side=QVector3D(c.x-a.x,c.y-a.y,c.z-a.z);
         const auto normal=QVector3D(a.nx+b.nx+c.nx,a.ny+b.ny+c.ny,a.nz+b.nz+c.nz);
-        if (QVector3D::dotProduct(QVector3D::crossProduct(edge,side),normal)<-1e-8) ++backwards;
+        const auto face=QVector3D::crossProduct(edge,side);
+        if (QVector3D::dotProduct(face,normal)<-1e-8) ++backwards;
+        if (root.architecture && normal.y()>2.999f &&
+            std::abs(a.y-ceiling)<1e-5 && std::abs(b.y-ceiling)<1e-5 && std::abs(c.y-ceiling)<1e-5)
+            wallCapArea+=std::abs(face.y())*.5;
     }
     check(roots.size()>=30 && backwards==0,"exported furniture front faces agree with their lighting normals");
+    // The startup example has 22 m of 240 mm outer walls and six right-angle joints.
+    check(std::abs(wallCapArea-(22.0*.24-6*.12*.12))<1e-5,
+          "exported concave room keeps one layer of top coverage, including the cutaway walls");
     chooseView(window,0);
     check(window.viewMode()==ViewMode::Plan && document.selection()==selected,"returning to Plan keeps selection");
     clickTool(window,window.findChild<QAction *>("swap-plan-3d"));

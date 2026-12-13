@@ -1,4 +1,6 @@
 #include "user_settings.hpp"
+#include "ui_preferences.hpp"
+#include <QSettings>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include "window.hpp"
@@ -68,6 +70,13 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         }
         auto *roomContext=window.findChild<QTabWidget *>("properties-tabs");
         require(roomContext && roomContext->currentIndex()==0,"a furnished plan starts with room dimensions in Properties");
+        const bool systemDark=qEnvironmentVariableIsSet("KRIV_VERIFY_SYSTEM_DARK");
+        if(systemDark) {
+            const auto &prefs=UiPreferences::instance();
+            require(!QSettings().contains("interface/theme") && prefs.theme()=="system" &&
+                    prefs.effectiveTheme()=="graphite" && window.palette().color(QPalette::Window)==QColor("#2c2c2c"),
+                    "clean System profile follows the dark appearance portal");
+        }
         frame("01-planning.png");
         auto *search=window.findChild<QLineEdit *>("catalog-search");require(search,"library search remains available");
         const auto original=window.document().data();search->setFocus();QTest::keyClicks(search,"dvpq12345");
@@ -219,6 +228,13 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         auto *strength=popup->findChild<QDoubleSpinBox *>("wall-brush-opacity");
         require(sizeControl && strength,"wall brush controls are present");
         require(tile->isChecked() && sizeControl->value()==140 && strength->value()==45,"side panel and ring share a single brush");
+        if(systemDark) {
+            QTest::qWait(200);
+            // Capture this native application window on the isolated Xvfb runner only.
+            if(qEnvironmentVariableIsSet("GITHUB_ACTIONS"))
+                require(window.screen()->grabWindow(window.winId()).save(out.filePath("system-brushes.png")),
+                        "English System/Graphite workspace with native palette");
+        }
         const auto beforePreset=doc.data();
         for(int i=0;i<5;++i) {
             auto *b=popup->findChild<QToolButton *>("wall-brush-"+QString::number(i));

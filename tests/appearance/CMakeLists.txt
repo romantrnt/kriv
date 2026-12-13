@@ -7,4 +7,4 @@ add_executable(appearance main.cpp "${src}/ui_preferences.cpp" "${src}/ui_prefer
 target_include_directories(appearance PRIVATE "${src}")
 target_compile_features(appearance PRIVATE cxx_std_20)
 target_link_libraries(appearance PRIVATE Qt6::Widgets Qt6::DBus Qt6::Test)
-qt_add_resources(appearance theme PREFIX "/interface" BASE "${src}" FILES "${src}/graphite.qss")
+qt_add_resources(appearance theme PREFIX "/interface" BASE "${src}" FILES "${src}/graphite.qss" "${src}/dropdowns.qss")

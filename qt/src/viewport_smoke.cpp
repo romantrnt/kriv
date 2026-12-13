@@ -35,7 +35,12 @@ int runViewportSmoke(Window &window,const QString &destination) {
         auto lamp=d.candidate("lamp",{1.4,2.5});lamp["w"]=.3;lamp["d"]=.3;lamp["h"]=.48;check(d.place(lamp),"lamp on floor");const auto lampId=d.selection();
         window.resize(1280,900);window.setViewMode(ViewMode::MaterialPreview);v->fit();wait();check(v->ready(),"native OpenGL viewport ready");
         auto *grid=window.findChild<QAction *>("show-grid");check(grid && grid->isEnabled() && grid->isChecked(),"grid action available in 3D");wait();const auto withGrid=v->grabFramebuffer();clickAction("show-grid");wait();const auto withoutGrid=v->grabFramebuffer();
-        check(withGrid!=withoutGrid && !v->gridVisible(),"grid changes the actual 3D framebuffer");clickAction("show-grid");wait();window.grab().save(out.filePath("isometric.png"));
+        check(withGrid!=withoutGrid && !v->gridVisible(),"grid changes the actual 3D framebuffer");
+        const auto floor=(v->project({3.f,0,3.5f})*v->devicePixelRatioF()).toPoint();
+        const QRect sample(floor-QPoint(18,18),QSize(37,37));
+        check(withGrid.rect().contains(sample) && withGrid.copy(sample)==withoutGrid.copy(sample),
+              "material preview grid does not cross the finished floor");
+        clickAction("show-grid");wait();window.grab().save(out.filePath("isometric.png"));
         auto *nav=v->findChild<ViewNavigation *>("view-navigation");check(nav&&nav->isVisible(),"separate XYZ navigator is visible");
         const auto state=d.data();
         for(int axis=0;axis<3;++axis)for(int sign:{-1,1}){v->isometricView();wait();QTest::mouseClick(nav,Qt::LeftButton,{},nav->axisPoint(axis,sign).toPoint());wait();QVector3D expected;expected[axis]=sign;check(v->orthographic()&&QVector3D::dotProduct(v->viewDirection(),expected)>.99,"six signed axes are not inverted");}

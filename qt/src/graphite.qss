@@ -13,9 +13,7 @@ QPushButton:pressed, QToolButton:pressed { background: palette(dark); }
 QPushButton:checked, QToolButton:checked { background: palette(highlight); color: palette(highlighted-text); }
 QPushButton:focus, QToolButton:focus, QComboBox:focus, QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus { border-color: palette(text); }
 QPushButton:disabled, QToolButton:disabled, QComboBox:disabled, QLineEdit:disabled { color: palette(placeholder-text); }
-QComboBox::drop-down, QSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::up-button, QDoubleSpinBox::down-button { border: none; background: transparent; }
-QComboBox::drop-down { width: 18px; }
-QComboBox::down-arrow { image: url(:/assets/icons/tabler/graphite-chevron-down.svg); width: 16px; height: 16px; }
+QSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::up-button, QDoubleSpinBox::down-button { border: none; background: transparent; }
 QSpinBox::up-arrow, QDoubleSpinBox::up-arrow { image: url(:/assets/icons/tabler/graphite-chevron-up.svg); width: 12px; height: 12px; }
 QSpinBox::down-arrow, QDoubleSpinBox::down-arrow { image: url(:/assets/icons/tabler/graphite-chevron-down.svg); width: 12px; height: 12px; }
 QComboBox QAbstractItemView { background: palette(base); color: palette(text); selection-background-color: palette(highlight); selection-color: palette(highlighted-text); }
@@ -23,7 +21,14 @@ QMenu { border: 1px solid palette(mid); padding: 3px; }
 QMenu::item { padding: 5px 24px 5px 10px; }
 QMenu::item:selected, QMenuBar::item:selected { background: palette(highlight); color: palette(highlighted-text); }
 QMenu::item:disabled { color: palette(placeholder-text); }
-QDockWidget::title { background: palette(window); color: palette(window-text); padding: 4px; }
+QMainWindow::separator { width: 3px; height: 3px; background: palette(shadow); }
+QMainWindow::separator:hover { background: palette(mid); }
+QDockWidget::title { background: palette(button); color: palette(window-text); padding: 5px 7px; }
+QDockWidget QScrollArea, QScrollArea#tools-scroll { border: none; background: palette(window); }
+QDockWidget QTreeWidget, QListWidget#catalog-list, QWidget#open-tools { background: palette(window); }
+QDockWidget QTreeWidget::item, QListWidget#catalog-list::item { min-height: 18px; }
+QTreeWidget#scene-tree::item:hover, QListWidget#catalog-list::item:hover { background: palette(midlight); }
+QTreeWidget#scene-tree::item:selected, QListWidget#catalog-list::item:selected { background: palette(highlight); color: palette(highlighted-text); }
 QTabWidget::pane { border: none; }
 QTabBar::tab { background: palette(window); color: palette(window-text); padding: 6px 9px; border: none; }
 QTabBar::tab:selected { background: palette(base); }
@@ -38,8 +43,8 @@ QToolBar#editor-header QToolButton { padding: 3px 5px; }
 QWidget#viewport-shading { background: transparent; border: none; }
 QWidget#open-tools QToolButton { text-align: left; padding: 2px 5px; min-height: 18px; }
 QLabel[sectionHeading="true"] { font-weight: 600; color: palette(placeholder-text); padding: 7px 5px 2px 5px; }
-QToolButton[inspectorSection="true"] { text-align: left; font-weight: 600; background: transparent; border: none; padding: 5px 2px; }
-QToolButton[inspectorSection="true"]:checked { background: transparent; color: palette(window-text); }
+QToolButton[inspectorSection="true"] { text-align: left; font-weight: 600; background: palette(button); border: none; padding: 4px 5px; }
+QToolButton[inspectorSection="true"]:checked { background: palette(button); color: palette(window-text); }
 QLabel#wordmark { font-weight: 700; font-size: 17px; padding: 0 12px 0 2px; }
 QTabBar#workspace-tabs::tab { padding: 5px 14px; }
 QTabBar#workspace-tabs::tab:selected { background: palette(button); color: palette(text); }
@@ -50,8 +55,8 @@ QListWidget::item { padding: 2px 3px; }
 QStatusBar { background: palette(window); color: palette(placeholder-text); }
 QStatusBar::item { border: none; }
 
-QLabel#property-context { font-weight: 600; padding: 5px 10px; background: palette(window); }
-QTabBar::tab:left { padding: 9px 6px; }
+QLabel#property-context { font-weight: 600; padding: 5px 7px; background: palette(window); }
+
 
 QWidget#editor-header-group { background: palette(button); }
 

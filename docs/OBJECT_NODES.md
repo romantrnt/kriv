@@ -73,3 +73,7 @@ inline fields, file picker, socket drags, Undo/Redo, save/reopen, GLB readback a
 Use isolated XDG preferences, the existing KRIV_CYCLES_RUNTIME and its shared libraries.
 The public synthetic fixture is a generated cube, a local checker image and a catalogue chair.
 No apartment files or user projects are part of this test.
+
+### Canvas grid
+
+Use **Node grid** beside the frame control in each graph header. It changes that canvas without editing the model or the 3D grid. Major lines follow the graph coordinates during pan. Subdivisions fade as you zoom out.

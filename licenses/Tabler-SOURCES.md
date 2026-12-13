@@ -79,7 +79,7 @@ Three earlier files from that revision are box.svg, circle-dot.svg and polygon.s
 
 ## Graphite arrows
 
-The dark theme uses these two files with only the stroke colour set to #d8d8d8. Qt stylesheet image URLs do not inherit the foreground role. The system theme retains native controls.
+The dark theme uses these two files with only the stroke colour set to #d8d8d8. Qt stylesheet image URLs do not inherit the foreground role. Light uses the unmodified chevron-down.svg. The dropdown indicator is shared across command buttons and value selectors.
 
 | File | Upstream | Original Git blob |
 | --- | --- | --- |

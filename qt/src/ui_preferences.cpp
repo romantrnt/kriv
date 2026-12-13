@@ -183,15 +183,21 @@ void UiPreferences::applyTheme(const QString &value) {
     m_theme=validTheme(value);
     const bool dark=effectiveTheme()=="graphite";
     const auto style=dark || prefersDark(m_systemPalette)?QStringLiteral("Fusion"):m_systemStyle;
-    if(!dark && !m_application.styleSheet().isEmpty())m_application.setStyleSheet({});
-    if(m_application.style()->objectName().compare(style,Qt::CaseInsensitive)!=0)
-        if(auto *native=QStyleFactory::create(style))m_application.setStyle(native);
+    if(m_currentStyle.compare(style,Qt::CaseInsensitive)!=0) {
+        if(auto *native=QStyleFactory::create(style)) {
+            m_application.setStyle(native);
+            m_currentStyle=style;
+        }
+    }
     // Never override QStyleHints. It must continue reporting the desktop scheme.
     m_application.setPalette(dark?graphite():light(m_systemPalette));
-    if(dark && m_application.styleSheet().isEmpty()) {
-        QFile flat(":/interface/graphite.qss");
-        if(flat.open(QIODevice::ReadOnly))m_application.setStyleSheet(QString::fromUtf8(flat.readAll()));
-    }
+    auto sheet=[](const QString &path) {
+        QFile file(path);
+        return file.open(QIODevice::ReadOnly)?QString::fromUtf8(file.readAll()):QString();
+    };
+    auto rules=dark?sheet(":/interface/graphite.qss"):QString();
+    rules+=sheet(":/interface/dropdowns.qss").replace("@chevron@",dark?"graphite-chevron-down":"chevron-down");
+    if(m_application.styleSheet()!=rules)m_application.setStyleSheet(rules);
     m_installedPalette=m_application.palette();
     m_applying=false;
 }

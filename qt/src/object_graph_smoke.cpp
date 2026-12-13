@@ -30,6 +30,7 @@
 #include <QTest>
 #include <QTimer>
 #include <QToolBar>
+#include <QToolBar>
 #include <QToolButton>
 #include <cmath>
 #include <stdexcept>
@@ -102,6 +103,21 @@ int runObjectGraphSmoke(Window &window,const QString &destination) {
   const auto chairId=originalChair["id"].toString();selectObject(chairId);selectObject(id);window.viewport()->frameSelection();QTest::qWait(100);material=open("material");auto *materialCanvas=view(material);auto *materialScene=scene(material);const auto bsdfId=node(material,"bsdf");need(bsdfId!=InvalidNodeId,"Node lookup stale after object change");auto *bsdfGraphic=materialScene->nodeGraphicsObject(bsdfId);const auto bsdfTitle=materialCanvas->mapFromScene(bsdfGraphic->scenePos()+QPointF(40,12));QTest::mouseClick(materialCanvas->viewport(),Qt::LeftButton,{},bsdfTitle);QTest::qWait(60);need(bsdfGraphic->isSelected(),"Node picking failed after object change");const auto beforeSwitchEdit=doc.selectedObject();number(material,"bsdf","metallic",.35);need(std::abs(evaluateMaterialGraph(doc.selectedObject()["materialGraph"].toObject()).metallic-.35)<1e-5,"Switched node control targets the wrong object");for(auto raw:doc.objects())if(raw.toObject()["id"]==chairId)need(raw.toObject()==originalChair,"Node edit leaked to another object");materialCanvas->setFocus();QTest::keyClick(materialCanvas,Qt::Key_Z,Qt::ControlModifier);QTest::qWait(80);need(doc.selectedObject()==beforeSwitchEdit,"Switched-object Undo failed");
   // Open the real local context menu and invoke the shared Frame action.
   bool contextUsed=false;QTimer::singleShot(80,materialCanvas,[&]{for(auto *w:QApplication::topLevelWidgets())if(auto *menu=qobject_cast<QMenu *>(w);menu&&menu->isVisible()&&menu->objectName()=="graph-context-menu"){auto *frame=material->findChild<QAction *>("object-graph-frame");contextUsed=true;QTest::mouseClick(menu,Qt::LeftButton,{},menu->actionGeometry(frame).center());}});QContextMenuEvent contextEvent(QContextMenuEvent::Mouse,QPoint(30,30),materialCanvas->viewport()->mapToGlobal(QPoint(30,30)));QApplication::sendEvent(materialCanvas->viewport(),&contextEvent);QTest::qWait(100);need(contextUsed,"Canvas context menu unavailable");
+  auto *grid=material->findChild<QAction *>("graph-grid");
+  auto *bar=material->findChild<QToolBar *>("object-graph-toolbar");
+  auto *toggle=bar && grid?bar->widgetForAction(grid):nullptr;
+  need(toggle && toggle->isVisible() && grid->isChecked(),"Node grid control missing");
+  const auto stateBeforeGrid=doc.data();
+  const int historyBeforeGrid=doc.undo.index();
+  auto frameCanvas=[&]{QTest::qWait(100);return materialCanvas->viewport()->grab().toImage();};
+  const auto gridOn=frameCanvas();
+  QTest::mouseClick(toggle,Qt::LeftButton);
+  const auto gridOff=frameCanvas();
+  need(!grid->isChecked() && delta(gridOn,gridOff)>.08,"Node grid toggle did not change the canvas");
+  QTest::mouseClick(toggle,Qt::LeftButton);
+  const auto restored=frameCanvas();
+  need(grid->isChecked() && delta(restored,gridOff)>.08 && doc.data()==stateBeforeGrid && doc.undo.index()==historyBeforeGrid,
+       "Node grid must be visible without editing the project");
   window.grab().save(out.filePath("shading-workspace.png"));
   need(window.savePath(out.filePath("final-node-scene.kriv")),"Final node scene save failed");
   QFile report(out.filePath("object-node-acceptance.json"));need(report.open(QIODevice::WriteOnly),"Receipt failed");report.write(QJsonDocument(QJsonObject{{"revision",KRIV_REVISION},{"qt_platform",QGuiApplication::platformName()},{"display",qEnvironmentVariable("DISPLAY")},{"dpr",window.devicePixelRatioF()},{"native_ui_menu",true},{"wide_narrow_layout",true},{"compact_context_header",true},{"scene_properties_right",true},{"object_switch_node_pick_undo",true},{"local_context_menu",true},{"created_object_projection_in_view",true},{"create_real_mesh",true},{"geometry_drag_undo_redo",true},{"typed_sockets_and_reconnect",true},{"delete_preserves_scene",true},{"texture_dialog_and_embedding",true},{"roundtrip_exact",true},{"catalogue_assign_restore_undo",true},{"value_add_delete_undo_reconnect",true},{"glb_mesh_material_texture",true},{"texture_viewport_delta",delta(beforeTexture,textured)},{"material_viewport_delta",delta(textured,matteView)},{"material_final_delta",delta(base,matte)},{"geometry_final_delta",delta(matte,small)}}).toJson());

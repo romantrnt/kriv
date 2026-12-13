@@ -220,6 +220,7 @@ struct LightGraphEditor::Impl {
         }
         auto *del=toolbar->addAction(LightGraphEditor::tr("Delete node"));del->setObjectName("light-graph-delete");QObject::connect(del,&QAction::triggered,owner,[this]{remove();});
         auto *frame=toolbar->addAction(LightGraphEditor::tr("Frame graph"));frame->setObjectName("light-graph-frame");graphIconAction(toolbar,del,QStyle::SP_TrashIcon);graphIconAction(toolbar,frame,QStyle::SP_TitleBarMaxButton);QObject::connect(frame,&QAction::triggered,owner,&LightGraphEditor::frameGraph);
+        view->addGridControl(toolbar);
         layout->addWidget(toolbar);auto *row=new QHBoxLayout;row->addWidget(view,1);
         auto *inspector=new QWidget(body);inspector->setMinimumWidth(270);inspector->setMaximumWidth(285);auto *form=new QFormLayout(inspector);
         selected=new QComboBox(inspector);selected->setObjectName("light-graph-node");form->addRow(LightGraphEditor::tr("Node"),selected);

@@ -1,0 +1,32 @@
+/* Reserve the same trailing column in every menu and value picker. */
+QComboBox {
+    padding: 3px 5px;
+    border: 1px solid palette(mid);
+    border-radius: 3px;
+    background: palette(base);
+    color: palette(text);
+}
+QComboBox::drop-down {
+    subcontrol-origin: padding;
+    subcontrol-position: center right;
+    width: 18px;
+    border: none;
+}
+QComboBox::down-arrow {
+    image: url(:/assets/icons/tabler/@chevron@.svg);
+    width: 16px; height: 16px;
+}
+QToolButton[popupMode="2"] {
+    padding-right: 18px;
+    border: 1px solid transparent;
+    border-radius: 3px;
+}
+QToolButton::menu-indicator, QPushButton::menu-indicator {
+    image: url(:/assets/icons/tabler/@chevron@.svg);
+    subcontrol-origin: padding;
+    subcontrol-position: center right;
+    right: 1px; width: 16px; height: 16px;
+}
+QComboBox:hover, QToolButton[popupMode="2"]:hover { border-color: palette(placeholder-text); }
+QComboBox:focus, QToolButton[popupMode="2"]:focus, QToolButton[popupMode="2"]:open { border-color: palette(text); }
+QComboBox:disabled { color: palette(placeholder-text); }

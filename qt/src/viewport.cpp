@@ -1321,17 +1321,26 @@ void Viewport::paintGL() {
 }
 void Viewport::drawGrid() {
     QVector<float> lines;const auto bounds=outline(m_document.room()).boundingRect();
-    const float extent=std::min(100.,std::max(5.,sceneSpan()*1.4));const float step=extent>20?1.f:.1f;
+    const float extent=std::min(100.,std::max(5.,sceneSpan()*1.4));
+    const bool finished=m_shading==ViewMode::MaterialPreview || m_shading==ViewMode::Rendered;
+    const float step=extent>20?1.f:(finished && !bounds.isEmpty()?.5f:.1f);
     const float cx=std::floor(bounds.center().x()),cz=std::floor(bounds.center().y());
-    const float y=m_document.constructionElevation()+.003;
+    const auto level=m_document.constructionElevation();
+    // Keep the floor opaque in shaded rooms. A deliberately raised work plane
+    // is still visible, as are the fine grid and axes used in Solid/Wireframe.
+    const bool underFloor=finished && !bounds.isEmpty() && std::abs(level)<.0001;
+    const float y=underFloor?-.005f:float(level+.003);
     auto segment=[&](float x,float z,float xx,float zz,QVector4D c){for(auto p:{QVector3D(x,y,z),QVector3D(xx,y,zz)})lines<<p.x()<<p.y()<<p.z()<<c.x()<<c.y()<<c.z()<<c.w();};
     const int n=int(std::ceil(extent/step));
     if(std::abs(viewDirection().y())>.02f)for(int i=-n;i<=n;++i) {
         const float v=i*step;const bool major=std::abs(v-std::round(v))<.001f;
-        const QVector4D colour(.63f,.66f,.69f,major?.37f:.14f);
+        const float opacity=underFloor?(major?.21f:.075f):(major?.37f:.14f);
+        const QVector4D colour(.63f,.66f,.69f,opacity);
         segment(cx+v,cz-extent,cx+v,cz+extent,colour);segment(cx-extent,cz+v,cx+extent,cz+v,colour);
     }
-    segment(cx-extent,0,cx+extent,0,{.78f,.28f,.31f,.8f});segment(0,cz-extent,0,cz+extent,{.3f,.48f,.77f,.8f});
+    const float alpha=underFloor?.5f:.8f;
+    segment(cx-extent,0,cx+extent,0,{.78f,.28f,.31f,alpha});
+    segment(0,cz-extent,0,cz+extent,{.3f,.48f,.77f,alpha});
     m_gridProgram.bind();m_gridProgram.setUniformValue("vp",m_projection);
     m_gridArray.bind();m_gridBuffer.bind();m_gridBuffer.allocate(lines.constData(),lines.size()*sizeof(float));
     glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);

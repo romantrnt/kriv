@@ -1,5 +1,9 @@
 #pragma once
 #include "document.hpp"
+#include "ui_icons.hpp"
+#include <QToolBar>
+#include <QCoreApplication>
+#include <algorithm>
 #include <QtNodes/GraphicsView>
 #include <QtNodes/BasicGraphicsScene>
 #include <QtNodes/internal/NodeGraphicsObject.hpp>
@@ -28,6 +32,18 @@ public:
         setObjectName("light-graph-view");setMinimumSize(330,220);setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     }
     bool autoFrame=true,frameQueued=false;
+    bool gridVisible=true;
+    void addGridControl(QToolBar *bar) {
+        auto *grid=bar->addAction(outlineIcon("grid-4x4"),QCoreApplication::translate("GraphCanvas","Node grid"));
+        grid->setObjectName("graph-grid");
+        grid->setCheckable(true);
+        grid->setChecked(gridVisible);
+        connect(grid,&QAction::toggled,this,[this](bool visible) {
+            gridVisible=visible;
+            resetCachedContent();
+            viewport()->update();
+        });
+    }
     void frame() {
         const auto bounds=scene()->itemsBoundingRect().adjusted(-35,-35,35,35);
         const auto anchor=transformationAnchor();setTransformationAnchor(QGraphicsView::NoAnchor);
@@ -63,11 +79,34 @@ public:
         GraphicsView::mouseReleaseEvent(event);if (commit) commit();
     }
     void drawBackground(QPainter *painter,const QRectF &rect) override {
-        painter->fillRect(rect,QColor("#202020"));QVector<QPointF> points;
-        constexpr double step=24;
-        for (double x=std::floor(rect.left()/step)*step;x<rect.right();x+=step)
-            for (double y=std::floor(rect.top()/step)*step;y<rect.bottom();y+=step) points.append({x,y});
-        painter->setPen(QPen(QColor("#353535"),1,Qt::SolidLine,Qt::RoundCap));painter->drawPoints(points);
+        painter->fillRect(rect,QColor("#202020"));
+        if(!gridVisible)return;
+        // Keep every fourth line anchored to the same scene coordinates when
+        // zooming. At the LOD boundary, the major lines become minor ones.
+        const double zoom=std::abs(painter->worldTransform().m11());
+        if(!std::isfinite(zoom) || zoom<1e-6)return;
+        double step=24.;
+        while(step*zoom<9.)step*=4.;
+        while(step*zoom>=36.)step/=4.;
+        const double fade=std::clamp((step*zoom-9.)/15.,0.,1.);
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing,false);
+        auto lines=[&](bool major,int level) {
+            if(level<=32)return;
+            QPen pen(QColor(level,level,level));
+            pen.setCosmetic(true);
+            pen.setWidthF(1.);
+            painter->setPen(pen);
+            const int x0=int(std::floor(rect.left()/step)), x1=int(std::ceil(rect.right()/step));
+            const int y0=int(std::floor(rect.top()/step)), y1=int(std::ceil(rect.bottom()/step));
+            for(int i=x0;i<=x1;++i)if((i%4==0)==major)
+                painter->drawLine(QLineF(i*step,rect.top(),i*step,rect.bottom()));
+            for(int i=y0;i<=y1;++i)if((i%4==0)==major)
+                painter->drawLine(QLineF(rect.left(),i*step,rect.right(),i*step));
+        };
+        lines(false,32+qRound(11*fade));
+        lines(true,43+qRound(9*fade));
+        painter->restore();
     }
 
     bool event(QEvent *event) override {

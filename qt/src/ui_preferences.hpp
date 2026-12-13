@@ -37,7 +37,7 @@ private:
     QApplication &m_application;
     QPalette m_systemPalette,m_installedPalette;
     bool m_refreshPending=false;
-    QString m_systemStyle,m_theme,m_language;
+    QString m_systemStyle,m_theme,m_language,m_currentStyle=m_systemStyle;
     QTranslator m_translation,m_qtTranslation;
     bool m_applying=false,m_translationsLoaded=true;
 };

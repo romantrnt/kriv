@@ -12,6 +12,8 @@ inline void configureGraphHeader(QToolBar *bar) {
     bar->setMovable(false);bar->setIconSize({16,16});bar->setFixedHeight(30);
     bar->setStyleSheet("QToolBar {spacing:2px;padding:1px 3px;border:0;border-bottom:1px solid palette(mid);}"
         "QToolButton,QPushButton {padding:2px 4px;border:1px solid transparent;border-radius:3px;min-height:18px;font-size:12px;}"
+        "QToolButton[popupMode=\"2\"] {padding-right:18px;}"
+        "QComboBox:focus,QToolButton:focus {border-color:palette(text);}"
         "QToolButton:hover,QPushButton:hover {background:palette(button);border-color:palette(mid);}"
         "QComboBox {padding:1px 5px;min-height:20px;max-height:22px;border:1px solid palette(mid);border-radius:3px;font-size:12px;}"
         "QLabel {font-size:12px;}");

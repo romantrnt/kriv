@@ -1,9 +1,9 @@
 name: System appearance on Qt 6.4
 on:
   push:
-    paths: ['qt/src/ui_preferences.*', 'qt/src/graphite.qss', 'tests/appearance/**', '.github/workflows/appearance.yml']
+    paths: ['qt/src/ui_preferences.*', 'qt/src/*.qss', 'tests/appearance/**', '.github/workflows/appearance.yml']
   pull_request:
-    paths: ['qt/src/ui_preferences.*', 'qt/src/graphite.qss', 'tests/appearance/**', '.github/workflows/appearance.yml']
+    paths: ['qt/src/ui_preferences.*', 'qt/src/*.qss', 'tests/appearance/**', '.github/workflows/appearance.yml']
 permissions:
   contents: read
 jobs:
@@ -21,7 +21,6 @@ jobs:
           cmake -S tests/appearance -B build/appearance
           cmake --build build/appearance --parallel 2
           export QT_QPA_PLATFORM=offscreen
-          export QT_LOGGING_RULES="qt.dbus*=true"
           check() {
             XDG_CONFIG_HOME="$(mktemp -d)" timeout 20 dbus-run-session -- /usr/bin/python3 tests/appearance/portal.py build/appearance/appearance "$1" "$2" "$3"
           }

@@ -2161,4 +2161,11 @@ Unclassified: %1 m²</source>
             <translation>Установка камеры отменена.</translation>
         </message>
     </context>
+<context>
+    <name>GraphCanvas</name>
+    <message>
+        <source>Node grid</source>
+        <translation>Сетка узлов</translation>
+    </message>
+</context>
 </TS>

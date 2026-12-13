@@ -37,7 +37,7 @@ jobs:
     steps:
       - name: Install Arch build and X11 dependencies
         run: |
-          pacman -Syu --noconfirm --needed git cmake ninja ccache qt6-base qt6-svg qt6-tools opencascade boost openimageio opencolorio mesa xorg-server-xvfb xorg-xauth ttf-dejavu jq zip unzip rust
+          pacman -Syu --noconfirm --needed git cmake ninja ccache qt6-base qt6-svg qt6-tools opencascade boost openimageio opencolorio mesa xorg-server-xvfb xorg-xauth ttf-dejavu jq zip unzip rust dbus python-dbus python-gobject
           pacman -Q qt6-base opencascade openimageio opencolorio rust
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -97,6 +97,12 @@ jobs:
               echo "::endgroup::"
             }
             KRIV_WORKSPACE_EDIT_ONLY=1 scenario workspace --verify-workspace
+            XDG_CONFIG_HOME="$RUNNER_TEMP/profile-graphite" KRIV_WORKSPACE_EDIT_ONLY=1 KRIV_VERIFY_SYSTEM_DARK=1 \
+              timeout 180 dbus-run-session -- python "$GITHUB_WORKSPACE/tests/appearance/portal.py" ./run.sh 1 --exec \
+              --verify-workspace "$RUNNER_TEMP/kriv-graphite" || {
+                echo "::error::Failed System dark workspace"
+                failed=1
+              }
             mkdir -p "$RUNNER_TEMP/profile-ru200/kriv"
             printf '[interface]\nlanguage=ru\ntheme=graphite\n' > "$RUNNER_TEMP/profile-ru200/kriv/kriv.conf"
             KRIV_WORKSPACE_EDIT_ONLY=1 QT_SCALE_FACTOR=2 scenario ru200 --verify-workspace
@@ -127,8 +133,9 @@ jobs:
           from pathlib import Path
           from PIL import Image
           import base64,io,textwrap
-          for name in ('workspace/01-planning','workspace/02-materials','ru200/02-materials','workspace/failure','ru200/failure','kit-nodes/failed-window'):
+          for name in ('graphite/system-brushes','graphite/02-materials','graphite/failure','workspace/failure','ru200/failure','kit-nodes/shading-workspace','kit-nodes/failed-window','kit-render/native-render-dialog','kit-render/native-cycles'):
               path=Path(('' if name.startswith('kit-') else 'kriv-')+name+'.png')
+              if name=='kit-render/native-cycles':path=Path('kit-render/Native render frame.png')
               if not path.is_file():continue
               with Image.open(path) as frame:
                   frame.thumbnail((1200,800))
@@ -164,6 +171,7 @@ jobs:
             ${{ runner.temp }}/kriv-datums
             ${{ runner.temp }}/kriv-workspace
             ${{ runner.temp }}/kriv-ru200
+            ${{ runner.temp }}/kriv-graphite
             ${{ runner.temp }}/kriv-lamp
             ${{ runner.temp }}/kriv-binding
             ${{ runner.temp }}/kriv-evidence

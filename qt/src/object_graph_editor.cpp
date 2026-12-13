@@ -79,7 +79,7 @@ struct ObjectGraphPane::Impl {
    reset=materialMenu->addAction(ObjectGraphPane::tr("Restore source"));reset->setObjectName("reset-node-material");QObject::connect(reset,&QAction::triggered,owner,[this]{QString error;if(!document.setObjectGraph(target,"material",{},&error))status->setText(error);});
   }
   auto *remove=bar->addAction(ObjectGraphPane::tr("Delete node"));remove->setObjectName("object-graph-delete");auto *frame=bar->addAction(ObjectGraphPane::tr("Frame graph"));frame->setObjectName("object-graph-frame");graphIconAction(bar,remove,QStyle::SP_TrashIcon);graphIconAction(bar,frame,QStyle::SP_TitleBarMaxButton);layout->addWidget(bar);
-  scene=new BasicGraphicsScene(model,owner);scene->setGroupingEnabled(false);installLightGraphVisuals(*scene);view=new GraphCanvas(scene,d,owner);view->setObjectName("object-graph-view");layout->addWidget(view,1);
+  scene=new BasicGraphicsScene(model,owner);scene->setGroupingEnabled(false);installLightGraphVisuals(*scene);view=new GraphCanvas(scene,d,owner);view->addGridControl(bar);view->setObjectName("object-graph-view");layout->addWidget(view,1);
   status=new QLabel(owner);status->setObjectName("object-graph-status");status->setWordWrap(true);status->setContentsMargins(5,1,5,1);status->setStyleSheet("font-size:11px;");layout->addWidget(status);
   QObject::connect(frame,&QAction::triggered,owner,[this]{view->autoFrame=true;view->frame();});QObject::connect(remove,&QAction::triggered,owner,[this]{removeSelected();});
   view->contextRequested=[this,menu,frame,remove](QPoint point){QMenu popup(view);popup.setObjectName("graph-context-menu");popup.addMenu(menu);popup.addSeparator();popup.addAction(frame);popup.addAction(remove);popup.exec(point);};

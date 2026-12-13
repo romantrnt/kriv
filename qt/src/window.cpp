@@ -563,11 +563,12 @@ void Window::actions() {
     optionsButton->setObjectName("viewport-shading-settings");
     optionsButton->setAccessibleName(tr("Viewport shading settings"));
     optionsButton->setToolTip(tr("Viewport shading settings"));
-    optionsButton->setArrowType(Qt::DownArrow);
+    optionsButton->setIcon(outlineIcon("chevron-down"));
+    optionsButton->setIconSize({16,16});
     optionsButton->setPopupMode(QToolButton::InstantPopup);
     optionsButton->setMenu(shadingOptions);
     optionsButton->setFixedSize(22,28);
-    optionsButton->setStyleSheet("QToolButton::menu-indicator { image: none; }");
+    optionsButton->setStyleSheet("QToolButton { padding: 0; } QToolButton::menu-indicator { image: none; width: 0; }");
     row->addWidget(optionsButton);
     auto *viewportLayout=static_cast<QGridLayout *>(m_viewportPage->layout());
     viewportLayout->addWidget(m_shadingControls,0,0,Qt::AlignRight|Qt::AlignTop);

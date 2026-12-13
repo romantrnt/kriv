@@ -30,7 +30,6 @@ int main(int argc,char **argv) {
     auto *layout=new QVBoxLayout(&view);
     layout->addWidget(new QLabel("Room   3.80 m × 2.80 m",&view));
     view.show();
-    qInfo()<<"portal slot"<<prefs.metaObject()->indexOfSlot("portalChange(QDBusMessage)");
     auto observe=[&](bool dark,const char *event) {
         for(int i=0;i<30 && (prefs.effectiveTheme()=="graphite")!=dark;++i)QTest::qWait(20);
         QTest::qWait(80);
@@ -40,14 +39,13 @@ int main(int argc,char **argv) {
         qInfo()<<event<<qVersion()<<prefs.theme()<<prefs.effectiveTheme()<<bg.name()<<fg.name();
         if(prefs.effectiveTheme()!=(dark?"graphite":"light") ||
            (dark && (bg!=QColor("#2c2c2c") || app.styleSheet().isEmpty())) ||
-           (!dark && !app.styleSheet().isEmpty()) ||
+           (!dark && app.styleSheet().contains("graphite-chevron-down")) ||
            (dark ? fg.lightness()-bg.lightness() : bg.lightness()-fg.lightness())<100)
             qFatal("Wrong effective theme");
     };
     auto change=[&](uint value) {
         QDBusInterface fixture("org.freedesktop.portal.Desktop","/org/freedesktop/portal/desktop",
                                "org.kriv.AppearanceFixture");
-        qInfo()<<"Request scheme"<<value;
         if(fixture.call("Set",value).type()!=QDBusMessage::ReplyMessage)qFatal("Fixture unavailable");
     };
     const bool pinned=override=="graphite" || override=="light";

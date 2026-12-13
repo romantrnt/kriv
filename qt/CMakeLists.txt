@@ -89,7 +89,7 @@ qt_add_executable(kriv-qt
     src/document.hpp src/plan.hpp src/viewport.hpp src/window.hpp src/view_mode.hpp src/drafting.hpp src/cad.hpp
 )
 qt_add_translations(kriv-qt TS_FILES i18n/kriv_en.ts i18n/kriv_ru.ts RESOURCE_PREFIX "/i18n")
-qt_add_resources(kriv-qt "interface-style" PREFIX "/interface" BASE "src" FILES src/graphite.qss)
+qt_add_resources(kriv-qt "interface-style" PREFIX "/interface" BASE "src" FILES src/graphite.qss src/dropdowns.qss)
 
 target_include_directories(kriv-qt SYSTEM PRIVATE "${KRIV_OCCT_INCLUDE}")
 target_include_directories(kriv-qt PRIVATE third_party/planegcs)
@@ -186,6 +186,7 @@ qt_add_resources(kriv-qt "defaults" PREFIX "/" BASE ".." FILES
     ../assets/icons/tabler/sphere.svg
     ../assets/icons/tabler/stack-2.svg
     ../assets/icons/tabler/sun.svg
+    ../assets/icons/tabler/chevron-down.svg
     ../assets/icons/tabler/graphite-chevron-down.svg
     ../assets/icons/tabler/graphite-chevron-up.svg
     ../assets/icons/tabler/transform.svg

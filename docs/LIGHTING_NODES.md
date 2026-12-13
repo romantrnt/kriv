@@ -13,7 +13,7 @@ A document change synchronizes the graph view. Selecting or framing nodes does n
 The output is required. Sources, gains and temperatures can be added or deleted.
 Deleting an upstream node removes its incident connections in the same document step.
 
-No material or geometry node system is implemented in this change.
+Material and geometry now use separate object graphs; see [Object nodes](OBJECT_NODES.md).
 No Blender process, Python runtime, external editor or watcher is used by the dock.
 The existing optional GLB/Blender export is a separate feature.
 
@@ -50,7 +50,7 @@ Folding does not change evaluated lighting. It uses the same document Undo histo
 
 The lighting output combines the intensity and colour stage in the existing four-type
 LightGraph. It is not a complete Blender shader graph. Material and geometry nodes are
-outside this implementation. The existing temperature-to-colour approximation is retained.
+documented as separate object graph domains. The existing temperature-to-colour approximation is retained.
 The Blender Shader Editor was observed as a visual reference only. No Blender application
 source or assets are included in the adapter. The product does not require Blender/Python.
 For headless GUI acceptance, provide an isolated X11 display and `QT_QPA_PLATFORM=xcb`.

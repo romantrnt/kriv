@@ -74,13 +74,13 @@ Qt provides the actual desktop controls and event loop. The Plan painter, OpenGL
 
 ## Format and Blender
 
-The Qt application opens and atomically saves version 1–3 `.kriv` documents. It retains untouched JSON fields and the original bytes of embedded assets. **File → Import furniture GLB** embeds one chosen static mesh root. Enter `0.010` for a source authored in centimetres. The renderer supports UV0 and embedded PNG or JPEG for base colour. See [material compatibility](../docs/MATERIALS.md) for fallback behaviour and limits.
+The Qt application opens and atomically saves version 1–5 `.kriv` documents. It retains untouched JSON fields and the original bytes of embedded assets. **File → Import furniture GLB** embeds one chosen static mesh root. Enter `0.010` for a source authored in centimetres. The renderer supports UV0 and embedded PNG or JPEG for base colour. See [material compatibility](../docs/MATERIALS.md) for fallback behaviour and limits.
 
 ### Edit lighting nodes
 
 Open **Shading settings → Lighting nodes** in the 3D header (**Shift+L**) or **Properties → Lighting → Edit lighting nodes**. The dock stays beside the 3D view and switches it to Scene light. Drag node titles to move them. Edit Intensity, Temperature or Clamp directly inside the nodes; the toolbar also opens an optional inspector. Drag matching sockets to connect; drag an input cable away to disconnect. Colour sockets accept temperature nodes. Intensity sockets accept sources and gains. Cycles and incompatible types are rejected. Add source, gain or temperature nodes with the toolbar Add menu; the output node is retained.
 
-Each mouse gesture or committed parameter edit is a document Undo step. The toolbar and **Ctrl+Z** use the same history as the room. Save the room normally; positions, links, values and Clamp reopen from the existing `lightGraph` JSON. Other room and graph fields are preserved. This editor is native Qt/C++ using the BSD-licensed QtNodes component; it does not start Blender or Python. It edits lighting only.
+Each mouse gesture or committed parameter edit is a document Undo step. The toolbar and **Ctrl+Z** use the same history as the room. Save the room normally; positions, links, values and Clamp reopen from the existing `lightGraph` JSON. Other room and graph fields are preserved. This editor is native Qt/C++ using the BSD-licensed QtNodes component; it does not start Blender or Python. The dock also has object material and geometry tabs. See [object nodes](../docs/OBJECT_NODES.md) for supported semantics and limits.
 
 **File → Render image** uses the same evaluated LightGraph in standalone Cycles CPU. Supply the existing standalone runtime via `KRIV_CYCLES_RUNTIME` when running a development build. The viewport is interactive OpenGL; final lighting and tone mapping differ.
 

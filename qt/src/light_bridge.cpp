@@ -12,8 +12,10 @@ void Window::openLightGraph() {
         resizeDocks({m_lightEditor},{480},Qt::Vertical);
     }
     setViewMode(ViewMode::Rendered);
+    m_lightEditor->showDomain("lighting");
     m_lightEditor->show();m_lightEditor->raise();
     QTimer::singleShot(0,m_lightEditor,&LightGraphEditor::frameGraph);
     statusBar()->showMessage(tr("Lighting nodes apply to Scene light and final rendering. Undo restores the previous graph."),6500);
 }
+void Window::openObjectGraph(const QString &domain) {openLightGraph();m_lightEditor->showDomain(domain);statusBar()->showMessage(tr("Object nodes apply to the selected target, export and final rendering."),5000);}
 }

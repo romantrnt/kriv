@@ -9,6 +9,7 @@ public:
     explicit LightGraphEditor(Document &document,QWidget *parent=nullptr);
     ~LightGraphEditor() override;
     void frameGraph();
+    void showDomain(const QString &domain);
 private:
     struct Impl;
     std::unique_ptr<Impl> m;

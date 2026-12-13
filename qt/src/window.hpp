@@ -87,6 +87,7 @@ private:
     void showDoorSweep();
     void showWalkable();
     void openLightGraph();
+    void openObjectGraph(const QString &domain);
     void editSection();
     void transformFurniture();
     void assignMeasurement();
@@ -156,6 +157,7 @@ private:
 int runWorkspaceSmoke(Window &window,const QString &evidence);
 int runSmoke(Window &window,const QString &evidence);
 int runRenderSmoke(Window &window,const QString &evidence);
+int runObjectGraphSmoke(Window &window,const QString &evidence);
 int runLightGraphSmoke(Window &window,const QString &evidence);
 int runCadSmoke(Window &window,const QString &evidence);
 int runSketchSmoke(Window &window,const QString &evidence);

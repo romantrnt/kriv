@@ -1,6 +1,7 @@
 #include <QCryptographicHash>
 #include <QFileInfo>
 #include "document.hpp"
+#include "object_graph.hpp"
 #include "wall_paint.hpp"
 #include "datums.hpp"
 #include "cadcraft.hpp"
@@ -45,6 +46,7 @@ QPolygonF outline(const QJsonObject &room) {
     return result;
 }
 QPolygonF footprint(const QJsonObject &item, double clearance) {
+    if(item["kind"]=="procedural")return proceduralFootprint(item,clearance);
     const QPointF center(item.value("x").toDouble(), item.value("z").toDouble());
     if (isCad(item) && clearance==0) {
         QPolygonF profile;
@@ -208,7 +210,7 @@ static bool validRoom(const QJsonObject &room, QString *error) {
 }
 bool hasFurnitureMaterial(const QJsonObject &item) {
     const auto kind=item.value("kind").toString();
-    return kind=="import" || std::any_of(catalog().cbegin(),catalog().cend(),
+    return kind=="procedural" || kind=="import" || std::any_of(catalog().cbegin(),catalog().cend(),
         [&](const auto &entry){return kind==entry.kind;});
 }
 static bool validFinish(const QJsonObject &finish) {
@@ -225,10 +227,10 @@ static bool validFinish(const QJsonObject &finish) {
 }
 static bool validDocument(const QJsonObject &json, QString *error) {
     const int version=json.value("version").toInt();
-    if ((version<1 || version>4) || json.value("units").toString()!="m" ||
+    if ((version<1 || version>5) || json.value("units").toString()!="m" ||
         !json.value("name").isString() || !json.value("room").isObject() ||
         !json.value("objects").isArray() || !json.value("assets").isObject())
-        return fail(error,"Expected a version 1–4 .kriv document in metres.");
+        return fail(error,"Expected a version 1–5 .kriv document in metres.");
     if (!datums::validate(json,error)) return false;
     const auto room=json.value("room").toObject();
     if (version>=2 && room.value("points").isArray() && room.value("points").toArray().isEmpty()) {
@@ -244,6 +246,12 @@ static bool validDocument(const QJsonObject &json, QString *error) {
         if (id.isEmpty() || seen.contains(id) || !item.value("kind").isString())
             return fail(error,"Object identities in the document are invalid.");
         seen.insert(id);
+        for(const auto &domain:{QString("material"),QString("geometry")}) {
+            const auto key=domain+"Graph";
+            if(item.contains(key) && (version<5 || !validateObjectGraph(item[key].toObject(),domain,error) || (domain=="material"?!hasFurnitureMaterial(item):item["kind"]!="procedural")))return fail(error,"Invalid or unsupported object graph.");
+        }
+        if(item["kind"]=="procedural" && item.contains("geometryGraph")){auto checked=item;if(!objectGraphDimensions(checked,item["geometryGraph"].toObject(),error))return false;for(const auto *key:{"w","h","d"})if(std::abs(checked[key].toDouble()-item[key].toDouble())>1e-5)return fail(error,"Node dimensions differ from their generated mesh.");}
+        if(item["kind"]=="procedural" && !item.contains("geometryGraph"))return fail(error,"A node object needs a geometry graph.");
         if (item.contains("furnitureFinish") &&
             (!hasFurnitureMaterial(item) || !item.value("furnitureFinish").isObject() ||
              !validFinish(item.value("furnitureFinish").toObject())))
@@ -1043,6 +1051,7 @@ bool Document::move(const QJsonObject &item) {
         const auto previous=list[index].toObject();
         if (previous.value("id")==item.value("id")) {
             if (previous==item) return true;
+            if(item["kind"]=="procedural")for(const auto *field:{"w","h","d","geometryGraph"})if(previous[field]!=item[field])return false;
             list.replace(index,item);
             auto next=data();
             next.insert("objects",list);

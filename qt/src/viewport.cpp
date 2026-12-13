@@ -1,4 +1,5 @@
 #include "viewport.hpp"
+#include "object_graph.hpp"
 #include "cycles_scene.hpp"
 #include "floor_material.hpp"
 #include "cad.hpp"
@@ -421,6 +422,7 @@ uniform sampler2D baseColorTexture;
 uniform bool textured;
 uniform vec3 materialColor;
 uniform float materialRoughness;
+uniform float materialMetallic;
 uniform vec3 lightDirection;
 uniform vec3 cameraPosition;
 uniform bool rendered;
@@ -472,9 +474,11 @@ void main() {
  float ambient=rendered?(lighting==2?.18:(lighting==1?.61:.46)):.67;
  vec3 fill=vec3(.68,.79,1.0)*(.14*max(dot(n,vec3(.56,.44,.69)),0.0));
  vec3 warm=rendered?keyTint:vec3(1.0,.97,.93);
- vec3 illuminated=base*(vec3(ambient)+warm*lambert*key*(.16+.84*sunlight(n))+fill);
+ vec3 illuminated=base*(1.0-materialMetallic*.82)*(vec3(ambient)+warm*lambert*key*(.16+.84*sunlight(n))+fill);
  vec3 halfway=normalize(lightDirection+normalize(cameraPosition-vPos));
- illuminated+=warm*pow(max(dot(n,halfway),0.0),mix(76.0,16.0,materialRoughness))*.045*key;
+ vec3 f0=mix(vec3(.045),base,materialMetallic);
+ illuminated+=warm*f0*pow(max(dot(n,halfway),0.0),mix(120.0,8.0,materialRoughness))*key*(1.0+materialMetallic*3.0);
+ illuminated+=base*materialMetallic*vec3(.14,.17,.21);
  if (rendered) {
    for(int i=0;i<lamps;++i) {
      vec3 difference=lampPositions[i].xyz-vPos;
@@ -687,6 +691,10 @@ void Viewport::rebuild() {
             continue;
         }
         QVector<Vertex> normalized;
+        if(item["kind"]=="procedural") {
+            QMatrix4x4 pose;pose.translate(item["x"].toDouble(),item["y"].toDouble(),item["z"].toDouble());pose.rotate(item["angle"].toDouble(),0,1,0);
+            for(auto v:evaluateGeometryGraph(item["geometryGraph"].toObject())){const auto p=pose.map(QVector3D(v.x,v.y,v.z)),n=pose.mapVector(QVector3D(v.nx,v.ny,v.nz));v.x=p.x();v.y=p.y();v.z=p.z();v.nx=n.x();v.ny=n.y();v.nz=n.z();m_vertices.append(v);}
+        }
         if (item.value("kind")=="import") {
             const auto key=item.value("asset").toString();
             if (!m_imported.contains(key))
@@ -712,7 +720,7 @@ void Viewport::rebuild() {
                 }
             }
         }
-        furniture(m_vertices,m_catalog,item,normalized.isEmpty()?nullptr:&normalized);
+        if(item["kind"]!="procedural")furniture(m_vertices,m_catalog,item,normalized.isEmpty()?nullptr:&normalized);
         const auto finish=item.value("furnitureFinish").toObject();
         if (!finish.isEmpty()) {
             const auto tint=srgb(QColor(finish.value("tint").toString("#ffffff")));
@@ -734,6 +742,10 @@ void Viewport::rebuild() {
                 }
                 vertex.appearance=effective.value();
             }
+        }
+        if(item.contains("materialGraph")) {
+            const int slot=m_surfaces.size();m_surfaces.append(evaluateMaterialGraph(item["materialGraph"].toObject()));
+            for(qsizetype i=start;i<m_vertices.size();++i)if(m_vertices[i].material!=2){auto &v=m_vertices[i];v.r=v.g=v.b=1;v.appearance=slot;}
         }
         m_batches.append({start,int(m_vertices.size())-start,{},false,item.value("id").toString()});
     }
@@ -922,6 +934,7 @@ void Viewport::drawScene(bool shadow,const QString &marked) {
             program.setUniformValue("textured",texture!=0);
             program.setUniformValue("materialColor",look?look->baseColor:QVector3D(1,1,1));
             program.setUniformValue("materialRoughness",look?look->roughness:.8f);
+            program.setUniformValue("materialMetallic",shaded && look?look->metallic:0.f);
             glDrawArrays(GL_TRIANGLES,run.first,run.count);
         }
     }

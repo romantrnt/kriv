@@ -49,7 +49,9 @@ string(REPLACE "_" "." KRIV_BOOST_VERSION "${KRIV_BOOST_VERSION}")
 # Build unmodified pinned CADCraft crates behind the small Qt C ABI adapter.
 find_program(KRIV_CARGO cargo REQUIRED)
 set(KRIV_CADCRAFT_TARGET "${CMAKE_CURRENT_BINARY_DIR}/cadcraft-target")
+set(KRIV_CADCRAFT_PREBUILT "" CACHE FILEPATH "Optional compatible prebuilt CADCraft C ABI library")
 set(KRIV_CADCRAFT_LIBRARY "${KRIV_CADCRAFT_TARGET}/release/${CMAKE_STATIC_LIBRARY_PREFIX}kriv_cadcraft${CMAKE_STATIC_LIBRARY_SUFFIX}")
+if(NOT KRIV_CADCRAFT_PREBUILT)
 add_custom_command(OUTPUT "${KRIV_CADCRAFT_LIBRARY}"
     COMMAND ${CMAKE_COMMAND} -E env "CARGO_TARGET_DIR=${KRIV_CADCRAFT_TARGET}"
         "${KRIV_CARGO}" build --manifest-path "${CMAKE_CURRENT_SOURCE_DIR}/cadcraft/Cargo.toml"
@@ -58,9 +60,14 @@ add_custom_command(OUTPUT "${KRIV_CADCRAFT_LIBRARY}"
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
     COMMENT "Building pinned upstream CADCraft engine" VERBATIM)
 add_custom_target(kriv-cadcraft-build DEPENDS "${KRIV_CADCRAFT_LIBRARY}")
+else()
+    set(KRIV_CADCRAFT_LIBRARY "${KRIV_CADCRAFT_PREBUILT}")
+endif()
 add_library(kriv-cadcraft STATIC IMPORTED)
 set_target_properties(kriv-cadcraft PROPERTIES IMPORTED_LOCATION "${KRIV_CADCRAFT_LIBRARY}")
-add_dependencies(kriv-cadcraft kriv-cadcraft-build)
+if(NOT KRIV_CADCRAFT_PREBUILT)
+    add_dependencies(kriv-cadcraft kriv-cadcraft-build)
+endif()
 
 qt_add_executable(kriv-qt
     src/workspace_smoke.cpp src/workspace_ui.cpp src/ui_preferences.cpp src/ui_preferences.hpp src/ui_icons.cpp src/ui_icons.hpp src/ui_smoke.cpp src/ui_smoke.hpp
@@ -69,6 +76,7 @@ qt_add_executable(kriv-qt
     src/wall_paint.cpp src/wall_paint_smoke.cpp
     src/cycles_scene.cpp src/render_smoke.cpp src/final_render.cpp src/final_render.hpp src/main.cpp src/document.cpp src/plan.cpp src/viewport.cpp src/window.cpp src/smoke.cpp src/room_tools.cpp src/editors.cpp src/recovery.cpp src/glb.cpp src/floor_material.cpp src/light_graph.cpp src/light_bridge.cpp src/panels.cpp src/cad.cpp src/cad_ui.cpp src/cad_smoke.cpp src/sketch.cpp src/sketch_ui.cpp src/sketch_smoke.cpp
     src/cadcraft.cpp src/cadcraft_document.cpp src/cadcraft_ui.cpp src/cadcraft_smoke.cpp
+    src/object_graph.cpp src/object_graph.hpp src/document_object_graph.cpp src/object_graph_editor.cpp src/object_graph_editor.hpp src/object_graph_smoke.cpp
     src/light_graph_editor.cpp src/light_graph_editor.hpp src/light_graph_visual.cpp src/light_graph_visual.hpp src/light_graph_smoke.cpp
     src/document.hpp src/plan.hpp src/viewport.hpp src/window.hpp src/view_mode.hpp src/drafting.hpp src/cad.hpp
 )
@@ -107,6 +115,7 @@ string(REPLACE "../docs/SKETCH.md" "docs/SKETCH.md" KRIV_ARCHIVE_README "${KRIV_
 string(REPLACE "../docs/CAD.md" "docs/CAD.md" KRIV_ARCHIVE_README "${KRIV_ARCHIVE_README}")
 string(REPLACE "../docs/DATUMS.md" "docs/DATUMS.md" KRIV_ARCHIVE_README "${KRIV_ARCHIVE_README}")
 string(REPLACE "../docs/CADCRAFT.md" "docs/CADCRAFT.md" KRIV_ARCHIVE_README "${KRIV_ARCHIVE_README}")
+string(REPLACE "../docs/OBJECT_NODES.md" "docs/OBJECT_NODES.md" KRIV_ARCHIVE_README "${KRIV_ARCHIVE_README}")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/README.md" CONTENT "${KRIV_ARCHIVE_README}")
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/README.md" ../LICENSE ../THIRD_PARTY_NOTICES.md DESTINATION .)
 install(FILES ../licenses/CADCraft-MIT.txt ../licenses/Tabler-MIT.txt ../licenses/QtNodes-BSD-3-Clause.txt ../licenses/QtNodes-Lucide-ISC.txt DESTINATION licenses)
@@ -127,7 +136,7 @@ file(READ ../docs/MATERIALS.md KRIV_ARCHIVE_MATERIALS)
 string(REPLACE "../tools/qa/make_material_chair.py" "../tools/make_material_chair.py" KRIV_ARCHIVE_MATERIALS "${KRIV_ARCHIVE_MATERIALS}")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/MATERIALS.md" CONTENT "${KRIV_ARCHIVE_MATERIALS}")
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/MATERIALS.md" DESTINATION docs)
-install(FILES ../docs/SKETCH.md ../docs/CAD.md ../docs/FORMAT.md ../docs/DATUMS.md ../docs/CADCRAFT.md ../docs/LIGHTING_NODES.md DESTINATION docs)
+install(FILES ../docs/SKETCH.md ../docs/CAD.md ../docs/FORMAT.md ../docs/DATUMS.md ../docs/CADCRAFT.md ../docs/LIGHTING_NODES.md ../docs/OBJECT_NODES.md DESTINATION docs)
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/REVISION.txt" CONTENT "${KRIV_REVISION}\n")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/BUILD.txt" CONTENT
   "kriv ${KRIV_VERSION}\nRevision ${KRIV_REVISION}\nPlatform ${CMAKE_SYSTEM_NAME} ${CMAKE_SYSTEM_PROCESSOR}\nQt ${Qt6_VERSION}\nOCCT ${KRIV_OCCT_VERSION}\nPlaneGCS FreeCAD 1.1.1 0108fd4b4850cc46e625b60e53cea7a7bbe69f8d\nEigen 3.4.0\nBoost headers ${KRIV_BOOST_VERSION}\nCompiler ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}\n")
@@ -135,6 +144,9 @@ install(FILES "${CMAKE_CURRENT_BINARY_DIR}/REVISION.txt" "${CMAKE_CURRENT_BINARY
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(kriv-object-graph-tests src/object_graph_test.cpp src/object_graph.cpp)
+    target_link_libraries(kriv-object-graph-tests PRIVATE Qt6::Gui)
+    add_test(NAME object-graphs COMMAND kriv-object-graph-tests)
     add_executable(kriv-cycles-tests src/cycles_scene_test.cpp src/cycles_scene.cpp src/light_graph.cpp)
     target_link_libraries(kriv-cycles-tests PRIVATE Qt6::Gui)
     target_compile_options(kriv-cycles-tests PRIVATE -Wall -Wextra -Wpedantic)

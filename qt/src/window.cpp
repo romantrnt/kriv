@@ -577,6 +577,8 @@ void Window::actions() {
     shadingOptions->addAction(fit);
     shadingOptions->addAction(section);
     shadingOptions->addAction(lightGraph);
+    auto *materialGraph=view->addAction(tr("Material nodes…"),this,[this]{openObjectGraph("material");});materialGraph->setObjectName("open-material-graph");shadingOptions->addAction(materialGraph);
+    auto *geometryGraph=view->addAction(tr("Geometry nodes…"),this,[this]{openObjectGraph("geometry");});geometryGraph->setObjectName("open-geometry-graph");shadingOptions->addAction(geometryGraph);
     auto *outliner=m_outliner->toggleViewAction();
     outliner->setShortcut(QKeySequence("Alt+O"));
     outliner->setIcon(toolIcon(Glyph::Outline));

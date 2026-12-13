@@ -85,3 +85,8 @@ Version 4 adds optional `drafting`, an array of independent Plan entities with s
 - `dimension`: two measured points `a`, `b` and dimension-line position `at`. It is an aligned reference annotation with labels in millimetres.
 
 These definitions remain analytic/control geometry; no display tessellation is saved as a substitute. Identities are unique across drafting and scene objects. The same validated document, Undo and recovery paths apply. See [CADCraft integration](CADCRAFT.md) for input/display budgets and unsupported geometry. Version 1–3 files keep their version until drafting is added.
+
+## Version 5 object graphs
+
+Node-object geometry and whole-object material graphs require document version 5.
+See [Object nodes](OBJECT_NODES.md). The graph is the editable source; GLB contains evaluated output.

@@ -8,7 +8,7 @@ QTimer::singleShot(250,&guard,[manifestPath]{
         }else dialog->reject();
     }
 });
-guard.start();window.findChild<QAction *>("open-furniture-library")->trigger();guard.stop();
+guard.start();window.findChild<QAction *>("open-furniture-library")->trigger();
 require(catalog->count()==available+123,"120 unillustrated tables and 3 wall samples registered");
 auto findRow=[&](QString title){
     const auto all=catalog->findItems(title,Qt::MatchExactly);
@@ -80,3 +80,4 @@ auto *mount=window.findChild<QPushButton *>("hang-item");
 require(mount && !mount->isHidden() && !doc.selectedObject().value("hung").toBool(),"unmarked GLB has explicit attachment only");
 mount->click();require(doc.selectedObject().value("hung").toBool(),"explicit wall attachment succeeds");
 doc.undo.undo();require(doc.data()==floorData,"undo restores unmarked import");
+guard.stop();

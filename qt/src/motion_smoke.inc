@@ -20,6 +20,24 @@ static void exerciseMotion(Window &w,const QDir &out){
     auto *library=w.findChild<QListWidget *>("catalog-list");library->setCurrentRow(2);
     d.select("demo-2");const auto before=d.data();
     auto *props=w.findChild<QTabWidget *>("properties-tabs");props->setCurrentIndex(1);
+    const auto originalSelection=d.selection();
+    const int history=d.undo.index();
+    auto swap=[&](Qt::Key key){QTest::keyClick(QApplication::focusWidget()?QApplication::focusWidget():&w,key,Qt::AltModifier);QTest::qWait(110);};
+    auto *query=w.findChild<QLineEdit *>("catalog-search");
+    query->setFocus();QTest::qWait(50);const bool wasPlanner=policy->isChecked();
+    swap(Qt::Key_2);check(policy->isChecked()==wasPlanner,"library search keeps typing focus");
+    w.setViewMode(ViewMode::Solid);
+    swap(Qt::Key_3);check(w.viewMode()==ViewMode::Rendered,"compare opens scene lighting");
+    swap(Qt::Key_3);check(w.viewMode()==ViewMode::Solid,"compare restores solid");
+    swap(Qt::Key_1);check(w.viewMode()==ViewMode::Plan,"swap opens plan");
+    swap(Qt::Key_1);check(w.viewMode()==ViewMode::Solid,"swap restores last 3D view");
+    swap(Qt::Key_2);check(policy->isChecked()!=wasPlanner,"swap changes placement in place");
+    swap(Qt::Key_2);check(policy->isChecked()==wasPlanner,"second swap restores placement");
+    auto *section=w.findChild<QAction *>("section-plane");section->trigger();QTest::qWait(120);
+    swap(Qt::Key_4);check(v->wallMode()==Viewport::Section && !v->sectionHandlesVisible(),"hide handles only");
+    swap(Qt::Key_4);check(v->sectionHandlesVisible(),"restore handles");
+    section->trigger();w.setViewMode(ViewMode::Rendered);
+    check(d.data()==before && d.selection()==originalSelection && d.undo.index()==history,"quick switches preserve scene, selection and history");
     auto gesture=[&](Qt::MouseButton button,Qt::KeyboardModifiers mods,QPoint from,QPoint to){
         QTest::mousePress(v,button,mods,from);
         QMouseEvent drag(QEvent::MouseMove,to,v->mapToGlobal(to),Qt::NoButton,button,mods);

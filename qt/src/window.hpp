@@ -111,7 +111,7 @@ private:
     void newProject();
     void startSketch(bool partition);
     Document m_document;
-    ViewMode m_mode=ViewMode::Plan,m_last3D=ViewMode::Solid;
+    ViewMode m_mode=ViewMode::Plan,m_last3D=ViewMode::Solid,m_compareView=ViewMode::Solid;
     Plan *m_plan=nullptr;
     Viewport *m_viewport=nullptr;
     FinalRenderDialog *m_finalRender=nullptr;

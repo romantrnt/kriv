@@ -753,6 +753,8 @@
     </context>
     <context>
         <name>kriv::Viewport</name>
+        <message><source>    Smooth</source><translation>    Без шага</translation></message>
+        <message><source>    Ctrl  Smooth</source><translation>    Ctrl — плавно</translation></message>
         <message><source>Turn light off</source><translation>Выключить свет</translation></message>
         <message><source>Turn light on</source><translation>Включить свет</translation></message>
         <message><source>Quarter turn</source><translation>Четверть оборота</translation></message>
@@ -843,6 +845,9 @@
 </context>
     <context>
         <name>kriv::Window</name>
+        <message><source>Plan / 3D</source><translation>План / 3D</translation></message>
+        <message><source>Compare with Rendered</source><translation>Сравнить с освещённым видом</translation></message>
+        <message><source>Section handles</source><translation>Ручки разреза</translation></message>
         <message><source>Detach from wall</source><translation>Открепить от стены</translation></message>
         <message><source>Drag the item in Planner. In Free, drag an arrow for one axis or a square for two. T opens the wheel. Ctrl+T opens exact input.</source><translation>В планировщике тяните сам предмет. В свободном режиме тяните за стрелку вдоль оси или за квадрат в плоскости. T открывает колесо, Ctrl+T — точный ввод.</translation></message>
         <message><source>Orbit with the middle mouse button by default. Change it in Preferences under Navigation.</source><translation>По умолчанию вращайте вид средней кнопкой мыши. Схему можно изменить в настройках навигации.</translation></message>
@@ -2323,6 +2328,7 @@ Unclassified: %1 m²</source>
     </context>
     <context>
         <name>kriv::Plan</name>
+        <message><source>Hold Ctrl for smooth placement. Esc cancels.</source><translation>Удерживайте Ctrl для плавного перемещения. Esc отменяет действие.</translation></message>
         <message>
             <source>Click a camera position inside the room.</source>
             <translation>Укажите положение камеры внутри комнаты.</translation>

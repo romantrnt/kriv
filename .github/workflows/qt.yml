@@ -87,6 +87,24 @@ jobs:
             jq '(.objects[] | select(.kind=="lamp" and .on==false)) as $lamp |
               .motions=[{id:$lamp.id,label:"Public lamp control",type:"light",active:false,
               position:[$lamp.x,($lamp.y + $lamp.h * 0.83),$lamp.z],energy:0}]' living-room.kriv > "$RUNNER_TEMP/light-control.kriv"
+            # All eight public input files are from v0.7.0. Verify the constraints,
+            # lighting, drafting and geometry persist without touching those files.
+            for source in "$GITHUB_WORKSPACE"/qt/examples/*.kriv "$GITHUB_WORKSPACE"/assets/demo.kriv; do
+              saved="$RUNNER_TEMP/roundtrip-$(basename "$source")"
+              ./run.sh --roundtrip-to "$saved" "$source"
+              ./run.sh --roundtrip-to "$saved.again.kriv" "$saved"
+              cmp "$saved" "$saved.again.kriv"
+              python - "$source" "$saved" <<'PY'
+          import decimal,json,sys
+          def read(path):
+              with open(path) as f:
+                  n=lambda x: ('number',decimal.Decimal(x))
+                  return json.load(f,parse_float=n,parse_int=n)
+          if read(sys.argv[1])!=read(sys.argv[2]):
+              raise SystemExit('Changed public 0.7.0 document '+sys.argv[1])
+          PY
+              echo "PASS open, save and reopen $(basename "$source")"
+            done
             export KRIV_TABLE_PACK="$RUNNER_TEMP/table-pack/pack.json"
             python "$GITHUB_WORKSPACE/tests/interaction/local_pack.py" "$RUNNER_TEMP/table-pack"
             failed=0
@@ -173,15 +191,21 @@ jobs:
             ${{ runner.temp }}/kriv-wallview/planner.mp4
             ${{ runner.temp }}/kriv-look
             ${{ runner.temp }}/kriv-motion
+            ${{ runner.temp }}/kriv-wallview/precision-table.png
+            ${{ runner.temp }}/kriv-graphite/middle.png
+            ${{ runner.temp }}/kriv-graphite/scrolled.png
+            ${{ runner.temp }}/kriv-graphite/lit-wall.png
+            ${{ runner.temp }}/kriv-graphite/wall-print.png
+            ${{ runner.temp }}/kriv-surface/flat-palette.png
           if-no-files-found: warn
       - name: Package standalone Cycles, validate extracted Arch file hashes and render
-        if: ${{ success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[arch-kit]') }}
+        if: ${{ success() && github.event_name == 'push' && github.ref != 'refs/heads/main' && contains(github.event.head_commit.message, '[arch-kit]') }}
         run: |
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$PWD"
           pacman -S --noconfirm --needed pugixml onetbb fmt util-linux python qt6-wayland
           qt/arch/package.sh "$RUNNER_TEMP" "$RUNNER_TEMP/package/kriv-qt-linux-x86_64.zip"
       - name: Wrap the same Arch kit and run the 0.8.0 AppImage on Arch without FUSE
-        if: ${{ success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[arch-kit]') && contains(github.event.head_commit.message, '[appimage]') }}
+        if: ${{ success() && github.event_name == 'push' && github.ref != 'refs/heads/main' && contains(github.event.head_commit.message, '[arch-kit]') && contains(github.event.head_commit.message, '[appimage]') }}
         run: |
           set -euo pipefail
           pacman -S --noconfirm --needed squashfs-tools curl
@@ -216,7 +240,7 @@ jobs:
             KRIV_WALL_VIEW_QA=1 timeout 120 "$1" --verify-workspace "$RUNNER_TEMP/image-planner"
           ' smoke "$image"
       - name: Store the AppImage candidate and its locked provenance
-        if: ${{ success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[arch-kit]') && contains(github.event.head_commit.message, '[appimage]') }}
+        if: ${{ success() && github.event_name == 'push' && github.ref != 'refs/heads/main' && contains(github.event.head_commit.message, '[arch-kit]') && contains(github.event.head_commit.message, '[appimage]') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: kriv-0.8.0-linux-x86_64-AppImage-${{ github.sha }}
@@ -233,7 +257,7 @@ jobs:
           from pathlib import Path
           from PIL import Image
           import base64,io,textwrap
-          for name in ('motion/welcome','motion/free','motion/day','motion/overcast','motion/evening','motion/context','motion/failure','controls/controls','controls/failure','surface/flat','surface/flat-palette','graphite/floor-wheel','graphite/carried','graphite/landed','graphite/attach','graphite/wheel','graphite/dial','graphite/system-brushes','graphite/catalogue-sofa','graphite/catalogue-rows','graphite/packs','graphite/middle','graphite/scrolled','graphite/lit-wall','graphite/wall-print','ru200/catalogue-rows','graphite/catalogue-drop','wallview/tight-before','wallview/tight-drag','wallview/tight-landed','wallview/walls-all','wallview/walls-section','wallview/walls-rotated','wallview/walls-focus','wallview/section-placement','wallview/section-placed-all','wallview/section-reopened','textiles/print-fit','textiles/print-crop','look/neutral','look/soft','look/arrange','look/turn','look/tools','look/quarter','look/canvas','look/settled','look/compare','look/failure','wallview/failure','textiles/failure','graphite/failure','workspace/failure','ru200/failure','kit-nodes/shading-graphite','kit-nodes/failed-window','kit-render/in-flight','kit-render/native-render-dialog','kit-render/native-cycles','kit-render/seated-legacy','kit-render/seated-window','kit-render/seated-ceiling','kit-render/seated-photo','kit-render/legacy-window','kit-render/window-light'):
+          for name in ('motion/welcome','motion/free','motion/day','motion/overcast','motion/evening','motion/context','motion/failure','controls/controls','controls/failure','surface/flat','surface/flat-palette','graphite/floor-wheel','graphite/carried','graphite/landed','graphite/attach','graphite/wheel','graphite/dial','graphite/system-brushes','graphite/catalogue-sofa','graphite/catalogue-rows','graphite/packs','graphite/middle','graphite/scrolled','graphite/lit-wall','graphite/wall-print','ru200/catalogue-rows','graphite/catalogue-drop','wallview/tight-before','wallview/tight-drag','wallview/tight-landed','wallview/walls-all','wallview/walls-section','wallview/walls-rotated','wallview/walls-focus','wallview/precision-table','wallview/section-placement','wallview/section-placed-all','wallview/section-reopened','textiles/print-fit','textiles/print-crop','look/neutral','look/soft','look/arrange','look/turn','look/tools','look/quarter','look/canvas','look/settled','look/compare','look/failure','wallview/failure','textiles/failure','graphite/failure','workspace/failure','ru200/failure','kit-nodes/shading-graphite','kit-nodes/failed-window','kit-render/in-flight','kit-render/native-render-dialog','kit-render/native-cycles','kit-render/seated-legacy','kit-render/seated-window','kit-render/seated-ceiling','kit-render/seated-photo','kit-render/legacy-window','kit-render/window-light'):
               path=Path(('' if name.startswith('kit-') else 'kriv-')+name+'.png')
               if name=='kit-render/native-cycles':path=Path('kit-render/Native render frame.png')
               if not path.is_file():continue
@@ -252,7 +276,7 @@ jobs:
                   print('::endgroup::')
           PY
       - name: Retain Arch package and QA for review
-        if: ${{ always() && github.event_name == 'push' && contains(github.event.head_commit.message, '[arch-kit]') }}
+        if: ${{ always() && github.event_name == 'push' && github.ref != 'refs/heads/main' && contains(github.event.head_commit.message, '[arch-kit]') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: arch-review-${{ github.sha }}

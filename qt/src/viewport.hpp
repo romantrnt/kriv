@@ -126,6 +126,8 @@ protected:
     void mouseReleaseEvent(QMouseEvent *) override;
     void wheelEvent(QWheelEvent *) override;
     void keyPressEvent(QKeyEvent *) override;
+    void keyReleaseEvent(QKeyEvent *) override;
+    bool refreshPrecision(bool down);
     void dragEnterEvent(QDragEnterEvent *) override;
     void dragMoveEvent(QDragMoveEvent *) override;
     void dragLeaveEvent(QDragLeaveEvent *) override;
@@ -208,7 +210,7 @@ private:
     void sampleWallStroke(QPointF screen);
     void clearGesture();
     bool directLight(const QString &id) const;
-    void previewFurniture(const QMimeData *mime,QPointF screen);
+    void previewFurniture(const QMimeData *mime,QPointF screen,bool precision);
     Document &m_document;
     QHash<QString,QVector<Vertex>> m_catalog;
     QHash<QString,QVector<GlbRoot>> m_imported;
@@ -249,6 +251,7 @@ private:
     int m_moveAxis=-1,m_interactionTool=0;
     QJsonObject m_grabOriginal;
     QVector3D m_grabPoint;
+    bool m_precision=false;
     QString m_supportName;
     ViewNavigation *m_navigation=nullptr;
     QWidget *m_feedback=nullptr;

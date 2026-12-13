@@ -403,6 +403,15 @@ Window::Window(QWidget *parent) : QMainWindow(parent),m_document(this) {
 void Window::applyUserPreferences() {
     qApp->setProperty("krivReduceMotion",userPreference("interface/reduceMotion").toBool());
     applyUserShortcuts(this);
+    auto hint=[this](QWidget *widget,const char *id,QString label){
+        if(auto *a=findChild<QAction *>(id);widget && a){
+            const auto keys=a->shortcut().toString(QKeySequence::NativeText);
+            widget->setToolTip(keys.isEmpty()?label:label+"  ("+keys+")");
+        }
+    };
+    hint(m_editorMode,"swap-plan-3d",tr("Plan / 3D"));
+    hint(findChild<QComboBox *>("placement-mode"),"placement-policy",tr("Planner uses snapping and checks fit. Free allows overlaps."));
+    hint(findChild<QToolButton *>("section-handles"),"toggle-section-handles",tr("Show or hide handles while keeping the cut active"));
     m_viewport->setPlannerGestures(userPreference("navigation/reveal").toBool(),
         userPreference("navigation/turnWheel").toBool(),preferenceNumber("navigation/turnDegrees",1,90));
     updateProperties();setSummary();
@@ -557,6 +566,8 @@ void Window::actions() {
     passage->setObjectName("check-passage");
     auto *placement=checks->addAction(tr("Planner"));
     placement->setObjectName("placement-policy");
+    placement->setShortcut(QKeySequence("Alt+2"));
+    placement->setAutoRepeat(false);
     placement->setCheckable(true);
     placement->setChecked(m_document.plannerPlacement());
     placement->setToolTip(tr("Planner uses snapping and checks fit. Free allows overlaps."));
@@ -631,6 +642,10 @@ void Window::actions() {
 
     m_swapView=m_toolbar->addAction(toolIcon(Glyph::Cube),tr("Return to 3D"));
     m_swapView->setObjectName("swap-plan-3d");
+    m_swapView->setText(tr("Plan / 3D"));
+    m_swapView->setShortcut(QKeySequence("Alt+1"));
+    m_swapView->setAutoRepeat(false);
+    view->addAction(m_swapView);
     m_swapView->setIconText("3D view");
     if(auto *button=qobject_cast<QToolButton *>(m_toolbar->widgetForAction(m_swapView)))
         button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -669,6 +684,11 @@ void Window::actions() {
     addShading(ViewMode::MaterialPreview,tr("Material"),"view-material",Glyph::Material,"5");
     addShading(ViewMode::Rendered,tr("Rendered"),"view-rendered",Glyph::Rendered,"3");
     m_modes[1]->setChecked(true);
+    auto *compare=shading->addAction(tr("Compare with Rendered"),QKeySequence("Alt+3"),this,[this]{
+        setViewMode(m_mode==ViewMode::Rendered?m_compareView:ViewMode::Rendered);
+    });
+    compare->setObjectName("swap-rendered");
+    compare->setAutoRepeat(false);
     auto *shadingOptions=new QMenu(m_shadingControls);
     auto *optionsButton=new QToolButton(m_shadingControls);
     optionsButton->setObjectName("viewport-shading-settings");
@@ -702,6 +722,12 @@ void Window::actions() {
     view->addAction(library); view->addAction(properties);
     auto *section=view->addAction(tr("Section plane…"),QKeySequence("Shift+C"),this,&Window::editSection);
     section->setObjectName("section-plane");
+    section->setAutoRepeat(false);
+    auto *handles=view->addAction(tr("Section handles"),QKeySequence("Alt+4"),this,[this](bool visible){
+        m_viewport->showSectionHandles(visible);
+    });
+    handles->setObjectName("toggle-section-handles");
+    handles->setAutoRepeat(false);handles->setCheckable(true);
     auto *lightGraph=view->addAction(tr("Lighting nodes…"),QKeySequence("Shift+L"),this,[this]{toggleGraph("lighting");});
     lightGraph->setObjectName("open-light-graph");
     shadingOptions->addAction(fit);
@@ -710,6 +736,9 @@ void Window::actions() {
     auto *materialGraph=view->addAction(tr("Material nodes…"),this,[this]{toggleGraph("material");});materialGraph->setObjectName("open-material-graph");shadingOptions->addAction(materialGraph);
     auto *geometryGraph=view->addAction(tr("Geometry nodes…"),this,[this]{toggleGraph("geometry");});geometryGraph->setObjectName("open-geometry-graph");shadingOptions->addAction(geometryGraph);
     for(auto *entry:{materialGraph,geometryGraph,lightGraph,section})entry->setCheckable(true);
+    materialGraph->setShortcut(QKeySequence("Shift+M"));
+    geometryGraph->setShortcut(QKeySequence("Shift+G"));
+    for(auto *a:{materialGraph,geometryGraph,lightGraph})a->setAutoRepeat(false);
     auto *outliner=m_outliner->toggleViewAction();
     outliner->setShortcut(QKeySequence("Alt+O"));
     outliner->setIcon(outlineIcon("list-tree"));
@@ -1171,13 +1200,14 @@ void Window::closeEvent(QCloseEvent *event) {
 }
 void Window::setViewMode(ViewMode mode) {
     if(mode!=m_mode && m_viewport)m_viewport->cancelInteraction();
+    if(mode==ViewMode::Rendered && m_mode!=mode)m_compareView=m_mode;
     m_mode=mode;
     if(mode==ViewMode::Plan || mode==ViewMode::Wireframe || mode==ViewMode::Solid)
         if(auto *paint=findChild<QAction *>("paint-wall-side")) paint->setChecked(false);
     if (auto *palette=findChild<QAction *>("open-wall-palette"))
         palette->setEnabled(mode!=ViewMode::Plan && findChild<QAction *>("paint-wall-side")->isChecked());
     const auto isPlan=mode==ViewMode::Plan;
-    m_swapView->setText(isPlan?tr("Return to 3D"):tr("Plan"));
+    m_swapView->setToolTip(isPlan?tr("Return to 3D"):tr("Plan"));
     m_swapView->setIconText(isPlan?"3D view":tr("Plan"));
     m_swapView->setIcon(toolIcon(isPlan?Glyph::Cube:Glyph::Plan));
     if (isPlan) {

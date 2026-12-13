@@ -525,6 +525,7 @@ uniform float environmentKey;
 uniform float environmentAmbient;
 uniform float shadowRadius;
 uniform bool interiorLighting;
+uniform bool handling;
 uniform int windowCount;
 uniform vec4 windowLights[8];
 // Inward unit normal in XZ and half extents in metres.
@@ -551,6 +552,12 @@ float sunlight(vec3 normal) {
  vec2 texel=1.0/vec2(textureSize(shadowDepth,0));
  float value=0.0;
  if(interiorLighting) {
+   // Four symmetric taps during a gesture. The resting view uses the full kernel.
+   if(handling) {
+     for(int i=-1;i<=1;i+=2) for(int j=-1;j<=1;j+=2)
+       value+=q.z-bias<=texture(shadowDepth,q.xy+vec2(i,j)*texel*shadowRadius).r?1.0:0.0;
+     return value*.25;
+   }
    for(int i=-2;i<=2;++i) for(int j=-2;j<=2;++j)
      value+=q.z-bias<=texture(shadowDepth,q.xy+vec2(i,j)*texel*shadowRadius).r?1.0:0.0;
    return value/25.0;
@@ -707,6 +714,7 @@ void main() {
           vec2 d=vPos.xz-contactFootprint[i].xy;
           vec2 a=contactAxis[i];
           vec2 q=abs(vec2(dot(d,a),dot(d,vec2(-a.y,a.x))))-contactFootprint[i].zw;
+          if(max(q.x,q.y)>=.17)continue;
           float sd=length(max(q,vec2(0.)))+min(max(q.x,q.y),0.);
           occlusion=max(occlusion,.20*(1.-smoothstep(-.08,.17,sd))+.15*(1.-smoothstep(-.04,.035,sd)));
        }
@@ -1515,6 +1523,8 @@ void Viewport::paintGL() {
     m_program.setUniformValue("environmentKey",float(sceneLighting?environment.key:1.08));
     m_program.setUniformValue("environmentAmbient",float(sceneLighting?environment.ambient:.46));
     m_program.setUniformValue("interiorLighting",interior);
+    m_program.setUniformValue("handling",interior && m_document.plannerPlacement() &&
+        (m_moving || m_turning || !m_carriedMesh.isEmpty() || m_orbit || m_panning));
     const auto look=interior?room.value("windowLook").toObject():QJsonObject{};
     QVector<WindowOpening> apertures;
     const auto emitters=look.isEmpty()?QVector<QVector4D>{}:windowEmitters(room,&apertures);
@@ -1688,6 +1698,9 @@ void Viewport::paintSelection(QPainter &painter) {
         if(m_quarterTurn)label=tr("Turn 90°    Enter / Esc");
         else if(!m_surfaceMove && m_document.plannerPlacement() && !m_grabbed.isEmpty() && m_moveAxis<0 && !isCad(m_preview) && !m_preview.value("hung").toBool() && m_wheelRotate)
             label+=tr("    %1°    Wheel rotates").arg(m_preview["angle"].toDouble(),0,'f',1);
+        if(m_document.plannerPlacement() && !m_quarterTurn && !m_turning && !isCad(m_preview) &&
+           !m_preview.value("hung").toBool() && m_moveAxis<0)
+            label+=m_precision?tr("    Smooth"):tr("    Ctrl  Smooth");
         const auto box=painter.fontMetrics().boundingRect(label).adjusted(-6,-3,6,3);QRectF at(anchor+QPointF(12,-28),box.size());
         at.moveLeft(std::clamp(at.left(),2.,std::max(2.,width()-at.width()-2)));at.moveTop(std::clamp(at.top(),40.,std::max(40.,height()-at.height()-2)));
         painter.save();
@@ -2035,7 +2048,7 @@ QJsonObject Viewport::surfacePreview(QJsonObject item,QPointF screen) {
     if(mount=="ceiling" && m_wallMode==ByAngle && !outline(m_document.room()).isEmpty()){
         if(const auto at=floorPoint(screen)){
             const auto y=m_document.room()["height"].toDouble()-item["h"].toDouble();
-            item["y"]=y;m_supportName=tr("Ceiling");return m_document.atPosition(item,*at+m_grabOffset);
+            item["y"]=y;m_supportName=tr("Ceiling");return m_document.atPosition(item,*at+m_grabOffset,m_precision);
         }
         return {};
     }
@@ -2049,11 +2062,11 @@ QJsonObject Viewport::surfacePreview(QJsonObject item,QPointF screen) {
             if(!m_grabbed.isEmpty() && !m_modalMove){
                 if(auto grip=floorPoint(screen,m_grabPoint.y()))at=*grip;
             }
-            item=m_document.atPosition(item,at+m_grabOffset);
+            item=m_document.atPosition(item,at+m_grabOffset,m_precision);
             if(length(at-*p)>.12 && !m_document.canPlace(item)){
                 // If the grip would overshoot the shell, try the footprint
                 // actually indicated by the pointer, with the same collision rules.
-                const auto floor=m_document.atPosition(item,*p+m_grabOffset);
+                const auto floor=m_document.atPosition(item,*p+m_grabOffset,m_precision);
                 if(m_document.canPlace(floor))item=floor;
             }
             m_dropTarget=QPointF(item["x"].toDouble(),item["z"].toDouble());
@@ -2070,14 +2083,14 @@ QJsonObject Viewport::surfacePreview(QJsonObject item,QPointF screen) {
         item.value("y").toDouble()<.01 && (!hit || hit->batch->object.isEmpty())){
         if(const auto grip=floorPoint(screen,m_grabPoint.y())){
             m_supportName=tr("Floor");item["y"]=0;
-            return m_document.atPosition(item,*grip+m_grabOffset);
+            return m_document.atPosition(item,*grip+m_grabOffset,m_precision);
         }
     }
     if(!hit){emit notice(tr("Point at the floor or a horizontal surface."));return {};}
     const auto &v=m_vertices[hit->triangle];
     if(v.ny<.97f || (hit->batch->object.isEmpty() && std::abs(hit->point.y())>.002f)){emit notice(tr("Point at the floor or a horizontal surface."));return {};}
     const auto at=QPointF(hit->point.x(),hit->point.z())+m_grabOffset;
-    item=m_document.atPosition(item,at);
+    item=m_document.atPosition(item,at,m_precision);
     const auto result=m_document.onSurface(item,hit->batch->object);
     if(result.isEmpty()){emit notice(tr("The whole footprint must fit on the surface."));return {};}
     m_supportName=tr("Floor");
@@ -2305,7 +2318,10 @@ void Viewport::mouseMoveEvent(QMouseEvent *e) {
         } else if(m_document.plannerPlacement() || m_surfaceMove) {
             if(isCad(m_grabOriginal)&&!m_grabOriginal.value("roomPlaced").toBool()) {
                 if(const auto point=floorPoint(location,m_grabOriginal["y"].toDouble()))m_preview=m_document.atPosition(m_grabOriginal,*point+m_grabOffset);
-            } else m_preview=surfacePreview(m_grabOriginal,location);
+            } else {
+                m_precision=e->modifiers().testFlag(Qt::ControlModifier);
+                m_preview=surfacePreview(m_grabOriginal,location);
+            }
         }
         else if(const auto ray=rayAt(location)) {
             const auto normal=(m_eye-m_target).normalized();const auto denom=QVector3D::dotProduct(ray->direction,normal);
@@ -2364,6 +2380,7 @@ void Viewport::mouseReleaseEvent(QMouseEvent *e) {
     clearGesture();
 }
 void Viewport::clearGesture() {
+    m_precision=false;
     m_handle=-1;m_contextPending=false;
     if(m_dragCut){m_cutYaw=m_startYaw;m_cutTilt=m_startTilt;m_cutOffset=m_dragStart;m_dragCut=0;}
     m_grabbed.clear();m_lightPress.clear();m_pressedDoor.reset();
@@ -2375,7 +2392,20 @@ void Viewport::clearGesture() {
     unsetCursor();
     update();
 }
+bool Viewport::refreshPrecision(bool down) {
+    if(!m_document.plannerPlacement() || !m_moving || m_grabbed.isEmpty() || m_turning ||
+       m_quarterTurn || m_moveAxis>=0 || m_handle>=0 || isCad(m_grabOriginal) ||
+       placementHint(m_grabOriginal)=="wall")return false;
+    m_precision=down;
+    m_preview=surfacePreview(m_grabOriginal,m_last);
+    update();return true;
+}
+void Viewport::keyReleaseEvent(QKeyEvent *e) {
+    if(e->key()==Qt::Key_Control && !e->isAutoRepeat() && refreshPrecision(false)){e->accept();return;}
+    QOpenGLWidget::keyReleaseEvent(e);
+}
 void Viewport::keyPressEvent(QKeyEvent *e) {
+    if(e->key()==Qt::Key_Control && !e->isAutoRepeat() && refreshPrecision(true)){e->accept();return;}
     if (e->key()==Qt::Key_Escape){
         const bool idle=m_grabbed.isEmpty() && !m_dragCut && !m_painting;
         cancelDot();clearGesture();
@@ -2424,6 +2454,7 @@ void Viewport::wheelEvent(QWheelEvent *e) {
     update();
 }
 void Viewport::releaseCarry(){
+    m_precision=false;
     m_carriedMesh={};m_carriedRuns={};m_carriedSurfaces={};m_carriedDirty=true;
 }
 void Viewport::prepareCarry(const QMimeData &data){
@@ -2448,12 +2479,13 @@ void Viewport::prepareCarry(const QMimeData &data){
         else m_carriedRuns.last().count+=3;
     }
 }
-void Viewport::previewFurniture(const QMimeData *mime,QPointF screen) {
+void Viewport::previewFurniture(const QMimeData *mime,QPointF screen,bool precision) {
+    m_precision=precision;
     const auto point=floorPoint(screen);
     const auto *prepared=CatalogAssetDrag::find(*mime);
     const bool wallDrop=prepared && placementHint(prepared->item)=="wall";
     if (point || (m_document.plannerPlacement() && wallDrop)) {
-        m_grabOffset={};m_preview=catalogPreview(m_document,*mime,point.value_or(QPointF{}));
+        m_grabOffset={};m_preview=catalogPreview(m_document,*mime,point.value_or(QPointF{}),precision);
         if(m_document.plannerPlacement())m_preview=surfacePreview(m_preview,screen);
     }
     else m_preview={};
@@ -2464,15 +2496,15 @@ void Viewport::previewFurniture(const QMimeData *mime,QPointF screen) {
     update();
 }
 void Viewport::dragEnterEvent(QDragEnterEvent *e) {
-    if (e->mimeData()->hasFormat(FurnitureMime)) {prepareCarry(*e->mimeData());previewFurniture(e->mimeData(),e->position()); e->acceptProposedAction();}
+    if (e->mimeData()->hasFormat(FurnitureMime)) {prepareCarry(*e->mimeData());previewFurniture(e->mimeData(),e->position(),e->modifiers().testFlag(Qt::ControlModifier)); e->acceptProposedAction();}
 }
 void Viewport::dragMoveEvent(QDragMoveEvent *e) {
-    if (e->mimeData()->hasFormat(FurnitureMime)) {previewFurniture(e->mimeData(),e->position()); e->acceptProposedAction();}
+    if (e->mimeData()->hasFormat(FurnitureMime)) {previewFurniture(e->mimeData(),e->position(),e->modifiers().testFlag(Qt::ControlModifier)); e->acceptProposedAction();}
 }
 void Viewport::dragLeaveEvent(QDragLeaveEvent *) {releaseCarry();m_dropTarget.reset();m_preview={};update();}
 void Viewport::dropEvent(QDropEvent *e) {
     if (e->mimeData()->hasFormat(FurnitureMime)) {
-        previewFurniture(e->mimeData(),e->position());
+        previewFurniture(e->mimeData(),e->position(),e->modifiers().testFlag(Qt::ControlModifier));
         QString error;
         if (dropCatalog(m_document,*e->mimeData(),m_preview,&error)) {
             e->acceptProposedAction();

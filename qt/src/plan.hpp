@@ -37,10 +37,10 @@ private:
     inline static const CatalogAssetDrag *m_active=nullptr;
 };
 
-inline QJsonObject catalogPreview(const Document &document,const QMimeData &mime,QPointF position) {
+inline QJsonObject catalogPreview(const Document &document,const QMimeData &mime,QPointF position,bool precision=false) {
     if (const auto *asset=CatalogAssetDrag::find(mime))
-        return document.plannerPlacement()?document.onHighestSurface(document.atPosition(asset->item,position)):document.atPosition(asset->item,position);
-    auto item=document.candidate(QString::fromUtf8(mime.data(FurnitureMime)),position);
+        return document.plannerPlacement()?document.onHighestSurface(document.atPosition(asset->item,position,precision)):document.atPosition(asset->item,position,precision);
+    auto item=document.candidate(QString::fromUtf8(mime.data(FurnitureMime)),position,precision);
     return document.plannerPlacement()?document.onHighestSurface(item):item;
 }
 
@@ -48,7 +48,7 @@ inline bool dropCatalog(Document &document,const QMimeData &mime,const QJsonObje
     if (!document.canPlace(item,error)) return false;
     if (const auto *asset=CatalogAssetDrag::find(mime))
         return document.placeFurniture(PreparedFurniture{asset->bytes,item},QPointF(item.value("x").toDouble(),
-                                                                 item.value("z").toDouble()),error);
+                                                                 item.value("z").toDouble()),error,true);
     if (document.place(item)) return true;
     *error=QStringLiteral("The document already contains 300 objects.");
     return false;
@@ -97,6 +97,7 @@ protected:
     void mouseDoubleClickEvent(QMouseEvent *) override;
     void wheelEvent(QWheelEvent *) override;
     void keyPressEvent(QKeyEvent *) override;
+    void keyReleaseEvent(QKeyEvent *) override;
     void dragEnterEvent(QDragEnterEvent *) override;
     void dragMoveEvent(QDragMoveEvent *) override;
     void dragLeaveEvent(QDragLeaveEvent *) override;
@@ -118,13 +119,14 @@ private:
     int nearestWall(QPointF at) const;
     void editDimension(int wall);
     void finishSketch();
-    void dragPreview(const QMimeData *data, QPointF position);
+    void dragPreview(const QMimeData *data, QPointF position,bool precision);
     Document &m_document;
     double m_scale = 100.0;
     QPointF m_centre, m_pointer, m_last, m_press, m_moveOffset;
     bool m_cameraPlacement=false;
     std::optional<QPointF> m_cameraOrigin;
     bool m_fit = true, m_grid = true, m_drawing = false, m_panning = false, m_moving = false;
+    bool m_waitForRelease=false;
     bool m_dragCatalog = false, m_partition = false, m_profileTool = false, m_placingCad = false;
     int m_wall = -1, m_openingTool = -1;
     DoorCheck m_doorCheck;

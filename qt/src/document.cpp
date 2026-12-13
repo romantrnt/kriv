@@ -946,24 +946,26 @@ QString Document::objectAt(QPointF world) const {
     }
     return {};
 }
-QJsonObject Document::candidate(const QString &kind,QPointF position) const {
+QJsonObject Document::candidate(const QString &kind,QPointF position,bool precision) const {
     for (const auto &entry : catalog()) {
         if (kind!=QLatin1String(entry.kind)) continue;
         return atPosition({{"id",QString{}},{"kind",kind},{"name",entry.label},{"color",entry.color},
                            {"y",kind=="rug"?.004:0.0},{"w",entry.width},{"d",entry.depth},{"h",entry.height},
-                           {"angle",0},{"solid",kind!="rug"},{"on",kind=="lamp"}},position);
+                           {"angle",0},{"solid",kind!="rug"},{"on",kind=="lamp"}},position,precision);
     }
     return {};
 }
-QJsonObject Document::atPosition(QJsonObject item,QPointF position) const {
+QJsonObject Document::atPosition(QJsonObject item,QPointF position,bool precision) const {
     if (item.isEmpty()) return {};
-    if (m_plannerPlacement) position=gridSnap(position,isCad(item)?.001:preferenceNumber("snapping/furnitureStepMm",1,1000)/1000);
+    // Precision is per gesture. CAD retains its own millimetre grid and all
+    // placement paths still resolve support and pass the same collision gate.
+    if (m_plannerPlacement && (!precision || isCad(item))) position=gridSnap(position,isCad(item)?.001:preferenceNumber("snapping/furnitureStepMm",1,1000)/1000);
     item.insert("x",position.x());
     item.insert("z",position.y());
     return item;
 }
-QJsonObject Document::moved(QPointF position) const {
-    auto item=atPosition(selectedObject(),position);
+QJsonObject Document::moved(QPointF position,bool precision) const {
+    auto item=atPosition(selectedObject(),position,precision);
     return m_plannerPlacement && (!isCad(item)||item.value("roomPlaced").toBool())?onHighestSurface(item):item;
 }
 // Support uses the same oriented footprint and metre-based bounds as collision checks.
@@ -1350,7 +1352,7 @@ bool Document::replaceTextile(const PreparedFurniture &prepared,QString *reason)
     if(QJsonDocument(next).toJson().size()>40'000'000)return fail(reason,tr("This variant is too large."));
     edit(next,tr("Change textile variant"),m_selected);return true;
 }
-bool Document::placeFurniture(const PreparedFurniture &prepared,std::optional<QPointF> position,QString *reason) {
+bool Document::placeFurniture(const PreparedFurniture &prepared,std::optional<QPointF> position,QString *reason,bool fromPreview) {
     if (objects().size()>=300) return fail(reason,"The document already contains 300 objects.");
     auto furniture=prepared.item;
     if(m_plannerPlacement && placementHint(furniture)=="wall" && !flatTextile(furniture) && !furniture.value("hung").toBool())
@@ -1361,7 +1363,9 @@ bool Document::placeFurniture(const PreparedFurniture &prepared,std::optional<QP
     if (bounds.isEmpty()) bounds=QRectF(-3,-3,6,6);
     const auto centre=bounds.center();
     auto placeAt=[&](QPointF p) {
-        if(!(position && furniture.value("hung").toBool() && furniture.contains("x")))furniture=atPosition(furniture,p);
+        // A drag preview is already resolved, including the wall normal or the
+        // sub-grid pointer position. A second snap on release would move it.
+        furniture=atPosition(furniture,p,position.has_value() && fromPreview);
         return canPlace(furniture,reason);
     };
     bool found=placeAt(position.value_or(centre));

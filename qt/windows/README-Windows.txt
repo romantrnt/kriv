@@ -20,9 +20,12 @@ The included .kriv examples are public synthetic projects. No apartment or game
 files are part of this distribution. Work on a copy of your own projects.
 
 Ctrl+N starts a room from interior measurements. D draws a custom perimeter.
-In 3D choose Free or Planner on the viewport header. Use T in either mode for
-numeric placement. In Planner, drag the lamp onto a clear part of a table and
-check the surface name and height before releasing. Undo and Redo are on top.
+Alt+1 switches between Plan and the last 3D view. Alt+2 switches Free and
+Planner. T opens the transform wheel. Ctrl+T opens numeric placement.
+In Planner, drag the lamp onto a clear part of a table. Hold Ctrl to move
+between grid lines while retaining support. Check the height before release.
+Use Alt+3 to compare with Rendered and Alt+4 for section handles.
+The Controls page lets you change the command shortcuts.
 
 One native acceptance pass (not yet performed for this experimental build):
 1. Open living-room.kriv using File > Open. Change one item or a plan dimension.

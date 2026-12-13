@@ -1,8 +1,6 @@
-# Installer and update candidates
+# Distribution and updates in kriv 0.8.0
 
-Target: joint kriv 0.8.0 with the accepted Planner and other application changes, built from one frozen integration commit. This component branch is not that final integration commit and does not publish a release.
-
-The old 0.7.0 setup/AppImage were packaging smoke fixtures only. They are not the requested deliverables. Final packages require native 0.8.0 binaries and matching REVISION.txt from the common accepted source SHA.
+All five downloads must come from one revision. The previous installer is only an upgrade fixture.
 
 ## Windows x64
 

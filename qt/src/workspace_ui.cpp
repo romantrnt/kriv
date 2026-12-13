@@ -163,6 +163,8 @@ void Window::buildWorkspaceShell() {
     for(auto *dock:{m_library,m_outliner,m_properties})nav->addAction(dock->toggleViewAction());
     if(auto *a=findChild<QAction *>("focus-canvas"))nav->addAction(a);
     nav->addSeparator();
+    for(const auto *id:{"swap-plan-3d","placement-policy","swap-rendered"})if(auto *a=findChild<QAction *>(id))nav->addAction(a);
+    nav->addSeparator();
     if(auto *a=findChild<QAction *>("frame-room"))nav->addAction(a);
     if(auto *a=findChild<QAction *>("frame-selection"))nav->addAction(a);
     auto *navigate=nav->addMenu(outlineIcon("hand-stop"),tr("Navigation"));
@@ -175,7 +177,7 @@ void Window::buildWorkspaceShell() {
         if(auto *a=findChild<QAction *>(id))nav->addAction(a);
     m_editorHeader->addWidget(popupButton(tr("View"),nav,m_editorHeader));
     auto *overlay=new QMenu(m_editorHeader);overlay->setObjectName("overlay-options");
-    for(const auto *id:{"show-grid","show-datums","section-plane"})if(auto *a=findChild<QAction *>(id))overlay->addAction(a);
+    for(const auto *id:{"show-grid","show-datums","section-plane","toggle-section-handles"})if(auto *a=findChild<QAction *>(id))overlay->addAction(a);
     m_editorHeader->addWidget(popupButton(tr("Overlays"),overlay,m_editorHeader));
     auto *placement=findChild<QAction *>("placement-policy");
     auto *policy=new QComboBox(m_editorHeader);
@@ -243,6 +245,10 @@ void Window::buildWorkspaceShell() {
         const QSignalBlocker by(yaw),bt(tilt),bd(distance);
         yaw->setValue(m_viewport->sectionYaw());tilt->setValue(m_viewport->sectionTilt());distance->setValue(m_viewport->sectionOffset()*1000);
         handles->setVisible(cut);handles->setChecked(m_viewport->sectionHandlesVisible());
+        if(auto *a=findChild<QAction *>("toggle-section-handles")){
+            a->setChecked(cut && m_viewport->sectionHandlesVisible());
+            a->setEnabled(cut && m_mode!=ViewMode::Plan);
+        }
         flip->setChecked(m_viewport->sectionReversed());values->setVisible(cut);
         axis->setPlaceholderText(tr("Axis"));
         const auto a=m_viewport->sectionAxis();
@@ -415,6 +421,7 @@ void Window::updateWorkspacePresentation() {
     if(m_editorMode){const QSignalBlocker blocked(m_editorMode);m_editorMode->setCurrentIndex(plan?0:1);}
     if(m_workspaces){const QSignalBlocker blocked(m_workspaces);m_workspaces->setCurrentIndex(plan?0:(m_mode==ViewMode::MaterialPreview||m_mode==ViewMode::Rendered?2:1));}
     if(m_shadingControls)m_shadingControls->setVisible(!plan);
+    if(auto *a=findChild<QAction *>("toggle-section-handles"))a->setEnabled(!plan && m_viewport->wallMode()==Viewport::Section);
     if(m_editorHeader) {
         if(auto *a=m_editorHeader->findChild<QAction *>("wall-selector"))a->setVisible(!plan);
         if(auto *walls=m_editorHeader->findChild<QComboBox *>("wall-visibility"))walls->setVisible(!plan);
@@ -469,7 +476,15 @@ bool Window::eventFilter(QObject *watched,QEvent *event) {
         bool editor=false;for(auto *w=focus;w;w=w->parentWidget()) {
             if(qobject_cast<QLineEdit *>(w)||qobject_cast<QAbstractSpinBox *>(w)||qobject_cast<QTextEdit *>(w)||qobject_cast<QPlainTextEdit *>(w)||qobject_cast<QComboBox *>(w)){editor=true;break;}
         }
-        if(editor&&focus&&isAncestorOf(focus)&&!(key->modifiers()&(Qt::ControlModifier|Qt::AltModifier|Qt::MetaModifier))){key->accept();return true;}
+        if(editor && focus && isAncestorOf(focus)){
+            // A custom chord on a mode switch should not steal a text edit.
+            // Leave application commands such as Save and Open alone.
+            if(!(key->modifiers()&(Qt::ControlModifier|Qt::AltModifier|Qt::MetaModifier))){key->accept();return true;}
+            const QKeySequence chord(key->keyCombination());
+            for(const char *id:{"swap-plan-3d","placement-policy","swap-rendered","toggle-section-handles",
+                                "open-light-graph","open-geometry-graph","open-material-graph","section-plane"})
+                if(auto *a=findChild<QAction *>(id);a && a->shortcuts().contains(chord)){key->accept();return true;}
+        }
     }
     return QMainWindow::eventFilter(watched,event);
 }

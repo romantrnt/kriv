@@ -122,6 +122,52 @@ static void exerciseWallView(Window &w,const QDir &out) {
           "drag crosses the section guide and still finds the tabletop");
     QTest::keyClick(v,Qt::Key_Escape);QTest::mouseRelease(v,Qt::LeftButton,{},end);
     QTest::mouseClick(handles,Qt::LeftButton);QTest::qWait(100);
+    auto offGrid=[](const QJsonObject &item){
+        for(const char *k:{"x","z"}){
+            const auto p=item.value(k).toDouble()*10;
+            if(std::abs(p-std::round(p))>.025)return true;
+        }
+        return false;
+    };
+    const auto floorMark=v->project({1.037f,.01f,1.64f}).toPoint();
+    const auto fineEnd=v->project({2.137f,.75f,2.44f}).toPoint();
+    QTest::mousePress(v,Qt::LeftButton,{},start);
+    QTest::mouseMove(v,floorMark,40);QTest::qWait(90);
+    const auto regular=v->placementPreview();
+    check(!regular.isEmpty() && !offGrid(regular),"floor starts on the furniture grid");
+    QTest::keyPress(v,Qt::Key_Control);
+    check(offGrid(v->placementPreview()) && v->placementPreview().value("y").toDouble()==0 &&
+          d.canPlace(v->placementPreview()),"Ctrl held mid-drag keeps the floor and removes only the grid");
+    QTest::keyRelease(v,Qt::Key_Control);
+    check(regular==v->placementPreview(),"Ctrl release restores the grid without regrabbing");
+    QTest::mouseMove(v,fineEnd,60);QTest::qWait(90);
+    QTest::keyPress(v,Qt::Key_Control);
+    auto fineMove=[&](QPoint location){
+        QMouseEvent motion(QEvent::MouseMove,location,v->mapToGlobal(location),Qt::NoButton,Qt::LeftButton,Qt::ControlModifier);
+        QApplication::sendEvent(v,&motion);QTest::qWait(85);
+    };
+    fineMove(fineEnd+QPoint(1,0));
+    const auto subgrid=v->placementPreview();
+    fineMove(fineEnd);
+    const auto precise=v->placementPreview();
+    check(offGrid(precise) && std::abs(precise.value("y").toDouble()-.75)<.0001 &&
+          !subgrid.isEmpty() && (precise["x"]!=subgrid["x"] || precise["z"]!=subgrid["z"]) && d.data()==original,"Ctrl drag follows single pixels across the same support");
+    frame("precision-table.png");
+    QTest::mouseRelease(v,Qt::LeftButton,Qt::ControlModifier,fineEnd);
+    QTest::keyRelease(v,Qt::Key_Control);QTest::qWait(120);
+    check(d.selectedObject()["x"]==precise["x"] && d.selectedObject()["z"]==precise["z"] &&
+          d.undo.index()==base+1 && d.plannerPlacement(),"release commits exact preview in one Planner edit");
+    d.undo.undo();QTest::qWait(120);
+    check(d.data()==original,"one Undo restores precision drag");
+    QTest::mousePress(v,Qt::LeftButton,{},start);
+    QTest::mouseMove(v,floorMark,60);QTest::keyPress(v,Qt::Key_Control);
+    // The overhanging edge is not a valid support even between grid lines.
+    fineMove(v->project({1.52f,.75f,2.5f}).toPoint());
+    const auto edgePose=v->placementPreview();
+    check(edgePose.isEmpty() || !d.canPlace(edgePose),"Ctrl does not bypass support footprint or collision checks");
+    QTest::keyClick(v,Qt::Key_Escape);QTest::keyRelease(v,Qt::Key_Control);
+    QTest::mouseRelease(v,Qt::LeftButton,{},floorMark);
+    check(d.data()==original && d.undo.index()==base && v->placementPreview().isEmpty(),"Esc cancels precision drag without a document edit");
     QTest::mousePress(v,Qt::LeftButton,{},start);
     QTest::mouseMove(v,hidden,70);QTest::qWait(120);
     check(v->placementPreview().isEmpty(),"clipped tabletop cannot attract the lamp");

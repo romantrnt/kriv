@@ -8,33 +8,50 @@
 [![Rust: CADCraft bridge](https://img.shields.io/badge/Rust-CADCraft_bridge-6B7280?style=flat-square&logo=rust&logoColor=white)](qt/cadcraft/Cargo.toml)
 [![Qt: 6](https://img.shields.io/badge/Qt-6-486A43?style=flat-square&logo=qt&logoColor=white)](qt/CMakeLists.txt)
 [![Source license: MIT](https://img.shields.io/badge/Source_license-MIT-6B7280?style=flat-square)](LICENSE)
-[![Qt integration checks](https://github.com/romantrnt/kriv/actions/workflows/qt.yml/badge.svg?branch=integration%2Fdesktop-070)](https://github.com/romantrnt/kriv/actions/workflows/qt.yml?query=branch%3Aintegration%2Fdesktop-070)
-[![Headless checks](https://github.com/romantrnt/kriv/actions/workflows/check.yml/badge.svg?branch=integration%2Fdesktop-070)](https://github.com/romantrnt/kriv/actions/workflows/check.yml?query=branch%3Aintegration%2Fdesktop-070)
-[![Windows build](https://github.com/romantrnt/kriv/actions/workflows/windows-compatibility.yml/badge.svg?branch=integration%2Fdesktop-070)](https://github.com/romantrnt/kriv/actions/workflows/windows-compatibility.yml?query=branch%3Aintegration%2Fdesktop-070)
+[![Qt integration checks](https://github.com/romantrnt/kriv/actions/workflows/qt.yml/badge.svg?branch=main)](https://github.com/romantrnt/kriv/actions/workflows/qt.yml?query=branch%3Amain)
+[![Windows build](https://github.com/romantrnt/kriv/actions/workflows/windows-compatibility.yml/badge.svg)](https://github.com/romantrnt/kriv/actions/workflows/windows-compatibility.yml)
 
-# kriv 0.7.0
+# kriv 0.8.0
 
 **按尺寸绘制房间、编辑 CAD，并在同一个原生工作空间中本地渲染。**
 
 按室内净尺寸绘制房间，创建带约束的零件，再将其放在家具旁。平面图、3D、材质和节点编辑器共用一个 `.kriv` 文档及 Undo 历史。
 
-[下载](https://github.com/romantrnt/kriv/releases) &ensp; [0.7.0 发布说明](docs/releases/0.7.0.md) &ensp; [操作与源码构建](qt/README.md) &ensp; [文档格式](docs/FORMAT.md)
+[下载](https://github.com/romantrnt/kriv/releases) &ensp; [0.8.0 发布说明](docs/releases/0.8.0.md) &ensp; [操作与源码构建](qt/README.md) &ensp; [文档格式](docs/FORMAT.md)
 
-![原生 kriv 材质工作区：公开模拟客厅、选中的沙发及其材质属性](docs/qt/070-materials-graphite.jpg)
+## 同一间客厅的日景和夜景
 
-公共客厅示例，构建版本 `d566fc67`。本页截图均来自 Linux。
+| 白天 | 夜晚 |
+| --- | --- |
+| ![白天](https://raw.githubusercontent.com/romantrnt/kriv/ab7d7a17d55617e1132f0607d51b954fb3c92c50/tests/interaction/day-9a5e2156.png) | ![夜晚](https://raw.githubusercontent.com/romantrnt/kriv/ab7d7a17d55617e1132f0607d51b954fb3c92c50/tests/interaction/evening-9a5e2156.png) |
+
+*Linux 0.8.0 构建 `9a5e2156` 的 Rendered 实时视图。相机位置不变，可以比较地板上的阳光和台灯照亮的区域。*
+
+- 拖动家具时滚动滚轮即可旋转。在 Free 模式下，Move 箭头沿单轴移动，方块在平面内移动。**T** 打开操作轮盘，**Ctrl+T** 精确输入坐标。 拖动时按住 **Ctrl** 可暂时关闭网格步进，同时保留地面或桌面的支撑高度与碰撞检查。松开 **Ctrl** 即恢复网格吸附。
+- **Alt+1** 切换平面图与上次的 3D 视图，**Alt+2** 切换 Free 与 Planner，**Alt+3** 在当前视图和 Rendered 之间来回比较。**Alt+4** 显示或隐藏剖切面手柄。**Shift+M**、**Shift+G** 和 **Shift+L** 分别开关材质、几何和灯光节点。
+- 绘画时双击，在光标处打开调色板。**Wall canvas** 将墙面展平。按 **Esc** 返回房间查看笔触。
+- 按住中键环绕，**Shift** 加中键平移，右键打开上下文菜单。在 **Help → Controls** 中修改快捷键。点关闭按钮或再次选择 View 菜单中已勾选的命令即可关闭节点编辑器。
+- 使用 **更新 → 检查更新** 手动检查。默认不开启启动通知。应用会验证下载的校验和，由用户决定何时安装。系统包请用 pacman 更新。
 
 ## 安装包与平台状态
 
-发行后，请从同一个 **v0.7.0** 标签下载文件，并将包内的 `REVISION.txt` 与标签指向的提交进行核对。CI 徽章仅表示集成分支检查状态。
+请从同一 **v0.8.0** 标签下载文件，并将包内的 `REVISION.txt` 或 `--revision` 输出与标签指向的提交进行核对。
 
 | 平台 | 安装包 | 状态与要求 |
 | --- | --- | --- |
-| Arch Linux x86-64 | `kriv-0.7.0-arch-x86_64.tar.gz` | 解压后在完整更新的 Arch 桌面运行，需要相应系统库和 OpenGL 3.3。 |
-| Arch Linux x86-64 | `kriv-0.7.0-1-x86_64.pkg.tar.zst` | 对应的 pacman 包，安装 `kriv` 和 `kriv-qt` 命令。 |
-| Windows x64 | `kriv-0.7.0-windows-x64.zip` | **实验性构建，尚未验证普通 Windows 桌面运行。** 必须保留包含 DLL、插件和 `render/` 的整个目录。 |
+| Arch Linux x86-64 | `kriv-0.8.0-arch-x86_64.tar.gz` | 解压后在完整更新的 Arch 桌面运行，需要相应系统库和 OpenGL 3.3。 |
+| Arch Linux x86-64 | `kriv-0.8.0-1-x86_64.pkg.tar.zst` | 对应的 pacman 包，安装 `kriv` 和 `kriv-qt` 命令。 |
+| Linux x86-64 | `kriv-0.8.0-linux-x86_64.AppImage` | 与 Arch 版本的系统要求相同。添加执行权限后启动。 |
+| Windows x64 | `kriv-0.8.0-windows-x64-setup.exe` | 仅为当前用户安装，无数字签名。普通 Windows 桌面交互仍待验证。 |
+| Windows x64 | `kriv-0.8.0-windows-x64.zip` | **实验性构建，尚未验证普通 Windows 桌面运行。** 必须保留包含 DLL、插件和 `render/` 的整个目录。 |
 
-下载包时也下载 `SHA256SUMS`。Arch 套件包含独立 Cycles CPU。普通开发 ZIP 不包含它。此 Arch 二进制包不面向 Ubuntu 24.04，也不是通用 Linux AppImage。
+请用 `SHA256SUMS` 校验下载的文件。包括 AppImage 在内的 Arch 版本面向 glibc 2.44、GLIBCXX 3.4.32 和 OpenGL 3.3，不适用于 Ubuntu 24.04。开发版 ZIP 不含独立 CPU Cycles。
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS
+chmod +x kriv-0.8.0-linux-x86_64.AppImage
+./kriv-0.8.0-linux-x86_64.AppImage
+```
 
 ### 在 Arch 上运行
 
@@ -44,8 +61,8 @@
 sha256sum --check --ignore-missing SHA256SUMS
 sudo pacman -Syu
 sudo pacman -S --needed qt6-base qt6-svg opencascade openimageio opencolorio pugixml onetbb
-tar -xzf kriv-0.7.0-arch-x86_64.tar.gz
-cd kriv-0.7.0-arch-x86_64
+tar -xzf kriv-0.8.0-arch-x86_64.tar.gz
+cd kriv-0.8.0-arch-x86_64
 ./run.sh --revision
 ./run.sh
 # 打开随包提供的公开示例：
@@ -57,7 +74,7 @@ Wayland 环境按需安装 `qt6-wayland`，仍需可用的图形驱动。不要�
 如改用对应的 pacman 包，请在下载目录执行：
 
 ```sh
-sudo pacman -U ./kriv-0.7.0-1-x86_64.pkg.tar.zst
+sudo pacman -U ./kriv-0.8.0-1-x86_64.pkg.tar.zst
 kriv
 ```
 
@@ -75,19 +92,19 @@ python make-portable.py --download ../kriv-personal
 在 PowerShell 中将 ZIP 哈希与已发布的 `SHA256SUMS` 比较，再解压整个归档并启动：
 
 ```powershell
-Get-FileHash .\kriv-0.7.0-windows-x64.zip -Algorithm SHA256
-Expand-Archive .\kriv-0.7.0-windows-x64.zip -DestinationPath .
-.\kriv-0.7.0-windows-x64\kriv-qt.exe
+Get-FileHash .\kriv-0.8.0-windows-x64.zip -Algorithm SHA256
+Expand-Archive .\kriv-0.8.0-windows-x64.zip -DestinationPath .
+.\kriv-0.8.0-windows-x64\kriv-qt.exe
 ```
 
 Windows 打包流程会构建应用和渲染器，审核 DLL 依赖、许可证和源码，并执行基本的离屏项目读写测试。仍需在真实 Windows 桌面验证交互编辑、GPU 和 F12。
 
-3D 需要当前可用的 OpenGL 3.3 驱动。独立的 `render/cycles.exe` 在 CPU 上渲染。没有安装器或 Authenticode 发布者签名。不要只复制 EXE。普通桌面上仍待完成的验收步骤见包内 `README-Windows.txt` 和 `verify.ps1`。[Windows 构建与证据边界](docs/WINDOWS_RELEASE.md)
+3D 需要当前可用的 OpenGL 3.3 驱动。独立的 `render/cycles.exe` 在 CPU 上渲染。无 Authenticode 发布者签名。不要只复制 EXE。普通桌面上仍待完成的验收步骤见包内 `README-Windows.txt` 和 `verify.ps1`。[Windows 构建与证据边界](docs/WINDOWS_RELEASE.md)
 
 ## 第一个项目
 
 1. **Ctrl+N** 打开按室内净尺寸创建的房间模板，或创建空模型。**D** 绘制自定义轮廓，点击边长尺寸可输入长度。**P** 绘制隔墙，**O** 放置门。**Shift+D** 检查门扇开启范围，**Shift+P** 检查通道。
-2. 选择家具并切换到 **Modeling**。**Free** 允许自由放置。**G** 后按 **X/Y/Z** 沿轴移动。**Planner** 添加吸附、支撑高度和放置检查。将小灯悬停到桌面上方，在松开鼠标前确认提示的表面和高度。两种策略都可按 **T** 输入精确位置。
+2. 选择家具并切换到 **Modeling**。**Free** 允许自由放置。**G** 后按 **X/Y/Z** 沿轴移动。**Planner** 添加吸附、支撑高度和放置检查。将小灯悬停到桌面上方，在松开鼠标前确认提示的表面和高度。按 **T** 打开变换轮盘，按 **Ctrl+T** 精确输入。
 3. **Materials** 提供工作室光照预览。选择 **Paint wall side**，选中墙面后按 **Q**，可设置颜色、大小、不透明度、五个预设和填充。**View → Material nodes…**、**Geometry nodes…** 打开受支持的物体节点图。**Shift+L** 打开灯光节点。
 4. **View → Place camera** 在平面图设置位置与方向。**View → Save camera view** 随文档保存一套取景和镜头参数。包含 Cycles 的套件可按 **F12** 本地渲染 PNG。**Ctrl+,** 打开偏好设置。
 
@@ -97,7 +114,7 @@ Windows 打包流程会构建应用和渲染器，审核 DLL 依赖、许可证�
 
 *Linux 构建 `d566fc67` 中的公开房间，System 跟随深色桌面。*
 
-## 0.7.0 的新内容
+## 房间、CAD 与场景工具
 
 - 房间规划、约束草图、实体和家具保留在同一个项目。Free/Planner 切换放置策略，不移动几何体。
 - 工具随 Planning、Modeling、Materials 切换。家具库、场景树和属性可分别恢复。
@@ -118,7 +135,7 @@ Windows 打包流程会构建应用和渲染器，审核 DLL 依赖、许可证�
 
 *Linux 构建 `7fe0a776`。使用同一个公开 GLB 展示两种缩略图来源。[内置家具图标与沙发预览](docs/qt/070-catalogue.jpg)。*
 
-地毯既可以挂在墙上也可以放回地面。平面桌布是独立物体。在画框属性中嵌入本地 JPEG 或 PNG，选择[完整显示](docs/qt/070-print-fit.jpg)或[居中裁剪](docs/qt/070-print-crop.jpg)。窗光效果支持调整曝光、窗光和灯光增益。项目可保存一份设置副本，F12 可单独选择效果。[视图和装饰](qt/README.md#room-views-and-decor)
+地毯既可以挂在墙上也可以放回地面。平面桌布是独立物体。在画框属性中嵌入本地 JPEG 或 PNG，选择[完整显示](docs/qt/070-print-fit.jpg)或[居中裁剪](docs/qt/070-print-crop.jpg)。在窗光设置中调节太阳方向、阴影柔和度、天空补光、灯光强度与曝光。项目可保存一份设置副本，F12 可单独选择效果。[视图和装饰](qt/README.md#room-views-and-decor)
 
 [草图](docs/SKETCH.md) &ensp; [CAD / STEP](docs/CAD.md) &ensp; [构造参考](docs/DATUMS.md) &ensp; [墙体分层](docs/WALL_LAYERS.md) &ensp; [面积数据](docs/AREA_ZONES.md) &ensp; [物体节点](docs/OBJECT_NODES.md) &ensp; [灯光](docs/LIGHTING_NODES.md)
 

@@ -600,6 +600,7 @@ void Plan::armCameraPlacement() {
 void Plan::mousePressEvent(QMouseEvent *e) {
     const auto pixel=e->position();
     m_press=pixel;
+    m_waitForRelease=false;
     m_last=pixel;
     if (e->button()==Qt::MiddleButton || e->button()==Qt::RightButton) {
         m_panning=true; m_fit=false; setCursor(Qt::ClosedHandCursor); return;
@@ -718,9 +719,11 @@ void Plan::mouseMoveEvent(QMouseEvent *e) {
         return;
     }
     if (m_drawing) m_pointer=snap(world,e->modifiers());
-    if (!m_drawing && e->buttons().testFlag(Qt::LeftButton) && !m_document.selectedObject().isEmpty() && length(pixel-m_press)>5.0) {
+    if (!m_waitForRelease && !m_drawing && e->buttons().testFlag(Qt::LeftButton) && !m_document.selectedObject().isEmpty() && length(pixel-m_press)>5.0) {
+        if(!m_moving && m_document.plannerPlacement() && !isCad(m_document.selectedObject()))
+            emit notice(tr("Hold Ctrl for smooth placement. Esc cancels."));
         m_moving=true;
-        m_preview=m_document.moved(world+m_moveOffset);
+        m_preview=m_document.moved(world+m_moveOffset,e->modifiers().testFlag(Qt::ControlModifier));
     }
     if (m_panning || m_drawing || m_moving) update();
 }
@@ -759,7 +762,19 @@ void Plan::wheelEvent(QWheelEvent *e) {
     m_centre+=anchor-toWorld(point);
     m_fit=false; update();
 }
+void Plan::keyReleaseEvent(QKeyEvent *e) {
+    if(m_moving && e->key()==Qt::Key_Control && !e->isAutoRepeat()){
+        m_preview=m_document.moved(toWorld(m_last)+m_moveOffset);update();e->accept();return;
+    }
+    QWidget::keyReleaseEvent(e);
+}
 void Plan::keyPressEvent(QKeyEvent *e) {
+    if(m_moving && e->key()==Qt::Key_Control && !e->isAutoRepeat()){
+        m_preview=m_document.moved(toWorld(m_last)+m_moveOffset,true);update();e->accept();return;
+    }
+    if(m_moving && e->key()==Qt::Key_Escape){
+        m_waitForRelease=true;m_moving=false;m_preview={};update();e->accept();return;
+    }
     if (e->key()==Qt::Key_Escape) {
         if(m_cameraPlacement){m_cameraPlacement=false;m_cameraOrigin.reset();unsetCursor();update();emit notice(tr("Camera placement canceled."));}
         else if (!m_curveTool.isEmpty()) { drawRoom(false); emit notice("Exact drafting canceled."); }
@@ -846,10 +861,10 @@ void Plan::finishSketch() {
     }
     emit sketchReady(m_sketch);
 }
-void Plan::dragPreview(const QMimeData *data,QPointF position) {
+void Plan::dragPreview(const QMimeData *data,QPointF position,bool precision) {
     cancelCadPlacement();
     m_dragCatalog=true;
-    m_preview=catalogPreview(m_document,*data,toWorld(position));
+    m_preview=catalogPreview(m_document,*data,toWorld(position),precision);
     QString error;
     if (!m_document.canPlace(m_preview,&error)) emit notice(error);
     else emit notice("Release to place "+m_preview.value("name").toString()+".");
@@ -857,18 +872,18 @@ void Plan::dragPreview(const QMimeData *data,QPointF position) {
 }
 void Plan::dragEnterEvent(QDragEnterEvent *e) {
     if (m_drawing || !e->mimeData()->hasFormat(FurnitureMime)) return;
-    dragPreview(e->mimeData(),e->position());
+    dragPreview(e->mimeData(),e->position(),e->modifiers().testFlag(Qt::ControlModifier));
     e->acceptProposedAction();
 }
 void Plan::dragMoveEvent(QDragMoveEvent *e) {
     if (m_dragCatalog && e->mimeData()->hasFormat(FurnitureMime)) {
-        dragPreview(e->mimeData(),e->position()); e->acceptProposedAction();
+        dragPreview(e->mimeData(),e->position(),e->modifiers().testFlag(Qt::ControlModifier)); e->acceptProposedAction();
     }
 }
 void Plan::dragLeaveEvent(QDragLeaveEvent *) { m_dragCatalog=false; m_preview={}; update(); }
 void Plan::dropEvent(QDropEvent *e) {
     if (m_dragCatalog && e->mimeData()->hasFormat(FurnitureMime)) {
-        dragPreview(e->mimeData(),e->position());
+        dragPreview(e->mimeData(),e->position(),e->modifiers().testFlag(Qt::ControlModifier));
         QString error;
         if (dropCatalog(m_document,*e->mimeData(),m_preview,&error)) {
             e->acceptProposedAction();

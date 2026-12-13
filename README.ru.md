@@ -8,33 +8,50 @@
 [![Rust: CADCraft bridge](https://img.shields.io/badge/Rust-CADCraft_bridge-6B7280?style=flat-square&logo=rust&logoColor=white)](qt/cadcraft/Cargo.toml)
 [![Qt: 6](https://img.shields.io/badge/Qt-6-486A43?style=flat-square&logo=qt&logoColor=white)](qt/CMakeLists.txt)
 [![Source license: MIT](https://img.shields.io/badge/Source_license-MIT-6B7280?style=flat-square)](LICENSE)
-[![Qt integration checks](https://github.com/romantrnt/kriv/actions/workflows/qt.yml/badge.svg?branch=integration%2Fdesktop-070)](https://github.com/romantrnt/kriv/actions/workflows/qt.yml?query=branch%3Aintegration%2Fdesktop-070)
-[![Headless checks](https://github.com/romantrnt/kriv/actions/workflows/check.yml/badge.svg?branch=integration%2Fdesktop-070)](https://github.com/romantrnt/kriv/actions/workflows/check.yml?query=branch%3Aintegration%2Fdesktop-070)
-[![Windows build](https://github.com/romantrnt/kriv/actions/workflows/windows-compatibility.yml/badge.svg?branch=integration%2Fdesktop-070)](https://github.com/romantrnt/kriv/actions/workflows/windows-compatibility.yml?query=branch%3Aintegration%2Fdesktop-070)
+[![Qt integration checks](https://github.com/romantrnt/kriv/actions/workflows/qt.yml/badge.svg?branch=main)](https://github.com/romantrnt/kriv/actions/workflows/qt.yml?query=branch%3Amain)
+[![Windows build](https://github.com/romantrnt/kriv/actions/workflows/windows-compatibility.yml/badge.svg)](https://github.com/romantrnt/kriv/actions/workflows/windows-compatibility.yml)
 
-# kriv 0.7.0
+# kriv 0.8.0
 
 **Комнаты по обмерам, редактируемый CAD и локальный рендер в одном нативном пространстве.**
 
 Нарисуйте комнату по внутренним размерам, постройте деталь с ограничениями и поставьте её рядом с мебелью. План, 3D, материалы и редакторы узлов используют один документ `.kriv` и общую историю Undo.
 
-[Скачать](https://github.com/romantrnt/kriv/releases) &ensp; [Примечания к 0.7.0](docs/releases/0.7.0.md) &ensp; [Управление и сборка](qt/README.md) &ensp; [Формат документа](docs/FORMAT.md)
+[Скачать](https://github.com/romantrnt/kriv/releases) &ensp; [Примечания к 0.8.0](docs/releases/0.8.0.md) &ensp; [Управление и сборка](qt/README.md) &ensp; [Формат документа](docs/FORMAT.md)
 
-![Нативное пространство Materials: публичная синтетическая комната, выбранный диван и его материал](docs/qt/070-materials-graphite.jpg)
+## Одна гостиная днём и вечером
 
-Синтетическая гостиная в сборке `d566fc67`. Все скриншоты на странице сняты в Linux.
+| День | Вечер |
+| --- | --- |
+| ![День](https://raw.githubusercontent.com/romantrnt/kriv/ab7d7a17d55617e1132f0607d51b954fb3c92c50/tests/interaction/day-9a5e2156.png) | ![Вечер](https://raw.githubusercontent.com/romantrnt/kriv/ab7d7a17d55617e1132f0607d51b954fb3c92c50/tests/interaction/evening-9a5e2156.png) |
+
+*Живой режим Rendered в Linux-сборке 0.8.0 `9a5e2156`. Обратите внимание на солнечный свет на полу и свет настольных ламп. Камера остаётся на месте.*
+
+- Перетаскивайте мебель и поворачивайте её колёсиком, пока держите предмет. В Free стрелка Move ограничивает движение одной осью, квадрат оставляет две. **T** открывает колесо действий, **Ctrl+T** даёт точный ввод. Зажмите **Ctrl** во время перетаскивания, чтобы двигать предмет плавно между линиями сетки. Опора на пол или столешницу и проверка столкновений сохраняются. Отпустите **Ctrl**, чтобы вернуть шаг.
+- **Alt+1** переключает план и последний вид 3D, **Alt+2** меняет Free и Planner, **Alt+3** позволяет сравнить текущий вид с Rendered. **Alt+4** прячет и возвращает ручки активного разреза. **Shift+M**, **Shift+G** и **Shift+L** открывают и закрывают узлы материалов, геометрии и света.
+- Во время покраски дважды щёлкните, чтобы открыть палитру под курсором. «Холст стены» разворачивает грань в плоскость. Нажмите **Esc**, чтобы увидеть мазки в комнате.
+- Удерживайте среднюю кнопку для орбиты, добавьте **Shift** для сдвига вида. Правый клик открывает меню. Горячие клавиши меняются в разделе управления в меню справки. Редактор узлов закрывается крестиком или повторным выбором отмеченного пункта в меню вида.
+- Выберите **Обновления → Проверить обновления**. По умолчанию при запуске запросов нет. Приложение сверяет контрольную сумму загрузки. Установку запускаете вы. Для системного пакета используйте pacman.
 
 ## Пакеты и состояние платформ
 
-Для опубликованной сборки берите файлы из одного релиза **v0.7.0**. Сравните `REVISION.txt` с коммитом под тегом. Значки CI отражают состояние проверок в ветке интеграции.
+Берите файлы из одного релиза **v0.8.0**. Сравните `REVISION.txt` или вывод `--revision` с коммитом под тегом.
 
 | Платформа | Пакет | Состояние и требования |
 | --- | --- | --- |
-| Arch Linux x86-64 | `kriv-0.7.0-arch-x86_64.tar.gz` | Распаковка и запуск на полностью обновлённом Arch с нужными системными библиотеками и OpenGL 3.3. |
-| Arch Linux x86-64 | `kriv-0.7.0-1-x86_64.pkg.tar.zst` | Соответствующий пакет pacman. Устанавливает команды `kriv` и `kriv-qt`. |
-| Windows x64 | `kriv-0.7.0-windows-x64.zip` | **Экспериментальный. Запуск на обычном рабочем столе Windows ещё не проверен.** Сохраняйте всю папку с DLL, плагинами и `render/`. |
+| Arch Linux x86-64 | `kriv-0.8.0-arch-x86_64.tar.gz` | Распаковка и запуск на полностью обновлённом Arch с нужными системными библиотеками и OpenGL 3.3. |
+| Arch Linux x86-64 | `kriv-0.8.0-1-x86_64.pkg.tar.zst` | Соответствующий пакет pacman. Устанавливает команды `kriv` и `kriv-qt`. |
+| Linux x86-64 | `kriv-0.8.0-linux-x86_64.AppImage` | Те же требования к системе, что у сборки Arch. Дайте файлу право на запуск и откройте его. |
+| Windows x64 | `kriv-0.8.0-windows-x64-setup.exe` | Установка для текущего пользователя. Подписи издателя нет. Проверка с обычным рабочим столом Windows ещё предстоит. |
+| Windows x64 | `kriv-0.8.0-windows-x64.zip` | **Экспериментальный. Запуск на обычном рабочем столе Windows ещё не проверен.** Сохраняйте всю папку с DLL, плагинами и `render/`. |
 
-Скачайте `SHA256SUMS` вместе с пакетом. В комплекте Arch есть отдельный Cycles CPU. В обычном ZIP для разработки его нет. Ubuntu 24.04 не входит в цель этой бинарной сборки Arch. Это не универсальный Linux AppImage.
+Сверьте файл с `SHA256SUMS`. Сборки Arch, включая AppImage, рассчитаны на glibc 2.44, GLIBCXX 3.4.32 и OpenGL 3.3. Для Ubuntu 24.04 они не подходят. ZIP для разработки поставляется без отдельного Cycles CPU.
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS
+chmod +x kriv-0.8.0-linux-x86_64.AppImage
+./kriv-0.8.0-linux-x86_64.AppImage
+```
 
 ### Запуск на Arch
 
@@ -44,8 +61,8 @@
 sha256sum --check --ignore-missing SHA256SUMS
 sudo pacman -Syu
 sudo pacman -S --needed qt6-base qt6-svg opencascade openimageio opencolorio pugixml onetbb
-tar -xzf kriv-0.7.0-arch-x86_64.tar.gz
-cd kriv-0.7.0-arch-x86_64
+tar -xzf kriv-0.8.0-arch-x86_64.tar.gz
+cd kriv-0.8.0-arch-x86_64
 ./run.sh --revision
 ./run.sh
 # Открыть включённый публичный пример:
@@ -57,7 +74,7 @@ cd kriv-0.7.0-arch-x86_64
 Для установки соответствующего пакета pacman вместо распаковки выполните из каталога загрузок:
 
 ```sh
-sudo pacman -U ./kriv-0.7.0-1-x86_64.pkg.tar.zst
+sudo pacman -U ./kriv-0.8.0-1-x86_64.pkg.tar.zst
 kriv
 ```
 
@@ -75,19 +92,19 @@ python make-portable.py --download ../kriv-personal
 В PowerShell сравните хэш ZIP с опубликованным `SHA256SUMS`, распакуйте весь архив и запустите приложение:
 
 ```powershell
-Get-FileHash .\kriv-0.7.0-windows-x64.zip -Algorithm SHA256
-Expand-Archive .\kriv-0.7.0-windows-x64.zip -DestinationPath .
-.\kriv-0.7.0-windows-x64\kriv-qt.exe
+Get-FileHash .\kriv-0.8.0-windows-x64.zip -Algorithm SHA256
+Expand-Archive .\kriv-0.8.0-windows-x64.zip -DestinationPath .
+.\kriv-0.8.0-windows-x64\kriv-qt.exe
 ```
 
 При упаковке под Windows CI собирает приложение и рендерер, сверяет DLL, лицензии и исходники, проверяет чтение и запись тестового проекта без видимого окна. Интерактивное редактирование, GPU и F12 на обычной Windows ещё предстоит проверить.
 
-Для 3D нужен актуальный драйвер OpenGL 3.3. Отдельный `render/cycles.exe` рендерит на процессоре. Установщик и подпись издателя Authenticode не предусмотрены. Не переносите один EXE. Ещё не выполненный проход на обычном рабочем столе описан в `README-Windows.txt` и `verify.ps1` внутри пакета. [Сборка Windows и границы проверки](docs/WINDOWS_RELEASE.md)
+Для 3D нужен актуальный драйвер OpenGL 3.3. Отдельный `render/cycles.exe` рендерит на процессоре. Подписи издателя Authenticode нет. Не переносите один EXE. Ещё не выполненный проход на обычном рабочем столе описан в `README-Windows.txt` и `verify.ps1` внутри пакета. [Сборка Windows и границы проверки](docs/WINDOWS_RELEASE.md)
 
 ## Первый проект
 
 1. **Ctrl+N** открывает шаблоны с внутренними размерами или пустую модель. **D** рисует произвольный контур. Щёлкните размер ребра для ввода длины. **P** рисует перегородки, **O** ставит двери. **Shift+D** проверяет открывание дверей, **Shift+P** — проходы.
-2. Выберите мебель и перейдите в **Modeling**. **Free** разрешает свободное размещение. **G**, затем **X/Y/Z**, перемещает по оси. **Planner** добавляет привязки, высоту опоры и проверки размещения. Подведите небольшую лампу к столу и проверьте предложенную поверхность и высоту до отпускания мыши. **T** открывает числовой ввод в обоих режимах.
+2. Выберите мебель и перейдите в **Modeling**. **Free** разрешает свободное размещение. **G**, затем **X/Y/Z**, перемещает по оси. **Planner** добавляет привязки, высоту опоры и проверки размещения. Подведите небольшую лампу к столу и проверьте предложенную поверхность и высоту до отпускания мыши. **T** открывает колесо трансформации, **Ctrl+T** даёт точный ввод.
 3. **Materials** даёт студийный просмотр. Выберите **Paint wall side**, укажите грань стены и нажмите **Q**: доступны цвет, размер, непрозрачность, пять пресетов и заливка. **View → Material nodes…** и **Geometry nodes…** открывают поддерживаемые графы объекта. **Shift+L** открывает узлы освещения.
 4. **View → Place camera** задаёт позицию и направление на плане. **View → Save camera view** сохраняет один ракурс и параметры объектива вместе с документом. **F12** рендерит PNG локально в комплекте с Cycles. **Ctrl+,** открывает настройки.
 
@@ -97,7 +114,7 @@ Expand-Archive .\kriv-0.7.0-windows-x64.zip -DestinationPath .
 
 *Публичная комната в Linux-сборке `d566fc67`. System следует тёмному оформлению рабочего стола.*
 
-## Что нового в 0.7.0
+## Комната, CAD и работа со сценой
 
 - Планировка, эскизы с ограничениями, тела и мебель остаются в одном проекте. Переключатель Free/Planner меняет правила размещения без перемещения геометрии.
 - Инструменты следуют за Planning, Modeling и Materials. Каталог, дерево сцены и свойства можно вернуть независимо.
@@ -118,7 +135,7 @@ Expand-Archive .\kriv-0.7.0-windows-x64.zip -DestinationPath .
 
 *Сборка Linux `7fe0a776`. Один открытый GLB показан с миниатюрой из 3D и с готовой картинкой. [Встроенная мебель и крупный просмотр](docs/qt/070-catalogue.jpg).*
 
-Ковёр можно повесить на стену и вернуть на пол. Плоская скатерть остаётся отдельным предметом. В свойствах картины выберите локальный JPEG или PNG, затем [впишите](docs/qt/070-print-fit.jpg) или [обрежьте](docs/qt/070-print-crop.jpg) изображение. Профиль **Свет из окна** регулирует экспозицию, свет из окон и яркость ламп. В проекте можно сохранить копию настроек, а для F12 выбрать профиль отдельно. [Виды и отделка](qt/README.md#room-views-and-decor)
+Ковёр можно повесить на стену и вернуть на пол. Плоская скатерть остаётся отдельным предметом. В свойствах картины выберите локальный JPEG или PNG, затем [впишите](docs/qt/070-print-fit.jpg) или [обрежьте](docs/qt/070-print-crop.jpg) изображение. В профиле **Свет из окна** регулируются направление солнца, мягкость теней, свет неба, яркость ламп и экспозиция. В проекте можно сохранить копию настроек, а для F12 выбрать профиль отдельно. [Виды и отделка](qt/README.md#room-views-and-decor)
 
 [Эскизы](docs/SKETCH.md) &ensp; [CAD / STEP](docs/CAD.md) &ensp; [Строительные ориентиры](docs/DATUMS.md) &ensp; [Слои стен](docs/WALL_LAYERS.md) &ensp; [Площади](docs/AREA_ZONES.md) &ensp; [Узлы объектов](docs/OBJECT_NODES.md) &ensp; [Освещение](docs/LIGHTING_NODES.md)
 

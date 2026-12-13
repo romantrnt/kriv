@@ -81,8 +81,8 @@ public:
     bool setWallLayers(int wall,bool positive,const QJsonArray &layers,QString *error);
     void select(const QString &id);
     QString objectAt(QPointF world) const;
-    QJsonObject candidate(const QString &kind, QPointF position) const;
-    QJsonObject moved(QPointF position) const;
+    QJsonObject candidate(const QString &kind, QPointF position,bool precision=false) const;
+    QJsonObject moved(QPointF position,bool precision=false) const;
     QJsonObject onSurface(QJsonObject item,const QString &supportId) const;
     QJsonObject onHighestSurface(QJsonObject item) const;
     QJsonObject cadRoomPlacement(QPointF position) const;
@@ -91,7 +91,7 @@ public:
     bool canPlace(const QJsonObject &item, QString *reason = nullptr) const;
     bool plannerPlacement() const { return m_plannerPlacement; }
     void setPlannerPlacement(bool enabled) { m_plannerPlacement=enabled; }
-    QJsonObject atPosition(QJsonObject item,QPointF position) const;
+    QJsonObject atPosition(QJsonObject item,QPointF position,bool precision=false) const;
     bool place(const QJsonObject &item);
     bool move(const QJsonObject &item);
     bool attachPicture(const QByteArray &source,bool crop,QString *error);
@@ -105,7 +105,7 @@ public:
     std::optional<PreparedFurniture> prepareFurniture(const QByteArray &bytes,int node,double scale,
                                                       const QString &name,QString *reason) const;
     bool replaceTextile(const PreparedFurniture &prepared,QString *reason);
-    bool placeFurniture(const PreparedFurniture &prepared,std::optional<QPointF> position,QString *reason);
+    bool placeFurniture(const PreparedFurniture &prepared,std::optional<QPointF> position,QString *reason,bool fromPreview=false);
     void removeSelection();
     bool bindMotionParent(const QString &id,const QString &parentId);
     bool setAttachedLight(QJsonObject emitter);

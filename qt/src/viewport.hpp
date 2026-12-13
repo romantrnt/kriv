@@ -1,7 +1,9 @@
 #pragma once
 #include "document.hpp"
+#include "cycles_scene.hpp"
 #include "glb.hpp"
 #include "view_mode.hpp"
+#include "wall_paint.hpp"
 #include <QElapsedTimer>
 #include <QMatrix4x4>
 #include <QOpenGLBuffer>
@@ -10,8 +12,10 @@
 #include <QOpenGLVertexArrayObject>
 #include <QOpenGLWidget>
 #include <optional>
+#include <QSet>
 
 class QMimeData;
+class QPainter;
 namespace kriv {
 struct MaterialRun { int first,count,surface; };
 struct Batch {
@@ -22,27 +26,88 @@ struct Batch {
     QVector3D minimum={},maximum={};
     QVector<MaterialRun> runs={};
     QVector<int> ceilingCaps={};
+    int paintWall=-1;
+    QHash<int,int> paintSides={};
+    std::optional<OpeningRef> door={};
 };
+class ViewNavigation;
+class ViewFeedback;
 class Viewport final : public QOpenGLWidget, protected QOpenGLFunctions_3_3_Core {
     Q_OBJECT
 public:
     explicit Viewport(Document &document,QWidget *parent=nullptr);
     ~Viewport() override;
     void setShading(ViewMode mode);
+    void showGrid(bool enabled) {m_showGrid=enabled;update();}
+    bool gridVisible() const {return m_showGrid;}
+    void axisView(int axis,int sign);
+    void isometricView();
+    void orbitBy(QPointF delta);
+    void cancelInteraction() { clearGesture(); }
+    void setInteractionTool(int tool) {clearGesture();m_interactionTool=tool;setFocus();}
+    void startMove(int axis=-1);
+    bool orthographic() const {return m_orthographic;}
+    QVector3D viewDirection() const {return (m_eye-m_target).normalized();}
+    QMatrix4x4 cameraView() const;
+    QJsonObject placementPreview() const {return m_preview;}
     void fit();
     void frameSelection();
+    void frameCatalogueItem();
+    enum WallMode { ByAngle, AllWalls, Section };
+    WallMode wallMode() const { return m_wallMode; }
+    void setWallMode(WallMode mode);
+    void setSectionView(int axis,double coordinate,bool reverse=false);
+    void resetSection(int axis);
+    int sectionAxis() const {return m_cutAxis;}
+    double sectionYaw() const {return m_cutYaw;}
+    double sectionTilt() const {return m_cutTilt;}
+    void rotateSection(double yaw,double tilt);
+    void flipSection();
+    void shiftSection(double coordinate);
+    double sectionOffset() const {return m_cutOffset;}
+    bool sectionReversed() const {return m_cutReverse;}
+    QPointF sectionHandle() const;
+    bool sectionHandlesVisible() const { return m_showCutHandles; }
+    void showSectionHandles(bool show);
+    void setManualHide(int wall,bool hidden);
+    bool manuallyHidden(int wall) const {return m_manualWalls.contains(wall);}
+    bool wallOmitted(int index) const;
+    QStringList focusRooms() const;
+    int focusIndex() const {return m_focusRoom;}
+    void focusRoom(int index);
+    void eyeLevel(double height=1.25);
+    bool placeCamera(QPointF eye,QPointF target,double height=1.25);
+    bool insideCamera() const {return m_insideCamera;}
+    PhotoCamera photoCamera() const { return m_photoCamera; }
+    bool saveCameraView();
+    bool recallCameraView();
+    bool setPhotoCamera(const PhotoCamera &camera);
+    double focusDistance() const;
+    double lookExposure(bool overrideStyle) const {
+        const auto look=m_document.room().value("windowLook").toObject();
+        return look.isEmpty()?(overrideStyle?1.35:1.):1.+look.value("exposure").toDouble();
+    }
+    bool interiorLighting() const { return m_document.room().value("renderStyle").toString()=="interior"; }
     bool ready() const { return m_ready; }
+    QString documentPath() const { return m_document.path(); }
     QString gpu() const { return m_gpu; }
     double cpuPaintMs() const { return m_cpuPaintMs; }
     qsizetype vertexCount() const { return m_vertices.size(); }
     QVector3D cameraPosition() const { return m_eye; }
     QPointF project(QVector3D v) const;
     bool exportBlender(const QString &path,QString *error);
+    bool exportCycles(const QString &path,const QSize &size,QString *error,int style=0);
+    void setWallPainting(bool enabled);
+    void showWallPalette();
+    QWidget *createWallPresets(QWidget *parent);
 signals:
+    void wallViewChanged();
     void notice(const QString &message);
 protected:
     void initializeGL() override;
+    void resizeEvent(QResizeEvent *) override;
     void paintGL() override;
+    void mouseDoubleClickEvent(QMouseEvent *) override;
     void mousePressEvent(QMouseEvent *) override;
     void mouseMoveEvent(QMouseEvent *) override;
     void mouseReleaseEvent(QMouseEvent *) override;
@@ -53,7 +118,11 @@ protected:
     void dragLeaveEvent(QDragLeaveEvent *) override;
     void dropEvent(QDropEvent *) override;
 private:
+    bool exportScene(const QString &path,QString *error,const QSize &cyclesSize={},int style=0);
     void rebuild();
+    void drawGrid();
+    QJsonObject surfacePreview(QJsonObject item,QPointF screen);
+    void commitMove();
     void initializeShadow();
     void pruneTextures();
     GLuint textureFor(const SurfaceTexture &texture);
@@ -61,12 +130,43 @@ private:
     void drawSelectionOutline(const QString &marked);
     double sceneSpan() const;
     bool hidden(const Batch &batch) const;
-    void paintSelection();
+    bool editorHidden(const Batch &batch) const;
+    void syncRoomView(bool replaced);
+    void updateSightLines();
+    QRectF sectionBounds() const;
+    QVector4D editorClip() const;
+    void dragSection(QPointF point);
+    QVector3D cutNormal() const;
+    QVector3D cutPivot() const;
+    QVector3D cutCentre() const;
+    QPointF normalScreen() const;
+    QPainterPath sectionArc(bool tilt) const;
+    bool startSectionGesture(QPointF at);
+    void paintSection(QPainter &painter) const;
+    struct RoomFocus {QString title; QVector<QPointF> targets;};
+    QVector<RoomFocus> m_rooms;
+    QJsonObject m_layoutKey;
+    QSet<int> m_manualWalls,m_obstacles;
+    int m_focusRoom=-1;
+    WallMode m_wallMode=ByAngle;
+    int m_cutAxis=0;
+    double m_cutOffset=0,m_dragStart=0;
+    bool m_cutReverse=false,m_cutSet=false,m_showCutHandles=true;
+    int m_dragCut=0;
+    double m_cutYaw=0,m_cutTilt=0,m_startYaw=0,m_startTilt=0;
+    QVector3D m_startPivot;
+    QPointF m_dragOrigin,m_cutScreenAxis;
+    friend class ViewFeedback;
+    void paintSelection(QPainter &painter);
     struct Ray { QVector3D origin, direction; };
     std::optional<Ray> rayAt(QPointF screen) const;
     std::optional<QPointF> floorPoint(QPointF screen,float level=0) const;
-    QString objectAt(QPointF screen) const;
+    struct SurfaceHit { const Batch *batch; int triangle; QVector3D point; };
+    std::optional<SurfaceHit> pick(QPointF screen,const QString &ignore={}) const;
+    void ensureWallPalette();
+    void sampleWallStroke(QPointF screen);
     void clearGesture();
+    bool directLight(const QString &id) const;
     void previewFurniture(const QMimeData *mime,QPointF screen);
     Document &m_document;
     QHash<QString,QVector<Vertex>> m_catalog;
@@ -76,9 +176,9 @@ private:
     QVector<Batch> m_batches;
     QVector<SurfaceMaterial> m_surfaces;
     QHash<qint64,GLuint> m_textures;
-    QOpenGLBuffer m_buffer;
-    QOpenGLVertexArrayObject m_array;
-    QOpenGLShaderProgram m_program,m_depth;
+    QOpenGLBuffer m_buffer,m_gridBuffer;
+    QOpenGLVertexArrayObject m_array,m_gridArray;
+    QOpenGLShaderProgram m_program,m_depth,m_gridProgram;
     GLuint m_shadowFramebuffer=0,m_shadowTexture=0;
     QString m_gpu;
     ViewMode m_shading=ViewMode::Solid;
@@ -87,10 +187,29 @@ private:
     double m_yaw=.64,m_pitch=.54,m_zoom=1.0,m_cpuPaintMs=0.0;
     QMatrix4x4 m_projection;
     QVector3D m_eye,m_target;
+    PhotoCamera m_photoCamera;
+    bool m_eyeLevel=false,m_insideCamera=false;
+    QVector3D m_insidePosition;
     QPointF m_last,m_press,m_grabOffset;
-    QString m_grabbed;
+    QString m_grabbed,m_lightPress;
+    std::optional<OpeningRef> m_pressedDoor;
     float m_support=0;
-    bool m_moving=false;
+    bool m_moving=false,m_modalMove=false;
+    bool m_showGrid=true,m_orthographic=false,m_catalogueOnly=false;
+    int m_moveAxis=-1,m_interactionTool=0;
+    QJsonObject m_grabOriginal;
+    QVector3D m_grabPoint;
+    QString m_supportName;
+    ViewNavigation *m_navigation=nullptr;
+    QWidget *m_feedback=nullptr;
     QJsonObject m_preview;
+    QHash<QByteArray,SurfaceMaterial> m_wallMaterials,m_artwork;
+    WallFace m_wallFace;
+    QJsonArray m_stroke;
+    QPainterPath m_strokePreview;
+    QColor m_paintColor="#607d87";
+    double m_brushDiameter=.08,m_brushOpacity=1;
+    bool m_wallPainting=false,m_painting=false,m_breakStroke=false;
+    QWidget *m_wallPalette=nullptr;
 };
 }

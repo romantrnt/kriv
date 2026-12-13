@@ -1,10 +1,34 @@
+#include <QGridLayout>
+#include "ui_icons.hpp"
+#include <QToolButton>
+#include "user_settings.hpp"
 #include "viewport.hpp"
+#include "view_navigation.hpp"
+#include <QResizeEvent>
+#include "object_graph.hpp"
+#include "cycles_scene.hpp"
 #include "floor_material.hpp"
 #include "cad.hpp"
+#include "wall_layers.hpp"
 #include "drafting.hpp"
 #include "plan.hpp"
 #include "light_graph.hpp"
+#include "KoTriangleColorSelector.h"
+#include "kis_popup_palette.h"
+#include <QAction>
+#include <QAbstractButton>
 #include <QApplication>
+#include <QCursor>
+#include <QDoubleSpinBox>
+#include <QFrame>
+#include <QBuffer>
+#include <QCryptographicHash>
+#include <QFormLayout>
+#include <QJsonDocument>
+#include <QLabel>
+#include <QPushButton>
+#include <QScreen>
+#include <QTimer>
 #include <QDragEnterEvent>
 #include <QFile>
 #include <QKeyEvent>
@@ -166,21 +190,80 @@ void floorRimMesh(QVector<Vertex> &mesh,const QPolygonF &outline,double thicknes
         triangle(mesh,position(a,bottom),position(c,bottom),position(b,bottom),{0,-1,0},colour,0);
     });
 }
+void wallPieceMesh(QVector<Vertex> &mesh,const walllayers::Piece &piece,int appearance) {
+    const auto colour=QVector3D(1,1,1);const auto first=mesh.size();
+    for(const auto &polygon:piece.footprint.toSubpathPolygons())for(int i=0;i<polygon.size();++i) {
+        const auto a=polygon[i],b=polygon[(i+1)%polygon.size()];const QLineF edge(a,b);
+        if(edge.length()<1e-8)continue;
+        const auto across=perpendicular(unit(b-a));
+        const bool inside=piece.footprint.contains(edge.center()+across*1e-5);
+        const auto start=inside?b:a,end=inside?a:b;
+        quad(mesh,position(start,piece.bottom),position(end,piece.bottom),position(end,piece.top),position(start,piece.top),colour,0);
+    }
+    tessellateFootprint(piece.footprint,[&](QPointF a,QPointF b,QPointF c){
+        triangle(mesh,position(a,piece.top),position(b,piece.top),position(c,piece.top),{0,1,0},colour,0);
+        triangle(mesh,position(a,piece.bottom),position(c,piece.bottom),position(b,piece.bottom),{0,-1,0},colour,0);
+    });
+    for(int i=int(first);i<mesh.size();++i)mesh[i].appearance=appearance;
+}
+// Keep the existing paint-face identity on the actual exposed assembly face.
+// Layer interfaces and opening reveals retain their own physical material.
+void mapLayerPaint(QVector<Vertex> &mesh,Batch &batch,int wall,const QJsonObject &room,const std::array<int,2> &paint) {
+    const auto axis=wallAxis(room,wall);const auto d=unit(axis.p2()-axis.p1()),across=perpendicular(d);
+    const int insideSign=QPointF::dotProduct(across,inwardNormal(room,wall))>0?1:-1;
+    batch.paintWall=wall;
+    for(int i=batch.first;i<batch.first+batch.count;i+=3) {
+        const auto &first=mesh[i];const double facing=first.nx*across.x()+first.nz*across.y();
+        if(std::abs(facing)<.999)continue;
+        const int side=facing>0?1:-1;
+        const double depth=room.value("thickness").toDouble()*.5+walllayers::total(room,wall,side==insideSign);
+        if(std::abs(QPointF::dotProduct(QPointF(first.x,first.z)-axis.p1(),across)-side*depth)>2e-5)continue;
+        batch.paintSides.insert(i,side);const int appearance=paint[side==1?0:1];if(appearance<0)continue;
+        for(int j=i;j<i+3;++j) {
+            auto &v=mesh[j];const auto offset=QPointF(v.x,v.z)-axis.p1();
+            v.u=float(QPointF::dotProduct(offset,d)/axis.length());v.v=1.f-float(v.y/room.value("height").toDouble());
+            v.r=v.g=v.b=1;v.appearance=appearance;
+        }
+    }
+}
 struct Opening { double start,end,bottom,top; QJsonObject data; bool window; };
 void wallGeometry(QVector<Vertex> &mesh,QVector<Batch> &batches,const QLineF &axis, double thickness,
-                  double height,QColor color,QVector<Opening> openings,bool exterior) {
+                  double height,QColor color,QVector<Opening> openings,bool exterior,
+                  int wall,const std::array<int,2> &paint,
+                  bool body=true,QPointF frameShift={},double frameWidth=0) {
     const auto direction=unit(axis.p2()-axis.p1());
     const auto angle=-qRadiansToDegrees(std::atan2(direction.y(),direction.x()));
     const auto first=mesh.size();
     QVector<int> ceilingCaps;
+    QHash<int,int> wallSides;
+    const auto across=perpendicular(direction);
     auto panel=[&](double start,double end,double low,double high,QColor tint,double width,float surface=0,
-                   bool wallBody=false) {
+                   bool wallBody=false,QPointF shift={}) {
         if (end-start<.001 || high-low<.001) return;
-        const auto middle=axis.p1()+direction*((start+end)*.5);
+        const auto middle=axis.p1()+direction*((start+end)*.5)+shift;
+        const int firstTriangle=mesh.size();
         box(mesh,position(middle,float((low+high)*.5)),
             {float(end-start),float(high-low),float(width)},tint,surface,float(angle),
             exterior && wallBody && high==height?&ceilingCaps:nullptr);
+        if (!wallBody) return;
+        for (int i=firstTriangle;i<mesh.size();i+=3) {
+            const auto facing=mesh[i].nx*across.x()+mesh[i].nz*across.y();
+            if (std::abs(facing)<.999f) continue;
+            const int side=facing>0?1:-1;
+            wallSides.insert(i,side);
+            const auto appearance=paint[side==1?0:1];
+            if (appearance<0) continue;
+            for (int j=i;j<i+3;++j) {
+                auto &v=mesh[j];
+                const auto offset=QPointF(v.x,v.z)-axis.p1();
+                v.u=float(QPointF::dotProduct(offset,direction)/axis.length());
+                v.v=1.f-float(v.y/height);
+                v.r=v.g=v.b=1.f;
+                v.appearance=appearance;
+            }
+        }
     };
+    if(body) {
     QVector<double> cuts{0.0,axis.length()};
     for (const auto &opening : openings) cuts << opening.start << opening.end;
     std::sort(cuts.begin(),cuts.end());
@@ -209,24 +292,31 @@ void wallGeometry(QVector<Vertex> &mesh,QVector<Batch> &batches,const QLineF &ax
             }
         }
     }
+    }
+    const auto openingPanel=[&](double start,double end,double low,double high,QColor tint,double width,float surface=0) {
+        panel(start,end,low,high,tint,width,surface,false,frameShift);
+    };
+    if(frameWidth>0)thickness=frameWidth;
     for (const auto &o : openings) {
         const QColor frame(o.data.value("frameColor").toString(o.window?"#a48b69":"#a28865"));
-        panel(o.start-.025,o.start+.025,o.bottom,o.top,frame,thickness+.045);
-        panel(o.end-.025,o.end+.025,o.bottom,o.top,frame,thickness+.045);
-        panel(o.start,o.end,o.top-.035,o.top+.025,frame,thickness+.055);
+        openingPanel(o.start-.025,o.start+.025,o.bottom,o.top,frame,thickness+.045);
+        openingPanel(o.end-.025,o.end+.025,o.bottom,o.top,frame,thickness+.045);
+        openingPanel(o.start,o.end,o.top-.035,o.top+.025,frame,thickness+.055);
         if (o.window) {
-            panel(o.start,o.end,o.bottom-.035,o.bottom+.02,frame,thickness+.08);
+            openingPanel(o.start,o.end,o.bottom-.035,o.bottom+.02,frame,thickness+.08);
             const auto mid=(o.start+o.end)*.5;
-            panel(mid-.016,mid+.016,o.bottom,o.top,frame,thickness+.03);
+            openingPanel(mid-.016,mid+.016,o.bottom,o.top,frame,thickness+.03);
             if (o.data.value("crossbar").toBool(true)) {
                 const auto across=o.bottom+(o.top-o.bottom)*.62;
-                panel(o.start,o.end,across-.016,across+.016,frame,thickness+.03);
+                openingPanel(o.start,o.end,across-.016,across+.016,frame,thickness+.03);
             }
-            panel(o.start+.025,o.end-.025,o.bottom+.025,o.top-.028,QColor("#b9cfdd"),.025,3);
+            openingPanel(o.start+.025,o.end-.025,o.bottom+.025,o.top-.028,QColor("#b9cfdd"),.025,3);
         }
     }
     batches.append({int(first),int(mesh.size()-first),axis,exterior});
     batches.last().ceilingCaps=std::move(ceilingCaps);
+    batches.last().paintWall=wall;
+    batches.last().paintSides=std::move(wallSides);
 }
 QHash<int,QVector<Vertex>> disjointWallCaps(const QVector<Vertex> &mesh,const QVector<Batch> &batches,
                                           const QVector<bool> &cutaways) {
@@ -313,6 +403,7 @@ QHash<QString,QVector<Vertex>> readCatalog() {
     }
     return result;
 }
+#include "picture_surface.inc"
 void furniture(QVector<Vertex> &mesh,const QHash<QString,QVector<Vertex>> &catalog,const QJsonObject &item,
                const QVector<Vertex> *imported=nullptr) {
     const auto kind=item.value("kind").toString();
@@ -337,11 +428,21 @@ void furniture(QVector<Vertex> &mesh,const QHash<QString,QVector<Vertex>> &catal
     const auto lampOn=item.value("on").toBool();
     const auto tint=srgb(color);
     for (const auto &v : (imported?*imported:*asset)) {
-        const auto p=anchor+rotation.rotatedVector({v.x*size.x(),v.y*size.y(),v.z*size.z()});
-        const auto normal=rotation.rotatedVector({v.nx/size.x(),v.ny/size.y(),v.nz/size.z()}).normalized();
+        const bool upright=kind=="rug" && item["hung"].toBool();
+        const auto local=upright?QVector3D(v.x,.5f-v.z,v.y-.5f):QVector3D(v.x,v.y,v.z);
+        const auto n=upright?QVector3D(v.nx,-v.nz,v.ny):QVector3D(v.nx,v.ny,v.nz);
+        const auto p=anchor+rotation.rotatedVector(local*size);
+        const auto normal=rotation.rotatedVector({n.x()/size.x(),n.y()/size.y(),n.z()/size.z()}).normalized();
         auto rgb=overrideColor?tint:QVector3D(v.r,v.g,v.b);
-        const auto surface=kind=="rug"?4.0f:(lampOn && v.material==2.0f?2.0f:5.0f);
+        const bool fabric=!imported && (kind=="sofa" || kind=="chair" || kind=="bed") && std::max({rgb.x(),rgb.y(),rgb.z()})>.1f;
+        const auto surface=kind=="rug"?4.0f:(lampOn && v.material==2.0f?2.0f:fabric?7.0f:5.0f);
         auto placed=vertex(p,normal,rgb,surface);
+        if(!imported && (fabric || surface==2.0f)) {
+            if(surface==2.0f){placed.u=std::atan2(v.z,v.x)/float(2*std::acos(-1.))+.5f;placed.v=v.y;}
+            else if(std::abs(v.ny)>.6f){placed.u=v.x;placed.v=v.z;}
+            else if(std::abs(v.nz)>std::abs(v.nx)){placed.u=v.x;placed.v=v.y;}
+            else {placed.u=v.z;placed.v=v.y;}
+        }
         if (imported && !overrideColor) {
             placed.u=v.u;
             placed.v=v.v;
@@ -386,6 +487,7 @@ uniform sampler2D baseColorTexture;
 uniform bool textured;
 uniform vec3 materialColor;
 uniform float materialRoughness;
+uniform float materialMetallic;
 uniform vec3 lightDirection;
 uniform vec3 cameraPosition;
 uniform bool rendered;
@@ -393,6 +495,14 @@ uniform bool wireframe;
 uniform bool selectionLine;
 uniform bool cadStudioLighting;
 uniform int lighting;
+uniform float environmentKey;
+uniform float environmentAmbient;
+uniform float shadowRadius;
+uniform bool interiorLighting;
+uniform int windowCount;
+uniform vec4 windowLights[8];
+uniform float windowExposure;
+uniform float lampGain;
 uniform float keyGain;
 uniform vec3 keyTint;
 uniform vec4 section;
@@ -405,6 +515,11 @@ float sunlight(vec3 normal) {
  float bias=max(.00075,.0030*(1.0-dot(normal,lightDirection)));
  vec2 texel=1.0/vec2(textureSize(shadowDepth,0));
  float value=0.0;
+ if(interiorLighting) {
+   for(int i=-2;i<=2;++i) for(int j=-2;j<=2;++j)
+     value+=q.z-bias<=texture(shadowDepth,q.xy+vec2(i,j)*texel*shadowRadius).r?1.0:0.0;
+   return value/25.0;
+ }
  for(int i=-1;i<=1;++i) for(int j=-1;j<=1;++j)
    value+=q.z-bias<=texture(shadowDepth,q.xy+vec2(i,j)*texel*1.5).r?1.0:0.0;
  return value/9.0;
@@ -427,27 +542,34 @@ void main() {
  vec3 base=rendered?objectColor:solid;
  if (rendered && textured) base*=texture(baseColorTexture,vTexCoord).rgb;
  if (rendered && vSurface==4.0) {
-   vec2 phase=vPos.xz*vec2(102.0,108.0);
+   vec2 phase=(abs(n.y)>.6?vPos.xz:vec2(dot(vPos.xz,vec2(n.z,-n.x)),vPos.y))*vec2(102.0,108.0);
    float wave=sin(phase.x)*sin(phase.y);
    float fade=1.0-smoothstep(.65,1.6,max(fwidth(phase.x),fwidth(phase.y)));
    base*=.89+wave*.021*fade;
  }
  float lambert=max(dot(n,lightDirection),0.0);
- float key=rendered?keyGain*(lighting==2?.08:(lighting==1?.52:1.08)):.74;
- float ambient=rendered?(lighting==2?.18:(lighting==1?.61:.46)):.67;
+ float key=rendered?keyGain*environmentKey:.74;
+ float ambient=rendered?environmentAmbient:.67;
  vec3 fill=vec3(.68,.79,1.0)*(.14*max(dot(n,vec3(.56,.44,.69)),0.0));
  vec3 warm=rendered?keyTint:vec3(1.0,.97,.93);
- vec3 illuminated=base*(vec3(ambient)+warm*lambert*key*(.16+.84*sunlight(n))+fill);
+ vec3 illuminated=base*(1.0-materialMetallic*.82)*(vec3(ambient)+warm*lambert*key*(.16+.84*sunlight(n))+fill);
  vec3 halfway=normalize(lightDirection+normalize(cameraPosition-vPos));
- illuminated+=warm*pow(max(dot(n,halfway),0.0),mix(76.0,16.0,materialRoughness))*.045*key;
+ vec3 f0=mix(vec3(.045),base,materialMetallic);
+ illuminated+=warm*f0*pow(max(dot(n,halfway),0.0),mix(120.0,8.0,materialRoughness))*key*(1.0+materialMetallic*3.0);
+ illuminated+=base*materialMetallic*vec3(.14,.17,.21);
  if (rendered) {
    for(int i=0;i<lamps;++i) {
      vec3 difference=lampPositions[i].xyz-vPos;
      float distance2=dot(difference,difference);
      float amount=max(dot(n,normalize(difference)),0.0)*lampPositions[i].w;
-     illuminated+=base*vec3(1.0,.64,.29)*amount/(.80+distance2);
+     illuminated+=base*vec3(1.0,.64,.29)*amount*lampGain/(.80+distance2);
    }
-   if(vSurface==2.0) illuminated+=base*.72;
+   for(int i=0;i<windowCount;++i){
+     vec3 delta=windowLights[i].xyz-vPos;
+     float lit=max(dot(n,normalize(delta)),0.0);
+     illuminated+=base*vec3(.90,.94,1.0)*windowLights[i].w*lit*1.25/(1.9+dot(delta,delta));
+   }
+   if(vSurface==2.0) illuminated+=base*.72*lampGain;
    if(vSurface==3.0) illuminated=lighting==2?vec3(.085,.13,.23):mix(base,vec3(.81,.89,.96),.72);
  }
  if (vSurface==6.0 && cadStudioLighting) {
@@ -458,6 +580,11 @@ void main() {
    float wash=max(dot(n,overhead),0.0);
    float side=max(dot(n,lateral),0.0);
    illuminated=base*(.19+.67*wash*(.20+.80*sunlight(n))+.40*side);
+ }
+ if(windowExposure>0.) {
+    illuminated*=windowExposure;
+    vec3 peak=max(illuminated-vec3(.64),vec3(0.));
+    illuminated=min(illuminated,vec3(.64))+peak/(vec3(1.)+peak/.36);
  }
  result=vec4(pow(clamp(illuminated,0.0,1.0),vec3(1.0/2.2)),1.0);
 }
@@ -479,15 +606,44 @@ void main(){if(vSurface==3.0 || dot(worldPosition,section.xyz)>section.w)discard
 )glsl";
 }
 
+class ViewFeedback final : public QWidget {
+public:
+    explicit ViewFeedback(Viewport *v):QWidget(v),m_viewport(v) {
+        setObjectName("placement-feedback");setAttribute(Qt::WA_TransparentForMouseEvents);
+        setAttribute(Qt::WA_NoSystemBackground);setAttribute(Qt::WA_TranslucentBackground);
+    }
+protected:
+    void paintEvent(QPaintEvent *) override {QPainter painter(this);m_viewport->paintSelection(painter);}
+private:
+    Viewport *m_viewport;
+};
 Viewport::Viewport(Document &document,QWidget *parent)
-    : QOpenGLWidget(parent),m_document(document),m_catalog(readCatalog()),m_buffer(QOpenGLBuffer::VertexBuffer) {
+    : QOpenGLWidget(parent),m_document(document),m_catalog(readCatalog()),m_buffer(QOpenGLBuffer::VertexBuffer),m_gridBuffer(QOpenGLBuffer::VertexBuffer) {
     setObjectName("viewport");
     setFocusPolicy(Qt::StrongFocus);
     setAcceptDrops(true);
-    connect(&document,&Document::changed,this,[this] { rebuild(); update(); });
-    connect(&document,&Document::selectionChanged,this,qOverload<>(&Viewport::update));
+    setMouseTracking(true);
+    m_feedback=new ViewFeedback(this);
+    m_navigation=new ViewNavigation(this);
+    connect(&document,&Document::changed,this,[this] {
+        // A pending move holds a snapshot. Never replay it over Undo or a new edit.
+        if(!m_grabbed.isEmpty())clearGesture();
+        rebuild();
+        syncRoomView(false);
+        update();
+    });
+    connect(&document,&Document::selectionChanged,this,[this] {
+        if(!m_grabbed.isEmpty() && m_grabbed!=m_document.selection())clearGesture();
+        update();
+    });
     connect(&document,&Document::replaced,this,[this] {
         clearGesture();
+        syncRoomView(true);
+        m_wallFace={};
+        if (m_wallPalette) m_wallPalette->hide();
+        m_insideCamera=false;m_eyeLevel=false;
+        m_photoCamera={};
+        m_yaw=.64;
         m_pitch=outline(m_document.room()).isEmpty()?.96:.54;
         fit();
     });
@@ -500,9 +656,41 @@ Viewport::~Viewport() {
     if (m_shadowFramebuffer) glDeleteFramebuffers(1,&m_shadowFramebuffer);
     m_array.destroy();
     m_buffer.destroy();
+    m_gridArray.destroy();m_gridBuffer.destroy();
     doneCurrent();
 }
+#include "wall_view.inc"
 void Viewport::setShading(ViewMode mode) { m_shading=mode; update(); }
+void Viewport::resizeEvent(QResizeEvent *event) {
+    QOpenGLWidget::resizeEvent(event);m_feedback->setGeometry(rect());m_navigation->move(std::max(0,width()-120),43);m_navigation->raise();
+}
+QMatrix4x4 Viewport::cameraView() const {
+    QMatrix4x4 view;const auto direction=(m_eye-m_target).normalized();
+    const QVector3D up=std::abs(direction.y())>.999f?QVector3D(0,0,direction.y()>0?-1:1):QVector3D(0,1,0);
+    view.lookAt(m_eye,m_target,up);return view;
+}
+void Viewport::axisView(int axis,int sign) {
+    if(axis<0||axis>2)return;
+    QVector3D direction;direction[axis]=sign;
+    if(m_orthographic && QVector3D::dotProduct(viewDirection(),direction)>.999f)direction=-direction;
+    m_insideCamera=m_eyeLevel=false;m_orthographic=true;
+    m_yaw=std::atan2(direction.x(),direction.z());m_pitch=std::asin(direction.y());update();setFocus();
+}
+void Viewport::isometricView() {m_insideCamera=m_eyeLevel=m_orthographic=false;m_yaw=.64;m_pitch=.54;update();setFocus();}
+void Viewport::orbitBy(QPointF delta) {
+    const auto sensitivity=preferenceNumber("navigation/orbitSensitivity",.1,4);
+    if(m_insideCamera) {
+        const auto direction=m_target-m_insidePosition;const auto distance=std::max(.1f,direction.length());
+        const double yaw=std::atan2(direction.x(),direction.z())-delta.x()*.009*sensitivity*(userPreference("navigation/invertX").toBool()?-1:1);
+        const double pitch=std::clamp(std::asin(direction.y()/distance)+delta.y()*.007*sensitivity*(userPreference("navigation/invertY").toBool()?-1:1),-1.3,1.3);
+        m_target=m_insidePosition+QVector3D(std::sin(yaw)*std::cos(pitch),std::sin(pitch),std::cos(yaw)*std::cos(pitch))*distance;
+    } else {
+        m_orthographic=false;
+        m_yaw-=delta.x()*.009*sensitivity*(userPreference("navigation/invertX").toBool()?-1:1);
+        m_pitch=std::clamp(m_pitch+delta.y()*.007*sensitivity*(userPreference("navigation/invertY").toBool()?-1:1),-1.55,1.55);
+    }
+    update();
+}
 double Viewport::sceneSpan() const {
     const auto shell=outline(m_document.room());
     if (!shell.isEmpty()) {
@@ -519,6 +707,10 @@ double Viewport::sceneSpan() const {
     return std::max({double(size.x()),double(size.y()),double(size.z()),.008});
 }
 void Viewport::fit() {
+    if(m_insideCamera)m_pitch=.54;
+    m_insideCamera=false;m_orthographic=false;
+    if(m_eyeLevel)m_pitch=.54;
+    m_eyeLevel=false;
     m_frameSpan=0;
     const auto shell=outline(m_document.room());
     m_target=position(shell.boundingRect().center(),m_document.room().value("height").toDouble()*.31);
@@ -536,18 +728,106 @@ void Viewport::fit() {
     m_zoom=1.0;
     update();
 }
+void Viewport::frameCatalogueItem() {
+    // This viewport is backed by a throwaway, one-item document. Share the
+    // model, material and texture path with the scene, without a second editor.
+    m_catalogueOnly=true;
+    setFocusPolicy(Qt::NoFocus);
+    setAcceptDrops(false);
+    setAttribute(Qt::WA_TransparentForMouseEvents);
+    m_navigation->hide();
+    m_feedback->hide();
+    m_showGrid=false;
+    m_shading=ViewMode::MaterialPreview;
+    m_insideCamera=false;
+    m_orthographic=true;
+    m_yaw=.56;
+    m_pitch=.41;
+    m_zoom=1;
+    update();
+}
+
 void Viewport::frameSelection() {
     const auto id=m_document.selection();
     if (id.isEmpty()) return;
     for (const auto &batch : m_batches) {
         if (batch.object!=id) continue;
+        if(m_insideCamera){m_target=(batch.maximum+batch.minimum)*.5f;update();return;}
         const auto size=batch.maximum-batch.minimum;
-        m_frameSpan=std::max({size.x(),size.y(),size.z(),.008f});
+        // Fit the enclosing sphere in the smaller camera angle, with a small border.
+        // A maximum side length alone crops a cube at an oblique camera angle.
+        const double aspect=double(width())/std::max(1,height());
+        const double vertical=qDegreesToRadians(m_photoCamera.fieldOfView*.5);
+        const double halfAngle=std::min(vertical,std::atan(std::tan(vertical)*aspect));
+        const double sphereRadius=std::max(double(size.length())*.5,.004);
+        m_frameSpan=sphereRadius/std::sin(halfAngle)*1.08/1.72;
         m_target=(batch.maximum+batch.minimum)*.5f;
         m_zoom=1;
         update();
         return;
     }
+}
+bool Viewport::placeCamera(QPointF eye,QPointF target,double height) {
+    const auto room=m_document.room();
+    if(!std::isfinite(height)||height<.2||height>10||QLineF(eye,target).length()<.1 ||
+       !walllayers::offsetOutline(room,false,true).containsPoint(eye,Qt::OddEvenFill) ||
+       walllayers::solidFootprint(room,height).contains(eye))return false;
+    clearGesture();m_orthographic=false;m_insideCamera=true;m_eyeLevel=true;m_insidePosition=position(eye,height);
+    m_eye=m_insidePosition;m_target=position(target,height);update();return true;
+}
+void Viewport::eyeLevel(double height) {
+    if(!std::isfinite(height) || height<.2 || height>10)return;
+    if(m_insideCamera){m_insidePosition.setY(float(height));m_target.setY(float(height));update();return;}
+    const auto shell=outline(m_document.room());if(shell.isEmpty())return;
+    m_orthographic=false;m_eyeLevel=true;m_frameSpan=0;m_target=position(shell.boundingRect().center(),height);m_pitch=0;m_zoom=.20;update();
+}
+bool Viewport::saveCameraView() {
+    auto triple=[](QVector3D v){return QJsonArray{v.x(),v.y(),v.z()};};
+    return m_document.setSavedCamera({
+        {"target",triple(m_target)},{"eye",triple(m_insideCamera?m_insidePosition:m_eye)},
+        {"inside",m_insideCamera},{"eyeLevel",m_eyeLevel},{"orthographic",m_orthographic},
+        {"yaw",m_yaw},{"pitch",m_pitch},{"zoom",m_zoom},
+        {"span",m_frameSpan>0?m_frameSpan:sceneSpan()},
+        {"fov",m_photoCamera.fieldOfView},{"focus",m_photoCamera.focusDistance},{"fStop",m_photoCamera.fStop}});
+}
+bool Viewport::recallCameraView() {
+    const auto saved=m_document.data().value("photoView").toObject();
+    if (saved.isEmpty()) return false;
+    auto vector=[](QJsonValue v) {
+        const auto a=v.toArray();
+        return QVector3D(float(a.at(0).toDouble()),float(a.at(1).toDouble()),float(a.at(2).toDouble()));
+    };
+    const auto target=vector(saved["target"]),eye=vector(saved["eye"]);
+    const bool inside=saved["inside"].toBool();
+    if (inside) {
+        const auto room=m_document.room();
+        const QPointF at(eye.x(),eye.z());
+        if ((eye-target).length()<.001f || eye.y()<.2f || eye.y()>room["height"].toDouble() ||
+            !walllayers::offsetOutline(room,false,true).containsPoint(at,Qt::OddEvenFill) ||
+            walllayers::solidFootprint(room,eye.y()).contains(at)) return false;
+    }
+    if (!setPhotoCamera({saved["fov"].toDouble(),saved["focus"].toDouble(),saved["fStop"].toDouble()})) return false;
+    clearGesture();
+    m_insideCamera=inside;
+    m_orthographic=saved["orthographic"].toBool();
+    m_insidePosition=eye;
+    m_eyeLevel=saved["eyeLevel"].toBool();
+    m_target=target;
+    m_yaw=saved["yaw"].toDouble();
+    m_pitch=saved["pitch"].toDouble();
+    m_zoom=saved["zoom"].toDouble();
+    m_frameSpan=saved["span"].toDouble();
+    update();
+    return true;
+}
+bool Viewport::setPhotoCamera(const PhotoCamera &camera) {
+    if(!std::isfinite(camera.fieldOfView) || camera.fieldOfView<15 || camera.fieldOfView>100 || !std::isfinite(camera.focusDistance) || camera.focusDistance<.05 || camera.focusDistance>1000 || !std::isfinite(camera.fStop) || (camera.fStop!=0 && (camera.fStop<.7 || camera.fStop>32)))return false;
+    m_photoCamera=camera;update();return true;
+}
+double Viewport::focusDistance() const {
+    auto target=m_target;const auto id=m_document.selection();
+    if(!id.isEmpty())for(const auto &batch:m_batches)if(batch.object==id){target=(batch.minimum+batch.maximum)*.5f;break;}
+    return std::max(.05,double(QVector3D::dotProduct(target-m_eye,(m_target-m_eye).normalized())));
 }
 void Viewport::initializeGL() {
     if (!initializeOpenGLFunctions()) { emit notice("OpenGL 3.3 is required for the 3D viewport."); return; }
@@ -576,6 +856,15 @@ void Viewport::initializeGL() {
     m_buffer.release();
     m_textures.clear();
     initializeShadow();
+    m_gridProgram.addShaderFromSourceCode(QOpenGLShader::Vertex,R"(#version 330 core
+layout(location=0) in vec3 position;layout(location=1) in vec4 colour;uniform mat4 vp;out vec4 tint;void main(){tint=colour;gl_Position=vp*vec4(position,1);})");
+    m_gridProgram.addShaderFromSourceCode(QOpenGLShader::Fragment,R"(#version 330 core
+in vec4 tint;out vec4 frag;void main(){frag=tint;})");
+    if(!m_gridProgram.link()){emit notice(tr("Could not initialize the working grid."));return;}
+    m_gridArray.create();m_gridBuffer.create();m_gridArray.bind();m_gridBuffer.bind();
+    glEnableVertexAttribArray(0);glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,7*sizeof(float),nullptr);
+    glEnableVertexAttribArray(1);glVertexAttribPointer(1,4,GL_FLOAT,GL_FALSE,7*sizeof(float),reinterpret_cast<void *>(3*sizeof(float)));
+    m_gridArray.release();m_gridBuffer.release();
     m_ready=glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
     glBindFramebuffer(GL_FRAMEBUFFER,defaultFramebufferObject());
     if (!m_ready) { emit notice("Could not allocate the 3D shadow buffer."); return; }
@@ -585,7 +874,7 @@ void Viewport::initializeShadow() {
     glGenFramebuffers(1,&m_shadowFramebuffer);
     glGenTextures(1,&m_shadowTexture);
     glBindTexture(GL_TEXTURE_2D,m_shadowTexture);
-    glTexImage2D(GL_TEXTURE_2D,0,GL_DEPTH_COMPONENT24,ShadowSide,ShadowSide,0,GL_DEPTH_COMPONENT,GL_FLOAT,nullptr);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_DEPTH_COMPONENT24,m_catalogueOnly?384:ShadowSide,m_catalogueOnly?384:ShadowSide,0,GL_DEPTH_COMPONENT,GL_FLOAT,nullptr);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
@@ -598,6 +887,7 @@ void Viewport::rebuild() {
     m_vertices.clear();
     m_batches.clear();
     m_surfaces.clear();
+    auto oldArt=std::move(m_artwork);m_artwork.clear();
     QHash<QString,int> appearanceOffsets;
     const auto room=m_document.room();
     const auto assets=m_document.data().value("assets").toObject();
@@ -615,7 +905,23 @@ void Viewport::rebuild() {
         floorRimMesh(m_vertices,polygon,thickness,floor.darker(130));
     }
     if (!m_vertices.isEmpty()) m_batches.append({0,int(m_vertices.size())});
-    for (const auto &raw : m_document.objects()) {
+    auto visibleObjects=m_document.objects();
+    QSet<int> boundDoors;
+    const auto partitions=room.value("partitions").toArray();
+    for (const auto &entry:m_document.data().value("motions").toArray()) {
+        const auto m=entry.toObject();
+        const auto index=m.value("partition").toInt(-1);
+        if (index<0 || index>=partitions.size() || boundDoors.contains(index)) continue;
+        const auto door=partitions.at(index).toObject().value("door").toObject();
+        if (door.isEmpty() || !door.contains("motionId") || door.value("motionId")!=m.value("id")) continue;
+        const auto pose=m.value(m.value("active").toBool()?"opened":"closed").toObject();
+        if (!assets.contains(pose.value("asset").toString())) continue;
+        QJsonObject item{{"kind","import"},{"id",m.value("id")},{"node",0}};
+        for (const auto field:{"asset","x","y","z","w","h","d","angle"}) item.insert(field,pose.value(field));
+        visibleObjects.append(item);
+        boundDoors.insert(index);
+    }
+    for (const auto &raw : visibleObjects) {
         const auto item=raw.toObject();
         const int start=m_vertices.size();
         if (isCad(item)) {
@@ -634,6 +940,10 @@ void Viewport::rebuild() {
             continue;
         }
         QVector<Vertex> normalized;
+        if(item["kind"]=="procedural") {
+            QMatrix4x4 pose;pose.translate(item["x"].toDouble(),item["y"].toDouble(),item["z"].toDouble());pose.rotate(item["angle"].toDouble(),0,1,0);
+            for(auto v:evaluateGeometryGraph(item["geometryGraph"].toObject())){const auto p=pose.map(QVector3D(v.x,v.y,v.z)),n=pose.mapVector(QVector3D(v.nx,v.ny,v.nz));v.x=p.x();v.y=p.y();v.z=p.z();v.nx=n.x();v.ny=n.y();v.nz=n.z();m_vertices.append(v);}
+        }
         if (item.value("kind")=="import") {
             const auto key=item.value("asset").toString();
             if (!m_imported.contains(key))
@@ -659,7 +969,7 @@ void Viewport::rebuild() {
                 }
             }
         }
-        furniture(m_vertices,m_catalog,item,normalized.isEmpty()?nullptr:&normalized);
+        if(item["kind"]!="procedural")furniture(m_vertices,m_catalog,item,normalized.isEmpty()?nullptr:&normalized);
         const auto finish=item.value("furnitureFinish").toObject();
         if (!finish.isEmpty()) {
             const auto tint=srgb(QColor(finish.value("tint").toString("#ffffff")));
@@ -682,15 +992,59 @@ void Viewport::rebuild() {
                 vertex.appearance=effective.value();
             }
         }
+        if(item.contains("materialGraph")) {
+            const int slot=m_surfaces.size();m_surfaces.append(evaluateMaterialGraph(item["materialGraph"].toObject()));
+            for(qsizetype i=start;i<m_vertices.size();++i)if(m_vertices[i].material!=2){auto &v=m_vertices[i];v.r=v.g=v.b=1;v.appearance=slot;}
+        }
+        // Apply frame finishes first so the print retains its own texture.
+        if(item["kind"]=="picture" && item.contains("artwork"))
+            appendPicture(m_vertices,m_surfaces,item,oldArt,m_artwork);
         m_batches.append({start,int(m_vertices.size())-start,{},false,item.value("id").toString()});
     }
-    for (int i=0;i<polygon.size();++i)
-        wallGeometry(m_vertices,m_batches,{polygon[i],polygon[(i+1)%polygon.size()]},
-                     thickness,height,walls,openingsFor(room,i),true);
-    for (int i=int(polygon.size());i<polygon.size()+room.value("partitions").toArray().size();++i)
-        wallGeometry(m_vertices,m_batches,wallAxis(room,i),thickness,height,walls,openingsFor(room,i),false);
+    auto previousPaint=std::move(m_wallMaterials);
+    m_wallMaterials.clear();
+    const int wallCount=polygon.size()+room.value("partitions").toArray().size();
+    QVector<std::array<int,2>> paintForWalls;
+    for(int i=0;i<wallCount;++i) {
+        const auto axis=wallAxis(room,i);const auto across=perpendicular(unit(axis.p2()-axis.p1()));
+        const int insideSign=QPointF::dotProduct(across,inwardNormal(room,i))>0?1:-1;
+        std::array<int,2> paint{-1,-1};
+        for(const int side:{1,-1}) {
+            const auto finish=wallFinish(room,{i,side});if(finish.isEmpty())continue;
+            auto base=walls;const auto stack=walllayers::stack(room,i,side==insideSign);
+            if(!stack.isEmpty())base=QColor(stack.last().toObject().value("material").toObject().value("color").toString());
+            const auto key=QJsonDocument(QJsonObject{{"finish",finish},{"base",base.name()},{"length",axis.length()},{"height",height}}).toJson(QJsonDocument::Compact);
+            if(!m_wallMaterials.contains(key)) {
+                auto material=previousPaint.contains(key)?previousPaint.take(key):wallPaintMaterial(finish,base,axis.length(),height);
+                m_wallMaterials.insert(key,std::move(material));
+            }
+            paint[side==1?0:1]=m_surfaces.size();m_surfaces.append(m_wallMaterials.value(key));
+        }
+        paintForWalls.append(paint);
+    }
+    const bool layered=walllayers::enabled(room);
+    if(layered) {
+        QHash<QString,int> layerMaterials;
+        for(const auto &piece:walllayers::geometry(room)) {
+            const auto key=piece.core?QString("core"):QString("layer:")+piece.id;
+            if(!layerMaterials.contains(key)) {
+                SurfaceMaterial material;material.name=piece.material.value("name").toString();
+                material.baseColor=srgb(QColor(piece.material.value("color").toString()));
+                material.roughness=piece.material.value("roughness").toDouble();
+                layerMaterials.insert(key,m_surfaces.size());m_surfaces.append(material);
+            }
+            const int start=m_vertices.size();wallPieceMesh(m_vertices,piece,layerMaterials.value(key));
+            Batch batch{start,int(m_vertices.size())-start,wallAxis(room,piece.wall),piece.wall<polygon.size()};
+            mapLayerPaint(m_vertices,batch,piece.wall,room,paintForWalls[piece.wall]);m_batches.append(std::move(batch));
+        }
+    }
+    for(int i=0;i<wallCount;++i) {
+        const double positive=walllayers::total(room,i,true),negative=walllayers::total(room,i,false);
+        wallGeometry(m_vertices,m_batches,wallAxis(room,i),thickness,height,walls,openingsFor(room,i),i<polygon.size(),i,paintForWalls[i],
+                     !layered,inwardNormal(room,i)*((positive-negative)*.5),thickness+positive+negative);
+    }
     for (const auto &opening : roomOpenings(room)) {
-        if (opening.ref.window) continue;
+        if (opening.ref.window || boundDoors.contains(opening.ref.wall-int(polygon.size()))) continue;
         QPointF hinge;
         const auto tip=doorTip(room,opening,opening.data.value("angle").toDouble(),&hinge);
         const QLineF axis(hinge,tip);
@@ -701,6 +1055,7 @@ void Viewport::rebuild() {
             QColor(opening.data.value("color").toString("#9a7455")),0,angle);
         const bool outside=opening.ref.wall<polygon.size();
         m_batches.append({start,int(m_vertices.size())-start,wallAxis(room,opening.ref.wall),outside});
+        m_batches.last().door=opening.ref;
     }
     for (auto &batch : m_batches) {
         if (!batch.count) continue;
@@ -723,12 +1078,20 @@ void Viewport::rebuild() {
     m_uploaded=false;
 }
 bool Viewport::exportBlender(const QString &path,QString *error) {
-    const auto room=m_document.room();
+    return exportScene(path,error);
+}
+bool Viewport::exportCycles(const QString &path,const QSize &size,QString *error,int style) {
+    return exportScene(path,error,size,style);
+}
+bool Viewport::exportScene(const QString &path,QString *error,const QSize &cyclesSize,int style) {
+    auto room=m_document.room();
+    if(style==1)room.remove("renderStyle");
+    if(style==2){room["renderStyle"]="interior";if(!room.contains("windowLook"))room["windowLook"]=defaultWindowLook();}
     const auto span=m_frameSpan>0?m_frameSpan:sceneSpan();
     const auto offset=QVector3D(std::sin(m_yaw)*std::cos(m_pitch),std::sin(m_pitch),std::cos(m_yaw)*std::cos(m_pitch));
-    m_eye=m_target+offset*float(span*1.72*m_zoom);
+    m_eye=m_insideCamera?m_insidePosition:m_target+offset*float(span*1.72*m_zoom);
     QMatrix4x4 camera;
-    camera.lookAt(m_eye,m_target,{0,1,0});
+    camera=cameraView();
     QVector<ScenePart> parts;
     QHash<QString,QString> labels;
     const auto items=m_document.objects();
@@ -764,15 +1127,39 @@ bool Viewport::exportBlender(const QString &path,QString *error) {
         std::copy(m_vertices.cbegin()+from,m_vertices.cbegin()+end,std::back_inserter(exportVertices));
         parts.append({start,int(exportVertices.size()-start),name,architecture});
     }
-    return saveGlb(path,caps.isEmpty()?m_vertices:exportVertices,parts,m_surfaces,room,items,camera.inverted(),error);
+    const auto &vertices=caps.isEmpty()?m_vertices:exportVertices;
+    if (cyclesSize.isValid()) {
+        auto emitters=items;
+        const auto motions=m_document.data().value("motions").toArray();
+        for (qsizetype i=0;i<std::min<qsizetype>(128,motions.size());++i) {
+            const auto light=motions.at(i).toObject();
+            if (light.value("type")!="light" || !light.value("active").toBool()) continue;
+            const auto p=light.value("position").toArray();
+            if (p.size()!=3 || !p[0].isDouble() || !p[1].isDouble() || !p[2].isDouble()) continue;
+            emitters.append(QJsonObject{{"kind","lamp"},{"on",true},{"x",p[0].toDouble()},
+                {"y",p[1].toDouble()},{"z",p[2].toDouble()},{"h",0},
+                {"brightness",std::clamp(light.value("energy").toDouble(),0.,100.)/1.1}});
+        }
+        auto photo=m_photoCamera;photo.orthographic=m_orthographic;photo.orthoHeight=2*span*1.72*m_zoom*std::tan(qDegreesToRadians(photo.fieldOfView*.5));
+        return saveCycles(path,vertices,parts,m_surfaces,room,emitters,camera.inverted(),cyclesSize,error,photo);
+    }
+    return saveGlb(path,vertices,parts,m_surfaces,room,items,camera.inverted(),error);
 }
 bool Viewport::hidden(const Batch &batch) const {
+    if(m_insideCamera)return false;
     if (!batch.exterior) return false;
     const auto polygon=outline(m_document.room());
     const auto middle=batch.wall.center();
     auto side=perpendicular(unit(batch.wall.p2()-batch.wall.p1()));
     if (polygon.containsPoint(middle+side*.03,Qt::OddEvenFill)) side=-side;
-    return QPointF::dotProduct(QPointF(m_eye.x(),m_eye.z())-polygon.boundingRect().center(),side)>.34;
+    // Perspective rays originate at the eye. Framing a sofa can put the eye
+    // between the centre and a side wall, still looking at its interior face.
+    // In an orthographic view all rays have the same direction, even when panned.
+    if (m_orthographic) {
+        const auto towardEye=viewDirection();
+        return QPointF::dotProduct({towardEye.x(),towardEye.z()},side)>.0001;
+    }
+    return QPointF::dotProduct(QPointF(m_eye.x(),m_eye.z())-middle,side)>.0001;
 }
 void Viewport::pruneTextures() {
     QSet<qint64> retained;
@@ -810,11 +1197,12 @@ void Viewport::drawScene(bool shadow,const QString &marked) {
     QVector3D offset;
     if (m_moving && !m_preview.isEmpty()) {
         const auto origin=m_document.selectedObject();
-        offset={float(m_preview.value("x").toDouble()-origin.value("x").toDouble()),0,
+        offset={float(m_preview.value("x").toDouble()-origin.value("x").toDouble()),
+                float(m_preview.value("y").toDouble()-origin.value("y").toDouble()),
                 float(m_preview.value("z").toDouble()-origin.value("z").toDouble())};
     }
     for (const auto &batch : m_batches) {
-        if (!shadow && hidden(batch)) continue;
+        if (!shadow && editorHidden(batch)) continue;
         program.setUniformValue("modelOffset",m_moving && batch.object==m_grabbed?offset:QVector3D{});
         if (!marked.isEmpty()) glStencilFunc(GL_ALWAYS,batch.object==marked?1:0,0xff);
         if (shadow) {
@@ -830,6 +1218,7 @@ void Viewport::drawScene(bool shadow,const QString &marked) {
             program.setUniformValue("textured",texture!=0);
             program.setUniformValue("materialColor",look?look->baseColor:QVector3D(1,1,1));
             program.setUniformValue("materialRoughness",look?look->roughness:.8f);
+            program.setUniformValue("materialMetallic",shaded && look?look->metallic:0.f);
             glDrawArrays(GL_TRIANGLES,run.first,run.count);
         }
     }
@@ -843,7 +1232,7 @@ void Viewport::drawSelectionOutline(const QString &marked) {
     m_program.setUniformValue("modelOffset",QVector3D{});
     const float x=4.f/std::max(width(),1),y=4.f/std::max(height(),1);
     for (const auto &batch : m_batches) {
-        if (batch.object!=marked || hidden(batch)) continue;
+        if (batch.object!=marked || editorHidden(batch)) continue;
         for (const auto &shift : {QVector2D(x,0),QVector2D(-x,0),QVector2D(0,y),QVector2D(0,-y),
                                 QVector2D(x*.7,y*.7),QVector2D(-x*.7,y*.7),QVector2D(x*.7,-y*.7),QVector2D(-x*.7,-y*.7)}) {
             m_program.setUniformValue("screenShift",shift);
@@ -868,14 +1257,27 @@ void Viewport::paintGL() {
     const auto shell=outline(room);
     const auto bounds=shell.boundingRect();
     const auto span=sceneSpan();
+    if (m_catalogueOnly && !m_batches.isEmpty()) {
+        const auto &batch=m_batches.first();
+        m_target=(batch.minimum+batch.maximum)*.5f;
+        const auto size=batch.maximum-batch.minimum;
+        const double across=size.x()*std::cos(m_yaw)+size.z()*std::sin(m_yaw);
+        const double depth=size.x()*std::sin(m_yaw)+size.z()*std::cos(m_yaw);
+        const double upright=size.y()*std::cos(m_pitch)+depth*std::sin(m_pitch);
+        const double visible=std::max(upright,across*height()/std::max(1,width()));
+        m_frameSpan=std::max(.01,visible*.566/(1.72*std::tan(qDegreesToRadians(m_photoCamera.fieldOfView*.5))));
+    }
     const auto framing=m_frameSpan>0?m_frameSpan:span;
     const auto radius=float(framing*1.72*m_zoom);
     const QVector3D offset(std::sin(m_yaw)*std::cos(m_pitch),std::sin(m_pitch),std::cos(m_yaw)*std::cos(m_pitch));
-    m_eye=m_target+offset*radius;
+    m_eye=m_insideCamera?m_insidePosition:m_target+offset*radius;
+    updateSightLines();
     QMatrix4x4 view,perspective,lightView,lightProject;
-    view.lookAt(m_eye,m_target,{0,1,0});
-    perspective.perspective(44.0f,float(width())/std::max(1,height()),float(std::min(.035,framing*.025)),400.0f);
+    view=cameraView();
+    perspective.perspective(float(m_photoCamera.fieldOfView),float(width())/std::max(1,height()),float(std::min(.035,framing*.025)),400.0f);
+    if(m_orthographic){const float half=radius*std::tan(qDegreesToRadians(m_photoCamera.fieldOfView*.5));const float aspect=float(width())/std::max(1,height());perspective.setToIdentity();perspective.ortho(-half*aspect,half*aspect,-half,half,.035f,400.f);}
     m_projection=perspective*view;
+    m_navigation->update();
     const QVector3D lightDirection=QVector3D(-.48f,.82f,-.43f).normalized();
     const auto lightTarget=shell.isEmpty()?m_target:position(bounds.center(),.7f);
     lightView.lookAt(lightTarget+lightDirection*float(span*2.3),lightTarget,{0,1,0});
@@ -891,14 +1293,9 @@ void Viewport::paintGL() {
         m_buffer.release();
         m_uploaded=true;
     }
-    const auto sectionInfo=room.value("section").toObject();
-    QVector4D sectionPlane(0,0,0,1);
-    if (sectionInfo.value("enabled").toBool()) {
-        const bool z=sectionInfo.value("axis").toInt()==1;
-        sectionPlane=QVector4D(z?0:1,0,z?1:0,float(sectionInfo.value("offset").toDouble()));
-    }
+    const auto sectionPlane=editorClip();
     glBindFramebuffer(GL_FRAMEBUFFER,m_shadowFramebuffer);
-    glViewport(0,0,ShadowSide,ShadowSide);
+    glViewport(0,0,m_catalogueOnly?384:ShadowSide,m_catalogueOnly?384:ShadowSide);
     glClear(GL_DEPTH_BUFFER_BIT);
     m_depth.bind(); m_depth.setUniformValue("lightSpace",lightSpace);
     m_depth.setUniformValue("section",sectionPlane);
@@ -914,7 +1311,13 @@ void Viewport::paintGL() {
     const auto wireframe=m_shading==ViewMode::Wireframe;
     const auto lighting=sceneLighting?room.value("lighting").toInt():0;
     auto background=materials?QColor("#353633"):QColor("#323940");
-    if (sceneLighting && lighting==2) background=QColor("#242938");
+    const bool interior=sceneLighting && room.value("renderStyle").toString()=="interior";
+    const auto environment=sceneLightPreset(lighting,interior);
+    if(sceneLighting && lighting==2)background=QColor("#242938");
+    if(interior) {
+        const auto display=[](float v){return v<=.0031308f?12.92f*v:1.055f*std::pow(v,1.f/2.4f)-.055f;};
+        background=QColor::fromRgbF(display(environment.backdrop.x()),display(environment.backdrop.y()),display(environment.backdrop.z()));
+    }
     glClearColor(background.redF(),background.greenF(),background.blueF(),1.0f);
     glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_STENCIL_BUFFER_BIT);
     m_program.bind();
@@ -929,6 +1332,20 @@ void Viewport::paintGL() {
     m_program.setUniformValue("cadStudioLighting",!sceneLighting);
     m_program.setUniformValue("wireframe",wireframe);
     m_program.setUniformValue("lighting",lighting);
+    m_program.setUniformValue("environmentKey",float(sceneLighting?environment.key:1.08));
+    m_program.setUniformValue("environmentAmbient",float(sceneLighting?environment.ambient:.46));
+    m_program.setUniformValue("interiorLighting",interior);
+    const auto look=interior?room.value("windowLook").toObject():QJsonObject{};
+    const auto emitters=look.isEmpty()?QVector<QVector4D>{}:windowEmitters(room);
+    m_program.setUniformValue("windowCount",int(emitters.size()));
+    if(!emitters.isEmpty())m_program.setUniformValueArray("windowLights",emitters.constData(),int(emitters.size()));
+    m_program.setUniformValue("windowExposure",look.isEmpty()?0.f:float(std::exp2(look["exposure"].toDouble())));
+    m_program.setUniformValue("lampGain",float(look["lamps"].toDouble(1)));
+    if(!look.isEmpty()){
+        m_program.setUniformValue("environmentAmbient",float(environment.ambient*.62));
+        m_program.setUniformValue("environmentKey",float(environment.key*.72));
+    }
+    m_program.setUniformValue("shadowRadius",float(!look.isEmpty()?2.1:(sceneLighting?environment.sunAngle*10:1.5)));
     const auto light=sceneLighting?evaluateLightGraph(room):LightSettings{1,4700,{1,.97f,.91f}};
     m_program.setUniformValue("keyGain",float(light.gain));
     m_program.setUniformValue("keyTint",light.colour);
@@ -943,13 +1360,22 @@ void Viewport::paintGL() {
                  float(item.value("z").toDouble()),float(item.value("brightness").toDouble(1.0)*1.1)};
         }
     }
+    if (sceneLighting) for (const auto &entry:m_document.data().value("motions").toArray()) {
+        if (index>=8) break;
+        const auto m=entry.toObject();
+        if (m.value("type")!="light" || !m.value("active").toBool()) continue;
+        const auto pos=m.value("position").toArray();
+        if (pos.size()!=3) continue;
+        lamps[index++]={float(pos.at(0).toDouble()),float(pos.at(1).toDouble()),float(pos.at(2).toDouble()),
+                        float(std::clamp(m.value("energy").toDouble(),0.,100.))};
+    }
     m_program.setUniformValue("lamps",index);
     if (index) m_program.setUniformValueArray("lampPositions",lamps,index);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D,m_shadowTexture);
     m_program.setUniformValue("shadowDepth",0);
     m_program.setUniformValue("baseColorTexture",1);
-    const auto marked=m_moving?QString{}:m_document.selection();
+    const auto marked=(m_moving||m_catalogueOnly)?QString{}:m_document.selection();
     if (!marked.isEmpty()) {
         glEnable(GL_STENCIL_TEST);
         glStencilMask(0xff);
@@ -961,19 +1387,52 @@ void Viewport::paintGL() {
     if (wireframe) glPolygonMode(GL_FRONT_AND_BACK,GL_FILL);
     m_program.release();
     m_array.release();
+    if(m_showGrid)drawGrid();
     glDisable(GL_DEPTH_TEST);
-    paintSelection();
+    m_feedback->update();
     m_cpuPaintMs=double(timer.nsecsElapsed())/1.0e6;
+}
+void Viewport::drawGrid() {
+    QVector<float> lines;const auto bounds=outline(m_document.room()).boundingRect();
+    const float extent=std::min(100.,std::max(5.,sceneSpan()*1.4));
+    const bool finished=m_shading==ViewMode::MaterialPreview || m_shading==ViewMode::Rendered;
+    const float step=extent>20?1.f:(finished && !bounds.isEmpty()?.5f:.1f);
+    const float cx=std::floor(bounds.center().x()),cz=std::floor(bounds.center().y());
+    const auto level=m_document.constructionElevation();
+    // Keep the floor opaque in shaded rooms. A deliberately raised work plane
+    // is still visible, as are the fine grid and axes used in Solid/Wireframe.
+    const bool underFloor=finished && !bounds.isEmpty() && std::abs(level)<.0001;
+    const float y=underFloor?-.005f:float(level+.003);
+    auto segment=[&](float x,float z,float xx,float zz,QVector4D c){for(auto p:{QVector3D(x,y,z),QVector3D(xx,y,zz)})lines<<p.x()<<p.y()<<p.z()<<c.x()<<c.y()<<c.z()<<c.w();};
+    const int n=int(std::ceil(extent/step));
+    if(std::abs(viewDirection().y())>.02f)for(int i=-n;i<=n;++i) {
+        const float v=i*step;const bool major=std::abs(v-std::round(v))<.001f;
+        const float opacity=underFloor?(major?.21f:.075f):(major?.37f:.14f);
+        const QVector4D colour(.63f,.66f,.69f,opacity);
+        segment(cx+v,cz-extent,cx+v,cz+extent,colour);segment(cx-extent,cz+v,cx+extent,cz+v,colour);
+    }
+    const float alpha=underFloor?.5f:.8f;
+    segment(cx-extent,0,cx+extent,0,{.78f,.28f,.31f,alpha});
+    segment(0,cz-extent,0,cz+extent,{.3f,.48f,.77f,alpha});
+    m_gridProgram.bind();m_gridProgram.setUniformValue("vp",m_projection);
+    m_gridArray.bind();m_gridBuffer.bind();m_gridBuffer.allocate(lines.constData(),lines.size()*sizeof(float));
+    glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);
+    glDrawArrays(GL_LINES,0,lines.size()/7);glDepthMask(GL_TRUE);glDisable(GL_BLEND);
+    m_gridArray.release();m_gridBuffer.release();m_gridProgram.release();
 }
 QPointF Viewport::project(QVector3D v) const {
     const auto clip=m_projection*QVector4D(v,1.0f);
     if (clip.w()<=.0001f) return QPointF(-100000,-100000);
     return {(clip.x()/clip.w()*.5+.5)*width(),(.5-clip.y()/clip.w()*.5)*height()};
 }
-void Viewport::paintSelection() {
-    if (m_preview.isEmpty()) return;
-    QPainter painter(this);
+void Viewport::paintSelection(QPainter &painter) {
+    if(m_wallMode==Section && m_showCutHandles)paintSection(painter);
+    if (m_preview.isEmpty() && m_strokePreview.isEmpty()) return;
     painter.setRenderHint(QPainter::Antialiasing,true);
+    if (!m_strokePreview.isEmpty()) {
+        painter.setPen(QPen(m_paintColor,2,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+        painter.drawPath(m_strokePreview);
+    }
     auto stroke=[&](const QJsonObject &item,QColor tint,bool dashed) {
         if (item.isEmpty()) return;
         QPolygonF path;
@@ -983,7 +1442,22 @@ void Viewport::paintSelection() {
         painter.setPen(QPen(tint,1.6,dashed?Qt::DashLine:Qt::SolidLine));
         painter.drawPolygon(path);
     };
-    stroke(m_preview,m_document.fits(m_preview)?QColor("#a8ceaa"):QColor("#ee866f"),true);
+    stroke(m_preview,m_document.canPlace(m_preview)?QColor("#a8ceaa"):QColor("#ee866f"),true);
+    if(!m_preview.isEmpty()) {
+        const float base=m_preview["y"].toDouble(),top=base+m_preview["h"].toDouble();
+        const auto corners=footprint(m_preview);QPolygonF upper;
+        painter.setPen(QPen(m_document.canPlace(m_preview)?QColor("#9bcfc4"):QColor("#ee866f"),1.2));
+        for(const auto &corner:corners){upper<<project(position(corner,top));painter.drawLine(project(position(corner,base)),project(position(corner,top)));}painter.drawPolygon(upper);
+        const auto anchor=project({float(m_preview["x"].toDouble()),base+.006f,float(m_preview["z"].toDouble())});
+        painter.setBrush(QColor("#b1ddd2"));painter.drawEllipse(anchor,3,3);
+        QString label=m_supportName.isEmpty()?tr("Move"):m_supportName;
+        if(m_moveAxis>=0)label+=QString(" %1").arg(QString("XYZ")[m_moveAxis]);
+        label+=tr(", %1 mm").arg(qRound(base*1000));
+        const auto box=painter.fontMetrics().boundingRect(label).adjusted(-6,-3,6,3);QRectF at(anchor+QPointF(12,-28),box.size());
+        at.moveLeft(std::clamp(at.left(),2.,std::max(2.,width()-at.width()-2)));at.moveTop(std::clamp(at.top(),40.,std::max(40.,height()-at.height()-2)));
+        painter.fillRect(at,QColor(35,38,42,230));painter.setPen(QColor("#e0e5e8"));painter.drawText(at,Qt::AlignCenter,label);
+    }
+
 }
 std::optional<Viewport::Ray> Viewport::rayAt(QPointF screen) const {
     bool good=false;
@@ -1002,16 +1476,13 @@ std::optional<QPointF> Viewport::floorPoint(QPointF screen,float level) const {
     const auto point=ray->origin+ray->direction*t;
     return QPointF(point.x(),point.z());
 }
-QString Viewport::objectAt(QPointF screen) const {
+std::optional<Viewport::SurfaceHit> Viewport::pick(QPointF screen,const QString &ignore) const {
     const auto ray=rayAt(screen);
     if (!ray) return {};
     const auto [origin, direction]=*ray;
     auto closest=std::numeric_limits<float>::infinity();
-    QString id;
-    const auto section=m_document.room().value("section").toObject();
-    const bool clipped=section.value("enabled").toBool();
-    const int sectionAxis=section.value("axis").toInt()==1?2:0;
-    const auto offset=section.value("offset").toDouble();
+    std::optional<SurfaceHit> result;
+    const auto clip=editorClip();
     auto hitsBounds=[&](const Batch &batch) {
         float low=0, high=closest;
         for (int axis=0;axis<3;++axis) {
@@ -1028,7 +1499,7 @@ QString Viewport::objectAt(QPointF screen) const {
     };
     auto pointOf=[](const Vertex &v) { return QVector3D(v.x,v.y,v.z); };
     for (const auto &batch : m_batches) {
-        if (!batch.count || hidden(batch) || !hitsBounds(batch)) continue;
+        if (!batch.count || (!ignore.isEmpty() && batch.object==ignore) || editorHidden(batch) || !hitsBounds(batch)) continue;
         for (int i=batch.first;i<batch.first+batch.count;i+=3) {
             const auto a=pointOf(m_vertices[i]);
             const auto side=pointOf(m_vertices[i+1])-a, edge=pointOf(m_vertices[i+2])-a;
@@ -1042,79 +1513,447 @@ QString Viewport::objectAt(QPointF screen) const {
             const auto v=QVector3D::dotProduct(direction,crossOrigin)/determinant;
             if (v<0 || u+v>1) continue;
             const auto t=QVector3D::dotProduct(edge,crossOrigin)/determinant;
-            if (t>0 && t<closest && (!clipped || (origin+direction*t)[sectionAxis]<=offset)) {
-                closest=t; id=batch.object;
+            if (t>0 && t<closest && QVector3D::dotProduct(clip.toVector3D(),origin+direction*t)<=clip.w()) {
+                closest=t;
+                result=SurfaceHit{&batch,i,origin+direction*t};
             }
         }
     }
-    return id;
+    return result;
+}
+void Viewport::setWallPainting(bool enabled) {
+    clearGesture();
+    m_wallPainting=enabled;
+    if (!enabled && m_wallPalette) m_wallPalette->hide();
+    if (enabled) {
+        setFocus();
+        emit notice("Select a wall side. Q opens the palette; drag on the selected side to paint.");
+    }
+}
+// Colour swatches and preset controls are native Qt widgets.
+class PaletteSwatch final : public QAbstractButton {
+public:
+    explicit PaletteSwatch(QWidget *parent):QAbstractButton(parent){setAttribute(Qt::WA_Hover);setFocusPolicy(Qt::StrongFocus);}
+protected:
+    bool hitButton(const QPoint &at) const override {const auto delta=QPointF(at)-QRectF(rect()).center();return delta.x()*delta.x()+delta.y()*delta.y()<=width()*height()*.25;}
+    void enterEvent(QEnterEvent *event) override {QAbstractButton::enterEvent(event);update();}
+    void leaveEvent(QEvent *event) override {QAbstractButton::leaveEvent(event);update();}
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);p.setRenderHint(QPainter::Antialiasing);p.setBrush(palette().color(QPalette::Window));
+        p.setPen(QPen(palette().color(underMouse()||hasFocus()?QPalette::Highlight:QPalette::Mid),hasFocus()?3:2));
+        p.drawEllipse(QRectF(rect()).adjusted(2,2,-2,-2));
+    }
+};
+// The popup owns placement, shortcuts and numeric wall settings. Krita's
+// shared component owns layout, painting and input for the preset ring.
+class RadialPalette final : public QFrame {
+public:
+    KisPopupPalette *ring;
+    QWidget *footer;
+    explicit RadialPalette(QWidget *parent):QFrame(parent,Qt::Popup) {
+        ring=new KisPopupPalette(this);
+        ring->setObjectName("krita-preset-ring");
+        footer=new QWidget(this);
+        footer->setObjectName("wall-palette-controls");
+        footer->setAutoFillBackground(true);
+        footer->setGeometry(0,ring->height()+4,ring->width(),94);
+        setFixedSize(ring->width(),footer->geometry().bottom()+1);
+        setMask(QRegion(ring->geometry(),QRegion::Ellipse).united(QRegion(footer->geometry())));
+        setFocusProxy(ring);
+    }
+};
+
+QWidget *Viewport::createWallPresets(QWidget *parent) {
+    ensureWallPalette();
+    auto *panel=new QWidget(parent);
+    panel->setObjectName("wall-brush-presets");
+    auto *grid=new QGridLayout(panel);
+    grid->setContentsMargins(2,1,2,2);
+    grid->setSpacing(2);
+    panel->setAccessibleName(tr("Brush presets"));
+    for(int i=0;i<5;++i) {
+        auto *source=m_wallPalette->findChild<QAction *>("wall-brush-"+QString::number(i));
+        auto *tile=new QToolButton(panel);
+        tile->setObjectName("brush-tile-"+QString::number(i));
+        tile->setAccessibleName(source->text());
+        tile->setToolTip(source->toolTip());
+        tile->setIcon(source->icon());
+        tile->setFixedSize(28,28);
+        tile->setIconSize({22,22});
+        tile->setCheckable(true);
+        tile->setChecked(source->isChecked());
+        // The ring owns the preset and observes manual numeric overrides.
+        connect(tile,&QToolButton::clicked,source,&QAction::trigger);
+        connect(source,&QAction::toggled,tile,&QToolButton::setChecked);
+        grid->addWidget(tile,i,0,Qt::AlignHCenter);
+    }
+    return panel;
+}
+
+void Viewport::ensureWallPalette() {
+    if (!m_wallPalette) {
+        auto *popup=new RadialPalette(this);
+        popup->setObjectName("wall-palette");
+
+        auto *ring=popup->ring;
+        ring->setAccessibleName(tr("Brush presets"));
+        auto *controls=popup->footer;
+        auto *target=new QLabel(controls);
+        target->setObjectName("wall-palette-target");
+        auto targetFont=target->font();
+        targetFont.setBold(true);
+        target->setFont(targetFont);
+        target->setAlignment(Qt::AlignVCenter|Qt::AlignLeft);target->setGeometry(10,5,193,24);
+        auto *selector=new KoTriangleColorSelector(ring);
+        selector->setObjectName("wall-colour-triangle");
+        selector->setGeometry(ring->selectorRect());
+        selector->setPalette(ring->palette());
+        selector->setColor(m_paintColor);
+
+        connect(selector,&KoTriangleColorSelector::colorChanged,this,[this](const QColor &color) {
+            m_paintColor=color;
+        });
+        auto *size=new QDoubleSpinBox(controls);
+        size->setObjectName("wall-brush-size");
+        size->setRange(10,500);
+        size->setDecimals(0);
+        size->setSuffix(tr(" mm"));
+        size->setValue(m_brushDiameter*1000);
+        connect(size,&QDoubleSpinBox::valueChanged,this,[this](double mm) { m_brushDiameter=mm/1000; });
+        auto *sizeLabel=new QLabel(tr("Size"),controls);sizeLabel->setGeometry(10,32,101,22);
+        size->setGeometry(9,55,102,29);size->setAccessibleName(tr("Brush size"));
+        auto *opacity=new QDoubleSpinBox(controls);
+        opacity->setObjectName("wall-brush-opacity");
+        opacity->setDecimals(0);
+        opacity->setRange(1,100);
+        opacity->setSuffix("%");
+        opacity->setValue(m_brushOpacity*100);
+        connect(opacity,&QDoubleSpinBox::valueChanged,this,[this](double value) { m_brushOpacity=value/100; });
+        auto *opacityLabel=new QLabel(tr("Opacity"),controls);opacityLabel->setGeometry(120,32,130,22);
+        opacity->setGeometry(119,55,118,29);opacity->setAccessibleName(tr("Opacity"));
+        // These are physical wall presets. Only the PNG previews come from
+        // Krita. No brush engine, tablet dynamics or texture data is loaded.
+        struct WallPreset { int mm, percent; };
+        constexpr WallPreset presets[]={{28,100},{28,35},{80,100},{140,45},{10,100}};
+        QList<QImage> images;
+        QStringList names;
+        QList<QAction *> actions;
+        for(int i=0;i<5;++i) {
+            const auto preset=presets[i];
+            auto *button=new QAction(popup);
+            actions.append(button);
+            button->setObjectName("wall-brush-"+QString::number(i));
+            images.append(QImage(QString(":/assets/icons/krita/wall-%1.png").arg(i)));
+            button->setIcon(QIcon(QPixmap::fromImage(images.last())));
+            button->setCheckable(true);
+            button->setText(tr("Brush size")+" "+QString::number(preset.mm)+tr(" mm")+
+                                      "   "+tr("Opacity")+" "+QString::number(preset.percent)+"%");
+            names.append(button->text());
+            connect(button,&QAction::triggered,popup,[=] {
+                size->setValue(preset.mm);
+                opacity->setValue(preset.percent);
+                button->setChecked(true);
+            });
+        }
+        ring->setPresets(images,names);
+        connect(ring,&KisPopupPalette::sigChangeActivePaintop,popup,[actions](int i) {
+            if(i>=0 && i<actions.size())actions.at(i)->trigger();
+        });
+        auto sync=[size,opacity,actions,ring,presets] {
+            int active=-1;
+            for(int i=0;i<actions.size();++i) {
+                const bool matches=size->value()==presets[i].mm && opacity->value()==presets[i].percent;
+                actions[i]->setChecked(matches);
+                if(matches)active=i;
+            }
+            ring->setActivePreset(active);
+        };
+        connect(size,&QDoubleSpinBox::valueChanged,popup,sync);
+        connect(opacity,&QDoubleSpinBox::valueChanged,popup,sync);
+        sync();
+        auto *fill=new QPushButton(tr("Fill side"),controls);
+        fill->setIcon(kritaToolIcon("krita_tool_color_fill"));
+        fill->setObjectName("fill-wall-side");
+        connect(fill,&QPushButton::clicked,this,[this,popup] {
+            QString error;
+            if (!m_document.setWallFill(m_wallFace,m_paintColor,&error)) { emit notice(error); return; }
+            popup->close();
+            QTimer::singleShot(0,this,[this] {
+                if (m_wallPainting && isVisible()) {
+                    window()->activateWindow();
+                    setFocus(Qt::ShortcutFocusReason);
+                }
+            });
+        });
+        fill->setGeometry(245,55,130,29);
+        const QStringList swatches={"#e2dfd6","#8b9995","#607d87","#c18d72","#b8a58b","#424548"};
+        for(int i=0;i<swatches.size();++i) {
+            auto *b=new PaletteSwatch(controls);const auto colour=swatches[i];
+            b->setAccessibleName(tr("Set brush colour %1").arg(colour));b->setToolTip(colour);
+            const int x=211+28*i,y=5;
+            b->setObjectName("wall-preset-"+QString::number(i));
+            b->setGeometry(x,y,24,24);auto swatchPalette=b->palette();swatchPalette.setColor(QPalette::Window,QColor(colour));swatchPalette.setColor(QPalette::Mid,QColor(colour).darker(115));b->setPalette(swatchPalette);
+            connect(b,&QAbstractButton::clicked,this,[this,selector,colour]{m_paintColor=QColor(colour);selector->setColor(m_paintColor);});
+        }
+        m_wallPalette=popup;
+    }
+}
+void Viewport::showWallPalette() {
+    if (!m_wallPainting || !isVisible()) return;
+    ensureWallPalette();
+    const auto wall=m_wallFace.wall;
+    m_wallPalette->findChild<QPushButton *>("fill-wall-side")->setEnabled(wall>=0);
+    m_wallPalette->findChild<QLabel *>("wall-palette-target")->setText(wall<0?tr("Select a wall side"):
+        tr("Wall %1, side %2").arg(wall+1).arg(m_wallFace.side==1?"A":"B"));
+
+    const auto mouse=QCursor::pos();
+    const auto cursor=rect().contains(mapFromGlobal(mouse))?mouse:mapToGlobal(rect().center());
+    const auto *targetScreen=QGuiApplication::screenAt(cursor);
+    const auto area=(targetScreen?targetScreen:screen())->availableGeometry();
+    const auto w=m_wallPalette->width(),h=m_wallPalette->height();
+    m_wallPalette->move(qBound(area.left(),cursor.x()-w/2,qMax(area.left(),area.right()-w+1)),
+                        qBound(area.top(),cursor.y()-w/2,qMax(area.top(),area.bottom()-h+1)));
+    m_wallPalette->show();
+}
+void Viewport::sampleWallStroke(QPointF screen) {
+    if (m_stroke.size()>=4095) return;
+    const auto hit=pick(screen);
+    if (!hit || hit->batch->paintWall!=m_wallFace.wall ||
+        hit->batch->paintSides.value(hit->triangle)!=m_wallFace.side) {
+        m_breakStroke=true;
+        return;
+    }
+    const auto &axis=hit->batch->wall;
+    const auto direction=unit(axis.p2()-axis.p1());
+    const auto along=QPointF::dotProduct(QPointF(hit->point.x(),hit->point.z())-axis.p1(),direction);
+    const auto sample=QJsonArray{along,hit->point.y()};
+    if (!m_breakStroke && !m_stroke.isEmpty() && m_stroke.last()==sample) return;
+    if (m_breakStroke || m_stroke.isEmpty()) {
+        if (!m_stroke.isEmpty()) m_stroke.append(QJsonValue(QJsonValue::Null));
+        m_strokePreview.moveTo(screen);
+        m_strokePreview.lineTo(screen+QPointF(.01,0));
+    } else m_strokePreview.lineTo(screen);
+    m_stroke.append(sample);
+    m_breakStroke=false;
+    update();
+}
+bool Viewport::directLight(const QString &id) const {
+    return m_document.plannerPlacement() && m_document.lightState(id).has_value();
+}
+void Viewport::mouseDoubleClickEvent(QMouseEvent *e) {
+    if (!m_wallPainting && e->button()==Qt::LeftButton) {
+        const auto hit=pick(e->position());
+        const QString target=hit?hit->batch->object:QString{};
+        if(directLight(target)) {mousePressEvent(e);e->accept();return;}
+        if (!m_document.lightState(target).has_value() && m_document.toggleMotion(target)) {
+            clearGesture();
+            e->accept();
+            return;
+        }
+    }
+    QOpenGLWidget::mouseDoubleClickEvent(e);
+}
+QJsonObject Viewport::surfacePreview(QJsonObject item,QPointF screen) {
+    const auto hit=pick(screen,item.value("id").toString());m_supportName.clear();
+    if(!hit){emit notice(tr("Point at the floor or a horizontal surface."));return {};}
+    const auto &v=m_vertices[hit->triangle];
+    if(v.ny<.97f || (hit->batch->object.isEmpty() && std::abs(hit->point.y())>.002f)){emit notice(tr("Point at the floor or a horizontal surface."));return {};}
+    const auto at=QPointF(hit->point.x(),hit->point.z())+m_grabOffset;
+    item=m_document.atPosition(item,at);
+    const auto result=m_document.onSurface(item,hit->batch->object);
+    if(result.isEmpty()){emit notice(tr("The whole footprint must fit on the surface."));return {};}
+    m_supportName=tr("Floor");
+    for(const auto &raw:m_document.objects())if(raw.toObject()["id"].toString()==hit->batch->object)m_supportName=raw.toObject()["name"].toString();
+    QString reason;emit notice(m_document.canPlace(result,&reason)?tr("%1, %2 mm").arg(m_supportName).arg(qRound(result["y"].toDouble()*1000)):reason);
+    return result;
+}
+void Viewport::startMove(int axis) {
+    if(m_document.selectedObject().isEmpty())return;
+    clearGesture();m_modalMove=true;m_moveAxis=axis;m_grabOriginal=m_document.selectedObject();m_grabbed=m_document.selection();
+    m_press=m_last=mapFromGlobal(QCursor::pos());
+    m_grabPoint={float(m_grabOriginal["x"].toDouble()),float(m_grabOriginal["y"].toDouble()),float(m_grabOriginal["z"].toDouble())};
+    if(const auto ray=rayAt(m_press)) {
+        const auto normal=(m_eye-m_target).normalized();const auto denom=QVector3D::dotProduct(ray->direction,normal);
+        if(std::abs(denom)>.0001f)m_grabPoint=ray->origin+ray->direction*(QVector3D::dotProduct(m_grabPoint-ray->origin,normal)/denom);
+    }
+    m_preview=m_grabOriginal;setFocus();setCursor(Qt::SizeAllCursor);update();
+}
+void Viewport::commitMove() {
+    const auto candidate=m_preview;
+    clearGesture();
+    if(candidate.isEmpty())return;
+    QString error;
+    if(!m_document.canPlace(candidate,&error))emit notice(error);
+    else if(!m_document.move(candidate))emit notice(tr("Cannot move the object and its linked parts."));
 }
 void Viewport::mousePressEvent(QMouseEvent *e) {
+    setFocus(Qt::MouseFocusReason);
+    if(m_wallMode==Section && m_showCutHandles && e->button()==Qt::LeftButton && startSectionGesture(e->position())){e->accept();return;}
+    if(m_modalMove && e->button()==Qt::LeftButton){commitMove();e->accept();return;}
+    m_lightPress.clear();
+    m_pressedDoor.reset();
     m_press=m_last=e->position();
-    m_orbit=e->button()==Qt::RightButton;
-    m_panning=e->button()==Qt::MiddleButton;
+    const bool middle=userPreference("navigation/orbitScheme")==QStringLiteral("middle");
+    m_orbit=middle?(e->button()==Qt::MiddleButton&&!(e->modifiers()&Qt::ShiftModifier)):e->button()==Qt::RightButton;
+    m_panning=e->button()==Qt::MiddleButton&&(!middle||(e->modifiers()&Qt::ShiftModifier));
+    if(e->button()==Qt::LeftButton && m_interactionTool!=0){m_orbit=m_interactionTool==1;m_panning=m_interactionTool==2;setCursor(Qt::ClosedHandCursor);return;}
     if (m_orbit || m_panning) setCursor(Qt::ClosedHandCursor);
     if (e->button()!=Qt::LeftButton) return;
-    m_document.select(objectAt(m_press));
+    const auto hit=pick(m_press);
+    if (m_wallPainting) {
+        const auto side=hit?hit->batch->paintSides.value(hit->triangle):0;
+        if (!side) { emit notice("Choose a visible wall side."); return; }
+        const WallFace target{hit->batch->paintWall,side};
+        if (target!=m_wallFace) {
+            m_wallFace=target;
+            emit notice(QString("Wall %1, side %2. Q opens the palette.").arg(target.wall+1)
+                         .arg(target.side==1?"A":"B"));
+        } else {
+            m_painting=true;
+            sampleWallStroke(m_press);
+        }
+        return;
+    }
+    const auto target=hit?hit->batch->object:QString{};
+    if (hit && hit->batch->door && m_document.plannerPlacement() && !e->modifiers()) {
+        m_pressedDoor=hit->batch->door;
+        e->accept();
+        return;
+    }
+    if(!(e->modifiers()&Qt::AltModifier)&&directLight(target)) {
+        m_lightPress=target;e->accept();return;
+    }
+    m_document.select(target);
     const auto item=m_document.selectedObject();
     m_support=float(item.value("y").toDouble());
-    if (const auto hit=floorPoint(m_press,m_support); !item.isEmpty() && hit) {
-        m_grabbed=m_document.selection();
-        m_grabOffset=QPointF(item.value("x").toDouble(),item.value("z").toDouble())-*hit;
+    if(!item.isEmpty() && hit) {
+        m_grabbed=m_document.selection();m_grabOriginal=item;m_grabPoint=hit->point;
+        m_grabOffset=QPointF(item["x"].toDouble()-m_grabPoint.x(),item["z"].toDouble()-m_grabPoint.z());
     }
 }
 void Viewport::mouseMoveEvent(QMouseEvent *e) {
+    if(m_dragCut){dragSection(e->position());e->accept();return;}
     const auto location=e->position();
-    if (m_orbit) {
-        const auto delta=location-m_last;
-        m_yaw-=delta.x()*.009;
-        m_pitch=std::clamp(m_pitch+delta.y()*.007,.13,1.3);
-        update();
+    if (m_painting && (e->buttons()&Qt::LeftButton)) {
+        sampleWallStroke(location);
+        return;
+    }
+    if(!m_lightPress.isEmpty()&&length(location-m_press)>=QApplication::startDragDistance()) {
+        const auto target=m_lightPress;m_lightPress.clear();m_document.select(target);
+        const auto item=m_document.selectedObject();m_support=float(item.value("y").toDouble());
+        if(const auto picked=pick(m_press);!item.isEmpty()&&picked) {
+            m_grabbed=target;m_grabOriginal=item;m_grabPoint=picked->point;
+            m_grabOffset={item["x"].toDouble()-m_grabPoint.x(),item["z"].toDouble()-m_grabPoint.z()};
+        }
+    }
+    if (m_orbit) {orbitBy(location-m_last);m_last=location;return;}
+    if(m_panning && m_insideCamera) {
+        auto direction=m_target-m_insidePosition;direction.setY(0);direction.normalize();
+        const auto right=QVector3D::crossProduct(direction,{0,1,0}).normalized();
+        const auto delta=location-m_last;const float scale=2*std::max(.5f,(m_target-m_insidePosition).length())*std::tan(qDegreesToRadians(m_photoCamera.fieldOfView*.5))/std::max(1,height());
+        const auto step=(-right*float(delta.x())+direction*float(delta.y()))*scale;
+        const auto next=m_insidePosition+step;const auto room=m_document.room();const QPointF at(next.x(),next.z());
+        if(walllayers::offsetOutline(room,false,true).containsPoint(at,Qt::OddEvenFill)&&!walllayers::solidFootprint(room,next.y()).contains(at)){m_insidePosition=next;m_target+=step;update();}
+        m_last=location;return;
     }
     if (m_panning) {
-        const auto from=floorPoint(m_last), to=floorPoint(location);
-        if (from && to) { m_target+=position(*from-*to); update(); }
+        const auto inverse=cameraView().inverted();const auto delta=location-m_last;
+        const float scale=2*(m_eye-m_target).length()*std::tan(qDegreesToRadians(m_photoCamera.fieldOfView*.5))/std::max(1,height());
+        m_target+=(-inverse.mapVector({1,0,0})*float(delta.x())+inverse.mapVector({0,1,0})*float(delta.y()))*scale;
+        m_last=location;update();return;
     }
-    if (!m_grabbed.isEmpty() && length(location-m_press)>=QApplication::startDragDistance()) {
-        if (const auto target=floorPoint(location,m_support)) {
-            m_moving=true;
-            m_preview=m_document.moved(*target+m_grabOffset);
-            setCursor(Qt::ClosedHandCursor);
-            update();
+    if (!m_grabbed.isEmpty() && (m_modalMove || length(location-m_press)>=QApplication::startDragDistance())) {
+        m_moving=true;
+        if(m_moveAxis>=0) {
+            m_preview=m_grabOriginal;QVector3D axis;axis[m_moveAxis]=1;
+            const QVector3D origin(float(m_preview["x"].toDouble()),float(m_preview["y"].toDouble()),float(m_preview["z"].toDouble()));
+            const auto screenAxis=project(origin+axis)-project(origin);const auto denominator=QPointF::dotProduct(screenAxis,screenAxis);
+            if(denominator>1){const double amount=QPointF::dotProduct(location-m_press,screenAxis)/denominator;const char *keys[]={"x","y","z"};m_preview[keys[m_moveAxis]]=m_grabOriginal[keys[m_moveAxis]].toDouble()+amount;}
+        } else if(m_document.plannerPlacement()) {
+            if(isCad(m_grabOriginal)&&!m_grabOriginal.value("roomPlaced").toBool()) {
+                if(const auto point=floorPoint(location,m_grabOriginal["y"].toDouble()))m_preview=m_document.atPosition(m_grabOriginal,*point+m_grabOffset);
+            } else m_preview=surfacePreview(m_grabOriginal,location);
         }
+        else if(const auto ray=rayAt(location)) {
+            const auto normal=(m_eye-m_target).normalized();const auto denom=QVector3D::dotProduct(ray->direction,normal);
+            if(std::abs(denom)>.0001f){const auto at=ray->origin+ray->direction*(QVector3D::dotProduct(m_grabPoint-ray->origin,normal)/denom);const auto delta=at-m_grabPoint;m_preview=m_grabOriginal;const char *keys[]={"x","y","z"};for(int i=0;i<3;++i)m_preview[keys[i]]=m_grabOriginal[keys[i]].toDouble()+delta[i];}
+        }
+        setCursor(Qt::ClosedHandCursor);update();
     }
     m_last=location;
 }
 void Viewport::mouseReleaseEvent(QMouseEvent *e) {
-    if (e->button()==Qt::LeftButton && m_moving) {
-        QString error;
-        if (!m_document.fits(m_preview,&error)) emit notice(error);
-        else m_document.move(m_preview);
+    if(m_dragCut && e->button()==Qt::LeftButton){dragSection(e->position());m_dragCut=0;unsetCursor();emit wallViewChanged();e->accept();return;}
+    if (e->button()==Qt::LeftButton && m_pressedDoor) {
+        const auto ref=*m_pressedDoor;
+        const auto hit=pick(e->position());
+        clearGesture();
+        if (m_document.plannerPlacement() && length(e->position()-m_press)<QApplication::startDragDistance()
+            && hit && hit->batch->door==ref) {
+            QString reason;
+            if (!m_document.toggleDoor(ref,&reason)) emit notice(reason);
+        }
+        e->accept();
+        return;
     }
+    if(e->button()==Qt::LeftButton&&!m_lightPress.isEmpty()) {
+        const auto target=m_lightPress;
+        if(length(e->position()-m_press)<QApplication::startDragDistance()) {
+            if(!m_document.toggleMotion(target))emit notice(tr("Could not switch this light."));
+        }
+        clearGesture();e->accept();return;
+    }
+    if (e->button()==Qt::LeftButton && m_painting && !m_stroke.isEmpty()) {
+        sampleWallStroke(e->position());
+        QString error;
+        if (!m_document.addWallStroke(m_wallFace,{{"color",m_paintColor.name()},{"diameter",m_brushDiameter},
+                                                  {"opacity",m_brushOpacity},{"points",m_stroke}},&error))
+            emit notice(error);
+    }
+    if (e->button()==Qt::LeftButton && m_moving && !m_modalMove) {commitMove();return;}
+    if(m_modalMove)return;
     clearGesture();
 }
 void Viewport::clearGesture() {
-    m_grabbed.clear();
-    m_preview={};
-    m_orbit=m_panning=m_moving=false;
+    if(m_dragCut){m_cutYaw=m_startYaw;m_cutTilt=m_startTilt;m_cutOffset=m_dragStart;m_dragCut=0;}
+    m_grabbed.clear();m_lightPress.clear();m_pressedDoor.reset();
+    m_preview={};m_grabOriginal={};m_supportName.clear();m_grabOffset={};m_moveAxis=-1;m_modalMove=false;
+    m_orbit=m_panning=m_moving=m_painting=m_breakStroke=false;
+    m_stroke={};
+    m_strokePreview={};
     unsetCursor();
     update();
 }
 void Viewport::keyPressEvent(QKeyEvent *e) {
     if (e->key()==Qt::Key_Escape) clearGesture();
+    else if(e->key()==Qt::Key_G && e->modifiers()==Qt::NoModifier)startMove();
+    else if(!m_grabbed.isEmpty() && (e->key()==Qt::Key_X || e->key()==Qt::Key_Y || e->key()==Qt::Key_Z)){m_moveAxis=e->key()-Qt::Key_X;update();}
+    else if(m_modalMove && (e->key()==Qt::Key_Return || e->key()==Qt::Key_Enter))commitMove();
+    else if (m_wallPainting && e->key()==Qt::Key_Q && e->modifiers()==Qt::NoModifier) showWallPalette();
     else QOpenGLWidget::keyPressEvent(e);
 }
 void Viewport::wheelEvent(QWheelEvent *e) {
-    m_zoom=std::clamp(m_zoom*std::pow(.9987,e->angleDelta().y()),.48,4.0);
+    if(m_insideCamera) {
+        const auto step=(m_target-m_insidePosition).normalized()*float(e->angleDelta().y()*.001*preferenceNumber("navigation/zoomSensitivity",.1,4)*(userPreference("navigation/invertZoom").toBool()?-1:1));
+        const auto next=m_insidePosition+step;const auto room=m_document.room();const QPointF floor(next.x(),next.z());
+        if(walllayers::offsetOutline(room,false,true).containsPoint(floor,Qt::OddEvenFill)&&!walllayers::solidFootprint(room,next.y()).contains(floor)) {
+            m_insidePosition=next;m_target+=step;update();
+        }
+        e->accept();return;
+    }
+    m_zoom=std::clamp(m_zoom*std::pow(.9987,e->angleDelta().y()*preferenceNumber("navigation/zoomSensitivity",.1,4)*(userPreference("navigation/invertZoom").toBool()?-1:1)),.48,4.0);
     update();
 }
 void Viewport::previewFurniture(const QMimeData *mime,QPointF screen) {
-    if (const auto point=floorPoint(screen))
-        m_preview=m_document.candidate(QString::fromUtf8(mime->data(FurnitureMime)),*point);
+    if (const auto point=floorPoint(screen)) {
+        m_grabOffset={};m_preview=catalogPreview(m_document,*mime,*point);
+        if(m_document.plannerPlacement())m_preview=surfacePreview(m_preview,screen);
+    }
     else m_preview={};
+    if(m_preview.isEmpty()){update();return;}
     QString error;
-    if (!m_document.fits(m_preview,&error)) emit notice(error);
-    else emit notice("Release to place "+m_preview.value("name").toString()+".");
+    if (!m_document.canPlace(m_preview,&error)) emit notice(error);
+    else if(!m_document.plannerPlacement())emit notice("Release to place "+m_preview.value("name").toString()+".");
     update();
 }
 void Viewport::dragEnterEvent(QDragEnterEvent *e) {
@@ -1127,11 +1966,12 @@ void Viewport::dragLeaveEvent(QDragLeaveEvent *) {m_preview={}; update();}
 void Viewport::dropEvent(QDropEvent *e) {
     if (e->mimeData()->hasFormat(FurnitureMime)) {
         previewFurniture(e->mimeData(),e->position());
-        if (m_document.place(m_preview)) {
+        QString error;
+        if (dropCatalog(m_document,*e->mimeData(),m_preview,&error)) {
             e->acceptProposedAction();
             setFocus(Qt::MouseFocusReason);
             emit notice("Placed "+m_preview.value("name").toString()+".");
-        }
+        } else emit notice(error);
     }
     m_preview={}; update();
 }

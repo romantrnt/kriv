@@ -1,0 +1,2231 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
+<TS version="2.1" language="ru_RU">
+    <context>
+        <name>Catalog</name>
+        <message>
+            <source>Sofa</source>
+            <translation>Диван</translation>
+        </message>
+        <message>
+            <source>Coffee table</source>
+            <translation>Журнальный стол</translation>
+        </message>
+        <message>
+            <source>Armchair</source>
+            <translation>Кресло</translation>
+        </message>
+        <message>
+            <source>Bed</source>
+            <translation>Кровать</translation>
+        </message>
+        <message>
+            <source>Bookshelf</source>
+            <translation>Книжный шкаф</translation>
+        </message>
+        <message>
+            <source>Floor lamp</source>
+            <translation>Торшер</translation>
+        </message>
+        <message>
+            <source>Plant</source>
+            <translation>Растение</translation>
+        </message>
+        <message>
+            <source>Rug</source>
+            <translation>Ковёр</translation>
+        </message>
+        <message>
+            <source>Desk</source>
+            <translation>Письменный стол</translation>
+        </message>
+        <message>
+            <source>Sideboard</source>
+            <translation>Комод</translation>
+        </message>
+        <message>
+            <source>Side table</source>
+            <translation>Приставной столик</translation>
+        </message>
+        <message>
+            <source>Stool</source>
+            <translation>Табурет</translation>
+        </message>
+        <message>
+            <source>Books</source>
+            <translation>Книги</translation>
+        </message>
+        <message>
+            <source>Vase</source>
+            <translation>Ваза</translation>
+        </message>
+        <message>
+            <source>Radio</source>
+            <translation>Радио</translation>
+        </message>
+        <message>
+            <source>Picture</source>
+            <translation>Картина</translation>
+        </message>
+    </context>
+    <context>
+        <name>RenderErrors</name>
+        <message>
+            <source>Cycles did not produce a PNG with the requested dimensions.</source>
+            <translation>Cycles не создал PNG заданного размера.</translation>
+        </message>
+        <message>
+            <source>Unable to decode the rendered PNG: %1</source>
+            <translation>Не удалось прочитать полученный PNG: %1</translation>
+        </message>
+        <message>
+            <source>The decoded PNG dimensions do not match the requested size.</source>
+            <translation>Размер полученного PNG не совпадает с заданным.</translation>
+        </message>
+    </context>
+    <context>
+        <name>Units</name>
+        <message>
+            <source> mm</source>
+            <translation> мм</translation>
+        </message>
+        <message>
+            <source> m</source>
+            <translation> м</translation>
+        </message>
+    </context>
+    <context>
+        <name>Workspace</name>
+        <message>
+            <source>&amp;Motion</source>
+            <translation>&amp;Движение</translation>
+        </message>
+        <message>
+            <source>&amp;Paint</source>
+            <translation>&amp;Покраска</translation>
+        </message>
+        <message>
+            <source>Paint wall side</source>
+            <translation>Покраска стен</translation>
+        </message>
+        <message>
+            <source>Wall palette…</source>
+            <translation>Палитра стены…</translation>
+        </message>
+        <message>
+            <source>Construction axes and levels…</source>
+            <translation>Строительные оси и уровни…</translation>
+        </message>
+        <message>
+            <source>Construction axes</source>
+            <translation>Строительные оси</translation>
+        </message>
+        <message>
+            <source>Render image…</source>
+            <translation>Получить изображение…</translation>
+        </message>
+        <message>
+            <source>Remove a furniture library…</source>
+            <translation>Убрать библиотеку мебели…</translation>
+        </message>
+        <message>
+            <source>Exact drafting</source>
+            <translation>Точное черчение</translation>
+        </message>
+        <message>
+            <source>Circle from centre and radius</source>
+            <translation>Окружность по центру и радиусу</translation>
+        </message>
+        <message>
+            <source>Arc from centre and endpoints</source>
+            <translation>Дуга по центру и концам</translation>
+        </message>
+        <message>
+            <source>Cubic spline from four control points</source>
+            <translation>Кубический сплайн по четырём точкам</translation>
+        </message>
+        <message>
+            <source>Aligned dimension from two points and an offset</source>
+            <translation>Параллельный размер по двум точкам и отступу</translation>
+        </message>
+        <message>
+            <source>Edit exact parameters…</source>
+            <translation>Точные параметры…</translation>
+        </message>
+    </context>
+    <context>
+        <name>kriv::CatalogList</name>
+        <message>
+            <source>%1 × %2 × %3  (W × D × H)</source>
+            <translation>%1 × %2 × %3  (Ш × Г × В)</translation>
+        </message>
+        <message>
+            <source>All categories</source>
+            <translation>Все категории</translation>
+        </message>
+        <message>
+            <source>Built-in</source>
+            <translation>Встроенная мебель</translation>
+        </message>
+        <message>
+            <source>Furniture library</source>
+            <translation>Библиотека мебели</translation>
+        </message>
+        <message>
+            <location filename="../src/window.cpp" line="109" />
+            <source>%L1 × %L2 × %L3 m  (W × D × H)</source>
+            <translation>%L1 × %L2 × %L3 м  (Ш × Г × В)</translation>
+        </message>
+        <message>
+            <location filename="../src/window.cpp" line="108" />
+            <source>%1 × %2 m</source>
+            <translation>%1 × %2 м</translation>
+        </message>
+    </context>
+    <context>
+        <name>kriv::FinalRenderDialog</name>
+        <message><source>Window light</source><translation>Свет из окна</translation></message>
+        <message><source>Scene lighting</source><translation>Как в сцене</translation></message>
+        <message><source>Neutral</source><translation>Нейтральный</translation></message>
+        <message><source>Lighting</source><translation>Освещение</translation></message>
+        <message><source>This choice affects this render only.</source><translation>Настройка действует только для этого кадра.</translation></message>
+        <message>
+            <source>Final render</source>
+            <translation>Получить изображение</translation>
+        </message>
+        <message>
+            <source>Cycles runs locally on the CPU</source>
+            <translation>Cycles работает локально на процессоре</translation>
+        </message>
+        <message>
+            <source>Browse…</source>
+            <translation>Выбрать…</translation>
+        </message>
+        <message>
+            <source>&amp;PNG output</source>
+            <translation>&amp;Файл PNG</translation>
+        </message>
+        <message>
+            <source> px</source>
+            <translation> пикс.</translation>
+        </message>
+        <message>
+            <source>&amp;Width</source>
+            <translation>&amp;Ширина</translation>
+        </message>
+        <message>
+            <source>&amp;Height</source>
+            <translation>&amp;Высота</translation>
+        </message>
+        <message>
+            <source>&amp;Samples</source>
+            <translation>&amp;Сэмплы</translation>
+        </message>
+        <message>
+            <source>CPU &amp;threads</source>
+            <translation>&amp;Потоки процессора</translation>
+        </message>
+        <message>
+            <source>The finished image appears here.</source>
+            <translation>Здесь появится готовое изображение.</translation>
+        </message>
+        <message>
+            <source>Rendered image preview</source>
+            <translation>Предпросмотр изображения</translation>
+        </message>
+        <message>
+            <source>Choose a PNG destination, then render the current view.</source>
+            <translation>Выберите файл PNG и запустите рендер текущего вида.</translation>
+        </message>
+        <message>
+            <source>Renderer diagnostics</source>
+            <translation>Диагностика рендера</translation>
+        </message>
+        <message>
+            <source>&amp;Render</source>
+            <translation>&amp;Получить кадр</translation>
+        </message>
+        <message>
+            <source>Cancel render</source>
+            <translation>Остановить рендер</translation>
+        </message>
+        <message>
+            <source>Close</source>
+            <translation>Закрыть</translation>
+        </message>
+        <message>
+            <source>Save rendered image</source>
+            <translation>Сохранить изображение</translation>
+        </message>
+        <message>
+            <source>PNG image (*.png)</source>
+            <translation>Изображение PNG (*.png)</translation>
+        </message>
+        <message>
+            <source>PNG output</source>
+            <translation>Файл PNG</translation>
+        </message>
+        <message>
+            <source>Rendering…</source>
+            <translation>Рендер…</translation>
+        </message>
+        <message>
+            <source>Preparing scene…</source>
+            <translation>Подготовка сцены…</translation>
+        </message>
+        <message>
+            <source>Choose a PNG output file before rendering.</source>
+            <translation>Перед рендером выберите файл PNG.</translation>
+        </message>
+        <message>
+            <source>Choose a PNG output file that is not a symbolic link.</source>
+            <translation>Выберите файл PNG, который не является символической ссылкой.</translation>
+        </message>
+        <message>
+            <source>Choose a PNG output file, not a directory.</source>
+            <translation>Выберите файл PNG, а не папку.</translation>
+        </message>
+        <message>
+            <source>Choose a PNG output file ending in .png.</source>
+            <translation>Выберите файл с расширением .png.</translation>
+        </message>
+        <message>
+            <source>The PNG output cannot replace the current document. Choose another file.</source>
+            <translation>Нельзя заменить текущий документ изображением PNG. Выберите другой файл.</translation>
+        </message>
+        <message>
+            <source>Replace PNG?</source>
+            <translation>Заменить PNG?</translation>
+        </message>
+        <message>
+            <source>Replace the existing PNG?
+%1</source>
+            <translation>Заменить существующий PNG?
+%1</translation>
+        </message>
+        <message>
+            <source>Render cancelled. The existing PNG was not changed.</source>
+            <translation>Рендер отменён. Существующий PNG не изменён.</translation>
+        </message>
+        <message>
+            <source>Cycles runtime is missing or is not an absolute executable: %1</source>
+            <translation>Не найден исполняемый файл Cycles или указан относительный путь: %1</translation>
+        </message>
+        <message>
+            <source>Unable to create a temporary render directory: %1</source>
+            <translation>Не удалось создать временную папку рендера: %1</translation>
+        </message>
+        <message>
+            <source>Unable to export the current view for Cycles.</source>
+            <translation>Не удалось передать текущий вид в Cycles.</translation>
+        </message>
+        <message>
+            <source>Rendering on CPU…</source>
+            <translation>Рендер на процессоре…</translation>
+        </message>
+        <message>
+            <source>Render cancelled.</source>
+            <translation>Рендер отменён.</translation>
+        </message>
+        <message>
+            <source>Cycles could not start: %1</source>
+            <translation>Не удалось запустить Cycles: %1</translation>
+        </message>
+        <message>
+            <source>Cycles failed (exit code %1).</source>
+            <translation>Ошибка Cycles, код %1.</translation>
+        </message>
+        <message>
+            <source>Reading rendered PNG…</source>
+            <translation>Чтение PNG…</translation>
+        </message>
+        <message>
+            <source>Unable to read the rendered PNG: %1</source>
+            <translation>Не удалось прочитать PNG: %1</translation>
+        </message>
+        <message>
+            <source>Unable to save the PNG: %1</source>
+            <translation>Не удалось сохранить PNG: %1</translation>
+        </message>
+        <message>
+            <source>Saving PNG…</source>
+            <translation>Сохранение PNG…</translation>
+        </message>
+        <message>
+            <source>Unable to finish saving the PNG: %1</source>
+            <translation>Не удалось завершить сохранение PNG: %1</translation>
+        </message>
+        <message>
+            <source>Saved PNG: %1</source>
+            <translation>PNG сохранён: %1</translation>
+        </message>
+        <message>
+            <source>Cancelling render…</source>
+            <translation>Остановка рендера…</translation>
+        </message>
+        <message>
+            <source>No rendered image.</source>
+            <translation>Изображение не получено.</translation>
+        </message>
+        <message>
+            <source>Cycles CPU</source>
+            <translation>Cycles CPU</translation>
+        </message>
+        <message>
+            <source>Cycles runtime is missing or is not an absolute executable: </source>
+            <translation>Cycles runtime is missing or is not an absolute executable: </translation>
+        </message>
+        <message>
+            <source>Saved PNG: </source>
+            <translation>Сохранён PNG: </translation>
+        </message>
+        <message>
+            <source>Unable to create a temporary render directory: </source>
+            <translation>Unable to create a temporary render directory: </translation>
+        </message>
+        <message>
+            <source>Unable to finish saving the PNG: </source>
+            <translation>Не удалось завершить сохранение PNG: </translation>
+        </message>
+        <message>
+            <source>Unable to read the rendered PNG: </source>
+            <translation>Не удалось прочитать PNG: </translation>
+        </message>
+        <message>
+            <source>Unable to save the PNG: </source>
+            <translation>Не удалось сохранить PNG: </translation>
+        </message>
+        <message>
+            <source>Unable to prepare the display PNG.</source>
+            <translation>Не удалось подготовить PNG для отображения.</translation>
+        </message>
+        <message>
+            <source>KRIV_CYCLES_PNG_ENCODING must be linear or srgb.</source>
+            <translation>Значение KRIV_CYCLES_PNG_ENCODING должно быть linear или srgb.</translation>
+        </message>
+        <message>
+            <source>Eye level</source>
+            <translation>На уровне глаз</translation>
+        </message>
+        <message>
+            <source>Advanced</source>
+            <translation>Дополнительно</translation>
+        </message>
+        <message>
+            <source>Field of view</source>
+            <translation>Поле зрения</translation>
+        </message>
+        <message>
+            <source>Eye height</source>
+            <translation>Высота камеры</translation>
+        </message>
+        <message>
+            <source>Depth of field</source>
+            <translation>Глубина резкости</translation>
+        </message>
+        <message>
+            <source>Focus target</source>
+            <translation>Фокус на объекте</translation>
+        </message>
+        <message>
+            <source>Focus distance</source>
+            <translation>Расстояние фокуса</translation>
+        </message>
+        <message>
+            <source>f-stop</source>
+            <translation>Диафрагма</translation>
+        </message>
+        <message>
+            <source>Invalid camera settings.</source>
+            <translation>Недопустимые параметры камеры.</translation>
+        </message>
+        <message>
+            <source> °</source>
+            <translation> °</translation>
+        </message>
+        <message>
+            <source> mm</source>
+            <translation> мм</translation>
+        </message>
+    </context>
+    <context>
+        <name>kriv::PreferencesDialog</name>
+        <message>
+            <source>Preferences</source>
+            <translation>Настройки</translation>
+        </message>
+        <message>
+            <source>Search preferences</source>
+            <translation>Поиск настроек</translation>
+        </message>
+        <message>
+            <source>Interface</source>
+            <translation>Интерфейс</translation>
+        </message>
+        <message>
+            <source>Application preferences. The open document is not changed.</source>
+            <translation>Общие настройки приложения. Открытый документ не изменяется.</translation>
+        </message>
+        <message>
+            <source>Theme</source>
+            <translation>Тема</translation>
+        </message>
+        <message>
+            <source>System</source>
+            <translation>Системная</translation>
+        </message>
+        <message>
+            <source>Light</source>
+            <translation>Светлая</translation>
+        </message>
+        <message>
+            <source>Graphite</source>
+            <translation>Графитовая</translation>
+        </message>
+        <message>
+            <source>Language</source>
+            <translation>Язык</translation>
+        </message>
+        <message>
+            <source>System language</source>
+            <translation>Язык системы</translation>
+        </message>
+        <message>
+            <source>Restart kriv to apply a different interface language. Advanced editing dialogs may still use English.</source>
+            <translation>Новый язык применяется после перезапуска kriv. В части специальных диалогов пока остаётся английский.</translation>
+        </message>
+        <message>
+            <source>Navigation</source>
+            <translation>Навигация</translation>
+        </message>
+        <message>
+            <source>Mouse navigation in the current and future windows. Selection and object dragging stay on the left button.</source>
+            <translation>Управление мышью в текущем и следующих окнах. Выбор и перемещение объектов остаются на левой кнопке.</translation>
+        </message>
+        <message>
+            <source>3D orbit</source>
+            <translation>Вращение 3D-вида</translation>
+        </message>
+        <message>
+            <source>Right button; middle button pans</source>
+            <translation>Правая кнопка; средняя перемещает вид</translation>
+        </message>
+        <message>
+            <source>Middle button; Shift + middle pans</source>
+            <translation>Средняя кнопка; Shift + средняя перемещает вид</translation>
+        </message>
+        <message>
+            <source>Orbit sensitivity</source>
+            <translation>Чувствительность вращения</translation>
+        </message>
+        <message>
+            <source>Invert horizontal orbit</source>
+            <translation>Инвертировать вращение по горизонтали</translation>
+        </message>
+        <message>
+            <source>Invert vertical orbit</source>
+            <translation>Инвертировать вращение по вертикали</translation>
+        </message>
+        <message>
+            <source>Zoom sensitivity</source>
+            <translation>Чувствительность масштаба</translation>
+        </message>
+        <message>
+            <source>Invert wheel zoom</source>
+            <translation>Инвертировать масштаб колёсиком</translation>
+        </message>
+        <message>
+            <source>Plan zoom anchor</source>
+            <translation>Центр масштабирования плана</translation>
+        </message>
+        <message>
+            <source>Pointer</source>
+            <translation>Указатель</translation>
+        </message>
+        <message>
+            <source>View centre</source>
+            <translation>Центр вида</translation>
+        </message>
+        <message>
+            <source>Shortcuts</source>
+            <translation>Горячие клавиши</translation>
+        </message>
+        <message>
+            <source>Named workspace actions. Exact and prefix conflicts must be resolved before saving. Text fields keep normal typing.</source>
+            <translation>Команды редактора. Совпадающие сочетания и их префиксы нужно развести перед сохранением. В текстовых полях остаётся обычный ввод.</translation>
+        </message>
+        <message>
+            <source>Units and snapping</source>
+            <translation>Единицы и привязки</translation>
+        </message>
+        <message>
+            <source>Display units never rescale a model. Exact CAD drawing input stays in millimetres. Free placement still bypasses planner furniture snapping.</source>
+            <translation>Единицы отображения не меняют масштаб модели. Точный ввод CAD остаётся в миллиметрах. Свободное размещение по-прежнему обходит сетку планировщика.</translation>
+        </message>
+        <message>
+            <source>Property and preview units</source>
+            <translation>Единицы свойств и предпросмотра</translation>
+        </message>
+        <message>
+            <source>Metres</source>
+            <translation>Метры</translation>
+        </message>
+        <message>
+            <source>Millimetres</source>
+            <translation>Миллиметры</translation>
+        </message>
+        <message>
+            <source>Displayed decimal places</source>
+            <translation>Знаков после запятой</translation>
+        </message>
+        <message>
+            <source>Planner furniture grid (mm)</source>
+            <translation>Сетка размещения мебели (мм)</translation>
+        </message>
+        <message>
+            <source>Plan snap capture radius (px)</source>
+            <translation>Радиус захвата привязки на плане (пикс.)</translation>
+        </message>
+        <message>
+            <source>Recovery</source>
+            <translation>Восстановление</translation>
+        </message>
+        <message>
+            <source>Recovery copies protect unsaved work. They do not overwrite the document or replace an explicit save.</source>
+            <translation>Копии восстановления защищают несохранённую работу. Они не перезаписывают документ и не заменяют обычное сохранение.</translation>
+        </message>
+        <message>
+            <source>Write recovery after idle (ms)</source>
+            <translation>Записывать после паузы (мс)</translation>
+        </message>
+        <message>
+            <source>Viewport</source>
+            <translation>Вид</translation>
+        </message>
+        <message>
+            <source>Default view is used in new application windows. Grid and construction-axis visibility apply to the current plan as well.</source>
+            <translation>Начальный вид применяется в новых окнах. Видимость сетки и строительных осей меняется и на текущем плане.</translation>
+        </message>
+        <message>
+            <source>Initial view</source>
+            <translation>Начальный вид</translation>
+        </message>
+        <message>
+            <source>Plan</source>
+            <translation>План</translation>
+        </message>
+        <message>
+            <source>Solid</source>
+            <translation>Сплошной</translation>
+        </message>
+        <message>
+            <source>Material</source>
+            <translation>Материалы</translation>
+        </message>
+        <message>
+            <source>Show plan grid</source>
+            <translation>Показывать сетку плана</translation>
+        </message>
+        <message>
+            <source>Show construction axes</source>
+            <translation>Показывать строительные оси</translation>
+        </message>
+        <message>
+            <source>Rendering and output</source>
+            <translation>Рендер и вывод</translation>
+        </message>
+        <message>
+            <source>Defaults for newly opened PNG dialogs. Project lighting, materials and camera remain in the document.</source>
+            <translation>Начальные значения для новых диалогов PNG. Свет, материалы и камера проекта остаются в документе.</translation>
+        </message>
+        <message>
+            <source>Width (px)</source>
+            <translation>Ширина (пикс.)</translation>
+        </message>
+        <message>
+            <source>Height (px)</source>
+            <translation>Высота (пикс.)</translation>
+        </message>
+        <message>
+            <source>Samples</source>
+            <translation>Сэмплы</translation>
+        </message>
+        <message>
+            <source>CPU threads</source>
+            <translation>Потоки процессора</translation>
+        </message>
+        <message>
+            <source>Browse…</source>
+            <translation>Выбрать…</translation>
+        </message>
+        <message>
+            <source>Output folder</source>
+            <translation>Папка вывода</translation>
+        </message>
+        <message>
+            <source>Default PNG name</source>
+            <translation>Начальное имя PNG</translation>
+        </message>
+        <message>
+            <source>Libraries</source>
+            <translation>Библиотеки</translation>
+        </message>
+        <message>
+            <source>Registered library manifests belong to this user profile. Removing a registration does not delete files or placed furniture.</source>
+            <translation>Подключённые библиотеки сохраняются в этом профиле пользователя. Отключение не удаляет файлы или размещённую мебель.</translation>
+        </message>
+        <message>
+            <source>Add library…</source>
+            <translation>Добавить библиотеку…</translation>
+        </message>
+        <message>
+            <source>Remove registration</source>
+            <translation>Отключить</translation>
+        </message>
+        <message>
+            <source>Open furniture library</source>
+            <translation>Открыть библиотеку мебели</translation>
+        </message>
+        <message>
+            <source>Asset library (*.json)</source>
+            <translation>Библиотека мебели (*.json)</translation>
+        </message>
+        <message>
+            <source>Library unavailable</source>
+            <translation>Библиотека недоступна</translation>
+        </message>
+        <message>
+            <source>No preferences match your search.</source>
+            <translation>По этому запросу настройки не найдены.</translation>
+        </message>
+        <message>
+            <source>Reset section</source>
+            <translation>Сбросить раздел</translation>
+        </message>
+        <message>
+            <source>Restore defaults</source>
+            <translation>Исходные настройки</translation>
+        </message>
+        <message>
+            <source>Clear search to reset one section.</source>
+            <translation>Очистите поиск, чтобы сбросить один раздел.</translation>
+        </message>
+        <message>
+            <source>Shortcut conflict: %1 / %2</source>
+            <translation>Конфликт сочетаний: %1 / %2</translation>
+        </message>
+        <message>
+            <source>Use a PNG file name without folders.</source>
+            <translation>Введите имя файла PNG без пути к папке.</translation>
+        </message>
+        <message>
+            <source>Choose an existing writable output folder.</source>
+            <translation>Выберите существующую папку с правом записи.</translation>
+        </message>
+        <message>
+            <source>Could not save preferences.</source>
+            <translation>Не удалось сохранить настройки.</translation>
+        </message>
+        <message>
+            <source>Preferences saved. Language changes apply after restart.</source>
+            <translation>Настройки сохранены. Новый язык применится после перезапуска.</translation>
+        </message>
+    </context>
+    <context>
+        <name>kriv::Viewport</name>
+        <message><source>Room %1 (%2 m²)</source><translation>Комната %1 (%2 м²)</translation></message>
+        <message><source>Cannot move the object and its linked parts.</source><translation>Не удалось переместить объект и связанные с ним детали.</translation></message>
+        <message><source>Floor</source><translation>Пол</translation></message>
+        <message><source>Move</source><translation>Перемещение</translation></message>
+        <message><source>, %1 mm</source><translation>, %1 мм</translation></message>
+        <message><source>%1, %2 mm</source><translation>%1, %2 мм</translation></message>
+        <message><source>Point at the floor or a horizontal surface.</source><translation>Укажите пол или горизонтальную поверхность.</translation></message>
+        <message><source>The whole footprint must fit on the surface.</source><translation>Основание предмета должно полностью помещаться на поверхности.</translation></message>
+        <message>
+            <source> mm</source>
+            <translation> мм</translation>
+        </message>
+        <message>
+            <source>Size</source>
+            <translation>Размер</translation>
+        </message>
+        <message>
+            <source>Brush size</source>
+            <translation>Размер кисти</translation>
+        </message>
+        <message>
+            <source>Opacity</source>
+            <translation>Непрозрачность</translation>
+        </message>
+        <message>
+            <source>Fill side</source>
+            <translation>Залить сторону</translation>
+        </message>
+        <message>
+            <source>Set brush colour %1</source>
+            <translation>Цвет кисти %1</translation>
+        </message>
+        <message>
+            <source>Select a wall side</source>
+            <translation>Выберите сторону стены</translation>
+        </message>
+        <message>
+            <source>Wall %1, side %2</source>
+            <translation>Стена %1, сторона %2</translation>
+        </message>
+        <message>
+            <source>Could not switch this light.</source>
+            <translation>Не удалось переключить этот свет.</translation>
+        </message>
+            <message><source>Brush presets</source><translation>Наборы кистей</translation></message>
+</context>
+    <context>
+        <name>kriv::Window</name>
+        <message><source>%1 added. %2 models across loaded libraries</source><translation>Библиотека «%1» добавлена. Всего моделей в библиотеках — %2</translation></message>
+        <message><source>%1 furniture libraries unavailable. Already placed items are safe.</source><translation>Недоступно библиотек мебели — %1. Размещённые предметы сохранены.</translation></message>
+        <message><source>No added libraries to remove.</source><translation>Нет подключённых библиотек.</translation></message>
+        <message><source>Handles</source><translation>Ручки</translation></message>
+        <message><source>Show the plane and handles without changing the cut (Shift+C to show again)</source><translation>Показывать плоскость и ручки, сохраняя срез (Shift+C возвращает ручки)</translation></message>
+        <message><source>3D preview</source><translation>3D-вид</translation></message>
+        <message><source>Window light</source><translation>Свет из окна</translation></message>
+        <message><source>Look</source><translation>Профиль</translation></message>
+        <message><source>Save copy</source><translation>Сохранить копию</translation></message>
+        <message><source>Use copy</source><translation>Из копии</translation></message>
+        <message><source>Reset look</source><translation>Сбросить профиль</translation></message>
+        <message><source>Exposure (EV)</source><translation>Экспозиция (EV)</translation></message>
+        <message><source>Lamps</source><translation>Лампы</translation></message>
+        <message><source>Neutral</source><translation>Нейтральный</translation></message>
+        <message><source>Exact</source><translation>Точно</translation></message>
+        <message><source>Tilt</source><translation>Наклон</translation></message>
+        <message><source>Axis</source><translation>Ось</translation></message>
+        <message><source>Offset</source><translation>Смещение</translation></message>
+        <message><source>Hang on wall</source><translation>Повесить на стену</translation></message>
+        <message><source>Lay on floor</source><translation>Положить на пол</translation></message>
+        <message><source>Add tablecloth</source><translation>Добавить скатерть</translation></message>
+        <message><source>Add a separate textile on the rectangular top surface.</source><translation>Добавить отдельную ткань по размеру прямоугольной столешницы.</translation></message>
+        <message><source>Choose image…</source><translation>Выбрать изображение…</translation></message>
+        <message><source>Fit</source><translation>Вписать</translation></message>
+        <message><source>Crop</source><translation>Обрезать</translation></message>
+        <message><source>Choose image</source><translation>Выбрать изображение</translation></message>
+        <message><source>Choose a readable image up to 8 MB.</source><translation>Выберите доступное изображение до 8 МБ.</translation></message>
+        <message><source>Pictures (*.jpg *.jpeg *.png *.JPG *.JPEG *.PNG)</source><translation>Изображения (*.jpg *.jpeg *.png *.JPG *.JPEG *.PNG)</translation></message>
+        <message><source>By angle</source><translation>По ракурсу</translation></message>
+        <message><source>All walls</source><translation>Все стены</translation></message>
+        <message><source>Section</source><translation>Разрез</translation></message>
+        <message><source>Wall visibility</source><translation>Видимость стен</translation></message>
+        <message><source>Wall visibility (editor only)</source><translation>Видимость стен (только в редакторе)</translation></message>
+        <message><source>Focus on room</source><translation>Фокус на комнате</translation></message>
+        <message><source>Flip</source><translation>Перевернуть</translation></message>
+        <message><source>Reset</source><translation>Сбросить</translation></message>
+        <message><source>Double-click to focus on this room</source><translation>Двойной щелчок для фокуса на комнате</translation></message>
+        <message><source>Show or hide this wall in 3D only</source><translation>Показать или скрыть эту стену только в 3D</translation></message>
+        <message><source>Partition %1</source><translation>Перегородка %1</translation></message>
+        <message><source>Wall %1</source><translation>Стена %1</translation></message>
+        <message><source>Move object</source><translation>Переместить объект</translation></message>
+        <message><source>Orbit camera</source><translation>Вращать камеру</translation></message>
+        <message><source>Pan camera</source><translation>Сдвинуть камеру</translation></message>
+        <message><source>Working grid in Plan and 3D</source><translation>Рабочая сетка на плане и в 3D</translation></message>
+        <message><source>Drag an object. G then X, Y or Z constrains movement. T opens exact transform.</source><translation>Перетащите объект. G, затем X, Y или Z ограничивает движение по оси. T открывает точный ввод.</translation></message>
+        <message><source>Drag to orbit the camera. The right or middle button also follows Preferences.</source><translation>Перетаскивайте для вращения камеры. Правая или средняя кнопка задаётся в настройках.</translation></message>
+        <message><source>Drag to pan the camera. Scroll to zoom.</source><translation>Перетаскивайте для сдвига камеры. Колесо меняет масштаб.</translation></message>
+        <message><source>Close door %1 on wall %2</source><translation>Закрыть дверь %1 в стене %2</translation></message>
+        <message><source>Open door %1 on wall %2</source><translation>Открыть дверь %1 в стене %2</translation></message>
+        <message><source>Save camera view</source><translation>Сохранить ракурс</translation></message>
+        <message><source>Remove saved view</source><translation>Удалить сохранённый ракурс</translation></message>
+        <message><source>Recall camera view</source><translation>Вернуться к ракурсу</translation></message>
+        <message><source>Camera stored in this project. Save the file to keep it.</source><translation>Ракурс добавлен в проект. Сохраните файл, чтобы оставить его.</translation></message>
+        <message><source>Cannot store this camera view.</source><translation>Не удалось сохранить ракурс.</translation></message>
+        <message><source>The saved camera is no longer clear of the walls.</source><translation>Камера в сохранённом ракурсе оказалась за пределами комнаты или в стене.</translation></message>
+        <message><source>Light on</source><translation>Свет включён</translation></message>
+        <message><source>Cannot switch this light.</source><translation>Не удалось переключить свет.</translation></message>
+        <message><source>In Planner, click a light to switch it. Alt-click selects it.</source><translation>В планировщике щелчок переключает свет. Alt + щелчок выделяет светильник.</translation></message>
+        <message><source>Free</source><translation>Свободно</translation></message>
+        <message><source>Planner</source><translation>Планировщик</translation></message>
+        <message><source>Select an object to set its exact transform.</source><translation>Выберите объект для точного преобразования.</translation></message>
+        <message><source>Cannot move the object and its linked parts.</source><translation>Не удалось переместить объект и связанные с ним детали.</translation></message>
+        <message>
+            <source>Outline closed.</source>
+            <translation>Контур замкнут.</translation>
+        </message>
+        <message>
+            <source>&amp;File</source>
+            <translation>&amp;Файл</translation>
+        </message>
+        <message>
+            <source>&amp;Edit</source>
+            <translation>&amp;Правка</translation>
+        </message>
+        <message>
+            <source>&amp;View</source>
+            <translation>&amp;Вид</translation>
+        </message>
+        <message>
+            <source>&amp;Insert</source>
+            <translation>&amp;Вставка</translation>
+        </message>
+        <message>
+            <source>&amp;Check</source>
+            <translation>П&amp;роверка</translation>
+        </message>
+        <message>
+            <source>&amp;Help</source>
+            <translation>&amp;Справка</translation>
+        </message>
+        <message>
+            <source>Tools</source>
+            <translation>Инструменты</translation>
+        </message>
+        <message>
+            <source>&amp;New room</source>
+            <translation>&amp;Новое помещение</translation>
+        </message>
+        <message>
+            <source>Create a plan from wall corners</source>
+            <translation>Создать план по углам стен</translation>
+        </message>
+        <message>
+            <source>&amp;Open…</source>
+            <translation>&amp;Открыть…</translation>
+        </message>
+        <message>
+            <source>&amp;Save</source>
+            <translation>&amp;Сохранить</translation>
+        </message>
+        <message>
+            <source>Save &amp;As…</source>
+            <translation>Сохранить &amp;как…</translation>
+        </message>
+        <message>
+            <source>Open furniture library…</source>
+            <translation>Открыть библиотеку мебели…</translation>
+        </message>
+        <message>
+            <source>Remove a furniture library…</source>
+            <translation>Отключить библиотеку мебели…</translation>
+        </message>
+        <message>
+            <source>Import furniture GLB…</source>
+            <translation>Импортировать мебель GLB…</translation>
+        </message>
+        <message>
+            <source>Export Blender scene…</source>
+            <translation>Экспортировать сцену Blender…</translation>
+        </message>
+        <message>
+            <source>Render image…</source>
+            <translation>Получить изображение…</translation>
+        </message>
+        <message>
+            <source>Open &amp;example</source>
+            <translation>Открыть &amp;пример</translation>
+        </message>
+        <message>
+            <source>&amp;Quit</source>
+            <translation>В&amp;ыход</translation>
+        </message>
+        <message>
+            <source>&amp;Undo</source>
+            <translation>&amp;Отменить</translation>
+        </message>
+        <message>
+            <source>&amp;Redo</source>
+            <translation>&amp;Повторить</translation>
+        </message>
+        <message>
+            <source>Preferences…</source>
+            <translation>Настройки…</translation>
+        </message>
+        <message>
+            <source>Exact transform…</source>
+            <translation>Точное преобразование…</translation>
+        </message>
+        <message>
+            <source>Delete selection</source>
+            <translation>Удалить выделенное</translation>
+        </message>
+        <message>
+            <source>Select</source>
+            <translation>Выбор</translation>
+        </message>
+        <message>
+            <source>Draw room</source>
+            <translation>Контур помещения</translation>
+        </message>
+        <message>
+            <source>Draw partition</source>
+            <translation>Перегородка</translation>
+        </message>
+        <message>
+            <source>Construction axes and levels…</source>
+            <translation>Строительные оси и уровни…</translation>
+        </message>
+        <message>
+            <source>Construction axes</source>
+            <translation>Строительные оси</translation>
+        </message>
+        <message>
+            <source>Door opening</source>
+            <translation>Дверной проём</translation>
+        </message>
+        <message>
+            <source>Window opening</source>
+            <translation>Оконный проём</translation>
+        </message>
+        <message>
+            <source>Assign measurement…</source>
+            <translation>Задать измерение…</translation>
+        </message>
+        <message>
+            <source>Door sweep</source>
+            <translation>Открывание дверей</translation>
+        </message>
+        <message>
+            <source>Passage width…</source>
+            <translation>Ширина прохода…</translation>
+        </message>
+        <message>
+            <source>Placement: Planner</source>
+            <translation>Расстановка: с проверкой</translation>
+        </message>
+        <message>
+            <source>Planner uses snapping and checks fit. Free allows overlaps.</source>
+            <translation>Расстановка с проверкой использует привязку и проверяет размещение. Свободная допускает пересечения.</translation>
+        </message>
+        <message>
+            <source>Placement: Free</source>
+            <translation>Расстановка: свободная</translation>
+        </message>
+        <message>
+            <source>Planner placement enabled.</source>
+            <translation>Включена расстановка с проверкой.</translation>
+        </message>
+        <message>
+            <source>Free placement enabled.</source>
+            <translation>Включена свободная расстановка.</translation>
+        </message>
+        <message>
+            <source>Fit room</source>
+            <translation>Показать помещение целиком</translation>
+        </message>
+        <message>
+            <source>Frame selection</source>
+            <translation>Показать выделенное</translation>
+        </message>
+        <message>
+            <source>Return to 3D</source>
+            <translation>Вернуться в 3D</translation>
+        </message>
+        <message>
+            <source>Plan</source>
+            <translation>План</translation>
+        </message>
+        <message>
+            <source>Viewport shading</source>
+            <translation>Отображение 3D</translation>
+        </message>
+        <message>
+            <source>Wireframe</source>
+            <translation>Каркас</translation>
+        </message>
+        <message>
+            <source>Solid</source>
+            <translation>Сплошной</translation>
+        </message>
+        <message>
+            <source>Rendered</source>
+            <translation>С освещением</translation>
+        </message>
+        <message>
+            <source>Viewport shading settings</source>
+            <translation>Настройки отображения 3D</translation>
+        </message>
+        <message>
+            <source>Grid</source>
+            <translation>Сетка</translation>
+        </message>
+        <message>
+            <source>Furniture library</source>
+            <translation>Библиотека мебели</translation>
+        </message>
+        <message>
+            <source>Properties</source>
+            <translation>Свойства</translation>
+        </message>
+        <message>
+            <source>Section plane…</source>
+            <translation>Плоскость сечения…</translation>
+        </message>
+        <message>
+            <source>Lighting graph in Blender…</source>
+            <translation>Граф освещения в Blender…</translation>
+        </message>
+        <message>
+            <source>Scene</source>
+            <translation>Сцена</translation>
+        </message>
+        <message>
+            <source>Show or hide the scene tree (Alt+O)</source>
+            <translation>Показать или скрыть дерево сцены (Alt+O)</translation>
+        </message>
+        <message>
+            <source>Library</source>
+            <translation>Библиотека</translation>
+        </message>
+        <message>
+            <source>Show workbench</source>
+            <translation>Показать рабочие панели</translation>
+        </message>
+        <message>
+            <source>Focus canvas</source>
+            <translation>Только рабочая область</translation>
+        </message>
+        <message>
+            <source>Toolbar</source>
+            <translation>Панель инструментов</translation>
+        </message>
+        <message>
+            <source>Paint wall side</source>
+            <translation>Покраска стороны стены</translation>
+        </message>
+        <message>
+            <source>Wall palette…</source>
+            <translation>Палитра стены…</translation>
+        </message>
+        <message>
+            <source>Controls</source>
+            <translation>Управление</translation>
+        </message>
+        <message>
+            <source>kriv controls</source>
+            <translation>Управление kriv</translation>
+        </message>
+        <message>
+            <source>Table</source>
+            <translation>Стол</translation>
+        </message>
+        <message>
+            <source>All categories</source>
+            <translation>Все категории</translation>
+        </message>
+        <message>
+            <source>Built-in</source>
+            <translation>Встроенная</translation>
+        </message>
+        <message>
+            <source>Find furniture</source>
+            <translation>Найти мебель</translation>
+        </message>
+        <message>
+            <source>Place</source>
+            <translation>Разместить</translation>
+        </message>
+        <message>
+            <source>%1 × %2 × %3  (W × D × H)</source>
+            <translation>%1 × %2 × %3  (Ш × Г × В)</translation>
+        </message>
+        <message>
+            <source>Placed %1.</source>
+            <translation>Размещено: %1.</translation>
+        </message>
+        <message>
+            <source>Add…</source>
+            <translation>Добавить…</translation>
+        </message>
+        <message>
+            <source>Open furniture library</source>
+            <translation>Открыть библиотеку мебели</translation>
+        </message>
+        <message>
+            <source>Asset library (*.json)</source>
+            <translation>Библиотека объектов (*.json)</translation>
+        </message>
+        <message>
+            <source>%L1 m² finished</source>
+            <translation>%L1 м² по внутренним граням</translation>
+        </message>
+        <message>
+            <source>Open document</source>
+            <translation>Открыть документ</translation>
+        </message>
+        <message>
+            <source>Measuring this model…</source>
+            <translation>Измеряем модель…</translation>
+        </message>
+        <message>
+            <source>kriv documents (*.kriv);;All files (*)</source>
+            <translation>Документы kriv (*.kriv);;Все файлы (*)</translation>
+        </message>
+        <message>
+            <source>Save room</source>
+            <translation>Сохранить помещение</translation>
+        </message>
+        <message>
+            <source>Saved %1</source>
+            <translation>Сохранено: %1</translation>
+        </message>
+        <message>
+            <source>kriv rooms (*.kriv)</source>
+            <translation>Помещения kriv (*.kriv)</translation>
+        </message>
+        <message>
+            <source>Unsaved room</source>
+            <translation>Несохранённое помещение</translation>
+        </message>
+        <message>
+            <source>Save changes to “%1”?</source>
+            <translation>Сохранить изменения в «%1»?</translation>
+        </message>
+        <message numerus="yes">
+            <source>%n object(s)</source>
+            <translation>
+                <numerusform>%n объект</numerusform>
+                <numerusform>%n объекта</numerusform>
+                <numerusform>%n объектов</numerusform>
+            </translation>
+        </message>
+        <message>
+            <source>Placement conflict</source>
+            <translation>Конфликт размещения</translation>
+        </message>
+        <message>
+            <source>Room</source>
+            <translation>Помещение</translation>
+        </message>
+        <message>
+            <source>Dimensions</source>
+            <translation>Размеры</translation>
+        </message>
+        <message>
+            <source>Wall thickness</source>
+            <translation>Толщина стен</translation>
+        </message>
+        <message>
+            <source>Room checks</source>
+            <translation>Проверка</translation>
+        </message>
+        <message>
+            <source>Set a dimension…</source>
+            <translation>Задать размер…</translation>
+        </message>
+        <message>
+            <source>Item</source>
+            <translation>Объект</translation>
+        </message>
+        <message>
+            <source>Selection</source>
+            <translation>Выделение</translation>
+        </message>
+        <message>
+            <source>Material</source>
+            <translation>Материал</translation>
+        </message>
+        <message>
+            <source>Colour multiplier</source>
+            <translation>Множитель цвета</translation>
+        </message>
+        <message>
+            <source>Enter an sRGB hex multiplier. White keeps the source colours.</source>
+            <translation>Введите множитель sRGB в HEX. Белый сохраняет исходные цвета.</translation>
+        </message>
+        <message>
+            <source>Original</source>
+            <translation>Исходная</translation>
+        </message>
+        <message>
+            <source>Set the same roughness across this item's surfaces. Original uses each source slot.</source>
+            <translation>Задать одну шероховатость всем поверхностям объекта. Исходная сохраняет значения материалов.</translation>
+        </message>
+        <message>
+            <source>Roughness</source>
+            <translation>Шероховатость</translation>
+        </message>
+        <message>
+            <source>Reset material</source>
+            <translation>Сбросить материал</translation>
+        </message>
+        <message>
+            <source>Use a six-digit hex colour such as #ffffff.</source>
+            <translation>Введите цвет из шести HEX-цифр, например #ffffff.</translation>
+        </message>
+        <message>
+            <source>Transform</source>
+            <translation>Преобразование</translation>
+        </message>
+        <message>
+            <source>Rotation</source>
+            <translation>Поворот</translation>
+        </message>
+        <message>
+            <source>Elevation</source>
+            <translation>Отметка по высоте</translation>
+        </message>
+        <message>
+            <source>Lighting</source>
+            <translation>Освещение</translation>
+        </message>
+        <message>
+            <source>Scene light</source>
+            <translation>Свет сцены</translation>
+        </message>
+        <message>
+            <source>Afternoon</source>
+            <translation>Дневной свет</translation>
+        </message>
+        <message>
+            <source>Overcast</source>
+            <translation>Пасмурно</translation>
+        </message>
+        <message>
+            <source>After dark</source>
+            <translation>Ночь</translation>
+        </message>
+        <message>
+            <source>Preset</source>
+            <translation>Предустановка</translation>
+        </message>
+        <message>
+            <source>Edit in Blender…</source>
+            <translation>Редактировать в Blender…</translation>
+        </message>
+        <message>
+            <source>%L1 m² finished
+Ceiling %2</source>
+            <translation>%L1 м² по внутренним граням
+Высота потолка %2</translation>
+        </message>
+        <message>
+            <source>%1 × %2</source>
+            <translation>%1 × %2</translation>
+        </message>
+        <message>
+            <source>Model</source>
+            <translation>Модель</translation>
+        </message>
+        <message>
+            <source>Views</source>
+            <translation>Виды</translation>
+        </message>
+        <message>
+            <source>Room shell</source>
+            <translation>Оболочка помещения</translation>
+        </message>
+        <message>
+            <source>Furniture</source>
+            <translation>Мебель</translation>
+        </message>
+        <message>
+            <source>CAD bodies</source>
+            <translation>Тела CAD</translation>
+        </message>
+        <message>
+            <source>Exact drafting</source>
+            <translation>Точное черчение</translation>
+        </message>
+        <message>
+            <source>Perspective</source>
+            <translation>Перспектива</translation>
+        </message>
+        <message>
+            <source>Section…</source>
+            <translation>Сечение…</translation>
+        </message>
+        <message>
+            <source>Search scene</source>
+            <translation>Поиск в сцене</translation>
+        </message>
+        <message>
+            <source>Filter</source>
+            <translation>Фильтр</translation>
+        </message>
+        <message>
+            <source>Walls</source>
+            <translation>Стены</translation>
+        </message>
+        <message>
+            <source>Doors</source>
+            <translation>Двери</translation>
+        </message>
+        <message>
+            <source>Windows</source>
+            <translation>Окна</translation>
+        </message>
+        <message>
+            <source>Partitions</source>
+            <translation>Перегородки</translation>
+        </message>
+        <message>
+            <source>Section %1 at %L2 mm</source>
+            <translation>Сечение %1 на отметке %L2 мм</translation>
+        </message>
+        <message>
+            <source>Sketch</source>
+            <translation>Эскиз</translation>
+        </message>
+        <message>
+            <source>Extrude</source>
+            <translation>Выдавливание</translation>
+        </message>
+        <message>
+            <source>Through holes (%1)</source>
+            <translation>Сквозные отверстия (%1)</translation>
+        </message>
+        <message>
+            <source>STEP solid</source>
+            <translation>Тело STEP</translation>
+        </message>
+        <message>
+            <source>Furniture (%1)</source>
+            <translation>Мебель (%1)</translation>
+        </message>
+        <message>
+            <source>CAD bodies (%1)</source>
+            <translation>Тела CAD (%1)</translation>
+        </message>
+        <message>
+            <source>Exact drafting (%1)</source>
+            <translation>Точное черчение (%1)</translation>
+        </message>
+        <message>
+            <source>Planning</source>
+            <translation>Планировка</translation>
+        </message>
+        <message>
+            <source>Modeling</source>
+            <translation>Моделирование</translation>
+        </message>
+        <message>
+            <source>Materials</source>
+            <translation>Материалы</translation>
+        </message>
+        <message>
+            <source>3D View</source>
+            <translation>3D-вид</translation>
+        </message>
+        <message>
+            <source>Editor</source>
+            <translation>Редактор</translation>
+        </message>
+        <message>
+            <source>View</source>
+            <translation>Вид</translation>
+        </message>
+        <message>
+            <source>Overlays</source>
+            <translation>Наложения</translation>
+        </message>
+        <message>
+            <source>Placement</source>
+            <translation>Размещение</translation>
+        </message>
+        <message>
+            <source>Scene lighting</source>
+            <translation>Освещение сцены</translation>
+        </message>
+        <message>
+            <source>Circle</source>
+            <translation>Окружность</translation>
+        </message>
+        <message>
+            <source>Arc</source>
+            <translation>Дуга</translation>
+        </message>
+        <message>
+            <source>Transform…</source>
+            <translation>Положение…</translation>
+        </message>
+        <message>
+            <source>Hole…</source>
+            <translation>Отверстие…</translation>
+        </message>
+        <message>
+            <source>Room and objects</source>
+            <translation>Помещение и объекты</translation>
+        </message>
+        <message>
+            <source>CAD</source>
+            <translation>CAD</translation>
+        </message>
+        <message>
+            <source>Surface</source>
+            <translation>Поверхность</translation>
+        </message>
+        <message>
+            <location filename="../src/window.cpp" line="723" />
+            <source>%L1 × %L2 × %L3 m  (W × D × H)</source>
+            <translation>%L1 × %L2 × %L3 м  (Ш × Г × В)</translation>
+        </message>
+        <message>
+            <location filename="../src/panels.cpp" line="272" />
+            <source>%L1 m² finished
+Ceiling %L2 m</source>
+            <translation>%L1 м² по внутренним граням
+Высота потолка %L2 м</translation>
+        </message>
+        <message>
+            <location filename="../src/panels.cpp" line="277" />
+            <source>%L1 × %L2 m</source>
+            <translation>%L1 × %L2 м</translation>
+        </message>
+        <message>
+            <location filename="../src/cad_ui.cpp" line="53" />
+            <source>New empty model</source>
+            <translation>Новая пустая модель</translation>
+        </message>
+        <message>
+            <location filename="../src/cad_ui.cpp" line="62" />
+            <source>Draw a room (D), open the furniture library (L), or draw a profile (G).</source>
+            <translation>Начертите помещение (D), откройте библиотеку мебели (L) или нарисуйте профиль (G).</translation>
+        </message>
+        <message>
+            <location filename="../src/cad_ui.cpp" line="65" />
+            <source>Import STEP solid…</source>
+            <translation>Импортировать тело STEP…</translation>
+        </message>
+        <message>
+            <location filename="../src/cad_ui.cpp" line="70" />
+            <source>Export selected solid as STEP…</source>
+            <translation>Экспортировать выделенное тело в STEP…</translation>
+        </message>
+        <message>
+            <location filename="../src/cad_ui.cpp" line="80" />
+            <source>Draw profile</source>
+            <translation>Профиль</translation>
+        </message>
+        <message>
+            <location filename="../src/cad_ui.cpp" line="86" />
+            <source>Sketch constraints…</source>
+            <translation>Ограничения эскиза…</translation>
+        </message>
+        <message>
+            <location filename="../src/cad_ui.cpp" line="89" />
+            <source>Extrude profile…</source>
+            <translation>Выдавить профиль…</translation>
+        </message>
+        <message>
+            <location filename="../src/cad_ui.cpp" line="91" />
+            <source>Through hole…</source>
+            <translation>Сквозное отверстие…</translation>
+        </message>
+        <message>
+            <location filename="../src/cad_ui.cpp" line="95" />
+            <location filename="../src/cad_ui.cpp" line="371" />
+            <source>Place CAD body in room…</source>
+            <translation>Разместить тело CAD в помещении…</translation>
+        </message>
+        <message>
+            <location filename="../src/cad_ui.cpp" line="99" />
+            <source>Released room placement. The CAD body stays in place.</source>
+            <translation>Привязка к помещению снята. Тело CAD остаётся на месте.</translation>
+        </message>
+        <message>
+            <location filename="../src/cad_ui.cpp" line="284" />
+            <source>Features</source>
+            <translation>Операции</translation>
+        </message>
+        <message>
+            <location filename="../src/cad_ui.cpp" line="297" />
+            <source>Double-click a feature to edit its parameters.</source>
+            <translation>Дважды щёлкните операцию, чтобы изменить её параметры.</translation>
+        </message>
+        <message>
+            <location filename="../src/cad_ui.cpp" line="299" />
+            <source>Edit feature…</source>
+            <translation>Редактировать операцию…</translation>
+        </message>
+        <message>
+            <location filename="../src/cad_ui.cpp" line="312" />
+            <source>Width</source>
+            <translation>Ширина</translation>
+        </message>
+        <message>
+            <location filename="../src/cad_ui.cpp" line="312" />
+            <source>Length</source>
+            <translation>Длина</translation>
+        </message>
+        <message>
+            <location filename="../src/cad_ui.cpp" line="312" />
+            <source>Extrusion</source>
+            <translation>Выдавливание</translation>
+        </message>
+        <message>
+            <location filename="../src/cad_ui.cpp" line="324" />
+            <source>Dimension set to %1 mm.</source>
+            <translation>Размер установлен: %1 мм.</translation>
+        </message>
+        <message>
+            <location filename="../src/cad_ui.cpp" line="331" />
+            <source>Material colour…</source>
+            <translation>Цвет материала…</translation>
+        </message>
+        <message>
+            <location filename="../src/cad_ui.cpp" line="335" />
+            <source>Body material colour</source>
+            <translation>Цвет материала тела</translation>
+        </message>
+        <message>
+            <location filename="../src/cad_ui.cpp" line="343" />
+            <source>Place this body in the room and keep its editable CAD features.</source>
+            <translation>Разместить тело в помещении, сохранив редактируемые операции CAD.</translation>
+        </message>
+        <message>
+            <location filename="../src/cad_ui.cpp" line="371" />
+            <location filename="../src/cad_ui.cpp" line="374" />
+            <source>Release room placement</source>
+            <translation>Снять привязку к помещению</translation>
+        </message>
+        <message>
+            <location filename="../src/cad_ui.cpp" line="374" />
+            <source>Place in room…</source>
+            <translation>Разместить в помещении…</translation>
+        </message>
+        <message>
+            <location filename="../src/cad_ui.cpp" line="390" />
+            <source>%1 corners</source>
+            <translation>Вершин: %1</translation>
+        </message>
+        <message>
+            <location filename="../src/cad_ui.cpp" line="391" />
+            <source>%1 constraints</source>
+            <translation>Ограничений: %1</translation>
+        </message>
+        <message>
+            <location filename="../src/cad_ui.cpp" line="393" />
+            <source>%1 mm</source>
+            <translation>%1 мм</translation>
+        </message>
+        <message>
+            <location filename="../src/cad_ui.cpp" line="397" />
+            <source>Suppressed</source>
+            <translation>Подавлено</translation>
+        </message>
+        <message>
+            <location filename="../src/cad_ui.cpp" line="398" />
+            <source>Through hole %1</source>
+            <translation>Сквозное отверстие %1</translation>
+        </message>
+        <message>
+            <location filename="../src/cad_ui.cpp" line="402" />
+            <source>Imported STEP</source>
+            <translation>Импорт STEP</translation>
+        </message>
+        <message>
+            <location filename="../src/cad_ui.cpp" line="415" />
+            <source>%L1 × %L2 × %L3 mm
+Volume %L4 mm³
+Valid solid</source>
+            <translation>%L1 × %L2 × %L3 мм
+Объём %L4 мм³
+Корректное тело</translation>
+        </message>
+        <message>
+            <location filename="../src/cad_ui.cpp" line="417" />
+            <source>
+Placed in this room</source>
+            <translation>
+Размещено в помещении</translation>
+        </message>
+        <message>
+            <location filename="../src/cad_ui.cpp" line="418" />
+            <source>Closed profile</source>
+            <translation>Замкнутый профиль</translation>
+        </message>
+        <message>
+            <source>Edit lighting nodes…</source>
+            <translation>Редактировать ноды освещения…</translation>
+        </message>
+        <message>
+            <source>Lighting nodes apply to Scene light and final rendering. Undo restores the previous graph.</source>
+            <translation>Ноды управляют светом сцены и финальным рендером. Отмена восстанавливает предыдущий граф.</translation>
+        </message>
+        <message>
+            <source>Lighting nodes…</source>
+            <translation>Ноды освещения…</translation>
+        </message>
+        <message>
+            <source>Wall layers…</source>
+            <translation>Слои стены…</translation>
+        </message>
+        <message>
+            <source>
+Ceiling: %1 m</source>
+            <translation>
+Потолок: %1 м</translation>
+        </message>
+        <message>
+            <source>Lighting graph active.</source>
+            <translation>Граф освещения активен.</translation>
+        </message>
+        <message>
+            <source>Daylight</source>
+            <translation>Дневной свет</translation>
+        </message>
+        <message>
+            <source>Evening</source>
+            <translation>Вечер</translation>
+        </message>
+        <message>
+            <source>
+Ceiling: %1</source>
+            <translation>
+Потолок: %1</translation>
+        </message>
+        <message>
+            <source>Interior lighting</source>
+            <translation>Интерьерное освещение</translation>
+        </message>
+        <message>
+            <source>Eye level</source>
+            <translation>На уровне глаз</translation>
+        </message>
+        <message>
+            <location filename="../src/window.cpp" line="710" />
+            <source>%1 × %2 × %3 m  (W × D × H)</source>
+            <translation>%1 × %2 × %3 м  (Ш × Г × В)</translation>
+        </message>
+        <message>
+            <location filename="../src/window.cpp" line="740" />
+            <source>Add library…</source>
+            <translation>Добавить библиотеку…</translation>
+        </message>
+        <message>
+            <location filename="../src/panels.cpp" line="253" />
+            <source>%1 m² finished
+Ceiling %2 m</source>
+            <translation>%1 м² по внутренним граням
+Потолок %2 м</translation>
+        </message>
+        <message>
+            <location filename="../src/panels.cpp" line="258" />
+            <source>%1 × %2 m</source>
+            <translation>%1 × %2 м</translation>
+        </message>
+        <message>
+            <source>Geometry nodes…</source>
+            <translation>Ноды геометрии…</translation>
+        </message>
+        <message>
+            <source>Material nodes…</source>
+            <translation>Ноды материала…</translation>
+        </message>
+        <message>
+            <source>Object nodes apply to the selected target, export and final rendering.</source>
+            <translation>Ноды объекта управляют выбранным объектом, экспортом и финальным рендером.</translation>
+        </message>
+        <message>
+            <source>Place camera</source>
+            <translation>Поставить камеру</translation>
+        </message>
+        <message>
+            <source>Camera placed.</source>
+            <translation>Камера установлена.</translation>
+        </message>
+        <message>
+            <source>Place the camera clear of walls.</source>
+            <translation>Поставьте камеру вне стен.</translation>
+        </message>
+            <message><source>New project…</source><translation>Новый проект…</translation></message>
+        <message><source>Create new project</source><translation>Создание проекта</translation></message>
+        <message><source>Studio</source><translation>Студия</translation></message>
+        <message><source>Workshop</source><translation>Мастерская</translation></message>
+        <message><source>Empty model</source><translation>Пустая модель</translation></message>
+        <message><source>Interior dimensions</source><translation>Внутренние размеры</translation></message>
+        <message><source>Inside width</source><translation>Ширина внутри</translation></message>
+        <message><source>Inside depth</source><translation>Глубина внутри</translation></message>
+        <message><source>Ceiling height</source><translation>Высота потолка</translation></message>
+        <message><source>Finished area %L1 m²</source><translation>Чистая площадь %L1 м²</translation></message>
+        <message><source>Start with a profile (G) or draw a room (D).</source><translation>Нарисуйте профиль (G) или комнату (D).</translation></message>
+        <message><source>Create</source><translation>Создать</translation></message>
+</context>
+    <context>
+        <name>kriv::UiPreferences</name>
+        <message>
+            <location filename="../src/ui_preferences.cpp" line="114" />
+            <source>Appearance and language</source>
+            <translation>Внешний вид и язык</translation>
+        </message>
+        <message>
+            <location filename="../src/ui_preferences.cpp" line="120" />
+            <source>System</source>
+            <translation>Системная</translation>
+        </message>
+        <message>
+            <source>Light</source>
+            <translation>Светлая</translation>
+        </message>
+        <message>
+            <location filename="../src/ui_preferences.cpp" line="120" />
+            <source>Graphite</source>
+            <translation>Графитовая</translation>
+        </message>
+        <message>
+            <location filename="../src/ui_preferences.cpp" line="122" />
+            <source>&amp;Theme</source>
+            <translation>&amp;Тема</translation>
+        </message>
+        <message>
+            <location filename="../src/ui_preferences.cpp" line="125" />
+            <source>System language</source>
+            <translation>Язык системы</translation>
+        </message>
+        <message>
+            <location filename="../src/ui_preferences.cpp" line="127" />
+            <source>&amp;Language</source>
+            <translation>&amp;Язык</translation>
+        </message>
+        <message>
+            <location filename="../src/ui_preferences.cpp" line="129" />
+            <source>Restart kriv to apply a different interface language.</source>
+            <translation>Новый язык интерфейса будет применён при следующем запуске kriv.</translation>
+        </message>
+        <message>
+            <location filename="../src/ui_preferences.cpp" line="132" />
+            <source>Russian covers the main workspace. Some advanced dialogs and diagnostic messages remain in English.</source>
+            <translation>На русский переведена основная рабочая область. Часть дополнительных диалогов и диагностических сообщений пока на английском.</translation>
+        </message>
+        <message>
+            <location filename="../src/ui_preferences.cpp" line="144" />
+            <source>Preferences</source>
+            <translation>Настройки</translation>
+        </message>
+        <message>
+            <location filename="../src/ui_preferences.cpp" line="144" />
+            <source>Could not save preferences. Check that your settings folder is writable.</source>
+            <translation>Не удалось сохранить настройки. Проверьте доступ на запись в каталог настроек.</translation>
+        </message>
+    </context>
+    <context>
+        <name>kriv::LightGraphEditor</name>
+        <message>
+            <source>Add</source>
+            <translation>Добавить</translation>
+        </message>
+        <message>
+            <source>Add gain</source>
+            <translation>Умножение</translation>
+        </message>
+        <message>
+            <source>Add source</source>
+            <translation>Источник</translation>
+        </message>
+        <message>
+            <source>Add temperature</source>
+            <translation>Температура</translation>
+        </message>
+        <message>
+            <source>Clamp</source>
+            <translation>Ограничить</translation>
+        </message>
+        <message>
+            <source>Clamp to 1</source>
+            <translation>Ограничить до 1</translation>
+        </message>
+        <message>
+            <source>Colour</source>
+            <translation>Цвет</translation>
+        </message>
+        <message>
+            <source>Delete node</source>
+            <translation>Удалить ноду</translation>
+        </message>
+        <message>
+            <source>Drag titles or matching sockets.
+Changes use document Undo.</source>
+            <translation>Перетаскивайте заголовки и совместимые сокеты.
+Изменения используют общую отмену.</translation>
+        </message>
+        <message>
+            <source>Factor</source>
+            <translation>Множитель</translation>
+        </message>
+        <message>
+            <source>Frame graph</source>
+            <translation>Показать граф</translation>
+        </message>
+        <message>
+            <source>Inspector</source>
+            <translation>Параметры</translation>
+        </message>
+        <message>
+            <source>Intensity</source>
+            <translation>Интенсивность</translation>
+        </message>
+        <message>
+            <source>Kelvin</source>
+            <translation>Кельвин</translation>
+        </message>
+        <message>
+            <source>Light output</source>
+            <translation>Выход света</translation>
+        </message>
+        <message>
+            <source>Lighting nodes</source>
+            <translation>Ноды освещения</translation>
+        </message>
+        <message>
+            <source>Multiply</source>
+            <translation>Умножение</translation>
+        </message>
+        <message>
+            <source>Node</source>
+            <translation>Нода</translation>
+        </message>
+        <message>
+            <source>Output intensity: %1
+Temperature: %2 K</source>
+            <translation>Интенсивность выхода: %1
+Температура: %2 K</translation>
+        </message>
+        <message>
+            <source>Redo</source>
+            <translation>Повторить</translation>
+        </message>
+        <message>
+            <source>Source</source>
+            <translation>Источник</translation>
+        </message>
+        <message>
+            <source>Temperature</source>
+            <translation>Температура</translation>
+        </message>
+        <message>
+            <source>Undo</source>
+            <translation>Отменить</translation>
+        </message>
+        <message>
+            <source>Value</source>
+            <translation>Значение</translation>
+        </message>
+        <message>
+            <source>Geometry</source>
+            <translation>Геометрия</translation>
+        </message>
+        <message>
+            <source>Lighting</source>
+            <translation>Свет</translation>
+        </message>
+        <message>
+            <source>Material</source>
+            <translation>Материал</translation>
+        </message>
+        <message>
+            <source>Node editor</source>
+            <translation>Редактор нод</translation>
+        </message>
+    </context>
+    <context>
+        <name>kriv::AreaZones</name>
+        <message>
+            <source>Finished floor: %1 m²</source>
+            <translation>Чистовая площадь: %1 м²</translation>
+        </message>
+        <message>
+            <source>
+Interior: %1 m²
+Balcony: %2 m²</source>
+            <translation>
+Внутри: %1 м²
+Балкон: %2 м²</translation>
+        </message>
+        <message>
+            <source>
+Unclassified: %1 m²</source>
+            <translation>
+Без категории: %1 м²</translation>
+        </message>
+    </context>
+    <context>
+        <name>kriv::ObjectNodes</name>
+        <message>
+            <source>Colour</source>
+            <translation>Цвет</translation>
+        </message>
+        <message>
+            <source>Cube</source>
+            <translation>Куб</translation>
+        </message>
+        <message>
+            <source>Depth</source>
+            <translation>Глубина</translation>
+        </message>
+        <message>
+            <source>Depth (m)</source>
+            <translation>Глубина (м)</translation>
+        </message>
+        <message>
+            <source>Height</source>
+            <translation>Высота</translation>
+        </message>
+        <message>
+            <source>Height (m)</source>
+            <translation>Высота (м)</translation>
+        </message>
+        <message>
+            <source>Image texture</source>
+            <translation>Текстура изображения</translation>
+        </message>
+        <message>
+            <source>Material output</source>
+            <translation>Выход материала</translation>
+        </message>
+        <message>
+            <source>Metallic</source>
+            <translation>Металл</translation>
+        </message>
+        <message>
+            <source>Move X (m)</source>
+            <translation>Смещение X (м)</translation>
+        </message>
+        <message>
+            <source>Move Y (m)</source>
+            <translation>Смещение Y (м)</translation>
+        </message>
+        <message>
+            <source>Move Z (m)</source>
+            <translation>Смещение Z (м)</translation>
+        </message>
+        <message>
+            <source>Open base-colour image</source>
+            <translation>Открыть текстуру цвета</translation>
+        </message>
+        <message>
+            <source>Open image…</source>
+            <translation>Открыть изображение…</translation>
+        </message>
+        <message>
+            <source>Rotate X (deg)</source>
+            <translation>Вращение X (°)</translation>
+        </message>
+        <message>
+            <source>Rotate Y (deg)</source>
+            <translation>Вращение Y (°)</translation>
+        </message>
+        <message>
+            <source>Rotate Z (deg)</source>
+            <translation>Вращение Z (°)</translation>
+        </message>
+        <message>
+            <source>Rotation (deg)</source>
+            <translation>Вращение (°)</translation>
+        </message>
+        <message>
+            <source>Roughness</source>
+            <translation>Шероховатость</translation>
+        </message>
+        <message>
+            <source>Scale</source>
+            <translation>Масштаб</translation>
+        </message>
+        <message>
+            <source>Scale X</source>
+            <translation>Масштаб X</translation>
+        </message>
+        <message>
+            <source>Scale Y</source>
+            <translation>Масштаб Y</translation>
+        </message>
+        <message>
+            <source>Scale Z</source>
+            <translation>Масштаб Z</translation>
+        </message>
+        <message>
+            <source>Scene output</source>
+            <translation>Выход сцены</translation>
+        </message>
+        <message>
+            <source>Surface</source>
+            <translation>Поверхность</translation>
+        </message>
+        <message>
+            <source>Surface BSDF</source>
+            <translation>Поверхность BSDF</translation>
+        </message>
+        <message>
+            <source>Texture</source>
+            <translation>Текстура</translation>
+        </message>
+        <message>
+            <source>Transform</source>
+            <translation>Трансформация</translation>
+        </message>
+        <message>
+            <source>Translation</source>
+            <translation>Смещение</translation>
+        </message>
+        <message>
+            <source>Value</source>
+            <translation>Значение</translation>
+        </message>
+        <message>
+            <source>Vector</source>
+            <translation>Вектор</translation>
+        </message>
+        <message>
+            <source>Width</source>
+            <translation>Ширина</translation>
+        </message>
+        <message>
+            <source>Width (m)</source>
+            <translation>Ширина (м)</translation>
+        </message>
+        <message>
+            <source>X</source>
+            <translation>X</translation>
+        </message>
+        <message>
+            <source>Y</source>
+            <translation>Y</translation>
+        </message>
+        <message>
+            <source>Z</source>
+            <translation>Z</translation>
+        </message>
+        <message>
+            <source>Geometry</source>
+            <translation>Геометрия</translation>
+        </message>
+    </context>
+    <context>
+        <name>kriv::ObjectGraphPane</name>
+        <message>
+            <source>Add</source>
+            <translation>Добавить</translation>
+        </message>
+        <message>
+            <source>Assign</source>
+            <translation>Назначить</translation>
+        </message>
+        <message>
+            <source>Choose an object. Geometry graphs require a node object.</source>
+            <translation>Выберите объект. Для графа геометрии нужен нодовый объект.</translation>
+        </message>
+        <message>
+            <source>Create node object</source>
+            <translation>Создать нодовый объект</translation>
+        </message>
+        <message>
+            <source>Delete node</source>
+            <translation>Удалить ноду</translation>
+        </message>
+        <message>
+            <source>Edits apply to this object, export and final rendering.</source>
+            <translation>Изменения применяются к объекту, экспорту и финальному рендеру.</translation>
+        </message>
+        <message>
+            <source>Frame graph</source>
+            <translation>Показать граф</translation>
+        </message>
+        <message>
+            <source>No geometry connected to the scene output.</source>
+            <translation>К выходу сцены не подключена геометрия.</translation>
+        </message>
+        <message>
+            <source>Not assigned. Assign or edit to replace this object’s whole surface.</source>
+            <translation>Не назначен. Назначение или правка заменит материал всей поверхности объекта.</translation>
+        </message>
+        <message>
+            <source>Redo</source>
+            <translation>Повторить</translation>
+        </message>
+        <message>
+            <source>Restore source</source>
+            <translation>Восстановить исходный</translation>
+        </message>
+        <message>
+            <source>Undo</source>
+            <translation>Отменить</translation>
+        </message>
+        <message>
+            <source>Material</source>
+            <translation>Материал</translation>
+        </message>
+        <message>
+            <source>Surface</source>
+            <translation>Поверхность</translation>
+        </message>
+        <message>
+            <source>Source</source>
+            <translation>Исходный</translation>
+        </message>
+        <message>
+            <source>Node surface</source>
+            <translation>Нодовая поверхность</translation>
+        </message>
+        <message>
+            <source>Source surface</source>
+            <translation>Исходная поверхность</translation>
+        </message>
+        <message>
+            <source>Whole-object material</source>
+            <translation>Материал всего объекта</translation>
+        </message>
+    </context>
+    <context>
+        <name>kriv::Document</name>
+        <message><source>Window light</source><translation>Свет из окна</translation></message>
+        <message><source>Save lighting copy</source><translation>Сохранить копию освещения</translation></message>
+        <message><source>Choose a picture frame first.</source><translation>Сначала выберите рамку.</translation></message>
+        <message><source>Choose a valid PNG or JPEG up to 8 MB and 24 megapixels.</source><translation>Выберите PNG или JPEG до 8 МБ и 24 мегапикселей.</translation></message>
+        <message><source>Picture is too large.</source><translation>Слишком большое изображение.</translation></message>
+        <message><source>Change picture</source><translation>Изменить изображение</translation></message>
+        <message><source>The document exceeds 40 MB.</source><translation>Документ превышает 40 МБ.</translation></message>
+        <message><source>The item is too large for this wall.</source><translation>Предмет слишком большой для этой стены.</translation></message>
+        <message><source>No clear span here. Choose another wall.</source><translation>Свободного участка нет. Выберите другую стену.</translation></message>
+        <message><source>The rug no longer fits at its original position.</source><translation>Ковёр больше не помещается на прежнем месте.</translation></message>
+        <message><source>Tablecloth</source><translation>Скатерть</translation></message>
+        <message><source>A solid tabletop is required.</source><translation>Нужна сплошная столешница.</translation></message>
+        <message><source>This surface is already covered.</source><translation>Эта поверхность уже накрыта.</translation></message>
+        <message><source>The tablecloth cannot be placed here.</source><translation>Здесь не удалось разместить скатерть.</translation></message>
+        <message><source>Could not move the linked door.</source><translation>Не удалось переместить связанную дверь.</translation></message>
+        <message><source>Door blocked by %1 at %2°.</source><translation>Двери мешает %1 при угле %2°.</translation></message>
+        <message><source>This door is no longer available.</source><translation>Эта дверь больше недоступна.</translation></message>
+        <message><source>Save camera view</source><translation>Сохранить ракурс</translation></message>
+        <message><source>Remove saved view</source><translation>Удалить сохранённый ракурс</translation></message>
+        <message><source>Switch lamp</source><translation>Переключить светильник</translation></message>
+        <message>
+            <source>Add node object</source>
+            <translation>Добавить нодовый объект</translation>
+        </message>
+        <message>
+            <source>Edit geometry graph</source>
+            <translation>Править граф геометрии</translation>
+        </message>
+        <message>
+            <source>Edit material graph</source>
+            <translation>Править граф материала</translation>
+        </message>
+        <message>
+            <source>Node object</source>
+            <translation>Нодовый объект</translation>
+        </message>
+    </context>
+    <context>
+        <name>kriv::Plan</name>
+        <message>
+            <source>Click a camera position inside the room.</source>
+            <translation>Укажите положение камеры внутри комнаты.</translation>
+        </message>
+        <message>
+            <source>Place the camera inside the room, clear of walls.</source>
+            <translation>Поставьте камеру внутри комнаты, вне стен.</translation>
+        </message>
+        <message>
+            <source>Click the direction to look. Esc cancels.</source>
+            <translation>Укажите направление взгляда. Esc отменяет.</translation>
+        </message>
+        <message>
+            <source>Choose a direction farther from the camera.</source>
+            <translation>Укажите направление дальше от камеры.</translation>
+        </message>
+        <message>
+            <source>Camera placement canceled.</source>
+            <translation>Установка камеры отменена.</translation>
+        </message>
+    </context>
+<context>
+    <name>GraphCanvas</name>
+    <message>
+        <source>Node grid</source>
+        <translation>Сетка узлов</translation>
+    </message>
+</context>
+</TS>

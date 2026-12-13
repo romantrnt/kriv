@@ -1,0 +1,68 @@
+# Interior rendering candidate
+
+The Planner and the other workspaces use one prepared scene and one final
+backend: standalone Cycles. Interior lighting is an opt-in presentation in the
+shading popover. Standard presentation remains available. It does not replace
+geometry, wall layers, object materials or lighting graphs.
+
+## Ordinary route
+
+Open a room, choose 3D View, then View > Place camera. On the plan click a point
+inside the room, then the direction to look. Points within solid walls are
+rejected. Esc cancels without a document edit. The camera starts at 1250 mm.
+Inside Frame selection changes the gaze, keeping the camera position fixed;
+deselecting does not move it. The inside view keeps the physical walls visible.
+Fit room returns to the external CAD orbit. Orbit gestures turn the inside
+camera; pan and wheel translate it subject to room/wall endpoint checks.
+These checks are not a continuous swept camera or furniture collision solver.
+
+Choose Interior lighting and Daylight, Overcast or Evening in the shading
+popover. Click a linked lamp in the scene to switch it. Use Render image to
+choose a PNG path and render. Samples, threads and optical controls are under
+Advanced. This is the same final renderer in Planner, Shading and CAD.
+
+Advanced exposes vertical field of view, eye height, focus distance and f-stop.
+Focus target uses the selected object's centre, or the view target. Focus is in
+metres internally (millimetres in the UI). With the defined 24 mm vertical sensor,
+`focal length = 0.012 / tan(vertical FOV / 2)` and
+`aperturesize = focal length / (2 * f-stop)`, in metres. Zero aperture disables
+DOF. A 50 mm lens at f/2.8 therefore exports an 8.929 mm aperture radius.
+In 3D choose **View → Save camera view**, then save the document. One bookmark
+holds the framing, field of view, focus and aperture. Saving over it or removing
+it supports Undo. Use **View → Recall camera view** from Plan or 3D after opening
+the file. Navigation alone never changes the bookmark. A wall edit can make an
+inside view inaccessible. Recalling it then leaves the current camera in place.
+
+## Lighting and display
+
+The original standard preset parameters and corrected standard PNG transfer are
+preserved. Interior presets add a cool environment fill, an independent backdrop,
+a narrow daylight sun, broader local light sources and original subtle procedural
+fabric/lampshade variation. User-assigned material textures override that variation.
+These are authored kriv parameters, not recovered HOZY material values.
+The interactive OpenGL view remains an approximation of the final Cycles lighting.
+
+Interior output is float scene-linear EXR. OpenImageIO reads the unchanged float
+pixels; OpenColorIO applies a documented display/view once:
+
+- Built-in config: `studio-config-v2.2.0_aces-v1.3_ocio-v2.4`
+- Source: `Linear Rec.709 (sRGB)`
+- Display: `sRGB - Display`
+- View: `ACES 1.0 - SDR Video`, with explicit +1 EV before the transform
+
+This is not Blender AgX. The standard path still applies its existing single
+linear-to-sRGB conversion. The calibration exports one real Cycles EXR and derives
+both views from exactly those float samples. At 0.18 linear the observed 8-bit
+values are sRGB 118, ACES at 0 EV 91, and the interior profile at +1 EV 140.
+No extra gamma is applied after the OCIO display transform.
+
+## Reproduce
+
+Build with Qt 6, OCCT, OpenColorIO and OpenImageIO. The native test routes are
+`--test-photo-camera DIR`, `--verify-interior DIR`, `--verify-object-nodes DIR`,
+`--verify-light-nodes DIR` and the existing wall-layer/native regressions.
+Use a new output directory and a private display/profile. Interior QA uses only
+the canonical public demo and an added synthetic partition; it exercises real
+menus, plan clicks, physical light clicks, Undo, save/reopen, CPU output and focus.
+`KRIV_INTERIOR_QUICK=1` reduces render resolution/samples for iteration, not quality
+claims. Final acceptance must use the packaged binary without that flag.

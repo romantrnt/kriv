@@ -1,0 +1,607 @@
+#include "user_settings.hpp"
+#include "ui_preferences.hpp"
+#include <QSettings>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include "window.hpp"
+#include "plan.hpp"
+#include "viewport.hpp"
+#include "final_render.hpp"
+#include "KoTriangleColorSelector.h"
+#include "kis_popup_palette.h"
+#include <QAction>
+#include <QApplication>
+#include <QPainter>
+#include <QDir>
+#include <QDoubleSpinBox>
+#include <QElapsedTimer>
+#include <QFile>
+#include <QFileDialog>
+#include <QTemporaryDir>
+#include <QProcess>
+#include <QJsonDocument>
+#include <QLineEdit>
+#include <QLabel>
+#include <QMenu>
+#include <QComboBox>
+#include <QTimer>
+#include <QPushButton>
+#include <QScreen>
+#include <QCursor>
+#include <QSignalSpy>
+#include <QSpinBox>
+#include <QTabBar>
+#include <QTabWidget>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QAbstractSpinBox>
+#include <QListWidget>
+#include <QLocale>
+#include <QTreeWidget>
+#include <QTreeWidgetItemIterator>
+#include <QTest>
+#include <QToolButton>
+#include <stdexcept>
+namespace kriv {
+#include "wall_view_smoke.inc"
+#include "decor_smoke.inc"
+int runPreferencesSmoke(Window &,const QString &);
+int runPublicQualityFrame(Window &,const QString &);
+int runDirectLightSmoke(Window &,const QString &);
+int runWorkspaceSmoke(Window &window,const QString &directory) {
+    auto require=[](bool ok,const char *message){if(!ok)throw std::runtime_error(message);qInfo().noquote()<<"PASS"<<message;};
+    auto wait=[](const std::function<bool()> &fn,int ms){QElapsedTimer t;t.start();while(!fn()&&t.elapsed()<ms)QTest::qWait(20);return fn();};
+    const QDir out(directory);
+    try {
+        require(QDir().mkpath(directory),"output directory available");
+        const bool large=window.devicePixelRatioF()>1.5;
+        window.resize(QSize(large?1100:1440,large?720:900).boundedTo(window.screen()->availableGeometry().size()-QSize(24,80)));
+        window.activateWindow();window.raise();require(QTest::qWaitForWindowActive(&window,1500),"native window active for keyboard input");QTest::qWait(300);
+        if(qEnvironmentVariableIsSet("KRIV_PREFERENCES_QA"))return runPreferencesSmoke(window,directory);
+        if(qEnvironmentVariableIsSet("KRIV_PUBLIC_QUALITY_FRAME"))return runPublicQualityFrame(window,directory);
+        if(qEnvironmentVariableIsSet("KRIV_PUBLIC_LIGHT_FIXTURE"))return runDirectLightSmoke(window,directory);
+        auto frame=[&](const char *name){QTest::qWait(150);require(window.grab().save(out.filePath(name)),"actual Qt window captured");};
+        if(qEnvironmentVariableIsSet("KRIV_WALL_VIEW_QA")){exerciseWallView(window,out);return 0;}
+        if(qEnvironmentVariableIsSet("KRIV_DECOR_QA")){exerciseDecor(window,out);return 0;}
+        if(qEnvironmentVariableIsSet("KRIV_WINDOW_LIGHT_QA")){
+            auto &d=window.document();auto *v=window.viewport();
+            const auto original=d.data();
+            auto *tabs=window.findChild<QTabWidget *>("properties-tabs");tabs->setCurrentIndex(2);
+            auto *look=window.findChild<QComboBox *>("scene-look");
+            auto *ev=window.findChild<QDoubleSpinBox *>("look-exposure");
+            require(look && look->isVisible() && ev,"lighting look is accessible in Properties");
+            window.setViewMode(ViewMode::Rendered);frame("neutral.png");
+            const auto neutral=v->grabFramebuffer();
+            QTest::keyClick(look,Qt::Key_Down);QTest::qWait(180);
+            require(d.room().contains("windowLook") && v->grabFramebuffer()!=neutral && ev->isVisible(),"window lighting changes the room view");
+            frame("soft.png");
+            ev->setValue(.7);window.findChild<QPushButton *>("look-copy")->click();
+            window.findChild<QPushButton *>("look-reset")->click();
+            require(ev->value()==.35,"reset restores the default exposure");
+            window.findChild<QPushButton *>("look-recall")->click();
+            require(ev->value()==.7 && d.objects()==original["objects"].toArray() &&
+                    d.room().value("lightGraph")==original["room"].toObject().value("lightGraph"),"saved copy restores exposure, light graph and materials remain editable");
+            QTest::keyClick(look,Qt::Key_Up);QTest::qWait(120);
+            require(!v->interiorLighting() && v->grabFramebuffer()==neutral,"returning to Neutral restores the original pixels");
+            const auto copy=d.data();
+            require(window.savePath(out.filePath("lighting.kriv")) && window.openPath(out.filePath("lighting.kriv")) &&
+                    d.data()==copy,"lighting copy is project-local and survives reopening");
+            return 0;
+        }
+        auto click=[&](const char *id){auto *a=window.findChild<QAction *>(id);require(a,"existing action found");for(auto *b:window.findChildren<QToolButton *>())if(b->defaultAction()==a&&b->isVisible()){for(auto *p=b->parentWidget();p;p=p->parentWidget())if(auto *scroll=qobject_cast<QScrollArea *>(p))scroll->ensureWidgetVisible(b);QTest::qWait(60);require(b->visibleRegion().contains(b->rect().center()),"tool remains reachable by scrolling");QTest::mouseClick(b,Qt::LeftButton);QTest::qWait(100);return;}throw std::runtime_error("Action has no reachable visible tool button");};
+        auto *tabs=window.findChild<QTabBar *>("workspace-tabs");require(tabs,"workspace tabs are native Qt controls");
+        auto visibleIcon=[](const QIcon &icon) {
+            const auto image=icon.pixmap(QSize(20,20),2.0).toImage();
+            int ink=0;
+            for(int y=0;y<image.height();++y)for(int x=0;x<image.width();++x)
+                ink+=qAlpha(image.pixel(x,y))>100;
+            return ink>12;
+        };
+        for(const auto *id:{"file-open","file-save","final-render","tool-select","tool-room",
+                            "exact-transform","view-wireframe","view-solid","view-material","view-rendered",
+                            "open-material-graph","open-geometry-graph","open-light-graph","paint-wall-side"}) {
+            auto *a=window.findChild<QAction *>(id);
+            require(a && visibleIcon(a->icon()),id);
+        }
+        auto *roomContext=window.findChild<QTabWidget *>("properties-tabs");
+        require(roomContext && roomContext->currentIndex()==0,"a furnished plan starts with room dimensions in Properties");
+        const bool systemDark=qEnvironmentVariableIsSet("KRIV_VERIFY_SYSTEM_DARK");
+        if(systemDark) {
+            const auto &prefs=UiPreferences::instance();
+            require(!QSettings().contains("interface/theme") && prefs.theme()=="system" &&
+                    prefs.effectiveTheme()=="graphite" && window.palette().color(QPalette::Window)==QColor("#2c2c2c"),
+                    "clean System profile follows the dark appearance portal");
+        }
+        auto *roomQuick=window.findChild<QToolButton *>("quick-tool-room");
+        require(roomQuick && roomQuick->isVisible() && roomQuick->isEnabled(),"Plan offers Draw room next to the drawing");
+        frame("01-planning.png");
+        auto *search=window.findChild<QLineEdit *>("catalog-search");require(search,"library search remains available");
+        const auto original=window.document().data();search->setFocus();QTest::keyClicks(search,"dvpq12345");
+        require(search->text()=="dvpq12345"&&window.viewMode()==ViewMode::Plan&&window.document().data()==original,"plain typing does not fire canvas shortcuts");search->clear();QTest::qWait(100);
+        auto *catalog=window.findChild<QListWidget *>("catalog-list");
+        auto *details=window.findChild<QLabel *>("catalog-details");
+        require(catalog&&details&&catalog->count()>0,"catalogue preview controls available");
+        const auto catalogueUndo=window.document().undo.index();
+        QTest::mouseClick(catalog->viewport(),Qt::LeftButton,{},catalog->visualItemRect(catalog->item(0)).center());QTest::qWait(80);
+        auto *model=window.findChild<Viewport *>("catalog-model-preview");
+        auto *supplied=window.findChild<QLabel *>("catalog-supplied-preview");
+        auto nonemptyPreview=[&]{
+            if(!model || !model->isVisible() || !model->ready() || model->height()<112)return false;
+            const auto img=model->grabFramebuffer().convertToFormat(QImage::Format_RGB32);
+            if(img.isNull())return false;
+            int painted=0;
+            const auto bg=img.pixel(1,1);
+            for(int y=0;y<img.height();y+=2)for(int x=0;x<img.width();x+=2)painted+=img.pixel(x,y)!=bg;
+            return painted>img.width()*img.height()/250;
+        };
+        require(wait(nonemptyPreview,3000),"built-in selection shows an actual 3D model");
+        auto sofaPreview=model->grabFramebuffer();
+        const auto art=catalog->item(0)->icon().pixmap(26,23).toImage();
+        bool colour=false;
+        for(int j=0;j<art.height();++j)for(int i=0;i<art.width();++i) {
+            const auto c=art.pixelColor(i,j);
+            colour|=c.alpha()>180 && c.red()>c.blue()+45;
+        }
+        require(colour && catalog->iconSize().height()<=23,"compact authored sofa icon keeps its terracotta fill");
+        require(details->text().section('(',0,0).count(QChar(0x00d7))==2&&details->text().contains(QLocale().toString(::kriv::catalog().first().height,'f',2)),"builtin preview shows width, depth and height before placement");
+        require(window.document().data()==original&&window.document().undo.index()==catalogueUndo,"preview does not change scene or Undo");
+        qInfo()<<"catalogue geometry"<<catalog->size()<<"viewport"<<catalog->viewport()->size()<<"row"<<catalog->sizeHintForRow(0)<<"minimum"<<catalog->minimumSize()<<"hint"<<catalog->minimumSizeHint()<<"parent"<<catalog->parentWidget()->size();
+        require(catalog->viewport()->height()>=catalog->sizeHintForRow(0)*4,"catalogue has at least four visible item rows");
+        if(catalog->count()>16) {
+            auto *external=catalog->item(catalog->count()-1);catalog->scrollToItem(external);QTest::qWait(80);
+            QTest::mouseClick(catalog->viewport(),Qt::LeftButton,{},catalog->visualItemRect(external).center());QTest::qWait(350);
+            require(details->text().section('(',0,0).count(QChar(0x00d7))==2,"external public GLB keeps all three measured dimensions");
+            require(window.document().data()==original&&window.document().undo.index()==catalogueUndo,"external preview leaves scene and Undo unchanged");
+            catalog->scrollToItem(catalog->item(0));QTest::qWait(60);QTest::mouseClick(catalog->viewport(),Qt::LeftButton,{},catalog->visualItemRect(catalog->item(0)).center());
+        }
+        auto *plan=window.plan();const auto before=insideEdge(window.document().room(),0).length();
+        require(!plan->dimensionRect(0).isNull(),"room dimension is visible in the plan");
+        QTest::mouseClick(plan,Qt::LeftButton,{},plan->dimensionRect(0).center().toPoint());
+        require(plan->editor()&&plan->editor()->isVisible(),"ordinary dimension click opens exact input");
+        auto *input=plan->editor()->findChild<QLineEdit *>();require(input,"dimension has native text input");
+        QTest::keyClick(input,Qt::Key_A,Qt::ControlModifier);QTest::keyClicks(input,QString::number(qRound(before*1000)+100));QTest::keyClick(input,Qt::Key_Return);QTest::qWait(150);
+        require(std::abs(insideEdge(window.document().room(),0).length()-before-.1)<.002,"typed drawing edit updates the same room");
+        const auto object=window.document().objects().first().toObject();
+        QTest::mouseClick(plan,Qt::LeftButton,{},plan->fromWorld({object.value("x").toDouble(),object.value("z").toDouble()}).toPoint());
+        require(!window.document().selection().isEmpty(),"ordinary plan hit selects a furnished object");
+        QTest::mouseClick(tabs,Qt::LeftButton,{},tabs->tabRect(1).center());
+        require(wait([&]{return window.viewport()->ready();},5000)&&window.viewMode()==ViewMode::Solid,"modeling opens the same live OpenGL scene");
+        const auto selection=window.document().selection();
+        auto &doc=window.document();
+        const auto start=doc.data();
+        const auto index=doc.undo.index();
+        auto *mode=window.findChild<QComboBox *>("placement-mode");
+        require(mode && mode->isVisible() && !doc.plannerPlacement(),"Free is visible on the 3D header");
+        if(large)require(mode->currentText()==QString::fromUtf8("Свободно"),"translated policy is visible at 200 percent");
+        auto changeMode=[&](bool planner) {
+            mode->setFocus();
+            QTest::keyClick(mode,planner?Qt::Key_Down:Qt::Key_Up);
+            require(doc.plannerPlacement()==planner && mode->currentIndex()==(planner?1:0),
+                    "placement selector and active policy agree");
+            require(doc.selection()==selection && doc.data()==start && doc.undo.index()==index,
+                    "selecting placement from the header preserves geometry, selection and history");
+        };
+        auto focusViewport=[&] {
+            // Xvfb has no WM to return activation after a native popup/modal.
+            window.raise();window.activateWindow();
+            require(QTest::qWaitForWindowActive(&window,1500),"shortcut window active");
+            window.viewport()->setFocus();
+            require(wait([&]{return window.viewport()->hasFocus();},1000),"viewport owns shortcut focus");
+        };
+        auto editHeight=[&](bool allowed) {
+            bool opened=false,accepted=false;
+            QTimer timer;
+            timer.setSingleShot(true);
+            QObject::connect(&timer,&QTimer::timeout,&window,[&] {
+                auto *d=qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                if (!d) return;
+                auto *y=d->findChild<QDoubleSpinBox *>("transform-y");
+                auto *buttons=d->findChild<QDialogButtonBox *>();
+                if (y && buttons && y->suffix()==displayUnitSuffix()) {
+                    opened=true;
+                    y->setValue(7.1234*displayUnitScale());
+                    d->grab().save(out.filePath(allowed?"free-transform.png":"planner-transform.png"));
+                    QTest::mouseClick(buttons->button(QDialogButtonBox::Apply),Qt::LeftButton);
+                    accepted=d->result()==QDialog::Accepted;
+                }
+                if (d->isVisible()) d->reject();
+            });
+            focusViewport();
+            timer.start(250);
+            QTest::keyClick(window.viewport(),Qt::Key_T);
+            require(opened && accepted==allowed,"T opens exact input in the current units and respects the placement policy");
+        };
+        changeMode(true);
+        auto *tools=window.findChild<QWidget *>("viewport-toolbar");
+        auto *librarySwitch=window.findChild<QToolButton *>("switch-library");
+        auto *move=window.findChild<QToolButton *>("quick-tool-move-object");
+        auto *draw=window.findChild<QToolButton *>("quick-tool-room");
+        auto *treeNow=window.findChild<QTreeWidget *>("scene-tree");
+        require(tools && move && move->isVisible() && draw && !draw->isVisible() && librarySwitch &&
+                librarySwitch->isVisible() && catalog->isVisible(),"Planner has spatial tools and independent library");
+        require(treeNow && treeNow->currentItem() && treeNow->currentItem()->data(0,Qt::UserRole).toString()==selection &&
+                roomContext->currentIndex()==1,"canvas selection reaches Scene and Item");
+        QTest::mouseClick(librarySwitch,Qt::LeftButton);
+        QTest::qWait(80);
+        require(!catalog->isVisible() && move->isVisible(),"closing Library leaves 3D controls available");
+        QTest::mouseClick(librarySwitch,Qt::LeftButton);
+        QTest::qWait(80);
+        click("toggle-viewport-tools");
+        require(!tools->isVisible() && catalog->isVisible(),"hiding editor tools keeps the Planner catalogue");
+        click("toggle-viewport-tools");
+        require(tools->isVisible() && doc.data()==start && doc.selection()==selection && doc.undo.index()==index,
+                "panel switches retain selection and history");
+        for(const auto &name:{"switch-outliner","switch-properties"}) {
+            auto *button=window.findChild<QToolButton *>(name);
+            auto *dock=button && button->defaultAction() ? button->defaultAction() : nullptr;
+            require(button && button->isVisible() && dock && dock->isChecked(),"panel switch is visible and active");
+            QTest::mouseClick(button,Qt::LeftButton);QTest::qWait(70);
+            require(!dock->isChecked(),"active dock closes from its panel switch");
+            QTest::mouseClick(button,Qt::LeftButton);QTest::qWait(70);
+            require(dock->isChecked() && doc.selection()==selection && doc.data()==start &&
+                    treeNow->currentItem() && treeNow->currentItem()->data(0,Qt::UserRole).toString()==selection &&
+                    roomContext->currentIndex()==1,"reopening Scene and Properties keeps selected Item");
+        }
+        editHeight(false);
+        require(doc.data()==start && doc.undo.index()==index,"Planner rejects an above-ceiling move without mutations");
+        changeMode(false);
+        auto expected=doc.selectedObject();
+        expected.insert("y",7.1234);
+        editHeight(true);
+        require(doc.selectedObject()==expected && doc.undo.index()==index+1,"Free changes only elevation, preserving other coordinates exactly");
+        click("edit-undo");
+        require(doc.data()==start && doc.selection()==selection,"one Undo restores the original transform");
+        click("edit-redo");
+        require(doc.selectedObject()==expected,"Redo replays the exact transform");
+        click("edit-undo");
+        auto *turn=window.findChild<QDoubleSpinBox *>("item-transform-angle");
+        require(turn && turn->isEnabled() && turn->isVisible(),"Item exposes its Rotation field");
+        const double oldAngle=turn->value();
+        const double newAngle=oldAngle>180?oldAngle-5:oldAngle+5;
+        turn->setFocus();
+        turn->selectAll();
+        QTest::keyClicks(turn,QString::number(qRound(newAngle)));
+        QTest::keyClick(turn,Qt::Key_Return);
+        QTest::qWait(80);
+        require(doc.undo.index()==index+1 && doc.selectedObject()["angle"].toDouble()==qRound(newAngle),
+                "committed property edits the selected object exactly once");
+        click("edit-undo");
+        require(doc.data()==start && doc.selection()==selection && turn->value()==oldAngle,
+                "undo restores the model and inspector field");
+        auto *dimensions=window.findChild<QLabel *>("selected-dimensions");
+        require(dimensions && dimensions->isVisible() && dimensions->text().section('(',0,0).count(QChar(0x00d7))==2
+                && dimensions->text().contains(displayLength(object.value("h").toDouble())),
+                "Properties includes height in the same order as the catalogue");
+        frame("02-free-3d.png");
+        QTest::mouseClick(tabs,Qt::LeftButton,{},tabs->tabRect(2).center());
+        require(window.document().selection()==selection&&window.viewMode()==ViewMode::MaterialPreview,"materials preserves document and selection");
+        auto *tint=window.findChild<QLineEdit *>("furniture-tint");require(tint&&tint->isVisible(),"selected material control is visible");
+        tint->setFocus();QTest::keyClick(tint,Qt::Key_A,Qt::ControlModifier);QTest::keyClicks(tint,"#b8a58b");QTest::keyClick(tint,Qt::Key_Return);QTest::qWait(200);
+        require(window.document().selectedObject().value("furnitureFinish").toObject().value("tint")=="#b8a58b","native material input updates the selected object");
+        auto *properties=window.findChild<QTabWidget *>("properties-tabs");require(properties,"properties context rail available");
+        auto *rail=properties->tabBar();require(!rail->expanding(),"vertical rail does not expand cells to fill the pane");
+        auto inspect=[&](const QString &label) {
+            int bottom=0,cell=-1;
+            for(int i=0;i<rail->count();++i)if(properties->isTabVisible(i)) {
+                const auto r=rail->tabRect(i);qInfo()<<"rail logical cell"<<r.size()<<"expanding"<<rail->expanding();require(r.height()<=40&&r.width()<=44,"vertical context cells are compact");
+                if(cell<0)cell=r.height();
+                require(std::abs(cell-r.height())<=1,"vertical context cells have equal height");bottom=std::max(bottom,r.bottom());
+            }
+            rail->grab(QRect(0,0,rail->width(),bottom+4)).save(out.filePath("rail-"+label+"-selected.png"));
+            QTest::mouseMove(rail,rail->tabRect(0).center());QTest::qWait(60);rail->grab(QRect(0,0,rail->width(),bottom+4)).save(out.filePath("rail-"+label+"-hover.png"));
+            rail->setFocus();QTest::keyClick(rail,Qt::Key_Down);QTest::qWait(60);rail->grab(QRect(0,0,rail->width(),bottom+4)).save(out.filePath("rail-"+label+"-focus.png"));
+            for(int i=0;i<properties->count();++i)if(properties->isTabVisible(i)) {
+                QTest::mouseClick(rail,Qt::LeftButton,{},rail->tabRect(i).center());QTest::qWait(80);
+                for(auto *scroll:properties->currentWidget()->findChildren<QScrollArea *>())if(scroll->isVisible())require(scroll->horizontalScrollBar()->maximum()==0,"standard property panes need no horizontal scrolling");
+                if(auto *scroll=qobject_cast<QScrollArea *>(properties->currentWidget())) {
+                    require(scroll->horizontalScrollBar()->maximum()==0,"standard property pane has no hidden right edge");
+                    for(auto *field:scroll->widget()->findChildren<QWidget *>())if(field->isVisible()&&(qobject_cast<QLineEdit *>(field)||qobject_cast<QAbstractSpinBox *>(field)||qobject_cast<QComboBox *>(field)||qobject_cast<QPushButton *>(field))) {
+                        const QRect r(field->mapTo(scroll->viewport(),QPoint()),field->size());
+                        require(r.left()>=0&&r.right()<scroll->viewport()->width(),"standard property controls fit fully across the viewport");
+                    }
+                }
+            }
+            QTest::mouseClick(rail,Qt::LeftButton,{},rail->tabRect(1).center());QTest::qWait(80);
+        };
+        inspect("wide");const auto normalSize=window.size();window.resize(820,700);QTest::qWait(200);inspect("narrow");
+        frame("properties-narrow.png");window.resize(normalSize);QTest::qWait(150);
+        require(window.document().selectedObject().value("name")==object.value("name"),"localized display preserves the original editable object name");
+        auto *tree=window.findChild<QTreeWidget *>("scene-tree");bool localized=false;
+        for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole).toString()==object.value("id").toString())localized=(*it)->text(0)==QCoreApplication::translate("Catalog","Sofa");
+        require(localized,"default builtin display is localized while raw names remain unchanged");
+        frame("02-materials.png");
+        if(systemDark)frame("catalogue-sofa.png");
+        auto *sceneSearch=window.findChild<QLineEdit *>("scene-search");require(sceneSearch,"native scene filter is available");sceneSearch->setText(object.value("name").toString());QTest::qWait(80);frame("03-scene-search.png");sceneSearch->clear();
+        auto *shading=window.findChild<QToolButton *>("viewport-shading-settings");require(shading&&shading->isVisible()&&shading->visibleRegion().contains(shading->rect().center()),"shading settings reachable in editor header");
+        bool popupChecked=false;
+        QTimer::singleShot(120,[&]{auto *menu=shading->menu();popupChecked=menu&&menu->isVisible()&&menu->findChild<QComboBox *>("shading-lighting");if(menu){menu->grab().save(out.filePath("shading-popup.png"));menu->close();}});
+        QTest::mouseClick(shading,Qt::LeftButton);QTest::qWait(180);require(popupChecked,"real shading popover exposes lighting controller");
+        auto *palette=window.findChild<QAction *>("open-wall-palette");require(palette&&!palette->isEnabled(),"radial palette unavailable outside painting");
+        click("tool-orbit-camera");
+        click("paint-wall-side");
+        require(window.findChild<QAction *>("tool-move-object")->isChecked(),"painting takes the pointer back from Orbit");
+        auto *tile=window.findChild<QToolButton *>("brush-tile-3");
+        require(tile && tile->isVisible(),"brush presets visible when painting");
+        QTest::mouseClick(tile,Qt::LeftButton);
+        if(systemDark) {
+            // Drive actual wall picks in the public example. The first click on
+            // a visible side only chooses a target, never paints the surface.
+            auto *view=window.viewport();
+            const auto untouched=doc.data();
+            bool picked=false;
+            for(int wall=0;wall<outline(doc.room()).size() && !picked;++wall) {
+                const auto edge=insideEdge(doc.room(),wall);
+                for(double t:{.18,.65,.85,.36}) {
+                    const auto at=edge.pointAt(t);
+                    const auto point=view->project({float(at.x()),float(doc.room()["height"].toDouble()*.8),float(at.y())}).toPoint();
+                    if(!view->rect().contains(point))continue;
+                    QTest::mouseClick(view,Qt::LeftButton,{},point);
+                    view->setFocus();
+                    QCursor::setPos(view->mapToGlobal(view->rect().center()));
+                    QTest::keyClick(view,Qt::Key_Q);
+                    QTest::qWait(65);
+                    auto *wheel=view->findChild<QWidget *>("wall-palette");
+                    require(wheel && wheel->isVisible(),"Q opens the palette over the current viewport");
+                    auto *fill=wheel->findChild<QPushButton *>("fill-wall-side");
+                    if(fill && fill->isEnabled()){picked=true;break;}
+                    QTest::keyClick(wheel,Qt::Key_Escape);
+                    QTest::qWait(50);
+                }
+            }
+            require(picked && untouched==doc.data(),"visible wall enables Fill without committing a stroke");
+        } else click("open-wall-palette");
+        auto *popup=window.viewport()->findChild<QWidget *>("wall-palette");require(popup&&popup->isVisible(),"native circular palette opens in active wall paint");
+        auto *selector=popup->findChild<KoTriangleColorSelector *>("wall-colour-triangle");require(selector,"real LGPL Krita selector is instantiated");
+        auto *sizeControl=popup->findChild<QDoubleSpinBox *>("wall-brush-size");
+        auto *strength=popup->findChild<QDoubleSpinBox *>("wall-brush-opacity");
+        require(sizeControl && strength,"wall brush controls are present");
+        require(tile->isChecked() && sizeControl->value()==140 && strength->value()==45,"side panel and ring share a single brush");
+        if(systemDark) {
+            QTest::qWait(200);
+            // Capture this native application window on the isolated Xvfb runner only.
+            if(qEnvironmentVariableIsSet("GITHUB_ACTIONS"))
+                require(window.screen()->grabWindow(window.winId()).save(out.filePath("system-brushes.png")),
+                        "English System/Graphite workspace with native palette");
+        }
+        const auto beforePreset=doc.data();
+        for(int i=0;i<5;++i) {
+            auto *b=popup->findChild<QAction *>("wall-brush-"+QString::number(i));
+            require(b && !b->icon().pixmap(64,64).isNull(),"preset shows a Krita thumbnail");
+            auto *ring=popup->findChild<KisPopupPalette *>();
+            require(ring && ring->isVisible() && sizeControl->mapTo(popup,QPoint()).y()>=ring->height(),
+                    "Krita preset ring is separate from the numeric controls");
+            const auto path=ring->createPathFromPresetIndex(i).boundingRect();
+            const auto point=path.center().toPoint()+QPoint(ring->width()/2,ring->height()/2);
+            require(path.width()>=86 && ring->findPresetSlot(point)==i && ring->findPresetSlot(ring->rect().center())==-1,
+                    "visible large preview and upstream hit path agree");
+            if(i==0) {
+                QTest::mousePress(ring,Qt::LeftButton,{},point);
+                QTest::mouseRelease(ring,Qt::LeftButton,{},QPoint(192,277));
+                require(ring->activePreset()==3 && tile->isChecked(),"releasing outside a slot cancels selection");
+            }
+            if(i==2 || i==3) require(point.y()>ring->height()/2,"lower half contains selectable brushes");
+            const auto edge=point+QPoint(int(path.width()*.45),0);
+            require(ring->findPresetSlot(edge)==i,"near-rim point belongs to the visible preset");
+            QTest::mouseClick(ring,Qt::LeftButton,{},edge);
+            require(b->isChecked() && ring->activePreset()==i,"brush selection matches the editable controls");
+            if(i==3)require(sizeControl->value()==140 && strength->value()==45,"wide glaze adjusts diameter and opacity");
+        }
+        require(sizeControl->value()==10 && strength->value()==100 && doc.data()==beforePreset,"fine brush ready without painting the wall");
+        auto *wheel=popup->findChild<KisPopupPalette *>();
+        QTest::keyClick(wheel,Qt::Key_Right);
+        require(wheel->activePreset()==0 && sizeControl->value()==28,"keyboard wraps to first brush");
+        QTest::keyClick(wheel,Qt::Key_Left);
+        require(wheel->activePreset()==4 && sizeControl->value()==10,"keyboard wraps to last brush");
+        strength->setValue(89);
+        require(!popup->findChild<QAction *>("wall-brush-4")->isChecked(),"manual override clears preset indicator");
+        for(auto icon:{palette->icon(),window.findChild<QAction *>("paint-wall-side")->icon(),popup->findChild<QPushButton *>("fill-wall-side")->icon()}) {
+            const auto pixels=icon.pixmap(24,24).toImage();
+            bool ink=false;
+            for(int y=0;y<pixels.height();++y)for(int x=0;x<pixels.width();++x)ink|=qAlpha(pixels.pixel(x,y))>100;
+            require(ink,"native paint action renders visible SVG pixels");
+        }
+        require(popup->grab().save(out.filePath("radial-palette.png")),"radial palette actual frame captured");QTest::keyClick(popup,Qt::Key_Escape);click("paint-wall-side");
+        auto *storeView=window.findChild<QAction *>("save-camera-view");
+        auto *recallView=window.findChild<QAction *>("recall-camera-view");
+        auto *removeView=window.findChild<QAction *>("remove-camera-view");
+        require(storeView && storeView->isEnabled() && recallView && !recallView->isEnabled() && removeView,"View menu exposes camera controls");
+        const auto noCamera=doc.data();
+        window.viewport()->frameSelection();
+        require(window.viewport()->setPhotoCamera({51.5,2.75,4}),"valid lens settings");
+        QTest::qWait(180);
+        const auto eye=window.viewport()->cameraPosition();
+        const auto history=doc.undo.index();
+        storeView->trigger();
+        require(doc.undo.index()==history+1 && recallView->isEnabled() && doc.data().contains("photoView"),
+                "saving a view adds one undo step");
+        doc.undo.undo();
+        require(doc.data()==noCamera && !recallView->isEnabled(),"Undo removes the view and restores the prior file version");
+        doc.undo.redo();
+        const auto saved=doc.data();
+        auto bad=saved.value("photoView").toObject();
+        bad.insert("focus",-2);
+        require(!doc.setSavedCamera(bad) && doc.data()==saved && doc.undo.index()==history+1,"invalid camera cannot replace a valid view");
+        removeView->trigger();
+        require(!doc.data().contains("photoView"),"remove command clears the stored view");
+        doc.undo.undo();
+        require(window.savePath(out.filePath("edited-public-example.kriv")),"edited public example saved separately");
+        window.viewport()->setPhotoCamera({});
+        require(window.openPath(out.filePath("edited-public-example.kriv")) && doc.data()==saved,
+                "saved plan, material and camera reopen unchanged");
+        window.setViewMode(ViewMode::Plan);
+        recallView->trigger();
+        QTest::qWait(200);
+        const auto lens=window.viewport()->photoCamera();
+        require(window.viewMode()==ViewMode::Rendered && (window.viewport()->cameraPosition()-eye).length()<.001
+                && lens.fieldOfView==51.5 && lens.focusDistance==2.75 && lens.fStop==4
+                && !doc.dirty() && doc.undo.index()==0 && doc.data()==saved,
+                "recall restores framing and optics without editing the reopened file");
+        frame("04-recalled-view.png");
+        if(qEnvironmentVariableIsSet("KRIV_WORKSPACE_EDIT_ONLY")) {
+            bool dialogSeen=false,created=false;
+            auto openNew=[&](bool create) {
+                QTimer timer;
+                timer.setSingleShot(true);
+                QObject::connect(&timer,&QTimer::timeout,&window,[&]{
+                    auto *dialog=qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                    if(!dialog || dialog->objectName()!="new-project-dialog")return;
+                    auto *templates=dialog->findChild<QListWidget *>("project-templates");
+                    auto *w=dialog->findChild<QDoubleSpinBox *>("inside-width");
+                    auto *depth=dialog->findChild<QDoubleSpinBox *>("inside-depth");
+                    auto *button=dialog->findChild<QPushButton *>("create-project");
+                    if(!templates || !w || !depth || !button){dialog->reject();return;}
+                    templates->setCurrentRow(1);
+                    dialogSeen=w->value()==6*displayUnitScale() && depth->value()==4.5*displayUnitScale();
+                    w->setValue(3.8*displayUnitScale());
+                    depth->setValue(2.8*displayUnitScale());
+                    if(create){
+                        created=dialog->grab().save(out.filePath("new-project.png"));
+                        QTest::mouseClick(button,Qt::LeftButton);
+                    } else dialog->reject();
+                });
+                focusViewport();
+                timer.start(250);
+                QTest::keyClick(window.viewport(),Qt::Key_N,Qt::ControlModifier);
+            };
+            openNew(false);
+            require(dialogSeen,"Ctrl+N opens the template dialog and Studio sets exact inside dimensions");
+            require(doc.data()==saved && !doc.dirty(),"cancel preserves the active project and saved camera");
+            openNew(true);
+            require(created && doc.path().isEmpty() && doc.dirty() && doc.objects().isEmpty()
+                    && std::abs(finishedArea(doc.room())-10.64)<1e-6 && window.viewMode()==ViewMode::Plan,
+                    "New project uses finished inside dimensions and starts a separate plan");
+            const auto rectangle=doc.data();
+            require(window.savePath(out.filePath("new-room.kriv")) && window.openPath(out.filePath("new-room.kriv"))
+                    && doc.data()==rectangle,"template and custom dimensions round-trip");
+            if((systemDark || large) && qEnvironmentVariableIsSet("GITHUB_ACTIONS")) {
+                QTimer guard;guard.setInterval(6500);
+                QObject::connect(&guard,&QTimer::timeout,&window,[&]{
+                    if(auto *dialog=qobject_cast<QDialog *>(QApplication::activeModalWidget())){
+                        qCritical()<<"Unanswered dialog"<<dialog->windowTitle();
+                        dialog->reject();
+                    }
+                });
+                QTemporaryDir fixture;
+                require(fixture.isValid(),"private CI test directory");
+                QFile source(":/assets/woven-chair.glb");
+                require(source.copy(fixture.filePath("chair.glb")),"copy the public woven-chair fixture");
+                auto chooseRow=[&](int i) {
+                    catalog->scrollToItem(catalog->item(i));QTest::qWait(120);
+                    QTest::mouseClick(catalog->viewport(),Qt::LeftButton,{},catalog->visualItemRect(catalog->item(i)).center());
+                    QTest::qWait(320);
+                };
+                auto loadLibrary=[&](bool withPhoto) {
+                    QFile manifest(fixture.filePath("catalog.json"));
+                    QJsonObject entry{{"id","chair"},{"category","Seating"},{"name","Woven chair"},
+                                      {"file","chair.glb"},{"metresPerUnit",1},{"root",0}};
+                    QJsonArray entries{entry};
+                    if(withPhoto){
+                        entry["id"]="chair-alt";entry["name"]="Woven chair II";entry["preview"]="chair.png";entries.append(entry);
+                    }
+                    QJsonObject lib{{"name","Public samples"},{"schema","kriv.asset-library"},{"version",1},{"assets",entries}};
+                    require(manifest.open(QIODevice::WriteOnly),"fixture manifest opens");
+                    manifest.write(QJsonDocument(lib).toJson());manifest.close();
+                    QTimer::singleShot(280,&manifest,[path=manifest.fileName()] {
+                        for(auto *top:QApplication::topLevelWidgets())if(auto *d=qobject_cast<QFileDialog *>(top);d && d->isVisible()) {
+                            if(auto *edit=d->findChild<QLineEdit *>("fileNameEdit")){
+                                edit->setText(path);QTest::keyClick(edit,Qt::Key_Return);
+                            }else d->reject();
+                        }
+                    });
+                    guard.start();
+                    window.findChild<QAction *>("open-furniture-library")->trigger();
+                    guard.stop();
+                    require(catalog->count()>16,"File opens local GLB catalogue");
+                    chooseRow(catalog->count()-1);
+                };
+                loadLibrary(false);
+                require(wait(nonemptyPreview,3000) && model->grabFramebuffer()!=sofaPreview && supplied->isHidden(),
+                        "import without an image shows its own GLB model");
+                model->orbitBy({148,-18});QTest::qWait(150);
+                require(model->grabFramebuffer().save(fixture.filePath("chair.png")),"save supplied GLB image fixture");
+                const auto chairSize=details->text().section('(',0,0).simplified();
+                require(chairSize==QString("%1 × %2 × %3").arg(displayLength(.83),displayLength(.70),displayLength(1.04)),
+                        "import dimensions before placement in width, depth, height order");
+                frame("catalogue-import.png");
+                loadLibrary(true);
+                require(supplied->isVisible() && !supplied->pixmap().isNull() && model->isHidden(),
+                        "supplied large preview retained when present");
+                auto *toggle=window.findChild<QToolButton *>("catalog-3d");
+                require(toggle && toggle->isVisible(),"3D preview remains available alongside supplied images");
+                QTest::mouseClick(toggle,Qt::LeftButton);QTest::qWait(220);
+                require(nonemptyPreview() && supplied->isHidden(),"switch supplied preview to GLB");
+                QTest::mouseClick(toggle,Qt::LeftButton);QTest::qWait(160);
+                require(supplied->isVisible() && model->isHidden(),"return to supplied preview");
+                const int last=catalog->count()-1;
+                chooseRow(last-1);QTest::qWait(250);
+                require(nonemptyPreview(),"GLB cached from an actual selection");
+                chooseRow(last);
+                require(catalog->currentRow()==last && supplied->isVisible() && !supplied->pixmap().isNull(),
+                        "selected library row matches its large supplied preview");
+                auto chairPixels=[&](int i){
+                    auto rect=catalog->visualItemRect(catalog->item(i));rect.setWidth(54);
+                    const auto tile=catalog->viewport()->grab(rect).toImage();
+                    int blue=0;
+                    for(int y=0;y<tile.height();++y)for(int x=0;x<tile.width();++x){
+                        const auto c=tile.pixelColor(x,y);
+                        if(c.blue()>c.red()+22 && c.green()>c.red()+16)++blue;
+                    }
+                    qInfo()<<"library thumbnail woven pixels"<<i<<tile.size()<<blue;
+                    return blue>12;
+                };
+                frame("catalogue-rows.png");
+                require(chairPixels(last) && chairPixels(last-1),"both painted row icons contain the blue woven upholstery");
+                require(doc.data()==rectangle && !doc.dirty(),"previewing both libraries is read-only");
+                chooseRow(0);
+                require(wait(nonemptyPreview,3000) && supplied->isHidden(),"switching back restores built-in geometry");
+#if defined(Q_OS_LINUX)
+                if(qEnvironmentVariableIsSet("KRIV_CI_XVFB_DRAG")) {
+                    auto dropRow=[&](int index) {
+                        chooseRow(index);
+                        const auto from=catalog->viewport()->mapToGlobal(catalog->visualItemRect(catalog->item(index)).center());
+                        const auto to=plan->mapToGlobal(plan->rect().center());
+                        auto xy=[](QPoint p){return QStringList{QString::number(p.x()),QString::number(p.y())};};
+                        QStringList events;
+                        events<<"mousemove"<<xy(from)<<"sleep"<<"0.1"<<"mousedown"<<"1"<<"sleep"<<"0.1"
+                              <<"mousemove"<<xy(from+QPoint(18,0))<<"sleep"<<"0.25"
+                              <<"mousemove"<<xy(to-QPoint(40,0))<<"sleep"<<"0.25"<<"mousemove"<<xy(to)
+                              <<"sleep"<<"0.3"<<"mouseup"<<"1";
+                        QProcess pointer;
+                        pointer.start("/usr/bin/xdotool",events);
+                        require(wait([&]{return pointer.state()==QProcess::NotRunning;},5000) && pointer.exitCode()==0,
+                                "isolated X11 native drag gesture completed");
+                        QTest::qWait(220);
+                    };
+                    dropRow(0);
+                    require(doc.objects().size()==1 && doc.selectedObject()["kind"]=="sofa","real drag from coloured row places a sofa");
+                    frame("catalogue-drop.png");
+                    doc.undo.undo();
+                    require(doc.data()==rectangle,"built-in drop undoes as one edit");
+                    dropRow(catalog->count()-1);
+                    require(doc.objects().size()==1 && doc.selectedObject()["kind"]=="import","real drag from supplied GLB row places that model");
+                    doc.undo.undo();
+                    require(doc.data()==rectangle,"import drop undo removes its embedded bytes");
+                }
+#endif
+
+            }
+            return 0;
+        }
+        {
+            click("final-render");auto *dialog=window.findChild<FinalRenderDialog *>("final-render-dialog");require(dialog&&dialog->isVisible(),"ordinary render button opens native renderer");
+            if(auto *advanced=dialog->findChild<QToolButton *>("render-advanced-toggle")){QTest::mouseClick(advanced,Qt::LeftButton);QTest::qWait(40);}
+            dialog->findChild<QLineEdit *>("render-output")->setText(out.absoluteFilePath("Workspace frame.png"));
+            dialog->findChild<QSpinBox *>("render-width")->setValue(320);dialog->findChild<QSpinBox *>("render-height")->setValue(200);
+            if(large)require(dialog->windowTitle()==QString::fromUtf8("Получить изображение")&&dialog->findChild<QPushButton *>("render-start")->text()==QString::fromUtf8("&Получить кадр"),"Russian PNG dialog uses embedded translations");
+            dialog->findChild<QSpinBox *>("render-samples")->setValue(8);dialog->findChild<QSpinBox *>("render-threads")->setValue(2);
+            QSignalSpy finished(dialog,&FinalRenderDialog::completed);QTest::mouseClick(dialog->findChild<QPushButton *>("render-start"),Qt::LeftButton);
+            require(wait([&]{return !finished.isEmpty();},60000),"bounded CPU render completed");
+            require(finished[0][0].toBool(),qPrintable(dialog->findChild<QLabel *>("render-status")->text()));
+            require(QImage(out.filePath("Workspace frame.png")).size()==QSize(320,200),"real frame is saved and displayed inside kriv");
+            require(dialog->grab().save(out.filePath("04-native-render.png")),"actual native render dialog captured");dialog->reject();
+        }
+        QFile f(out.filePath("result.json"));if(f.open(QIODevice::WriteOnly))f.write(QJsonDocument(QJsonObject{{"passed",true},{"dpr",window.devicePixelRatioF()},{"scope","Linux actual Qt window, public synthetic example; Windows not run"}}).toJson());
+        return 0;
+    } catch(const std::exception &e) {qCritical().noquote()<<e.what();window.grab().save(out.filePath("failure.png"));return 1;}
+}
+}

@@ -1,6 +1,6 @@
 # Repository layout and verification
 
-The default branch contains the active C++/Qt editor in `qt/`. Its unchanged application code comes from CAD candidate `9e8336bcb4037e213ca345a429ae200c964f577d`. The exact candidate remains on [release/0.6-cad-layout-candidate.4](https://github.com/romantrnt/kriv/tree/release/0.6-cad-layout-candidate.4).
+The default branch contains the active C++/Qt editor in `qt/`. Its 0.7.0 application code comes from frozen source `a1eabbab4c911ecbe95782dc3b2bd6083ce2387a`, the common source for the Arch and Windows packages. The historical 0.6 candidate remains on [release/0.6-cad-layout-candidate.4](https://github.com/romantrnt/kriv/tree/release/0.6-cad-layout-candidate.4).
 
 The historical Godot source, root launcher, tests and workflow are preserved together on [legacy/godot-workbench](https://github.com/romantrnt/kriv/tree/legacy/godot-workbench), at `4f7922b53eba59e8756e4015628193cfb036dfa5`. Existing tags, released downloads and all history remain. Old `STUDIO.md`, `WORKBENCH.md` and v0.4.2 release notes describe those historical implementations.
 
@@ -10,9 +10,9 @@ The historical Godot source, root launcher, tests and workflow are preserved tog
 - Extract the ZIP and run its `run.sh`, with an optional local `.kriv` path.
 - `--version` and `--revision` identify the actual executable. `BUILD.txt` records the runtime ABI and dependencies.
 - `--verify DIR`, `--verify-cad DIR` and `--verify-sketch DIR` exercise the native widgets and synthetic documents.
-- [Qt desktop checks](../.github/workflows/qt.yml) builds and launches an extracted package on Ubuntu 24.04. It does not publish tags or releases.
+- [Qt desktop checks](../.github/workflows/qt.yml) builds and launches an extracted package in an Arch container. It does not publish tags or releases.
 
-The accepted candidate passed [hosted Linux CI](https://github.com/romantrnt/kriv/actions/runs/49081470245). Separate local Arch and Ubuntu package acceptance is described with the actual release when published. A successful regression run does not establish every GPU driver, native Ubuntu Wayland or long-duration soak.
+Frozen 0.7.0 passed [Arch package and desktop checks](https://github.com/romantrnt/kriv/actions/runs/49138253661) and [Windows packaging and DLL audit](https://github.com/romantrnt/kriv/actions/runs/49138253669). The Windows interactive desktop remains unverified. The Arch binaries target current Arch, not Ubuntu 24.04. A successful regression run does not establish every GPU driver or a long-duration soak.
 
 ## Public assets
 

@@ -1,4 +1,24 @@
-# kriv · native desktop candidate
+# kriv 0.7.0 desktop
+
+The Arch x86-64 review tarball and pacman package built by `qt/arch/package.sh` include the standalone CPU renderer. They use Arch system libraries. Install the following on a current, fully updated Arch installation with a working OpenGL driver.
+
+```sh
+sudo pacman -S --needed qt6-base qt6-svg opencascade openimageio opencolorio pugixml onetbb
+```
+
+Extract the tarball and run `./run.sh` in the extracted directory or install the matching package with `sudo pacman -U ./kriv-0.7.0-1-x86_64.pkg.tar.zst`. The menu entry is kriv. Check `ARCH-RUNTIME.txt` for build versions. The earlier local bundle made with `bundle-local-linux.py` also supplies private copies of runtime libraries and has a different dependency set. Ubuntu 24.04 is outside the binary target. Windows x64 is experimental.
+
+**Ctrl+N** opens room presets and a blank model. Width and depth are inside measurements. Change the wall thickness without changing the requested finished area. **D** still draws a custom outline directly. **G** draws a CAD profile in Plan and moves the selection in 3D. Choose the header's Planner option to see proposed support height as you drag. A saved camera is optional and travels in the project file.
+
+### Placement and exact coordinates
+
+The editor opens in **Free**. Use the header selector to switch between Free and Planner in the same view. Free allows overlapping objects and positions outside the room. Planner applies snapping and checks room boundaries and collisions. Switching leaves geometry and undo history intact. Select an object and press **T** to set position, elevation and rotation in either mode. Lengths use the display units from Preferences. The input retains at least 0.1 mm of precision even when labels show fewer digits.
+
+The wall palette uses two replaceable shared libraries. The Krita colour triangle uses LGPL-2.1-or-later. The single-row preset layout, image clipping and hit testing from [KisPopupPalette](third_party/krita_popup/NOTICE.md) use LGPL-2.0-only. The five CC0 thumbnails select kriv diameter and opacity settings. The host handles wall strokes, fill and window placement. Krita's paint engine and GPL HUD are excluded. The packaged Arch and Windows kits include the source for these components and a source archive for relinking. Other components keep
+their individual notices under `licenses/` and corresponding source information
+under `sources/`. Private projects and game catalogues are never included.
+
+
 
 ## Run on Linux x86-64
 
@@ -16,9 +36,9 @@ Extract the ZIP, then start kriv from that directory.
 ./run.sh --revision
 ```
 
-The binary uses the system Qt runtime and XCB or Wayland platform plugin. It was built on Arch Linux with the Qt version in `BUILD.txt`. Use a compatible Qt runtime, glibc and C++ runtime. Solid and Rendered use OpenGL 3.3 core. The ZIP includes synthetic room and CAD examples, build records, Blender scripts and the applicable licenses. The review ZIP carries replaceable Open CASCADE 7.9.3 libraries under `lib/` and their source and build recipe under `sources/`. The launcher resolves the bundled libraries. Point `KRIV_OCCT_LIBRARY_DIR` at an ABI-compatible build to substitute them. The source-build ZIP produced by the Ubuntu CI recipe uses that system's Open CASCADE. The Arch-built ZIP uses the build host's Qt and system ABI. For another distribution, build a ZIP against that distribution's Qt, C++ runtime and OCCT. Check `BUILD.txt` before reusing a binary on another system.
+The development ZIP made by `qt/package-linux.sh` uses system Qt, OpenColorIO, OpenImageIO and OCCT, unless an OCCT bundle is supplied. It does not include standalone Cycles. Solid and Rendered require OpenGL 3.3 core. Check `BUILD.txt` before moving a development ZIP between systems.
 
-A source build uses CMake 3.21+, Ninja, a C++20 compiler, OpenGL headers, Boost development headers, Qt 6.4+ development packages for Widgets, OpenGL Widgets, SVG and Test, and Open CASCADE development libraries for modeling and STEP. From the source checkout, use the same packaging command as the CI workflow. It downloads a checksum-pinned Eigen 3.4.0 source archive. Set `KRIV_EIGEN_SOURCE` to its local path for an offline build.
+A source build additionally needs Rust/Cargo (tested with 1.99.0; upstream CADCraft declares 1.95). The first build fetches pinned public CADCraft crates; Cargo.lock fixes their versions. A source build uses CMake 3.21+, Ninja, a C++20 compiler, OpenGL headers, Boost development headers, Qt 6.4+ development packages for Widgets, OpenGL Widgets, SVG and Test, OpenColorIO 2.4+ and OpenImageIO development packages, and Open CASCADE development libraries for modeling and STEP. From the source checkout, use the same packaging command as the CI workflow. It downloads a checksum-pinned Eigen 3.4.0 source archive. Set `KRIV_EIGEN_SOURCE` to its local path for an offline build.
 
 ```sh
 ./qt/package-linux.sh build/qt dist
@@ -38,18 +58,36 @@ install -Dm644 kriv.desktop "$data_dir/applications/kriv.desktop"
 
 Set `Exec=` in the installed desktop file to the absolute path of this archive's `run.sh`, followed by `%f`. The desktop entry resolves `kriv-mark` through the icon theme.
 
+## Room views and decor
+
+The selector beside Free and Planner applies only to the 3D editor. **By angle** keeps the customary camera cutaway. When the plan has named area zones or multiple enclosed regions, pick a target under **Focus on room** or double-click its entry under **Scene → Views**. Interior doors count as closed boundaries for finding rooms. Sight lines sample the selected floor. Very narrow, irregular areas can require manual adjustment. The editor does not infer walls from arbitrary GLB meshes. Expand **Room shell → Walls** or **Partitions** for individual visibility buttons. **All walls** temporarily ignores these hides.
+
+**Shift+C** enters Section. Drag the centre or arrow to translate along the normal. Drag the upper arc horizontally to turn and the side arc vertically to tilt. Hold Shift for 15° steps. Choose X, Z or Y for a perpendicular cut. **Exact** accepts degrees and the signed plane offset in mm. **Flip** reverses the visible side. Turn off **Handles** to hide the guide and its grab points while keeping the cut. In Planner you can then drag a lamp onto a visible tabletop. **Shift+C** brings the handles back. **Reset** centres the section on the selected axis. Switching to All walls removes the clip. These actions stay outside document Undo, Plan and the exported scene. The ordinary exterior camera cutaway still applies to Cycles.
+
+The Library shows the original compact furniture artwork and a larger preview. For imported GLBs the row uses the manifest’s `preview` file. Without one, a cube marks an unloaded model. Selecting it measures the GLB and caches a thumbnail from the 3D view. Use **3D preview** to switch between the supplied picture and the live model. Drag an item into Plan or 3D. Under **Properties → Item** the available actions depend on the selection.
+
+- Choose a wall and **Hang on wall** for a rug or picture. A partition has two sides. **Lay on floor** returns the same rug to its previous position.
+- **Add tablecloth** places an independent flat textile just inside the rectangular footprint of a table. It does not simulate folds or follow later edits to the table. Imported models use their oriented bounding box.
+- For a Picture, choose a local JPEG or PNG of up to 8 MB and 24 megapixels. The long side is reduced to at most 1536 pixels. Fit adds a mat. Crop fills the opening from the centre. Save the project to embed the pixels. The 40 MB document limit still applies.
+
+**Lighting → Window light** combines light from plan windows with the existing lighting graph. The viewport approximates window fill and soft shadows. Cycles uses rectangular light sources facing inward at up to eight windows and indirect light. Adjust exposure and the window and lamp multipliers. **Save copy** stores one set of these three numbers in this project. **Reset look** restores defaults. **Use copy** restores the saved numbers. Materials, nodes and per-lamp switches remain editable. Select Neutral or Window light in the F12 dialog for a single render without changing the scene.
+
 ## Controls
 
 - **Plan** — `D` sketches a room and `P` sketches a partition. Enter or the first point closes a room. Click a finished dimension and press Enter to commit typed millimetres. A wall resize carries adjoining partition endpoints with it in the same Undo step and checks affected furniture before applying.
 - **Openings and checks** — `O` places a door and `Shift+O` places a window. Click a wall to position the opening. Double-click an existing opening to edit or remove it. The Check menu shows the first door-sweep obstruction and floor cells reachable from a door at a chosen clear width. Passage uses a 150 mm grid, an axis-aligned clearance footprint and a nominal 1.8 m head height.
 - **Assign a measurement** — select an exterior wall in Plan and press `M`. Enter or paste a reading in millimetres, preview the revised walls and apply. Editing the reading clears the preview. The dialog keeps the initial wall target.
-- **Views and furniture** — `1` opens the Plan. The toolbar button or `Ctrl+1` returns to the last 3D view. The round buttons at the top right of the viewport choose Wireframe, Solid, Material Preview or Rendered. Material Preview uses a fixed studio light. Rendered uses the room's lighting. Click visible furniture to select it, left-drag to move it, right-drag to orbit and middle-drag to pan. `L` opens the library and `F` fits the room. Drag from the library into Plan or 3D. Placement snaps to 100 mm and checks the floor, partitions and furniture.
-- **Panels** — `Shift+T` toggles the left viewport tools, `N` (also `I`) toggles the right Properties panel, and `Alt+O` opens the Outliner. Selection is shared between Plan, 3D and the tree. Room, Item and Lighting tabs contain collapsible sections. Item transforms commit through the room's Undo history.
+- **Views and furniture** — `1` opens the Plan. The editor selector or `Ctrl+1` returns to the last 3D view. The round buttons at the top right of the viewport choose Wireframe, Solid, Material Preview or Rendered. Material Preview uses a fixed studio light. Rendered uses the room's lighting. Click visible furniture to select it, left-drag to move it, right-drag to orbit and middle-drag to pan. `L` opens the library and `F` fits the room. Drag from the library into Plan or 3D. Planner applies snapping and checks fit against the room and furniture. Free allows overlaps.
+- **Panels** — The three switches beside Render reopen Library, Scene and Properties independently. The tool strip follows the current editor. `Shift+T` toggles the left viewport tools, `N` (also `I`) toggles the right Properties panel, and `Alt+O` opens the Outliner. Selection is shared between Plan, 3D and the tree. Room, Item and Lighting tabs contain collapsible sections. Item transforms commit through the room's Undo history.
 - **Files** — Save, Discard and Cancel guard replacing an edited room. The application writes recovery snapshots separately from the original. After an interrupted session, launch kriv normally or open the same saved file to see its recovery choices. Restore opens an unsaved copy. Later keeps the recovery copy and opens the requested file. Discard recovery removes the snapshot. Launch without a file to find an older snapshot or recover edits when the saved file has since changed.
 
 ## GLB furniture materials
 
 Use **File → Import furniture GLB** to import `woven-chair.glb` into the current room. Material Preview and Rendered show its embedded weave. Select the item and use **Properties → Item → Material** to adjust Colour multiplier and Roughness or restore the source finish. Save as `.kriv` to keep the source asset with the room. **File → Export Blender scene** carries the material, mapped image and current placement, along with the room's parquet texture. [Supported material subset](../docs/MATERIALS.md)
+
+## Exact drafting with CADCraft
+
+**Insert → Exact drafting** creates analytic circles/arcs, cubic splines and reference dimensions in the normal Plan. Use the same menu or double-click an Outliner row to edit exact parameters; click lines to select and use ordinary Delete/Undo/Save. [Controls, real upstream calls and limits](../docs/CADCRAFT.md). The new definitions require .kriv version 4.
 
 ## CAD
 
@@ -57,7 +95,7 @@ Start with [the CAD workflow](../docs/CAD.md). **Place in room…** moves a sele
 
 ## Reused source and assets
 
-The live Plan calls ports in `src/drafting.hpp`. The ports use the MIT option of CADCraft at `8273ef22d6170d81c2aeec8bcf5d53d9f8c02ff0`. The [upstream NOTICE](https://github.com/storytold/cadcraft/blob/8273ef22d6170d81c2aeec8bcf5d53d9f8c02ff0/NOTICE) covers the code. The MIT permission and copyright appear in `licenses/CADCraft-MIT.txt` in the archive. Source references:
+The new exact-drafting tools call the unmodified upstream Rust engine through `cadcraft/`; see [the integration](../docs/CADCRAFT.md). Existing room dimensions/grid still call the attributed ports in `src/drafting.hpp`. The ports use the MIT option of CADCraft at `8273ef22d6170d81c2aeec8bcf5d53d9f8c02ff0`. The [upstream NOTICE](https://github.com/storytold/cadcraft/blob/8273ef22d6170d81c2aeec8bcf5d53d9f8c02ff0/NOTICE) covers the code. The MIT permission and copyright appear in `licenses/CADCraft-MIT.txt` in the archive. Source references:
 
 - Orthogonal grid snap and geometric candidate ranking for endpoints, intersections, midpoints and projection. [engine/src/snap.rs](https://github.com/storytold/cadcraft/blob/8273ef22d6170d81c2aeec8bcf5d53d9f8c02ff0/crates/engine/src/snap.rs)
 - Projecting finished wall lengths onto dimension lines, fitting/detaching captions and breaking the line beneath the text. [render/src/dim/linear.rs](https://github.com/storytold/cadcraft/blob/8273ef22d6170d81c2aeec8bcf5d53d9f8c02ff0/crates/render/src/dim/linear.rs)
@@ -70,15 +108,15 @@ Qt provides the actual desktop controls and event loop. The Plan painter, OpenGL
 
 ## Format and Blender
 
-The Qt application opens and atomically saves version 1–3 `.kriv` documents. It retains untouched JSON fields and the original bytes of embedded assets. **File → Import furniture GLB** embeds one chosen static mesh root. Enter `0.010` for a source authored in centimetres. The renderer supports UV0 and embedded PNG or JPEG for base colour. See [material compatibility](../docs/MATERIALS.md) for fallback behaviour and limits.
+The Qt application opens and atomically saves version 1–5 `.kriv` documents. It retains untouched JSON fields and the original bytes of embedded assets. **File → Import furniture GLB** embeds one chosen static mesh root. Enter `0.010` for a source authored in centimetres. The renderer supports UV0 and embedded PNG or JPEG for base colour. See [material compatibility](../docs/MATERIALS.md) for fallback behaviour and limits.
 
-### Edit the native Blender graph
+### Edit lighting nodes
 
-1. Run `./run.sh light-graph-room.kriv` and choose **View → Lighting graph in Blender** or press **Shift+L**. kriv uses `blender` on PATH or the executable you choose on first launch. To specify it directly, run `KRIV_BLENDER=/path/to/blender ./run.sh light-graph-room.kriv`. The editor path was verified with Blender 4.5.15 LTS.
-2. In Blender's Shader Editor change **Blackbody → Temperature** and **Math → Multiply**. **Clamp** applies at the Multiply where it is enabled. Apply via **Node → Apply to kriv** or **Ctrl+Shift+Enter**, then close Blender and save in kriv.
-3. Reopen the room and open the graph again to see the saved values, links and Clamp setting. One Undo in kriv reverts the whole Apply.
+Open **Shading settings → Lighting nodes** in the 3D header (**Shift+L**) or **Properties → Lighting → Edit lighting nodes**. The dock stays beside the 3D view and switches it to Scene light. Drag node titles to move them. Edit Intensity, Temperature or Clamp directly inside the nodes; the toolbar also opens an optional inspector. Drag matching sockets to connect; drag an input cable away to disconnect. Colour sockets accept temperature nodes. Intensity sockets accept sources and gains. Cycles and incompatible types are rejected. Add source, gain or temperature nodes with the toolbar Add menu; the output node is retained.
 
-The exchange supports Value, Math/Multiply with an inline factor and optional Clamp, Blackbody, one Emission and one Light Output. Use gains between 0 and 8 and a graph output up to 12. kriv rejects unsupported graph edits before changing the room. Blender runs its own editor, sockets and node operations in a separate process.
+Each mouse gesture or committed parameter edit is a document Undo step. The toolbar and **Ctrl+Z** use the same history as the room. Save the room normally; positions, links, values and Clamp reopen from the existing `lightGraph` JSON. Other room and graph fields are preserved. This editor is native Qt/C++ using the BSD-licensed QtNodes component; it does not start Blender or Python. The dock also has object material and geometry tabs. See [object nodes](../docs/OBJECT_NODES.md) for supported semantics and limits.
+
+**File → Render image** uses the same evaluated LightGraph in standalone Cycles CPU. Supply the existing standalone runtime via `KRIV_CYCLES_RUNTIME` when running a development build. The viewport is interactive OpenGL; final lighting and tone mapping differ.
 
 ### Export a Cycles image
 
@@ -96,4 +134,33 @@ This preview accepts manual measurements in millimetres. Physical Bluetooth and 
 
 ## Verify
 
-`--verify` captures the live Qt widgets and renders, writes a synthetic measurement example and exports a furnished example to Blender GLB. It exercises Qt controls with keyboard and pointer events. It passes catalog MIME data through the real native canvas handlers and returns nonzero if an assertion fails. In addition, a separate normal-launch replay uses the compositor's input path to check the measured-room regression and furniture interaction. The Shader Editor itself is exercised separately with an installed Blender. Run `./run.sh --verify-cad ./cad-evidence` for the parametric Solid, STEP, section, reopen and mixed-scene checks.
+`--verify` captures the live Qt widgets and renders, writes a synthetic measurement example and exports a furnished example to Blender GLB. It exercises Qt controls with keyboard and pointer events. It passes catalog MIME data through the real native canvas handlers and returns nonzero if an assertion fails. In addition, a separate normal-launch replay uses the compositor's input path to check the measured-room regression and furniture interaction. `--verify-light-nodes` tests the native dock, its document history, persistence and standalone CPU rendering on a public synthetic scene. Run `./run.sh --verify-cad ./cad-evidence` for the parametric Solid, STEP, section, reopen and mixed-scene checks.
+
+
+### Construction axes and elevation levels (local candidate)
+
+Insert → Construction axes and levels edits persistent named axes and levels in
+millimetres. Visible axes snap the Plan drafting tools to their infinite lines
+and crossings. A working level places new CAD profiles at its elevation; it does
+not change the camera or move existing geometry. See [datum behaviour and tests](../docs/DATUMS.md).
+
+
+### Physical wall layers (local candidate)
+
+Insert → Wall layers edits ordered, named stacks by wall side. Thickness is in mm;
+room-side layers affect finished dimensions and floor area. Door/window cuts,
+Plan sections and 3D meshes share the same geometry. See [wall layers](../docs/WALL_LAYERS.md)
+for the version 5 format, tests and limits.
+
+When explicit `room.areaZones` are provided, the existing Room inspector separates
+interior and balcony area from the unchanged finished-floor total. See
+[explicit area data](../docs/AREA_ZONES.md); no classification is guessed from a
+room's name or an expected apartment size.
+
+The native final-render path applies the verified standalone PNG display transfer
+once to both preview and saved output. See [runtime encoding](../docs/CYCLES_TRANSFER.md)
+for calibration and custom runtimes that already emit sRGB.
+
+## Appearance and editing
+
+System follows desktop light and dark preferences. On Linux kriv checks the XDG Settings portal, then the Qt colour scheme where available, then the original palette. Choose Light or Graphite explicitly to pin a theme. The grid button in each node editor only changes its background. Overlays in the 3D header controls the modelling grid separately. Select a graph-driven item and use the Material nodes button in Properties to edit the source of its surface.

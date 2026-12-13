@@ -1,4 +1,5 @@
 #include "window.hpp"
+#include "user_settings.hpp"
 #include "plan.hpp"
 #include "viewport.hpp"
 #include <QCheckBox>
@@ -177,43 +178,31 @@ void Window::showWalkable() {
         : QString("No exterior door connects to a %1 mm passage.").arg(mm),10000);
 }
 void Window::editSection() {
-    const auto section=m_document.room().value("section").toObject();
-    QDialog dialog(this);
-    dialog.setWindowTitle("Section plane");
-    auto *form=new QFormLayout(&dialog);
-    auto *show=new QCheckBox("Enable section",&dialog);
-    show->setChecked(section.value("enabled").toBool());
-    form->addRow(show);
-    auto *axis=new QComboBox(&dialog);
-    axis->addItems({"X","Z"});
-    axis->setCurrentIndex(section.value("axis").toInt(0)==1?1:0);
-    form->addRow("Cut axis",axis);
-    auto *offset=field(form,"Cut coordinate","section-offset",0,30000);
-    offset->setMinimum(-30000);
-    offset->setValue(section.value("offset").toDouble()*1000);
-    auto *buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
-    form->addRow(buttons);
-    connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
-    connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
-    if (dialog.exec()==QDialog::Accepted)
-        m_document.setSection(show->isChecked(),axis->currentIndex(),offset->value()/1000);
+    if(viewMode()==ViewMode::Plan)setViewMode(m_last3D);
+    m_viewport->setWallMode(Viewport::Section);
+    m_viewport->setFocus();
 }
 void Window::transformFurniture() {
     auto item=m_document.selectedObject();
     if (item.isEmpty()) {
-        statusBar()->showMessage("Select furniture to set its exact transform.",6500);
+        statusBar()->showMessage(tr("Select an object to set its exact transform."),6500);
         return;
     }
     QDialog dialog(this);
     dialog.setWindowTitle(item.value("name").toString());
     auto *form=new QFormLayout(&dialog);
-    auto *x=field(form,"X","transform-x",0,30000);
-    auto *z=field(form,"Z","transform-z",0,30000);
-    auto *y=field(form,"Elevation","transform-y",0,6000);
-    auto *turn=field(form,"Rotation","transform-angle",0,360,"°");
-    for (auto *value : {x,z,turn}) value->setMinimum(value==turn?-360:-30000);
-    x->setValue(item.value("x").toDouble()*1000); y->setValue(item.value("y").toDouble()*1000);
-    z->setValue(item.value("z").toDouble()*1000); turn->setValue(item.value("angle").toDouble());
+    dialog.setObjectName("exact-transform-dialog");
+    auto *x=field(form,"X","transform-x",0,1);
+    auto *z=field(form,"Z","transform-z",0,1);
+    auto *y=field(form,tr("Elevation"),"transform-y",0,1);
+    auto *turn=field(form,tr("Rotation"),"transform-angle",0,360,"°");
+    turn->setMinimum(-360);
+    const double scale=displayUnitScale();
+    setupTransformInput(x,item["x"].toDouble());
+    setupTransformInput(y,item["y"].toDouble());
+    setupTransformInput(z,item["z"].toDouble());
+    turn->setValue(item["angle"].toDouble());
+    const double x0=x->value(),y0=y->value(),z0=z->value(),angle0=turn->value();
     auto *reason=new QLabel(&dialog);
     reason->setWordWrap(true);
     form->addRow(reason);
@@ -222,14 +211,19 @@ void Window::transformFurniture() {
     connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
     connect(buttons->button(QDialogButtonBox::Apply),&QPushButton::clicked,&dialog,[&] {
         for (auto *value : {x,y,z,turn}) value->interpretText();
-        if (y->value()/1000+item.value("h").toDouble()>m_document.room().value("height").toDouble()) {
-            reason->setText("The item would extend through the ceiling."); return;
-        }
-        item.insert("x",x->value()/1000); item.insert("z",z->value()/1000);
-        item.insert("y",y->value()/1000); item.insert("angle",turn->value());
+        // Never write rounded display values back to untouched axes.
+        auto candidate=item;
+        if (x->value()!=x0) candidate.insert("x",x->value()/scale);
+        if (y->value()!=y0) candidate.insert("y",y->value()/scale);
+        if (z->value()!=z0) candidate.insert("z",z->value()/scale);
+        if (turn->value()!=angle0) candidate.insert("angle",turn->value());
+        if (candidate==item) { dialog.accept(); return; }
         QString error;
-        if (!m_document.fits(item,&error)) { reason->setText(error); return; }
-        m_document.move(item);
+        if (!m_document.canPlace(candidate,&error)) { reason->setText(error); return; }
+        if (!m_document.move(candidate)) {
+            reason->setText(tr("Cannot move the object and its linked parts."));
+            return;
+        }
         dialog.accept();
     });
     dialog.exec();
@@ -244,7 +238,7 @@ void Window::assignMeasurement() {
     }
     QDialog dialog(this);
     dialog.setObjectName("measurement-editor");
-    dialog.setWindowTitle(QString("Finished measurement · Wall %1").arg(target+1));
+    dialog.setWindowTitle(QString("Finished measurement for wall %1").arg(target+1));
     auto *form=new QFormLayout(&dialog);
     auto *input=field(form,"Reading","measurement-reading",insideEdge(room,target).length()*1000,60000);
     input->setMinimum(200);
@@ -282,7 +276,7 @@ void Window::assignMeasurement() {
         candidate=m_document.previewLength(target,previewed/1000,&error);
         m_plan->showRoomPreview(candidate);
         apply->setEnabled(!candidate.isEmpty());
-        showStatus(candidate.isEmpty()?error:QString("Wall %1 · %2 → %3 mm")
+        showStatus(candidate.isEmpty()?error:QString("Wall %1: %2 to %3 mm")
             .arg(target+1).arg(insideEdge(room,target).length()*1000,0,'f',1).arg(previewed,0,'f',1));
     });
     connect(apply,&QPushButton::clicked,&dialog,[&] {

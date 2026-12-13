@@ -1,5 +1,8 @@
+#include "user_settings.hpp"
 #include "plan.hpp"
+#include "wall_layers.hpp"
 #include "cad.hpp"
+#include "cadcraft.hpp"
 #include <QDoubleSpinBox>
 #include <QDragEnterEvent>
 #include <QKeyEvent>
@@ -55,16 +58,18 @@ Plan::Plan(Document &document,QWidget *parent) : QWidget(parent),m_document(docu
     setMouseTracking(true);
     connect(&document,&Document::changed,this,[this] {
         cancelCadPlacement();
+        m_datumSnap.reset();
         m_doorCheck={};
         m_passage={};
         m_roomPreview={};
+        refreshCurves();
         if (m_fit) fit(); else update();
     });
     connect(&document,&Document::selectionChanged,this,[this] {
         cancelCadPlacement();
         update();
     });
-    connect(&document,&Document::replaced,this,[this] { m_wall=-1; fit(); });
+    connect(&document,&Document::replaced,this,[this] { drawRoom(false); m_wall=-1; fit(); });
 }
 QPointF Plan::fromWorld(QPointF value) const {
     return QPointF((width()+Ruler)*.5,(height()+Ruler)*.5)+(value-m_centre)*m_scale;
@@ -76,9 +81,20 @@ void Plan::fit() {
     m_fit=true;
     const auto shell=outline(m_document.room());
     auto bounds=shell.boundingRect();
+    if (!m_curveRender.isEmpty()) bounds=bounds.isEmpty()?m_curveBounds:bounds.united(m_curveBounds);
     if (!m_placingCad)
         for (const auto &entry : m_document.objects())
             bounds=bounds.united(objectFootprint(entry.toObject()).boundingRect());
+    // An empty CAD scene can still have useful off-origin construction axes.
+    // Fit their origins with context, never the infinite drawing extents.
+    if (bounds.width()<=.0004 && bounds.height()<=.0004 && m_datumsVisible) {
+        for (const auto &value : m_document.constructionAxes()) {
+            const auto axis=value.toObject();
+            if (!axis.value("visible").toBool()) continue;
+            const auto at=datums::origin(axis);
+            bounds=bounds.united(QRectF(at-QPointF(.5,.5),QSizeF(1,1)));
+        }
+    }
     if (bounds.width()>.0004 && bounds.height()>.0004) {
         m_centre=bounds.center();
         m_scale=std::clamp(std::min((width()-170.0)/bounds.width(),(height()-158.0)/bounds.height()),
@@ -100,16 +116,22 @@ void Plan::frameSelection() {
     update();
 }
 void Plan::resizeEvent(QResizeEvent *) { if (m_fit) fit(); }
+void Plan::showConstructionAxes(bool enabled) {m_datumsVisible=enabled;m_datumSnap.reset();update();}
 void Plan::showGrid(bool enabled) { m_grid=enabled; update(); }
 void Plan::drawRoom(bool enabled) {
+    m_cameraPlacement=false;m_cameraOrigin.reset();
     m_drawing=enabled;
+    m_curveTool.clear();
+    m_curvePoints.clear();
+    m_curveSnap.reset();
     m_partition=m_profileTool=m_placingCad=false;
     m_openingTool=-1;
     m_sketch.clear();
     m_snap.reset();
+    m_datumSnap.reset();
     m_preview={};
     if (enabled) {
-        if (outline(m_document.room()).isEmpty() && m_document.objects().isEmpty()) {
+        if (outline(m_document.room()).isEmpty() && m_document.objects().isEmpty() && m_document.constructionAxes().isEmpty()) {
             m_centre={};
             m_scale=120;
             m_fit=false;
@@ -154,6 +176,26 @@ void Plan::cancelCadPlacement() {
     m_preview={};
     unsetCursor();
     update();
+}
+void Plan::paintConstructionAxes(QPainter &p) const {
+ if(!m_datumsVisible)return;
+ const QRectF visible(toWorld({Ruler+16.0,Ruler+16.0}),toWorld({width()-16.0,height()-26.0}));
+ p.save();auto labelFont=font();labelFont.setPixelSize(11);p.setFont(labelFont);
+ for(const auto &v:m_document.constructionAxes()){
+  const auto axis=v.toObject();if(!axis.value("visible").toBool())continue;
+  const auto line=datums::clippedAxis(axis,visible);if(!line)continue;
+  const auto a=fromWorld(line->p1()),b=fromWorld(line->p2());p.setPen(QPen(QColor("#668390"),1,Qt::DashDotLine));p.drawLine(a,b);
+  const auto name=axis.value("name").toString();
+  for(const auto point:{a,b}){
+   p.setPen(QPen(QColor("#476575"),1));p.setBrush(paper);p.drawEllipse(point,10,10);
+   if(name.size()<=3)p.drawText(QRectF(point-QPointF(10,10),QSizeF(20,20)),Qt::AlignCenter,name);
+   else {
+    const double textWidth=p.fontMetrics().horizontalAdvance(name);
+    p.drawText(point+QPointF(point.x()>width()/2.0?-13-textWidth:13,4),name);
+   }
+  }
+ }
+ p.restore();
 }
 void Plan::paintGrid(QPainter &p) const {
     if (!m_grid) return;
@@ -216,7 +258,8 @@ void Plan::paintItem(QPainter &p,const QJsonObject &item,bool preview) {
     const auto picked=!preview && m_document.selection()==item.value("id").toString();
     const auto rug=item.value("kind").toString()=="rug";
     const auto tint=QColor(item.value("color").toString("#625d50"));
-    QColor body=preview?(m_document.fits(item)?QColor(57,133,116,76):QColor(177,69,53,72)):tint;
+    const bool fits=!preview || (m_placingCad?m_document.fits(item):m_document.canPlace(item));
+    QColor body=preview?(fits?QColor(57,133,116,76):QColor(177,69,53,72)):tint;
     if (!preview) body.setAlpha(rug?39:72);
     p.setPen(QPen(picked?activeInk:ink,picked?1.8:0.85,preview?Qt::DashLine:Qt::SolidLine));
     p.setBrush(body);
@@ -348,21 +391,34 @@ void Plan::paintRoom(QPainter &p) {
             p.drawRect(QRectF(pixel-QPointF(size*.45,size*.45),QSizeF(size*.90,size*.90)));
         }
     }
+    const bool layered=walllayers::enabled(room);
+    const auto layers=layered?walllayers::section(room,1.0):QVector<walllayers::Piece>{};
+    QTransform screen;const auto origin=fromWorld({});screen.translate(origin.x(),origin.y());screen.scale(m_scale,m_scale);
     for (int wall=0;wall<walls.size()+room.value("partitions").toArray().size();++wall) {
         const auto edge=wallAxis(room,wall);
         const auto a=edge.p1(), b=edge.p2();
         const auto axis=unit(b-a);
         const auto color=wall==m_wall?activeInk:ink;
-        p.setPen(QPen(color,std::max(2.0,m_scale*thickness),Qt::SolidLine,Qt::SquareCap));
-        p.drawLine(fromWorld(a),fromWorld(b));
+        if(layered) {
+            for(const auto &piece:layers)if(piece.wall==wall) {
+                p.setPen(QPen(wall==m_wall?activeInk:ink,wall==m_wall?1.2:.65));
+                p.setBrush(piece.core?ink:QColor(piece.material.value("color").toString()));
+                p.drawPath(screen.map(piece.footprint));
+            }
+        } else {
+            p.setPen(QPen(color,std::max(2.0,m_scale*thickness),Qt::SolidLine,Qt::SquareCap));
+            p.drawLine(fromWorld(a),fromWorld(b));
+        }
         for (const auto &opening : roomOpenings(room,wall)) {
             const auto &data=opening.data;
             const auto width=data.value("width").toDouble();
             const auto start=a+axis*(data.value("offset").toDouble()-width*.5);
             const auto end=start+axis*width;
             const auto openingPixels=std::max(2.0,m_scale*thickness);
-            p.setPen(QPen(opening.ref.window?QColor("#81a4ab"):floorColour,openingPixels,Qt::SolidLine,Qt::FlatCap));
-            p.drawLine(fromWorld(start),fromWorld(end));
+            if(!layered) {
+                p.setPen(QPen(opening.ref.window?QColor("#81a4ab"):floorColour,openingPixels,Qt::SolidLine,Qt::FlatCap));
+                p.drawLine(fromWorld(start),fromWorld(end));
+            }
             p.setPen(QPen(opening.ref.window?floorColour:QColor("#655d4f"),1));
             if (opening.ref.window) {
                 p.drawLine(fromWorld(start),fromWorld(end));
@@ -386,7 +442,7 @@ void Plan::paintRoom(QPainter &p) {
         const QLineF axis(walls[i],walls[(i+1)%walls.size()]);
         const auto edge=insideEdge(room,i);
         paintDimension(p,edge,outward(walls,axis)*(thickness*m_scale+20.0),
-                       QString::number(qRound64(edge.length()*1000)),i);
+                       (layered?QString::number(edge.length()*1000,'f',2):QString::number(qRound64(edge.length()*1000))),i);
     }
     const auto section=room.value("section").toObject();
     if (section.value("enabled").toBool()) {
@@ -409,6 +465,11 @@ void Plan::paintEvent(QPaintEvent *) {
     paintGrid(p);
     m_labels.clear();
     if (!m_drawing || m_partition || m_profileTool) paintRoom(p);
+    paintConstructionAxes(p);
+    if(m_cameraPlacement && m_cameraOrigin) {
+        const auto a=fromWorld(*m_cameraOrigin),b=fromWorld(m_pointer);
+        p.setPen(QPen(activeInk,2,Qt::DashLine));p.setBrush(activeInk);p.drawEllipse(a,5,5);p.drawLine(a,b);
+    }
     if (!m_roomPreview.isEmpty()) {
         p.setBrush(Qt::NoBrush);
         p.setPen(QPen(QColor("#237268"),2,Qt::DashLine));
@@ -433,17 +494,23 @@ void Plan::paintEvent(QPaintEvent *) {
             paintDimension(p,last,offset,QString::number(qRound64(last.length()*1000)),-2);
         }
     }
+    paintCurves(p);
     if (m_snap && m_drawing) {
         const auto pnt=fromWorld(m_snap->point);
         p.setPen(QPen(hintInk,1.4));
         p.setBrush(Qt::NoBrush);
         p.drawRect(QRectF(pnt-QPointF(5,5),QSizeF(10,10)));
     }
+    if(m_datumSnap && m_drawing){const auto at=fromWorld(m_datumSnap->point);p.setPen(QPen(hintInk,1.5));p.setBrush(Qt::NoBrush);p.drawEllipse(at,5,5);p.drawText(at+QPointF(9,-9),(m_datumSnap->intersection?"Axes ":"Axis ")+m_datumSnap->names.join(" × "));}
     p.restore();
     paintRulers(p);
+    const auto level=m_document.workingLevelId();
+    if(!level.isEmpty())for(const auto &v:m_document.elevationLevels()){const auto l=v.toObject();if(l.value("id").toString()==level){const auto label=QString("Working level: %1 at %2 mm").arg(l.value("name").toString()).arg(l.value("elevation").toDouble()*1000,0,'f',2);p.setPen(hintInk);p.drawText(QPointF(Ruler+8,height()-10),label);break;}}
+
 }
 QPointF Plan::snap(QPointF position,Qt::KeyboardModifiers modifiers) {
     m_snap.reset();
+    m_datumSnap.reset();
     if (modifiers.testFlag(Qt::AltModifier)) return position;
     const double step=m_profileTool?(m_scale>600?.005:.01):.1;
     if (!m_sketch.isEmpty() && modifiers.testFlag(Qt::ShiftModifier)) {
@@ -474,7 +541,23 @@ QPointF Plan::snap(QPointF position,Qt::KeyboardModifiers modifiers) {
         }
     }
     const auto base=m_sketch.isEmpty()?std::optional<QPointF>{}:std::optional<QPointF>{m_sketch.last()};
-    m_snap=objectSnap(lines,position,11.0/m_scale,base,m_partition);
+    m_snap=objectSnap(lines,position,preferenceNumber("snapping/captureRadius",3,30)/m_scale,base,m_partition);
+    if (!m_snap && !m_document.drafting().isEmpty()) {
+        const auto result=cadcraft::evaluate(m_document.drafting(),position,preferenceNumber("snapping/captureRadius",3,30)/m_scale,true);
+        const auto hit=result.value("snap").toObject();
+        if (!hit.isEmpty()) m_snap=drafting::Hit{drafting::Snap::Nearest,point(hit.value("point"))};
+    }
+    if (m_datumsVisible) {
+        const auto datum=datums::snap(m_document.constructionAxes(),position,preferenceNumber("snapping/captureRadius",3,30)/m_scale);
+        const bool separated=datum && (m_sketch.isEmpty() ||
+            length(datum->point-m_sketch.last())>(m_profileTool?.0003:.01));
+        if (separated && (!m_snap || length(datum->point-position)-
+                (datum->intersection?1.65/m_scale:0)<length(m_snap->point-position))) {
+            m_snap.reset();
+            m_datumSnap=datum;
+            return datum->point;
+        }
+    }
     if (m_snap && (m_sketch.isEmpty() || length(m_snap->point-m_sketch.last())>(m_profileTool?.0003:.01))) return m_snap->point;
     return gridSnap(position,step);
 }
@@ -509,6 +592,11 @@ void Plan::showPassage(PassageCheck result) {
     m_doorCheck={};
     update();
 }
+void Plan::armCameraPlacement() {
+    drawRoom(false);cancelCadPlacement();m_openingTool=-1;m_cameraPlacement=true;
+    m_cameraOrigin.reset();setCursor(Qt::CrossCursor);setFocus();
+    emit notice(tr("Click a camera position inside the room."));update();
+}
 void Plan::mousePressEvent(QMouseEvent *e) {
     const auto pixel=e->position();
     m_press=pixel;
@@ -518,6 +606,20 @@ void Plan::mousePressEvent(QMouseEvent *e) {
     }
     if (e->button()!=Qt::LeftButton) return;
     auto world=toWorld(pixel);
+    if(m_cameraPlacement) {
+        const auto room=m_document.room();
+        if(!m_cameraOrigin) {
+            const auto interior=walllayers::offsetOutline(room,false,true);
+            if(!interior.containsPoint(world,Qt::OddEvenFill) || walllayers::solidFootprint(room,1.25).contains(world)) {
+                emit notice(tr("Place the camera inside the room, clear of walls."));return;
+            }
+            m_cameraOrigin=world;m_pointer=world;emit notice(tr("Click the direction to look. Esc cancels."));update();return;
+        }
+        if(QLineF(*m_cameraOrigin,world).length()<.10){emit notice(tr("Choose a direction farther from the camera."));return;}
+        const auto eye=*m_cameraOrigin;m_cameraPlacement=false;m_cameraOrigin.reset();unsetCursor();update();
+        emit cameraPlaced(eye,world);return;
+    }
+    if (!m_curveTool.isEmpty()) { curveClick(world,e->modifiers()); return; }
     if (m_placingCad) {
         const auto at=m_document.cadRoomPlacement(world);
         QString reason;
@@ -571,6 +673,15 @@ void Plan::mousePressEvent(QMouseEvent *e) {
         if ((m_sketch.isEmpty() || length(m_sketch.last()-world)>=(m_profileTool?.0005:.20)) && m_sketch.size()<(m_profileTool?32:24)) m_sketch.append(world);
         m_pointer=world; update(); return;
     }
+    const auto picked=cadcraft::evaluate(m_document.drafting(),world,8.0/m_scale,false).value("picked").toString();
+    if (!picked.isEmpty()) {
+        m_document.select(picked);
+        m_wall=-1;
+        m_moving=false;
+        emit notice(m_document.selectedDrafting().value("type").toString()+" selected. Delete removes it; Undo restores it.");
+        update();
+        return;
+    }
     for (auto i=m_labels.constBegin();i!=m_labels.constEnd();++i) {
         if (i.value().contains(pixel)) { editDimension(i.key()); return; }
     }
@@ -591,6 +702,7 @@ void Plan::mouseMoveEvent(QMouseEvent *e) {
     const auto pixel=e->position();
     if (m_panning) m_centre-=(pixel-m_last)/m_scale;
     const auto world=toWorld(pixel);
+    if(m_cameraPlacement){m_pointer=world;update();return;}
     m_last=pixel;
     emit coordinate(world);
     if (m_placingCad) {
@@ -600,8 +712,13 @@ void Plan::mouseMoveEvent(QMouseEvent *e) {
         update();
         return;
     }
+    if (!m_curveTool.isEmpty()) {
+        m_pointer=snapCurve(world,e->modifiers());
+        update();
+        return;
+    }
     if (m_drawing) m_pointer=snap(world,e->modifiers());
-    if (!m_drawing && e->buttons().testFlag(Qt::LeftButton) && !m_document.selection().isEmpty() && length(pixel-m_press)>5.0) {
+    if (!m_drawing && e->buttons().testFlag(Qt::LeftButton) && !m_document.selectedObject().isEmpty() && length(pixel-m_press)>5.0) {
         m_moving=true;
         m_preview=m_document.moved(world+m_moveOffset);
     }
@@ -610,17 +727,17 @@ void Plan::mouseMoveEvent(QMouseEvent *e) {
 void Plan::mouseReleaseEvent(QMouseEvent *e) {
     if (m_panning) {
         m_panning=false;
-        setCursor(m_drawing || m_placingCad?Qt::CrossCursor:Qt::ArrowCursor);
+        setCursor(m_drawing || m_placingCad || !m_curveTool.isEmpty()?Qt::CrossCursor:Qt::ArrowCursor);
     }
     if (m_moving && e->button()==Qt::LeftButton) {
         QString error;
-        if (!m_document.fits(m_preview,&error)) emit notice(error);
+        if (!m_document.canPlace(m_preview,&error)) emit notice(error);
         else m_document.move(m_preview);
         m_preview={}; m_moving=false; update();
     }
 }
 void Plan::mouseDoubleClickEvent(QMouseEvent *e) {
-    if (m_drawing || m_placingCad || m_openingTool>=0 || e->button()!=Qt::LeftButton) return;
+    if (!m_curveTool.isEmpty() || m_drawing || m_placingCad || m_openingTool>=0 || e->button()!=Qt::LeftButton) return;
     const auto here=toWorld(e->position());
     const auto wall=nearestWall(here);
     if (wall<0) return;
@@ -636,15 +753,17 @@ void Plan::mouseDoubleClickEvent(QMouseEvent *e) {
     editDimension(wall);
 }
 void Plan::wheelEvent(QWheelEvent *e) {
-    const auto point=e->position();
+    const auto point=userPreference("navigation/planZoomAnchor")==QStringLiteral("centre")?QPointF(rect().center()):e->position();
     const auto anchor=toWorld(point);
-    m_scale=std::clamp(m_scale*std::pow(1.0016,e->angleDelta().y()),6.0,18000.0);
+    m_scale=std::clamp(m_scale*std::pow(1.0016,e->angleDelta().y()*preferenceNumber("navigation/zoomSensitivity",.1,4)*(userPreference("navigation/invertZoom").toBool()?-1:1)),6.0,18000.0);
     m_centre+=anchor-toWorld(point);
     m_fit=false; update();
 }
 void Plan::keyPressEvent(QKeyEvent *e) {
     if (e->key()==Qt::Key_Escape) {
-        if (m_placingCad) { cancelCadPlacement(); emit notice("CAD placement canceled."); }
+        if(m_cameraPlacement){m_cameraPlacement=false;m_cameraOrigin.reset();unsetCursor();update();emit notice(tr("Camera placement canceled."));}
+        else if (!m_curveTool.isEmpty()) { drawRoom(false); emit notice("Exact drafting canceled."); }
+        else if (m_placingCad) { cancelCadPlacement(); emit notice("CAD placement canceled."); }
         else if (m_drawing || m_openingTool>=0) { drawRoom(false); emit sketchCanceled(); }
         else { m_document.select({}); m_wall=-1; m_preview={}; m_doorCheck={}; m_passage={}; update(); }
     } else if (e->key()==Qt::Key_Return || e->key()==Qt::Key_Enter) {
@@ -730,9 +849,9 @@ void Plan::finishSketch() {
 void Plan::dragPreview(const QMimeData *data,QPointF position) {
     cancelCadPlacement();
     m_dragCatalog=true;
-    m_preview=m_document.candidate(QString::fromUtf8(data->data(FurnitureMime)),toWorld(position));
+    m_preview=catalogPreview(m_document,*data,toWorld(position));
     QString error;
-    if (!m_document.fits(m_preview,&error)) emit notice(error);
+    if (!m_document.canPlace(m_preview,&error)) emit notice(error);
     else emit notice("Release to place "+m_preview.value("name").toString()+".");
     update();
 }
@@ -750,11 +869,12 @@ void Plan::dragLeaveEvent(QDragLeaveEvent *) { m_dragCatalog=false; m_preview={}
 void Plan::dropEvent(QDropEvent *e) {
     if (m_dragCatalog && e->mimeData()->hasFormat(FurnitureMime)) {
         dragPreview(e->mimeData(),e->position());
-        if (m_document.place(m_preview)) {
+        QString error;
+        if (dropCatalog(m_document,*e->mimeData(),m_preview,&error)) {
             e->acceptProposedAction();
             setFocus(Qt::MouseFocusReason);
             emit notice("Placed "+m_preview.value("name").toString()+".");
-        }
+        } else emit notice(error);
     }
     m_dragCatalog=false; m_preview={}; update();
 }

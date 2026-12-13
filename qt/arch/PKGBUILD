@@ -1,0 +1,24 @@
+pkgname=kriv
+pkgver=0.7.0
+pkgrel=1
+pkgdesc='Native room planning, parametric CAD and CPU rendering'
+arch=('x86_64')
+url='https://github.com/romantrnt/kriv'
+license=('MIT' 'LGPL-2.1-or-later' 'Apache-2.0' 'CC-BY-SA-4.0' 'CC0-1.0' 'BSD-3-Clause' 'ISC')
+depends=('glibc' 'gcc-libs' 'qt6-base' 'qt6-svg' 'opencascade' 'openimageio' 'opencolorio' 'pugixml' 'onetbb')
+options=('!strip' '!debug')
+source=("kriv-$pkgver-arch-x86_64.tar.gz")
+sha256sums=('@ARCHIVE_SHA256@')
+package() {
+  local src="$srcdir/kriv-$pkgver-arch-x86_64"
+  install -d "$pkgdir/opt/kriv" "$pkgdir/usr/bin"
+  cp -a "$src/." "$pkgdir/opt/kriv/"
+  printf '%s\n' '#!/bin/sh' 'exec /opt/kriv/run.sh "$@"' > "$pkgdir/usr/bin/kriv-qt"
+  chmod 755 "$pkgdir/usr/bin/kriv-qt"
+  ln -s kriv-qt "$pkgdir/usr/bin/kriv"
+  install -Dm644 "$src/kriv.desktop" "$pkgdir/usr/share/applications/kriv.desktop"
+  install -Dm644 "$src/kriv-mark.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/kriv-mark.svg"
+  install -Dm644 "$src/LICENSE" "$pkgdir/usr/share/licenses/kriv/LICENSE"
+  install -Dm644 "$src/THIRD_PARTY_NOTICES.md" "$pkgdir/usr/share/licenses/kriv/THIRD_PARTY_NOTICES.md"
+  ln -s /opt/kriv/licenses "$pkgdir/usr/share/licenses/kriv/licenses"
+}

@@ -1,0 +1,128 @@
+#include "window.hpp"
+#include "viewport.hpp"
+#include "final_render.hpp"
+#include <QAction>
+#include <QApplication>
+#include <QCryptographicHash>
+#include <QComboBox>
+#include <QDoubleSpinBox>
+#include <QDir>
+#include <QFile>
+#include <QImageReader>
+#include <QJsonDocument>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QProcess>
+#include <QPushButton>
+#include <QSignalSpy>
+#include <QSpinBox>
+#include <QTest>
+#include <QTimer>
+#include <stdexcept>
+
+namespace kriv {
+namespace {
+void require(bool value,const char *message) { if (!value) throw std::runtime_error(message); }
+bool until(const std::function<bool()> &condition,int timeout=90000) {
+    QElapsedTimer timer;timer.start();
+    while (!condition() && timer.elapsed()<timeout) QTest::qWait(10);
+    return condition();
+}
+QByteArray bytes(const QString &path) { QFile file(path);require(file.open(QIODevice::ReadOnly),"Could not read test image.");return file.readAll(); }
+void approveOverwrite() {
+    QTimer::singleShot(30,[] {
+        auto *box=qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+        if (box && box->button(QMessageBox::Yes)) QTest::mouseClick(box->button(QMessageBox::Yes),Qt::LeftButton);
+    });
+}
+}
+int runRenderSmoke(Window &window,const QString &evidence) {
+    try {
+        require(QDir().mkpath(evidence),"Could not create render evidence directory.");
+        require(window.openPath(":/assets/demo.kriv"),"Could not open the public synthetic room.");
+        window.setViewMode(ViewMode::Rendered);
+        QTest::qWait(200);
+        const auto original=window.document().data();
+        auto *action=window.findChild<QAction *>("final-render");
+        require(action,"The native File menu render action is missing.");
+        action->trigger();QTest::qWait(80);
+        auto *dialog=window.findChild<FinalRenderDialog *>("final-render-dialog");
+        require(dialog && dialog->isVisible(),"The native render dialog did not open.");
+        auto *output=dialog->findChild<QLineEdit *>("render-output");
+        auto *width=dialog->findChild<QSpinBox *>("render-width");
+        auto *height=dialog->findChild<QSpinBox *>("render-height");
+        auto *samples=dialog->findChild<QSpinBox *>("render-samples");
+        auto *threads=dialog->findChild<QSpinBox *>("render-threads");
+        auto *start=dialog->findChild<QPushButton *>("render-start");
+        auto *cancel=dialog->findChild<QPushButton *>("render-cancel");
+        require(output && width && height && samples && threads && start && cancel,"Render controls are missing.");
+        QSignalSpy finished(dialog,&FinalRenderDialog::completed);
+        const auto frame=QDir(evidence).absoluteFilePath("Native render frame.png");
+        output->setText(frame);width->setValue(640);height->setValue(400);samples->setValue(32);threads->setValue(2);
+        if (QFile::exists(frame)) approveOverwrite();
+        QTest::mouseClick(start,Qt::LeftButton);
+        require(until([&]{return !finished.isEmpty();}),"Native CPU render timed out.");
+        require(finished.size()==1 && finished[0][0].toBool() && !finished[0][1].toBool(),qPrintable(dialog->findChild<QLabel *>("render-status")->text()));
+        QImageReader reader(frame,"png");const auto image=reader.read();
+        require(!image.isNull() && image.size()==QSize(640,400),"The native render did not save a valid PNG.");
+        int low=255,high=0;
+        for (int y=0;y<image.height();y+=4) for (int x=0;x<image.width();x+=4) {
+            const int gray=qGray(image.pixel(x,y));low=std::min(low,gray);high=std::max(high,gray);
+        }
+        require(high-low>40,"The rendered room is blank or uniform.");
+        require(!dialog->findChild<QLabel *>("render-preview")->pixmap().isNull(),"The image is not displayed inside kriv.");
+        require(window.document().data()==original,"Rendering modified the room document.");
+        require(dialog->grab().save(QDir(evidence).filePath("native-render-dialog.png")),"Could not capture render dialog.");
+        require(window.grab().save(QDir(evidence).filePath("native-window.png")),"Could not capture native window.");
+        const auto before=bytes(frame);
+        finished.clear();samples->setValue(4096);threads->setValue(1);approveOverwrite();
+        QTest::mouseClick(start,Qt::LeftButton);
+        require(until([&]{
+            for (auto *process:dialog->findChildren<QProcess *>()) if (process->state()==QProcess::Running) return true;
+            return false;
+        },5000),"No real CPU render process started for the cancellation check.");
+        QTest::mouseClick(cancel,Qt::LeftButton);
+        require(until([&]{return !finished.isEmpty();},10000),"Cancel did not stop the render.");
+        require(finished.size()==1 && !finished[0][0].toBool() && finished[0][1].toBool(),"Cancellation was reported as a completed image.");
+        require(bytes(frame)==before,"Cancellation overwrote the previous image.");
+        for (auto *process:dialog->findChildren<QProcess *>()) require(process->state()==QProcess::NotRunning,"A render process survived cancellation.");
+        finished.clear();const auto retry=QDir(evidence).absoluteFilePath("Retry frame.png");
+        output->setText(retry);width->setValue(128);height->setValue(96);samples->setValue(4);threads->setValue(2);
+        if (QFile::exists(retry)) approveOverwrite();
+        QTest::mouseClick(start,Qt::LeftButton);
+        require(until([&]{return !finished.isEmpty();}),"Retry did not finish.");
+        require(finished.size()==1 && finished[0][0].toBool() && QImage(retry).size()==QSize(128,96),"Retry after cancellation failed.");
+        auto *style=dialog->findChild<QComboBox *>("render-style");
+        require(style && style->isVisible(),"No independent render look control");
+        const auto second=QDir(evidence).absoluteFilePath("window-light.png");
+        output->setText(second);width->setValue(640);height->setValue(400);samples->setValue(32);
+        style->setCurrentIndex(2);finished.clear();
+        if(QFile::exists(second))approveOverwrite();
+        QTest::mouseClick(start,Qt::LeftButton);
+        require(until([&]{return !finished.isEmpty();}),"Window light timed out");
+        require(finished[0][0].toBool() && QImage(second).size()==image.size() && QImage(second)!=image &&
+                window.document().data()==original,"Window light did not make an independent frame");
+        qInfo()<<"CYCLES A/B 640x400, 32 spp"<<QCryptographicHash::hash(before,QCryptographicHash::Sha256).toHex()
+               <<QCryptographicHash::hash(bytes(second),QCryptographicHash::Sha256).toHex();
+        style->setCurrentIndex(0);
+        finished.clear();const auto missing=QDir(evidence).absoluteFilePath("missing-runtime.png");
+        output->setText(missing);const auto runtime=qgetenv("KRIV_CYCLES_RUNTIME");
+        qputenv("KRIV_CYCLES_RUNTIME",QDir(evidence).absoluteFilePath("no-such-renderer").toUtf8());
+        if (QFile::exists(missing)) approveOverwrite();
+        QTest::mouseClick(start,Qt::LeftButton);
+        if (runtime.isNull()) qunsetenv("KRIV_CYCLES_RUNTIME");else qputenv("KRIV_CYCLES_RUNTIME",runtime);
+        require(finished.size()==1 && !finished[0][0].toBool() && !finished[0][1].toBool() && !QFile::exists(missing),"Missing runtime was reported as a successful render.");
+        require(!dialog->running() && start->isEnabled(),"A failed render left the dialog stuck.");
+        QString error;require(window.viewport()->exportCycles(QDir(evidence).filePath("synthetic-room.xml"),{640,400},&error),qPrintable(error));
+        QFile receipt(QDir(evidence).filePath("render-acceptance.json"));require(receipt.open(QIODevice::WriteOnly),"Could not write acceptance receipt.");
+        receipt.write(QJsonDocument(QJsonObject{{"engine","Standalone Cycles CPU"},{"source_room","public synthetic assets/demo.kriv"},
+            {"image",frame},{"image_sha256",QString::fromLatin1(QCryptographicHash::hash(before,QCryptographicHash::Sha256).toHex())},
+            {"native_menu_dialog",true},{"cpu_image_and_preview",true},{"cancel_preserves_previous_image",true},
+            {"retry_after_cancel",true},{"missing_runtime_error",true},{"document_unchanged",window.document().data()==original}}).toJson());
+        dialog->reject();QTest::qWait(30);
+        qInfo("PASS: native render menu, real CPU room PNG and in-app preview, cancellation, retry, missing runtime, unchanged document.");
+        return 0;
+    } catch (const std::exception &error) { qCritical("Final render acceptance: %s",error.what());return 1; }
+}
+}

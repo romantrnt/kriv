@@ -1,6 +1,13 @@
+#include "user_settings.hpp"
 #include <QCryptographicHash>
 #include <QFileInfo>
 #include "document.hpp"
+#include "object_graph.hpp"
+#include "wall_paint.hpp"
+#include "datums.hpp"
+#include "cadcraft.hpp"
+#include "wall_layers.hpp"
+#include "area_zones.hpp"
 #include "cad.hpp"
 #include "sketch.hpp"
 #include "drafting.hpp"
@@ -10,6 +17,9 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QSaveFile>
+#include <QImageReader>
+#include <QBuffer>
+#include <QPainter>
 #include <QSet>
 #include <QUuid>
 #include <QtMath>
@@ -42,6 +52,7 @@ QPolygonF outline(const QJsonObject &room) {
     return result;
 }
 QPolygonF footprint(const QJsonObject &item, double clearance) {
+    if(item["kind"]=="procedural")return proceduralFootprint(item,clearance);
     const QPointF center(item.value("x").toDouble(), item.value("z").toDouble());
     if (isCad(item) && clearance==0) {
         QPolygonF profile;
@@ -77,6 +88,7 @@ static double signedArea(const QPolygonF &polygon) {
 double area(const QPolygonF &polygon) { return std::abs(signedArea(polygon)); }
 
 QPolygonF insideOutline(const QJsonObject &room) {
+    if(walllayers::enabled(room)) return walllayers::offsetOutline(room,false,true);
     const auto outer = outline(room);
     QPolygonF inner;
     const auto half = room.value("thickness").toDouble() / 2.0;
@@ -104,6 +116,7 @@ static QPainterPath strip(QPointF a, QPointF b, double halfWidth) {
     return polygonPath({a-across,b-across,b+across,a+across});
 }
 static QPainterPath partitionWalls(const QJsonObject &room) {
+    if(walllayers::enabled(room)) return walllayers::solidFootprint(room,.001,true);
     QPainterPath walls;
     walls.setFillRule(Qt::WindingFill);
     const auto half=room.value("thickness").toDouble()*.5;
@@ -124,9 +137,11 @@ static QPainterPath partitionWalls(const QJsonObject &room) {
     return walls;
 }
 
+QPainterPath finishedFloorFootprint(const QJsonObject &room) {
+    return polygonPath(insideOutline(room)).subtracted(partitionWalls(room)).simplified();
+}
 double finishedArea(const QJsonObject &room) {
-    const auto floor=polygonPath(insideOutline(room));
-    const auto free=floor.subtracted(partitionWalls(room)).simplified();
+    const auto free=finishedFloorFootprint(room);
     // Simplification resolves polygon intersections and uses odd-even fill.
     // Integrate the filled width between vertex levels so holes subtract
     // regardless of contour orientation or Qt's fill-polygon rewinding.
@@ -169,6 +184,10 @@ static bool validPoint(const QJsonValue &value) {
            std::abs(pair[0].toDouble()) <= 30.0 && std::abs(pair[1].toDouble()) <= 30.0;
 }
 static bool validRoom(const QJsonObject &room, QString *error) {
+    for(auto key:{"windowLook","windowLookCopy"})
+        if(room.contains(key) && !validWindowLook(room[key].toObject()))return fail(error,"Invalid room light profile.");
+    if(room.contains("renderStyle") && (!room.value("renderStyle").isString() || (room.value("renderStyle")!="standard" && room.value("renderStyle")!="interior")))return fail(error,"Unknown room rendering style.");
+    if(!walllayers::validate(room,error))return false;
     const auto entries = room.value("points").toArray();
     if (entries.size()<3 || entries.size()>24)
         return fail(error,"A room needs 3–24 corners.");
@@ -201,11 +220,11 @@ static bool validRoom(const QJsonObject &room, QString *error) {
                 return fail(error,"The change would leave an opening beyond its wall.");
         }
     }
-    return true;
+    return areazones::validate(room,error);
 }
 bool hasFurnitureMaterial(const QJsonObject &item) {
     const auto kind=item.value("kind").toString();
-    return kind=="import" || std::any_of(catalog().cbegin(),catalog().cend(),
+    return kind=="procedural" || kind=="import" || std::any_of(catalog().cbegin(),catalog().cend(),
         [&](const auto &entry){return kind==entry.kind;});
 }
 static bool validFinish(const QJsonObject &finish) {
@@ -220,12 +239,62 @@ static bool validFinish(const QJsonObject &finish) {
     }
     return true;
 }
+static bool validCamera(const QJsonObject &camera) {
+    auto bounded=[](QJsonValue value,double lo,double hi) {
+        return value.isDouble() && std::isfinite(value.toDouble()) &&
+               value.toDouble()>=lo && value.toDouble()<=hi;
+    };
+    for (const auto *key:{"target","eye"}) {
+        const auto point=camera.value(key).toArray();
+        if (point.size()!=3) return false;
+        for (const auto &v:point) if (!bounded(v,-1e6,1e6)) return false;
+    }
+    return camera["inside"].isBool() && camera["eyeLevel"].isBool()
+        && camera["orthographic"].isBool() && !(camera["orthographic"].toBool() && camera["inside"].toBool())
+        && bounded(camera["yaw"],-1e6,1e6) && bounded(camera["pitch"],-1.571,1.571)
+        && bounded(camera["span"],.0001,1e6) && bounded(camera["zoom"],.0001,1000)
+        && bounded(camera["fov"],15,100) && bounded(camera["focus"],.05,1000)
+        && (bounded(camera["fStop"],0,0) || bounded(camera["fStop"],.7,32));
+}
+
+bool Document::setSavedCamera(const QJsonObject &camera) {
+    auto next=data();
+    if (camera.isEmpty()) next.remove("photoView");
+    else {
+        if (!validCamera(camera)) return false;
+        next.insert("photoView",camera);
+        next.insert("version",5);
+    }
+    edit(next,camera.isEmpty()?tr("Remove saved view"):tr("Save camera view"),selection());
+    return true;
+}
+
+static QImage readArtwork(const QByteArray &data,bool embedded=false) {
+    if(data.isEmpty() || data.size()>8'000'000)return {};
+    QBuffer bytes;bytes.setData(data);bytes.open(QIODevice::ReadOnly);
+    const auto format=QImageReader::imageFormat(&bytes);
+    if(format!="png" && (embedded || format!="jpeg"))return {};
+    QImageReader reader(&bytes,format);reader.setAutoTransform(true);
+    const auto size=reader.size();
+    if(!size.isValid() || size.isEmpty() || size.width()>8192 || size.height()>8192 ||
+       qint64(size.width())*size.height()>(embedded?1536*1536:24'000'000))return {};
+    if(!embedded && std::max(size.width(),size.height())>1536)
+        reader.setScaledSize(size.scaled(1536,1536,Qt::KeepAspectRatio));
+    return reader.read();
+}
 static bool validDocument(const QJsonObject &json, QString *error) {
     const int version=json.value("version").toInt();
-    if ((version<1 || version>3) || json.value("units").toString()!="m" ||
+    if ((version<1 || version>5) || json.value("units").toString()!="m" ||
         !json.value("name").isString() || !json.value("room").isObject() ||
         !json.value("objects").isArray() || !json.value("assets").isObject())
-        return fail(error,"Expected a version 1–3 .kriv document in metres.");
+        return fail(error,"Expected a version 1–5 .kriv document in metres.");
+    if (json.contains("photoView") && (version<5 || !validCamera(json.value("photoView").toObject())))
+        return fail(error,"Invalid saved camera view.");
+    if (!datums::validate(json,error)) return false;
+    if(!walllayers::validate(json.value("room").toObject(),error) || !areazones::validate(json.value("room").toObject(),error))return false;
+    if(!json.value("room").toObject().value("areaZones").toArray().isEmpty() && version<5)return fail(error,"Area zones require a version 5 .kriv document.");
+    if(json.value("room").toObject().contains("renderStyle") && version<5)return fail(error,"Interior lighting requires a version 5 .kriv document.");
+    if(walllayers::enabled(json.value("room").toObject()) && version<5)return fail(error,"Wall layers require a version 5 .kriv document.");
     const auto room=json.value("room").toObject();
     if (version>=2 && room.value("points").isArray() && room.value("points").toArray().isEmpty()) {
         for (const auto *feature : {"doors","windows","partitions"})
@@ -240,6 +309,18 @@ static bool validDocument(const QJsonObject &json, QString *error) {
         if (id.isEmpty() || seen.contains(id) || !item.value("kind").isString())
             return fail(error,"Object identities in the document are invalid.");
         seen.insert(id);
+        if(item.contains("artwork")) {
+            const auto art=item["artwork"].toObject();
+            if(version<5 || item["kind"]!="picture" || !art["crop"].isBool()
+                || readArtwork(QByteArray::fromBase64(art["png"].toString().toLatin1(),QByteArray::AbortOnBase64DecodingErrors),true).isNull())
+                return fail(error,"Invalid embedded picture.");
+        }
+        for(const auto &domain:{QString("material"),QString("geometry")}) {
+            const auto key=domain+"Graph";
+            if(item.contains(key) && (version<5 || !validateObjectGraph(item[key].toObject(),domain,error) || (domain=="material"?!hasFurnitureMaterial(item):item["kind"]!="procedural")))return fail(error,"Invalid or unsupported object graph.");
+        }
+        if(item["kind"]=="procedural" && item.contains("geometryGraph")){auto checked=item;if(!objectGraphDimensions(checked,item["geometryGraph"].toObject(),error))return false;for(const auto *key:{"w","h","d"})if(std::abs(checked[key].toDouble()-item[key].toDouble())>1e-5)return fail(error,"Node dimensions differ from their generated mesh.");}
+        if(item["kind"]=="procedural" && !item.contains("geometryGraph"))return fail(error,"A node object needs a geometry graph.");
         if (item.contains("furnitureFinish") &&
             (!hasFurnitureMaterial(item) || !item.value("furnitureFinish").isObject() ||
              !validFinish(item.value("furnitureFinish").toObject())))
@@ -274,6 +355,17 @@ static bool validDocument(const QJsonObject &json, QString *error) {
                 std::abs(item.value("d").toDouble()-size.z()/1000)>1e-6 ||
                 std::abs(item.value("h").toDouble()-std::max(.00002,double(size.y())/1000))>1e-6)
                 return fail(error,"The CAD body's dimensions do not match its features.");
+        }
+    }
+    if (json.contains("drafting")) {
+        if (version<4 || !json.value("drafting").isArray())
+            return fail(error,"Exact drafting requires a version 4 document and an entity array.");
+        const auto entities=json.value("drafting").toArray();
+        const auto reason=cadcraft::validate(entities);
+        if (!reason.isEmpty()) return fail(error,reason);
+        for (const auto &entry : entities) {
+            const auto id=entry.toObject().value("id").toString();
+            if (seen.contains(id)) return fail(error,"Drafting and scene objects must have distinct identities.");
         }
     }
     return true;
@@ -366,6 +458,103 @@ void Document::apply(const QJsonObject &state,const QString &selection) {
 void Document::edit(QJsonObject next,const QString &label,QString selection) {
     if (next!=m_data) undo.push(new Edit(*this,std::move(next),label,std::move(selection)));
 }
+// Explicit bindings own their state. Catalogue lamps only need their existing
+// "on" field, so operating one never upgrades or rewrites the project format.
+std::optional<bool> Document::lightState(const QString &id) const {
+    if (id.isEmpty()) return {};
+    for (const auto &raw:m_data.value("motions").toArray()) {
+        const auto motion=raw.toObject();
+        if (motion.value("id")!=id) continue;
+        if (motion.value("type")=="light") return motion.value("active").toBool();
+        return {};
+    }
+    for (const auto &raw:objects()) {
+        const auto item=raw.toObject();
+        if (item.value("id")==id && item.value("kind")=="lamp") return item.value("on").toBool();
+    }
+    return {};
+}
+
+// Embedded poses are data only. Each change, including interlocks, is one undo step.
+bool Document::toggleMotion(const QString &id) {
+    auto bindings=m_data.value("motions").toArray();
+    if (id.isEmpty() || bindings.size()>128) return false;
+    QHash<QString,int> lookup;
+    for (int i=0;i<bindings.size();++i) {
+        const auto key=bindings.at(i).toObject().value("id").toString();
+        if (key.isEmpty() || lookup.contains(key)) return false;
+        lookup.insert(key,i);
+    }
+    auto next=m_data;
+    auto items=objects();
+    if (!lookup.contains(id)) {
+        for (qsizetype i=0;i<items.size();++i) {
+            auto lamp=items.at(i).toObject();
+            if (lamp.value("id")!=id || lamp.value("kind")!="lamp") continue;
+            lamp.insert("on",!lamp.value("on").toBool());
+            items.replace(i,lamp);
+            next.insert("objects",items);
+            edit(next,tr("Switch lamp"),m_selected);
+            return true;
+        }
+        return false;
+    }
+    auto shell=room();
+    const auto requested=bindings.at(lookup.value(id)).toObject();
+    const bool open=!requested.value("active").toBool();
+    QHash<QString,bool> updates{{id,open}};
+    const auto required=requested.value("requires").toString();
+    if (open && !required.isEmpty()) updates.insert(required,true);
+    if (!open) for (const auto &entry:bindings) {
+        const auto motion=entry.toObject();
+        if (motion.value("requires").toString()==id) updates.insert(motion.value("id").toString(),false);
+    }
+    for (auto it=updates.cbegin();it!=updates.cend();++it) {
+        const auto key=it.key();
+        if (!lookup.contains(key)) return false;
+        const int index=lookup.value(key);
+        auto m=bindings.at(index).toObject();
+        if (m.value("active").toBool()==it.value()) continue;
+        const auto pose=m.value(it.value()?"opened":"closed").toObject();
+        const auto previous=m.value(it.value()?"closed":"opened").toObject();
+        if (m.value("type")!="light" && !next.value("assets").toObject().contains(pose.value("asset").toString())) return false;
+        if (m.contains("partition")) {
+            auto parts=shell.value("partitions").toArray();
+            const int i=m.value("partition").toInt(-1);
+            if (i<0 || i>=parts.size()) return false;
+            auto part=parts.at(i).toObject();
+            auto door=part.value("door").toObject();
+            if (door.value("motionId")!=key) return false;
+            door.insert("angle",m.value("range").toArray().at(it.value()?1:0));
+            part.insert("door",door);
+            parts.replace(i,part);
+            shell.insert("partitions",parts);
+        } else {
+            int i=0;
+            while (i<items.size() && items.at(i).toObject().value("id")!=key) ++i;
+            if (i==items.size()) return false;
+            auto item=items.at(i).toObject();
+            if (m.value("type")=="light") item.insert("on",it.value());
+            else {
+                for (const auto field:{"asset","x","y","z","w","h","d","angle"}) {
+                    if (item.value(field)!=previous.value(field) || !pose.contains(field)) return false;
+                    item.insert(field,pose.value(field));
+                }
+            }
+            items.replace(i,item);
+        }
+        m.insert("active",it.value());
+        bindings.replace(index,m);
+    }
+    next.insert("motions",bindings);
+    next.insert("objects",items);
+    next.insert("room",shell);
+    QString reason;
+    if (!validDocument(next,&reason)) return false;
+    edit(next,requested.value("label").toString(),m_selected);
+    return true;
+}
+
 void Document::newModel() {
     const QJsonObject scene{{"points",QJsonArray{}},{"height",2.7},{"thickness",.2},
                             {"doors",QJsonArray{}},{"windows",QJsonArray{}},{"partitions",QJsonArray{}}};
@@ -385,7 +574,7 @@ bool Document::storeCad(QJsonObject item,const QString &operation,QString *error
     item.insert("d",size.z()/1000);
     item.insert("h",std::max(.00002,double(size.y())/1000));
     item.insert("solid",geometry->solid);
-    if (!fits(item,error)) return false;
+    if (!canPlace(item,error)) return false;
     auto list=objects();
     auto id=item.value("id").toString();
     if (id.isEmpty()) {
@@ -417,7 +606,7 @@ bool Document::addProfile(const QPolygonF &points,QString *error) {
     const auto centre=points.boundingRect().center();
     return storeCad({{"kind","cad"},{"name",QString("Body %1").arg(objects().size()+1)},
                      {"color","#7499a6"},{"cad",parameters},{"x",centre.x()},{"z",centre.y()},
-                     {"y",0},{"angle",0}},"Draw profile",error);
+                     {"y",constructionElevation()},{"angle",0}},"Draw profile",error);
 }
 bool Document::editSketch(const QString &id,const QJsonArray &constraints,QString *error) {
     for (const auto &value : objects()) {
@@ -496,13 +685,23 @@ bool Document::canAddFirstRoom() const {
     return data().value("version").toInt()>=2 && outline(room()).isEmpty();
 }
 bool Document::newRoom(const QPolygonF &points,QString *error) {
+    return createRoom(points,2.7,.20,true,error);
+}
+bool Document::newRectangle(double width,double depth,double height,double thickness,QString *error) {
+    if (!(width>=1 && width<=50 && depth>=1 && depth<=50 &&
+          height>=2 && height<=6 && thickness>=.06 && thickness<=.50))
+        return fail(error,"The new room dimensions are out of range.");
+    const double x=(width+thickness)/2, z=(depth+thickness)/2;
+    return createRoom({{-x,-z},{x,-z},{x,z},{-x,z}},height,thickness,false,error);
+}
+bool Document::createRoom(const QPolygonF &points,double height,double thickness,bool addToModel,QString *error) {
     QJsonArray encoded;
     for (const auto &position : points) encoded.append(jsonPoint(position));
-    const QJsonObject room{{"points",encoded},{"height",2.7},{"thickness",.20},
+    const QJsonObject room{{"points",encoded},{"height",height},{"thickness",thickness},
                            {"doors",QJsonArray{}},{"windows",QJsonArray{}},{"partitions",QJsonArray{}},
                            {"wallColor","#d4c9b7"},{"floorColor","#9a7355"}};
     if (!validRoom(room,error)) return false;
-    if (canAddFirstRoom()) {
+    if (addToModel && canAddFirstRoom()) {
         auto next=data();
         auto shell=room;
         const auto light=this->room();
@@ -623,6 +822,26 @@ bool Document::resizeWall(int edge,double metres,QString *error) {
     const auto next=previewLength(edge,metres,error);
     return !next.isEmpty() && editRoom(next,"Set wall length",error);
 }
+bool Document::toggleDoor(OpeningRef ref,QString *error) {
+    const auto shell=room();
+    for (const auto &door:roomOpenings(shell,ref.wall)) {
+        if (door.ref!=ref || ref.window) continue;
+        const auto motion=door.data.value("motionId").toString();
+        if (!motion.isEmpty())
+            return toggleMotion(motion) || fail(error,tr("Could not move the linked door."));
+        auto leaf=door.data;
+        const auto angle=leaf.value("angle").toDouble();
+        const bool opening=angle<=0;
+        if (plannerPlacement()) {
+            const auto sweep=checkDoor(shell,objects(),door);
+            if (!sweep.blockedBy.isEmpty() && (opening || sweep.degrees<=angle))
+                return fail(error,tr("Door blocked by %1 at %2°.").arg(sweep.blockedBy).arg(sweep.degrees));
+        }
+        leaf.insert("angle",opening?90:0);
+        return setOpening(ref,leaf,error);
+    }
+    return fail(error,tr("This door is no longer available."));
+}
 bool Document::setOpening(OpeningRef ref,const QJsonObject &opening,QString *reason) {
     auto next=room();
     if (!updateOpening(next,ref,opening,reason)) return false;
@@ -658,6 +877,7 @@ bool Document::checkRoomEdit(const QJsonObject &next,QString *reason) const {
                 return fail(reason,"The edit would leave a door beyond its partition.");
         }
     }
+    if (!m_plannerPlacement) return true;
     const auto updatedFloor=polygonPath(insideOutline(next));
     const auto previousFloor=polygonPath(insideOutline(room()));
     const auto addedWalls=partitionWalls(next).subtracted(partitionWalls(room()));
@@ -705,28 +925,56 @@ QString Document::objectAt(QPointF world) const {
 QJsonObject Document::candidate(const QString &kind,QPointF position) const {
     for (const auto &entry : catalog()) {
         if (kind!=QLatin1String(entry.kind)) continue;
-        const auto onGrid=gridSnap(position,.1);
-        return {{"id",QString{}},{"kind",kind},{"name",entry.label},{"color",entry.color},
-                {"x",onGrid.x()},{"z",onGrid.y()},{"y",kind=="rug"?.004:0.0},
-                {"w",entry.width},{"d",entry.depth},{"h",entry.height},{"angle",0},
-                {"solid",kind!="rug"},{"on",kind=="lamp"}};
+        return atPosition({{"id",QString{}},{"kind",kind},{"name",entry.label},{"color",entry.color},
+                           {"y",kind=="rug"?.004:0.0},{"w",entry.width},{"d",entry.depth},{"h",entry.height},
+                           {"angle",0},{"solid",kind!="rug"},{"on",kind=="lamp"}},position);
     }
     return {};
 }
-QJsonObject Document::moved(QPointF position) const {
-    auto item=selectedObject();
+QJsonObject Document::atPosition(QJsonObject item,QPointF position) const {
     if (item.isEmpty()) return {};
-    const auto snapped=gridSnap(position,isCad(item)?.001:.1);
-    item.insert("x",snapped.x());
-    item.insert("z",snapped.y());
+    if (m_plannerPlacement) position=gridSnap(position,isCad(item)?.001:preferenceNumber("snapping/furnitureStepMm",1,1000)/1000);
+    item.insert("x",position.x());
+    item.insert("z",position.y());
+    return item;
+}
+QJsonObject Document::moved(QPointF position) const {
+    auto item=atPosition(selectedObject(),position);
+    return m_plannerPlacement && (!isCad(item)||item.value("roomPlaced").toBool())?onHighestSurface(item):item;
+}
+// Support uses the same oriented footprint and metre-based bounds as collision checks.
+// The complete footprint must fit; an overhanging item is never silently supported.
+QJsonObject Document::onSurface(QJsonObject item,const QString &supportId) const {
+    if(item.isEmpty())return {};
+    if(supportId.isEmpty()){item.insert("y",0);return item;}
+    for(const auto &raw:objects()) {
+        const auto support=raw.toObject();
+        if(support["id"].toString()!=supportId || supportId==item["id"].toString())continue;
+        if(!support.value("solid").toBool(true) || !objectFootprint(support).contains(objectFootprint(item)))return {};
+        item.insert("y",support["y"].toDouble()+support["h"].toDouble());
+        return item;
+    }
+    return {};
+}
+QJsonObject Document::onHighestSurface(QJsonObject item) const {
+    if (item.isEmpty()) return {};
+    const auto footprint=objectFootprint(item);
+    double elevation=0;
+    for (const auto &raw:objects()) {
+        const auto support=raw.toObject();
+        if (support.value("id")==item.value("id") || !support.value("solid").toBool(true)) continue;
+        const auto top=support.value("y").toDouble()+support.value("h").toDouble();
+        if (top>elevation && objectFootprint(support).contains(footprint)) elevation=top;
+    }
+    item.insert("y",elevation);
     return item;
 }
 QJsonObject Document::cadRoomPlacement(QPointF position) const {
-    auto item=moved(position);
+    auto item=selectedObject();
     if (!isCad(item) || !item.value("solid").toBool() || outline(room()).isEmpty()) return {};
     item.insert("roomPlaced",true);
     item.insert("y",0);
-    return item;
+    return atPosition(item,gridSnap(position,.001));
 }
 bool Document::releaseCadRoomPlacement() {
     auto item=selectedObject();
@@ -746,11 +994,19 @@ bool Document::fits(const QJsonObject &item,QString *reason) const {
         return fail(reason,"Outside the finished floor.");
     const auto base=item.value("y").toDouble();
     const auto top=base+item.value("h").toDouble();
+    if (!isCad(item) && hasRoom && base<-.000001)return fail(reason,"Below the floor.");
     if (placed && (base<-.000001 || top>shell.value("height").toDouble()+.000001))
         return fail(reason,"The body must fit between the floor and the ceiling.");
+    if (hasRoom && !isCad(item) && top>shell.value("height").toDouble()+.000001)
+        return fail(reason,"The item would extend through the ceiling.");
     if (!item.value("solid").toBool(true)) return true;
-    if (base<shell.value("height").toDouble() && shape.intersects(partitionWalls(shell)))
-        return fail(reason,"The item crosses a partition.");
+    if (base<shell.value("height").toDouble()) {
+        const auto walls=partitionWalls(shell);
+        // A path whose fill rule was initialized can still carry only a
+        // MoveTo at the origin. An empty partition must never block placement.
+        if (!walls.isEmpty() && shape.intersects(walls))
+            return fail(reason,"The item crosses a partition.");
+    }
     for (const auto &value : objects()) {
         const auto other=value.toObject();
         if (item.value("id")==other.value("id") || !other.value("solid").toBool(true)) continue;
@@ -761,8 +1017,16 @@ bool Document::fits(const QJsonObject &item,QString *reason) const {
     }
     return true;
 }
+bool Document::canPlace(const QJsonObject &item,QString *reason) const {
+    if (item.isEmpty()) return fail(reason,"Choose furniture before placing it.");
+    if (m_plannerPlacement) return fits(item,reason);
+    if (item.value("roomPlaced").toBool() &&
+        (outline(room()).isEmpty() || !item.value("solid").toBool()))
+        return fail(reason,"Room placement requires a CAD solid and a room.");
+    return true;
+}
 bool Document::place(const QJsonObject &item) {
-    if (!fits(item)) return false;
+    if (objects().size()>=300 || !canPlace(item)) return false;
     auto placed=item;
     const auto id=QUuid::createUuid().toString(QUuid::WithoutBraces);
     placed.insert("id",id);
@@ -773,16 +1037,182 @@ bool Document::place(const QJsonObject &item) {
     edit(next,"Place "+placed.value("name").toString(),id);
     return true;
 }
+// A stationary carrier is optional. Its hinge/slide keeps world snapshots so
+// older readers can still toggle both poses. Interlocked parts follow the root.
+bool Document::bindMotionParent(const QString &id,const QString &parentId) {
+    auto motions=m_data.value("motions").toArray();
+    if (id.isEmpty() || parentId.isEmpty() || id==parentId) return false;
+    QSet<QString> ids;
+    for (const auto &o:objects()) ids.insert(o.toObject().value("id").toString());
+    if (!ids.contains(id) || !ids.contains(parentId)) return false;
+    int index=-1;
+    for (int i=0;i<motions.size();++i) {
+        const auto m=motions.at(i).toObject();
+        if (m.value("id")==parentId) return false;
+        if (m.value("id")!=id) continue;
+        if (index>=0 || m.contains("partition") || !m.value("requires").toString().isEmpty() ||
+            (m.value("type")!="hinge" && m.value("type")!="slide")) return false;
+        index=i;
+    }
+    if (index<0) return false;
+    auto m=motions.at(index).toObject();
+    m.insert("parentId",parentId);
+    motions.replace(index,m);
+    auto next=m_data;
+    next.insert("motions",motions);
+    edit(next,"Bind motion to furniture",m_selected);
+    return true;
+}
+
+static bool carryMotions(bool planner,QJsonObject &next,const QJsonObject &before,const QJsonObject &after) {
+    auto motions=next.value("motions").toArray();
+    if (motions.isEmpty()) return true;
+    const auto id=before.value("id").toString();
+    bool related=false;
+    for (const auto &entry:motions) {
+        const auto m=entry.toObject();
+        if (!m.contains("partition") && m.value("type")!="light" &&
+            (m.value("id")==id || m.value("parentId")==id || m.value("requires")==id)) {
+            related=true;
+            break;
+        }
+    }
+    if (!related) return true;
+    if (motions.size()>128) return false;
+    QSet<QString> group{id};
+    // Only explicit links connect objects. Never infer a carrier from proximity.
+    qsizetype count;
+    do {
+        count=group.size();
+        for (const auto &entry:motions) {
+            const auto m=entry.toObject();
+            if (m.contains("partition") || m.value("type")=="light") continue;
+            const auto key=m.value("id").toString();
+            for (const auto field:{"parentId","requires"}) {
+                const auto link=m.value(field).toString();
+                if (!link.isEmpty() && (group.contains(key) || group.contains(link))) {
+                    group.insert(key);
+                    group.insert(link);
+                }
+            }
+        }
+        if (group.size()>300) return false;
+    } while (group.size()!=count);
+    auto items=next.value("objects").toArray();
+    QHash<QString,int> indices;
+    for (int i=0;i<items.size();++i) {
+        const auto key=items.at(i).toObject().value("id").toString();
+        if (group.contains(key)) indices.insert(key,i);
+    }
+    if (indices.size()!=group.size()) return false;
+    const double yaw=after.value("angle").toDouble()-before.value("angle").toDouble();
+    const double c=qCos(qDegreesToRadians(yaw)),s=qSin(qDegreesToRadians(yaw));
+    auto transform=[&](QJsonArray &v,bool direction=false) {
+        if (v.size()!=3) return false;
+        for (const auto &n:v) if (!n.isDouble()) return false;
+        double x=v.at(0).toDouble(),y=v.at(1).toDouble(),z=v.at(2).toDouble();
+        if (!direction) {
+            x-=before.value("x").toDouble();
+            z-=before.value("z").toDouble();
+            y+=after.value("y").toDouble()-before.value("y").toDouble();
+        }
+        v=QJsonArray{c*x+s*z+(direction?0:after.value("x").toDouble()),y,
+                     c*z-s*x+(direction?0:after.value("z").toDouble())};
+        for (const auto &n:v) if (!std::isfinite(n.toDouble())) return false;
+        return true;
+    };
+    auto relocate=[&](QJsonObject &pose) {
+        QJsonArray p{pose.value("x"),pose.value("y"),pose.value("z")};
+        if (!transform(p) || !pose.value("angle").isDouble()) return false;
+        pose.insert("x",p.at(0));
+        pose.insert("y",p.at(1));
+        pose.insert("z",p.at(2));
+        pose.insert("angle",pose.value("angle").toDouble()+yaw);
+        return true;
+    };
+    QSet<QString> moved;
+    for (int i=0;i<motions.size();++i) {
+        auto m=motions.at(i).toObject();
+        const auto key=m.value("id").toString();
+        if (!group.contains(key) || m.contains("partition") || m.value("type")=="light") continue;
+        if (moved.contains(key) || (m.value("type")!="hinge" && m.value("type")!="slide")) return false;
+        moved.insert(key);
+        const auto current=key==id?before:items.at(indices.value(key)).toObject();
+        const QString side=m.value("active").toBool()?"opened":"closed";
+        auto item=key==id?after:current;
+        for (const auto field:{"asset","x","y","z","w","h","d","angle"})
+            if (current.value(field)!=m.value(side).toObject().value(field)) return false;
+        for (const auto field:{"closed","opened"}) {
+            auto pose=m.value(field).toObject();
+            if (!next.value("assets").toObject().contains(pose.value("asset").toString()) ||
+                !relocate(pose)) return false;
+            for (const auto dim:{"w","h","d"}) if (!(pose.value(dim).toDouble()>0)) return false;
+            if (side==field) {
+                for (const auto attr:{"asset","w","h","d"}) if (pose.value(attr)!=item.value(attr)) return false;
+                for (const auto attr:{"x","y","z","angle"}) {
+                    if (key==id) pose.insert(attr,item.value(attr));
+                    else item.insert(attr,pose.value(attr));
+                }
+            }
+            m.insert(field,pose);
+        }
+        for (const auto field:{"origin","axis"}) {
+            if (!m.contains(field) || m.value(field).isNull()) continue;
+            auto v=m.value(field).toArray();
+            if (!transform(v,QLatin1String(field)=="axis")) return false;
+            m.insert(field,v);
+        }
+        motions.replace(i,m);
+        items.replace(indices.value(key),item);
+    }
+    if (moved.isEmpty()) return false;
+    for (const auto &entry:motions) {
+        const auto m=entry.toObject();
+        if (!moved.contains(m.value("id").toString())) continue;
+        const auto link=m.value("requires").toString();
+        if ((!link.isEmpty() && !moved.contains(link)) ||
+            moved.contains(m.value("parentId").toString())) return false;
+    }
+    if (group.size()-moved.size()>1) return false;
+    for (const auto &key:group) {
+        if (key==id || moved.contains(key)) continue;
+        auto carrier=items.at(indices.value(key)).toObject();
+        if (!relocate(carrier)) return false;
+        items.replace(indices.value(key),carrier);
+    }
+    next.insert("objects",items);
+    next.insert("motions",motions);
+    QString error;
+    if (!validDocument(next,&error)) return false;
+    if (planner && group.size()>1) {
+        // Check the whole assembly against walls and external obstacles.
+        // A rack inside its own cabinet is intentional.
+        QJsonArray outside;
+        for (const auto &entry:items)
+            if (!group.contains(entry.toObject().value("id").toString())) outside.append(entry);
+        auto scene=next;
+        scene.insert("objects",outside);
+        Document obstacles;
+        if (!obstacles.recover(scene,&error)) return false;
+        for (const auto &key:group)
+            if (!obstacles.fits(items.at(indices.value(key)).toObject())) return false;
+    }
+    return true;
+}
+
+#include "document_decor.inc"
 bool Document::move(const QJsonObject &item) {
-    if (!fits(item)) return false;
+    if (!canPlace(item)) return false;
     auto list=objects();
     for (qsizetype index=0;index<list.size();++index) {
         const auto previous=list[index].toObject();
         if (previous.value("id")==item.value("id")) {
             if (previous==item) return true;
+            if(item["kind"]=="procedural")for(const auto *field:{"w","h","d","geometryGraph"})if(previous[field]!=item[field])return false;
             list.replace(index,item);
             auto next=data();
             next.insert("objects",list);
+            if (!carryMotions(m_plannerPlacement,next,previous,item)) return false;
             QString label=isCad(item)?"Transform body":"Move furniture";
             if (previous.value("roomPlaced").toBool()!=item.value("roomPlaced").toBool())
                 label=item.value("roomPlaced").toBool()?"Place CAD body in room":"Release room placement";
@@ -816,27 +1246,47 @@ bool Document::setFurnitureMaterial(const QString &id,QJsonObject finish) {
     return false;
 }
 bool Document::addImported(const QByteArray &bytes,int node,double scale,QString *reason) {
+    const auto prepared=prepareFurniture(bytes,node,scale,{},reason);
+    return prepared && placeFurniture(*prepared,{},reason);
+}
+std::optional<PreparedFurniture> Document::prepareFurniture(
+    const QByteArray &bytes,int node,double scale,const QString &name,QString *reason) const {
     const auto roots=readGlb(bytes,reason);
-    if (node<0 || node>=roots.size() || roots[node].mesh.isEmpty() || roots[node].architecture)
-        return fail(reason,"Choose a GLB mesh for furniture.");
-    if (objects().size()>=300 || !std::isfinite(scale) || scale<.001 || scale>1000)
-        return fail(reason,"This import exceeds the object limit or scale range.");
+    if (roots.isEmpty()) return {};
+    if (node<0 || node>=roots.size() || roots[node].mesh.isEmpty() || roots[node].architecture) {
+        fail(reason,"Choose a GLB mesh for furniture.");
+        return {};
+    }
+    if (!std::isfinite(scale) || scale<.001 || scale>1000) {
+        fail(reason,"The furniture scale is outside the supported range.");
+        return {};
+    }
     const auto &root=roots[node];
     const auto extents=(root.maximum-root.minimum)*scale;
-    if (extents.x()>30 || extents.y()>30 || extents.z()>30)
-        return fail(reason,"Set the source scale so the furniture is below 30 metres in each dimension.");
+    if (extents.x()>30 || extents.y()>30 || extents.z()>30) {
+        fail(reason,"Set the source scale so the furniture is below 30 metres in each dimension.");
+        return {};
+    }
     const auto asset=QString::fromLatin1(QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex());
+    return PreparedFurniture{bytes,{{"kind","import"},{"name",name.isEmpty()?root.name:name},
+                                    {"asset",asset},{"node",node},{"w",std::max(.001f,extents.x())},
+                                    {"d",std::max(.001f,extents.z())},{"h",std::max(.001f,extents.y())},
+                                    {"color","#9d8870"},{"y",0},{"angle",0},{"solid",true},{"on",false}}};
+}
+bool Document::placeFurniture(const PreparedFurniture &prepared,std::optional<QPointF> position,QString *reason) {
+    if (objects().size()>=300) return fail(reason,"The document already contains 300 objects.");
+    auto furniture=prepared.item;
     const auto id=QUuid::createUuid().toString(QUuid::WithoutBraces);
-    QJsonObject furniture{{"id",id},{"kind","import"},{"name",root.name},{"asset",asset},{"node",node},
-                          {"w",std::max(.001f,extents.x())},{"d",std::max(.001f,extents.z())},
-                          {"h",std::max(.001f,extents.y())},{"color","#9d8870"},{"y",0},{"angle",0},{"solid",true},{"on",false}};
-    const auto bounds=insideOutline(room()).boundingRect();
-    const auto centre=gridSnap(bounds.center(),.1);
+    furniture.insert("id",id);
+    auto bounds=insideOutline(room()).boundingRect();
+    if (bounds.isEmpty()) bounds=QRectF(-3,-3,6,6);
+    const auto centre=bounds.center();
     auto placeAt=[&](QPointF p) {
-        furniture.insert("x",p.x()); furniture.insert("z",p.y());
-        return fits(furniture);
+        furniture=atPosition(furniture,p);
+        return canPlace(furniture,reason);
     };
-    auto found=placeAt(centre);
+    bool found=placeAt(position.value_or(centre));
+    if (position && !found) return false;
     for (int ring=1;!found && ring<=std::ceil(std::max(bounds.width(),bounds.height())*5);++ring) {
         for (int offset=-ring;!found && offset<=ring;++offset) {
             for (const auto &point : {QPointF(ring,offset),QPointF(-ring,offset),QPointF(offset,ring),QPointF(offset,-ring)}) {
@@ -844,17 +1294,18 @@ bool Document::addImported(const QByteArray &bytes,int node,double scale,QString
             }
         }
     }
-    if (!found) return fail(reason,"No clear position for this model. Try a smaller import scale.");
+    if (!found) return fail(reason,"No clear position for this model. Try a smaller scale or use Free placement.");
     auto next=data();
     auto assets=next.value("assets").toObject();
-    assets.insert(asset,QString::fromLatin1(bytes.toBase64()));
+    const auto key=furniture.value("asset").toString();
+    assets.insert(key,QString::fromLatin1(prepared.bytes.toBase64()));
     next.insert("assets",assets);
     auto items=objects();
     items.append(furniture);
     next.insert("objects",items);
-    if (QJsonDocument(next).toJson(QJsonDocument::Compact).size()>39'500'000)
+    if (QJsonDocument(next).toJson(QJsonDocument::Indented).size()>40'000'000)
         return fail(reason,"This import would exceed the 40 MB document limit.");
-    edit(next,"Import embedded furniture",id);
+    edit(next,"Place "+furniture.value("name").toString(),id);
     return true;
 }
 void Document::removeSelection() {
@@ -864,13 +1315,13 @@ void Document::removeSelection() {
         if (raw.toObject().value("id").toString()!=m_selected) list.append(raw);
     auto next=data();
     next.insert("objects",list);
+    if (!selectedDrafting().isEmpty()) {
+        QJsonArray entities;
+        for (const auto &entry : drafting())
+            if (entry.toObject().value("id").toString()!=m_selected) entities.append(entry);
+        next.insert("drafting",entities);
+    }
     edit(next,"Delete selection",{});
-}
-void Document::setSection(bool enabled,int axis,double offset) {
-    auto state=data(), settings=room();
-    settings.insert("section",QJsonObject{{"enabled",enabled},{"axis",axis==1?1:0},{"offset",offset}});
-    state.insert("room",settings);
-    edit(state,"Set section plane",selection());
 }
 bool Document::setLightGraph(const QJsonObject &graph) {
     if (!validLightGraph(graph)) return false;
@@ -879,6 +1330,62 @@ bool Document::setLightGraph(const QJsonObject &graph) {
     current.insert("room",plan);
     edit(current,"Edit light graph",selection());
     return true;
+}
+
+bool Document::commitWallFinish(WallFace face,const QJsonObject &finish,const QString &command,QString *error) {
+    auto shell=room();
+    const auto locator=wallPaintLocator(shell,face);
+    if (locator.isEmpty()) return fail(error,"Select a wall side.");
+    auto paint=shell.value("wallPaint").toObject();
+    auto walls=paint.value("walls").toObject();
+    if (!walls.contains(locator)) walls.insert(locator,QUuid::createUuid().toString(QUuid::WithoutBraces));
+    paint.insert("walls",walls);
+    auto faces=paint.value("faces").toObject();
+    faces.insert(wallPaintKey(paint,locator,face.side),finish);
+    paint.insert("faces",faces);
+    shell.insert("wallPaint",paint);
+    auto next=data();
+    next.insert("room",shell);
+    if (QJsonDocument(next).toJson(QJsonDocument::Indented).size()>40'000'000)
+        return fail(error,"This paint edit would exceed the 40 MB document limit.");
+    edit(next,command,selection());
+    return true;
+}
+bool Document::setWallFill(WallFace face,const QColor &color,QString *error) {
+    if (!color.isValid()) return fail(error,"Choose a paint colour.");
+    auto finish=wallFinish(room(),face);
+    finish.insert("fill",color.name());
+    return commitWallFinish(face,finish,"Fill wall side",error);
+}
+bool Document::addWallStroke(WallFace face,const QJsonObject &stroke,QString *error) {
+    const auto points=stroke.value("points").toArray();
+    if (points.isEmpty() || points.size()>4096) return fail(error,"The brush stroke has an invalid length.");
+    auto finish=wallFinish(room(),face);
+    auto layers=finish.value("layers").toArray();
+    if (layers.isEmpty()) layers.append(QJsonObject{{"id",QUuid::createUuid().toString(QUuid::WithoutBraces)},
+                                                    {"name","Paint"},{"strokes",QJsonArray{}}});
+    auto layer=layers.last().toObject();
+    auto strokes=layer.value("strokes").toArray();
+    if (strokes.size()>=256) return fail(error,"This paint layer already contains 256 strokes.");
+    strokes.append(stroke);
+    layer.insert("strokes",strokes);
+    layers.replace(layers.size()-1,layer);
+    finish.insert("layers",layers);
+    return commitWallFinish(face,finish,"Paint wall stroke",error);
+}
+bool Document::setInteriorLighting(bool enabled,QString *error) {
+    if(outline(room()).isEmpty())return fail(error,"Create or open a room before changing its lighting style.");
+    auto properties=room();if(enabled)properties.insert("renderStyle","interior");else properties.remove("renderStyle");
+    auto next=data();next.insert("room",properties);if(enabled)next.insert("version",std::max(5,next.value("version").toInt()));
+    edit(next,"Change lighting style",selection());return true;
+}
+bool Document::setWindowLook(QJsonObject look,bool storeCopy) {
+    auto shell=room();if(outline(shell).isEmpty() || !validWindowLook(look))return false;
+    auto state=data();state["version"]=5;
+    if(storeCopy)shell["windowLookCopy"]=look;
+    else {shell["renderStyle"]="interior";shell["windowLook"]=look;}
+    state["room"]=shell;
+    edit(state,storeCopy?tr("Save lighting copy"):tr("Window light"),selection());return true;
 }
 void Document::setLighting(int preset) {
     auto next=data(), properties=room();

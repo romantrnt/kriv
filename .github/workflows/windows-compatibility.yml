@@ -1,0 +1,78 @@
+name: Windows x64 0.7 package (experimental)
+on:
+  push:
+    branches: [integration/desktop-070]
+    paths: ['qt/windows/**', '.github/workflows/windows-compatibility.yml']
+  pull_request:
+    paths:
+      - 'qt/**'
+      - '.github/workflows/windows-compatibility.yml'
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: 'Full 40-character source SHA also used for the Linux release'
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: msys2 {0}
+    env:
+      KRIV_EXPECTED_SHA: ${{ inputs.source_sha || github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.source_sha || github.event.pull_request.head.sha || github.sha }}
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            curl bzip2 git gzip zip unzip bsdtar
+            mingw-w64-ucrt-x86_64-rust
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-python
+            mingw-w64-ucrt-x86_64-qt6-base
+            mingw-w64-ucrt-x86_64-qt6-svg
+            mingw-w64-ucrt-x86_64-qt6-tools
+            mingw-w64-ucrt-x86_64-opencascade
+            mingw-w64-ucrt-x86_64-boost
+            mingw-w64-ucrt-x86_64-opencolorio
+            mingw-w64-ucrt-x86_64-openimageio
+            mingw-w64-ucrt-x86_64-pugixml
+            mingw-w64-ucrt-x86_64-tbb
+            mingw-w64-ucrt-x86_64-fmt
+      - name: Compile application and standalone CPU renderer; package and audit DLL closure
+        run: |
+          set -euo pipefail
+          [[ $KRIV_EXPECTED_SHA =~ ^[0-9a-f]{40}$ ]]
+          unset CMAKE_GENERATOR
+          ./qt/windows/build.sh "$PWD/build/windows-release" "$PWD/build/windows-output" 3
+          cd build/windows-output
+          sha256sum -c kriv-0.7.0-windows-x64.zip.sha256
+          cat kriv-0.7.0-windows-x64.zip.sha256
+      - name: Keep dependency inventory when the audit fails
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-audit-${{ env.KRIV_EXPECTED_SHA }}
+          path: |
+            build/windows-output/kriv-0.7.0-windows-x64/DLLS.json
+            build/windows-output/kriv-0.7.0-windows-x64/DEPENDENCIES-msys2.txt
+          if-no-files-found: ignore
+          retention-days: 3
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: kriv-0.7.0-windows-x64-${{ env.KRIV_EXPECTED_SHA }}
+          path: |
+            build/windows-output/kriv-0.7.0-windows-x64.zip
+            build/windows-output/kriv-0.7.0-windows-x64.zip.sha256
+          if-no-files-found: error
+          retention-days: 7

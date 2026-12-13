@@ -1,4 +1,4 @@
-name: Extract English viewport captures from 49178531615
+name: Extract English viewport captures from 49179738573
 on:
   push:
     branches: ['review/studio-080-19f92eea']
@@ -16,11 +16,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api 'repos/romantrnt/kriv/actions/artifacts/16703707036/zip' > evidence.zip
-          echo 'e3d123e6a6e48ab29472da6d9595116705cbe5e58debfba1c024749776aa2e1f  evidence.zip' | sha256sum -c -
+          gh api 'repos/romantrnt/kriv/actions/artifacts/16703836921/zip' > evidence.zip
+          echo 'd0306ad08a74ff14a32ec5623c4f76fe9a59a5653729c754a2c2c178c6016e43  evidence.zip' | sha256sum -c -
           python3 - <<'PY'
           import zipfile,base64,textwrap
-          names=set('navigation light-ui free position'.split())
+          names=set('navigation day evening planner free position light-ui welcome'.split())
           with zipfile.ZipFile("evidence.zip") as z:
               for f in z.infolist():
                   print("ZIPENTRY",f.filename[:105],f.file_size)

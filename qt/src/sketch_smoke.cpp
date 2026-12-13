@@ -80,7 +80,8 @@ int runSketchSmoke(Window &window,const QString &evidence) {
         if (visible.isEmpty()) return false;
         QTest::mouseClick(table->viewport(),Qt::LeftButton,Qt::NoModifier,visible.center());
         QTest::qWait(60);
-        return table->currentRow()==index;
+        const auto selection=table->selectionModel()->selectedRows();
+        return table->currentRow()==index && selection.size()==1 && selection.first().row()==index;
     };
     auto update=[&](QDialog &dialog,int index,const QString &length) {
         auto *table=dialog.findChild<QTableWidget *>("sketch-constraints");
@@ -212,7 +213,9 @@ int runSketchSmoke(Window &window,const QString &evidence) {
     check(window.grab().save(out.filePath("plan-140.png")),"capture the driven Plan dimensions");
     constrain([&](QDialog &d) {
         auto *table=d.findChild<QTableWidget *>("sketch-constraints");
-        if (table) row(table,7);
+        check(table && row(table,7) &&
+              d.findChild<QDoubleSpinBox *>("constraint-value")->value()==140,
+              "selected row and visible driving value agree at the current scale");
         QTest::qWait(140);
         check(d.grab().save(out.filePath("constraints.png")),"capture the actual constraint editor");
     });

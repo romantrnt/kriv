@@ -154,8 +154,11 @@ void Window::editSketchConstraints() {
     table->setMinimumHeight(100);
     controls->addWidget(table,1);
 
-    auto *form=new QFormLayout;
-    controls->addLayout(form);
+    auto *formPanel=new QWidget(&dialog);
+    auto *form=new QFormLayout(formPanel);
+    form->setContentsMargins(0,0,0,0);
+    form->setFormAlignment(Qt::AlignTop);
+    controls->addWidget(formPanel);
     auto *kind=new QComboBox(&dialog);
     kind->setObjectName("constraint-kind");
     for (const auto &label : labels) kind->addItem(label);
@@ -175,6 +178,10 @@ void Window::editSketchConstraints() {
     form->addRow("Second edge",second);
     form->addRow("Length",value);
     form->addRow("Y",vertical);
+    // Keep the table geometry stable between the mouse press and release.
+    // Selecting a different kind shows a different number of parameter rows.
+    formPanel->ensurePolished();
+    formPanel->setFixedHeight(form->sizeHint().height());
 
     auto *rowButtons=new QHBoxLayout;
     controls->addLayout(rowButtons);
@@ -342,7 +349,7 @@ void Window::editSketchConstraints() {
     canvas->setToolTip("Click an edge or vertex to select it. Shift-click selects the second edge.");
     refreshSelection();
     refresh(-1);
-    dialog.resize(655,380);
+    dialog.resize(655,425);
     dialog.exec();
 }
 }

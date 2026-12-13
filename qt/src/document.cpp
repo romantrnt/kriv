@@ -858,6 +858,169 @@ bool Document::place(const QJsonObject &item) {
     edit(next,"Place "+placed.value("name").toString(),id);
     return true;
 }
+// A stationary carrier is optional. Its hinge/slide keeps world snapshots so
+// older readers can still toggle both poses. Interlocked parts follow the root.
+bool Document::bindMotionParent(const QString &id,const QString &parentId) {
+    auto motions=m_data.value("motions").toArray();
+    if (id.isEmpty() || parentId.isEmpty() || id==parentId) return false;
+    QSet<QString> ids;
+    for (const auto &o:objects()) ids.insert(o.toObject().value("id").toString());
+    if (!ids.contains(id) || !ids.contains(parentId)) return false;
+    int index=-1;
+    for (int i=0;i<motions.size();++i) {
+        const auto m=motions.at(i).toObject();
+        if (m.value("id")==parentId) return false;
+        if (m.value("id")!=id) continue;
+        if (index>=0 || m.contains("partition") || !m.value("requires").toString().isEmpty() ||
+            (m.value("type")!="hinge" && m.value("type")!="slide")) return false;
+        index=i;
+    }
+    if (index<0) return false;
+    auto m=motions.at(index).toObject();
+    m.insert("parentId",parentId);
+    motions.replace(index,m);
+    auto next=m_data;
+    next.insert("motions",motions);
+    edit(next,"Bind motion to furniture",m_selected);
+    return true;
+}
+
+static bool carryMotions(bool planner,QJsonObject &next,const QJsonObject &before,const QJsonObject &after) {
+    auto motions=next.value("motions").toArray();
+    if (motions.isEmpty()) return true;
+    const auto id=before.value("id").toString();
+    bool related=false;
+    for (const auto &entry:motions) {
+        const auto m=entry.toObject();
+        if (!m.contains("partition") && m.value("type")!="light" &&
+            (m.value("id")==id || m.value("parentId")==id || m.value("requires")==id)) {
+            related=true;
+            break;
+        }
+    }
+    if (!related) return true;
+    if (motions.size()>128) return false;
+    QSet<QString> group{id};
+    // Only explicit links connect objects. Never infer a carrier from proximity.
+    qsizetype count;
+    do {
+        count=group.size();
+        for (const auto &entry:motions) {
+            const auto m=entry.toObject();
+            if (m.contains("partition") || m.value("type")=="light") continue;
+            const auto key=m.value("id").toString();
+            for (const auto field:{"parentId","requires"}) {
+                const auto link=m.value(field).toString();
+                if (!link.isEmpty() && (group.contains(key) || group.contains(link))) {
+                    group.insert(key);
+                    group.insert(link);
+                }
+            }
+        }
+        if (group.size()>300) return false;
+    } while (group.size()!=count);
+    auto items=next.value("objects").toArray();
+    QHash<QString,int> indices;
+    for (int i=0;i<items.size();++i) {
+        const auto key=items.at(i).toObject().value("id").toString();
+        if (group.contains(key)) indices.insert(key,i);
+    }
+    if (indices.size()!=group.size()) return false;
+    const double yaw=after.value("angle").toDouble()-before.value("angle").toDouble();
+    const double c=qCos(qDegreesToRadians(yaw)),s=qSin(qDegreesToRadians(yaw));
+    auto transform=[&](QJsonArray &v,bool direction=false) {
+        if (v.size()!=3) return false;
+        for (const auto &n:v) if (!n.isDouble()) return false;
+        double x=v.at(0).toDouble(),y=v.at(1).toDouble(),z=v.at(2).toDouble();
+        if (!direction) {
+            x-=before.value("x").toDouble();
+            z-=before.value("z").toDouble();
+            y+=after.value("y").toDouble()-before.value("y").toDouble();
+        }
+        v=QJsonArray{c*x+s*z+(direction?0:after.value("x").toDouble()),y,
+                     c*z-s*x+(direction?0:after.value("z").toDouble())};
+        for (const auto &n:v) if (!std::isfinite(n.toDouble())) return false;
+        return true;
+    };
+    auto relocate=[&](QJsonObject &pose) {
+        QJsonArray p{pose.value("x"),pose.value("y"),pose.value("z")};
+        if (!transform(p) || !pose.value("angle").isDouble()) return false;
+        pose.insert("x",p.at(0));
+        pose.insert("y",p.at(1));
+        pose.insert("z",p.at(2));
+        pose.insert("angle",pose.value("angle").toDouble()+yaw);
+        return true;
+    };
+    QSet<QString> moved;
+    for (int i=0;i<motions.size();++i) {
+        auto m=motions.at(i).toObject();
+        const auto key=m.value("id").toString();
+        if (!group.contains(key) || m.contains("partition") || m.value("type")=="light") continue;
+        if (moved.contains(key) || (m.value("type")!="hinge" && m.value("type")!="slide")) return false;
+        moved.insert(key);
+        const auto current=key==id?before:items.at(indices.value(key)).toObject();
+        const QString side=m.value("active").toBool()?"opened":"closed";
+        auto item=key==id?after:current;
+        for (const auto field:{"asset","x","y","z","w","h","d","angle"})
+            if (current.value(field)!=m.value(side).toObject().value(field)) return false;
+        for (const auto field:{"closed","opened"}) {
+            auto pose=m.value(field).toObject();
+            if (!next.value("assets").toObject().contains(pose.value("asset").toString()) ||
+                !relocate(pose)) return false;
+            for (const auto dim:{"w","h","d"}) if (!(pose.value(dim).toDouble()>0)) return false;
+            if (side==field) {
+                for (const auto attr:{"asset","w","h","d"}) if (pose.value(attr)!=item.value(attr)) return false;
+                for (const auto attr:{"x","y","z","angle"}) {
+                    if (key==id) pose.insert(attr,item.value(attr));
+                    else item.insert(attr,pose.value(attr));
+                }
+            }
+            m.insert(field,pose);
+        }
+        for (const auto field:{"origin","axis"}) {
+            if (!m.contains(field) || m.value(field).isNull()) continue;
+            auto v=m.value(field).toArray();
+            if (!transform(v,QLatin1String(field)=="axis")) return false;
+            m.insert(field,v);
+        }
+        motions.replace(i,m);
+        items.replace(indices.value(key),item);
+    }
+    if (moved.isEmpty()) return false;
+    for (const auto &entry:motions) {
+        const auto m=entry.toObject();
+        if (!moved.contains(m.value("id").toString())) continue;
+        const auto link=m.value("requires").toString();
+        if ((!link.isEmpty() && !moved.contains(link)) ||
+            moved.contains(m.value("parentId").toString())) return false;
+    }
+    if (group.size()-moved.size()>1) return false;
+    for (const auto &key:group) {
+        if (key==id || moved.contains(key)) continue;
+        auto carrier=items.at(indices.value(key)).toObject();
+        if (!relocate(carrier)) return false;
+        items.replace(indices.value(key),carrier);
+    }
+    next.insert("objects",items);
+    next.insert("motions",motions);
+    QString error;
+    if (!validDocument(next,&error)) return false;
+    if (planner && group.size()>1) {
+        // Check the whole assembly against walls and external obstacles.
+        // A rack inside its own cabinet is intentional.
+        QJsonArray outside;
+        for (const auto &entry:items)
+            if (!group.contains(entry.toObject().value("id").toString())) outside.append(entry);
+        auto scene=next;
+        scene.insert("objects",outside);
+        Document obstacles;
+        if (!obstacles.recover(scene,&error)) return false;
+        for (const auto &key:group)
+            if (!obstacles.fits(items.at(indices.value(key)).toObject())) return false;
+    }
+    return true;
+}
+
 bool Document::move(const QJsonObject &item) {
     if (!canPlace(item)) return false;
     auto list=objects();
@@ -868,6 +1031,7 @@ bool Document::move(const QJsonObject &item) {
             list.replace(index,item);
             auto next=data();
             next.insert("objects",list);
+            if (!carryMotions(m_plannerPlacement,next,previous,item)) return false;
             QString label=isCad(item)?"Transform body":"Move furniture";
             if (previous.value("roomPlaced").toBool()!=item.value("roomPlaced").toBool())
                 label=item.value("roomPlaced").toBool()?"Place CAD body in room":"Release room placement";

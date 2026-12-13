@@ -80,6 +80,7 @@ public:
     bool placeFurniture(const PreparedFurniture &prepared,std::optional<QPointF> position,QString *reason);
     void removeSelection();
     void setSection(bool enabled,int axis,double offset);
+    bool bindMotionParent(const QString &id,const QString &parentId);
     bool toggleMotion(const QString &id);
     void setLighting(int preset);
     bool setLightGraph(const QJsonObject &graph);

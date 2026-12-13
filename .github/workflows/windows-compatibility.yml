@@ -1,7 +1,5 @@
 name: Windows x64 0.7 package (experimental)
 on:
-  push:
-    branches: [build/windows-0.7.0-31dc04e-ci]
   pull_request:
     paths:
       - 'qt/**'

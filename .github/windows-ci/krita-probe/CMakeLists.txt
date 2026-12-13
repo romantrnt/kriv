@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.21)
+project(WindowsKritaPackagingProbe LANGUAGES CXX)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets)
+qt_standard_project_setup()
+add_subdirectory("${KRIV_SOURCE_ROOT}/qt/third_party/krita_triangle" krita)
+qt_add_executable(dependency-probe probe.cpp)
+target_link_libraries(dependency-probe PRIVATE kriv_krita_triangle Qt6::Widgets)
+file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/krita-target.txt" CONTENT "$<TARGET_FILE:kriv_krita_triangle>\n")

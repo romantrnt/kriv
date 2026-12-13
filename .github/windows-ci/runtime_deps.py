@@ -54,9 +54,12 @@ if mode=='copy':
         if p.name.lower()=='libkriv_krita_triangle.dll':
             build=Path(os.environ['KRIV_WINDOWS_APP_BUILD'])
             source=Path(os.environ['KRIV_WINDOWS_SOURCE_ROOT'])
-            original=build/'third_party/krita_triangle'/p.name
-            if not original.is_file() or digest(p)!=digest(original):
-                raise RuntimeError(f'Local Krita DLL does not match its CMake target: {p}')
+            # qt_standard_project_setup() places Windows runtime targets at the build root.
+            original=build/p.name
+            if not original.is_file():
+                raise RuntimeError(f'Local Krita CMake target artifact is missing: {original}')
+            if digest(p)!=digest(original):
+                raise RuntimeError(f'Local Krita DLL hash mismatch: {p}; built={digest(original)} staged={digest(p)}')
             inputs=['KoTriangleColorSelector.cpp','KoTriangleColorSelector.h','CMakeLists.txt','LICENSE','NOTICE.md']
             for name in inputs:
                 copied=stage/'sources/krita-triangle'/name
@@ -67,7 +70,7 @@ if mode=='copy':
             if not license.is_file() or digest(license)!=digest(source/'qt/third_party/krita_triangle/LICENSE'):
                 raise RuntimeError('Local Krita DLL license missing or changed')
             local_binaries[p.relative_to(stage).as_posix()]={'target':'kriv_krita_triangle',
-                'sha256':digest(p),'source_revision':(stage/'REVISION.txt').read_text().strip(),
+                'sha256':digest(p),'build_artifact':str(original),'source_revision':(stage/'REVISION.txt').read_text().strip(),
                 'sources':['sources/krita-triangle/'+name for name in inputs],
                 'license':'licenses/krita-triangle/LICENSE','origin':'current CMake target; bundled LGPL-2.1-or-later adapter'}
             continue

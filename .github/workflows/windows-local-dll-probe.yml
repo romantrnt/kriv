@@ -1,0 +1,43 @@
+name: Windows local DLL provenance probe
+on:
+  push:
+    branches: [build/windows-0.7.0-31dc04e-ci]
+permissions:
+  contents: read
+jobs:
+  component:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 31dc04e8f58fb50f555e1f06f77c5f4826559053
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            git mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-python
+            mingw-w64-ucrt-x86_64-qt6-base
+      - name: Check the real component before install, after install, after deploy and through the production guard
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:.github/windows-ci/krita-probe/run.sh" > build/run-krita-probe.sh
+          bash build/run-krita-probe.sh
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-krita-component-provenance-only
+          path: |
+            build/krita-provenance-stage/Krita-DLL-PROVENANCE-CHECK.json
+            build/krita-provenance-stage/DLLS.json
+            build/krita-provenance-stage/REVISION.txt
+            build/krita-provenance-build/krita-target.txt
+          if-no-files-found: warn
+          retention-days: 7

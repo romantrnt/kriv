@@ -265,10 +265,10 @@ void Window::buildWorkspaceShell() {
     syncWallControls();
     auto *stretch=new QWidget(m_editorHeader);stretch->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);m_editorHeader->addWidget(stretch);
     m_shadingControls->setParent(m_editorHeaderGroup);
-    auto *group=static_cast<QHBoxLayout *>(m_shadingControls->layout());
-    group->setContentsMargins(3,2,3,2);
-    group->setSpacing(0);
-    group->insertSpacing(1,5); // The grid toggles independently of shading.
+    auto *shadingRow=static_cast<QHBoxLayout *>(m_shadingControls->layout());
+    shadingRow->setContentsMargins(3,2,3,2);
+    shadingRow->setSpacing(0);
+    shadingRow->insertSpacing(1,5); // The grid toggles independently of shading.
     for(auto *b:m_shadingControls->findChildren<QToolButton *>()) {
         if(auto *action=b->defaultAction()) {
             b->setToolButtonStyle(Qt::ToolButtonIconOnly);

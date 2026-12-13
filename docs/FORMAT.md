@@ -64,3 +64,13 @@ Version 3 extends the existing scene document. It is required when an authored b
 ## Furniture material overrides
 
 An imported or catalog object may contain `furnitureFinish` in .kriv versions 1–3. The optional `tint` is an sRGB `#rrggbb` multiplier, with white used when absent. Optional `roughness` is a number between 0 and 1. Absent roughness keeps the values from the source material slots. The overlay belongs to one scene instance. It leaves the object transform, geometry and original asset unchanged. Reset removes the overlay.
+
+
+## Version 4 construction datums (Qt candidate)
+
+An optional top-level `datums` object stores named construction axes and elevation
+levels. The first datum edit upgrades the document to version 4. Version 1–3
+files without this field still open and save without an implicit upgrade.
+See [construction datums](DATUMS.md) for the schema, units, working-plane behaviour
+and compatibility tests. Earlier builds that only accept versions 1–3 cannot
+open version 4 files.

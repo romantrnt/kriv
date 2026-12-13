@@ -97,3 +97,11 @@ This preview accepts manual measurements in millimetres. Physical Bluetooth and 
 ## Verify
 
 `--verify` captures the live Qt widgets and renders, writes a synthetic measurement example and exports a furnished example to Blender GLB. It exercises Qt controls with keyboard and pointer events. It passes catalog MIME data through the real native canvas handlers and returns nonzero if an assertion fails. In addition, a separate normal-launch replay uses the compositor's input path to check the measured-room regression and furniture interaction. The Shader Editor itself is exercised separately with an installed Blender. Run `./run.sh --verify-cad ./cad-evidence` for the parametric Solid, STEP, section, reopen and mixed-scene checks.
+
+
+### Construction axes and elevation levels (local candidate)
+
+Insert → Construction axes and levels edits persistent named axes and levels in
+millimetres. Visible axes snap the Plan drafting tools to their infinite lines
+and crossings. A working level places new CAD profiles at its elevation; it does
+not change the camera or move existing geometry. See [datum behaviour and tests](../docs/DATUMS.md).

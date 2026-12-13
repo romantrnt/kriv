@@ -1,6 +1,7 @@
 #pragma once
 #include "document.hpp"
 #include "drafting.hpp"
+#include "datums.hpp"
 #include <QHash>
 #include <QMimeData>
 #include <utility>
@@ -66,6 +67,8 @@ public:
     void armCadPlacement();
     void cancelCadPlacement();
     void showGrid(bool enabled);
+    void showConstructionAxes(bool enabled);
+    std::optional<datums::Hit> constructionSnap() const {return m_datumSnap;}
     void armOpening(bool window);
     int selectedWall() const { return m_wall; }
     void showDoorCheck(DoorCheck result);
@@ -93,6 +96,7 @@ protected:
     void dropEvent(QDropEvent *) override;
 private:
     QPointF snap(QPointF position, Qt::KeyboardModifiers modifiers);
+    void paintConstructionAxes(QPainter &painter) const;
     void paintGrid(QPainter &painter) const;
     void paintRoom(QPainter &painter);
     void paintRulers(QPainter &painter) const;
@@ -115,5 +119,7 @@ private:
     QJsonObject m_preview,m_roomPreview;
     QDoubleSpinBox *m_editor = nullptr;
     std::optional<drafting::Hit> m_snap;
+    std::optional<datums::Hit> m_datumSnap;
+    bool m_datumsVisible=true;
 };
 }

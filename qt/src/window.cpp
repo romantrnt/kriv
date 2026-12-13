@@ -2,6 +2,7 @@
 #include "asset_library.hpp"
 #include "cad.hpp"
 #include "final_render.hpp"
+#include "datums_ui.hpp"
 #include "plan.hpp"
 #include "viewport.hpp"
 
@@ -449,6 +450,10 @@ void Window::actions() {
     connect(m_partitionAction,&QAction::triggered,this,[this]{startSketch(true);});
 
     insert->addSeparator();
+    auto *datumsAction=insert->addAction("Construction axes and levels…",this,[this]{showDatumsEditor(m_document,this);});
+    datumsAction->setObjectName("edit-datums");
+    auto *datumVisibility=view->addAction("Construction axes");datumVisibility->setObjectName("show-datums");datumVisibility->setCheckable(true);datumVisibility->setChecked(true);
+    connect(datumVisibility,&QAction::toggled,m_plan,&Plan::showConstructionAxes);
     auto *door=insert->addAction("Door opening",QKeySequence("O"),this,[this]{setViewMode(ViewMode::Plan);m_plan->armOpening(false);});
     door->setObjectName("insert-door");
     insert->addAction("Window opening",QKeySequence("Shift+O"),this,[this]{setViewMode(ViewMode::Plan);m_plan->armOpening(true);});

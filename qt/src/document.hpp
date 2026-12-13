@@ -50,6 +50,15 @@ public:
     bool load(const QString &path, QString *error);
     bool save(const QString &path, QString *error);
     void newModel();
+    QJsonArray constructionAxes() const;
+    QJsonArray elevationLevels() const;
+    QString workingLevelId() const;
+    double constructionElevation() const; // Metres; independent of camera/view.
+    bool setConstructionAxis(QString id,QString name,QPointF originMm,double angle,bool visible,QString *error);
+    bool removeConstructionAxis(const QString &id,QString *error);
+    bool setElevationLevel(QString id,QString name,double elevationMm,QString *error);
+    bool removeElevationLevel(const QString &id,QString *error);
+    bool setWorkingLevel(const QString &id,QString *error);
     bool addProfile(const QPolygonF &points,QString *error);
     bool editSketch(const QString &id,const QJsonArray &constraints,QString *error);
     bool editCad(const QString &id,const QJsonObject &parameters,const QString &operation,QString *error);
@@ -95,6 +104,7 @@ signals:
 
 private:
     friend class Edit;
+    bool editDatums(QJsonObject datums,const QString &label,QString *error);
     bool storeCad(QJsonObject item,const QString &operation,QString *error);
     bool checkRoomEdit(const QJsonObject &next,QString *reason) const;
     bool editRoom(QJsonObject next, const QString &label, QString *reason);

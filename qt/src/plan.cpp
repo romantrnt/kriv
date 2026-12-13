@@ -55,6 +55,7 @@ Plan::Plan(Document &document,QWidget *parent) : QWidget(parent),m_document(docu
     setMouseTracking(true);
     connect(&document,&Document::changed,this,[this] {
         cancelCadPlacement();
+        m_datumSnap.reset();
         m_doorCheck={};
         m_passage={};
         m_roomPreview={};
@@ -79,6 +80,16 @@ void Plan::fit() {
     if (!m_placingCad)
         for (const auto &entry : m_document.objects())
             bounds=bounds.united(objectFootprint(entry.toObject()).boundingRect());
+    // An empty CAD scene can still have useful off-origin construction axes.
+    // Fit their origins with context, never the infinite drawing extents.
+    if (bounds.width()<=.0004 && bounds.height()<=.0004 && m_datumsVisible) {
+        for (const auto &value : m_document.constructionAxes()) {
+            const auto axis=value.toObject();
+            if (!axis.value("visible").toBool()) continue;
+            const auto at=datums::origin(axis);
+            bounds=bounds.united(QRectF(at-QPointF(.5,.5),QSizeF(1,1)));
+        }
+    }
     if (bounds.width()>.0004 && bounds.height()>.0004) {
         m_centre=bounds.center();
         m_scale=std::clamp(std::min((width()-170.0)/bounds.width(),(height()-158.0)/bounds.height()),
@@ -100,6 +111,7 @@ void Plan::frameSelection() {
     update();
 }
 void Plan::resizeEvent(QResizeEvent *) { if (m_fit) fit(); }
+void Plan::showConstructionAxes(bool enabled) {m_datumsVisible=enabled;m_datumSnap.reset();update();}
 void Plan::showGrid(bool enabled) { m_grid=enabled; update(); }
 void Plan::drawRoom(bool enabled) {
     m_drawing=enabled;
@@ -107,9 +119,10 @@ void Plan::drawRoom(bool enabled) {
     m_openingTool=-1;
     m_sketch.clear();
     m_snap.reset();
+    m_datumSnap.reset();
     m_preview={};
     if (enabled) {
-        if (outline(m_document.room()).isEmpty() && m_document.objects().isEmpty()) {
+        if (outline(m_document.room()).isEmpty() && m_document.objects().isEmpty() && m_document.constructionAxes().isEmpty()) {
             m_centre={};
             m_scale=120;
             m_fit=false;
@@ -154,6 +167,26 @@ void Plan::cancelCadPlacement() {
     m_preview={};
     unsetCursor();
     update();
+}
+void Plan::paintConstructionAxes(QPainter &p) const {
+ if(!m_datumsVisible)return;
+ const QRectF visible(toWorld({Ruler+16.0,Ruler+16.0}),toWorld({width()-16.0,height()-26.0}));
+ p.save();auto labelFont=font();labelFont.setPixelSize(11);p.setFont(labelFont);
+ for(const auto &v:m_document.constructionAxes()){
+  const auto axis=v.toObject();if(!axis.value("visible").toBool())continue;
+  const auto line=datums::clippedAxis(axis,visible);if(!line)continue;
+  const auto a=fromWorld(line->p1()),b=fromWorld(line->p2());p.setPen(QPen(QColor("#668390"),1,Qt::DashDotLine));p.drawLine(a,b);
+  const auto name=axis.value("name").toString();
+  for(const auto point:{a,b}){
+   p.setPen(QPen(QColor("#476575"),1));p.setBrush(paper);p.drawEllipse(point,10,10);
+   if(name.size()<=3)p.drawText(QRectF(point-QPointF(10,10),QSizeF(20,20)),Qt::AlignCenter,name);
+   else {
+    const double textWidth=p.fontMetrics().horizontalAdvance(name);
+    p.drawText(point+QPointF(point.x()>width()/2.0?-13-textWidth:13,4),name);
+   }
+  }
+ }
+ p.restore();
 }
 void Plan::paintGrid(QPainter &p) const {
     if (!m_grid) return;
@@ -410,6 +443,7 @@ void Plan::paintEvent(QPaintEvent *) {
     paintGrid(p);
     m_labels.clear();
     if (!m_drawing || m_partition || m_profileTool) paintRoom(p);
+    paintConstructionAxes(p);
     if (!m_roomPreview.isEmpty()) {
         p.setBrush(Qt::NoBrush);
         p.setPen(QPen(QColor("#237268"),2,Qt::DashLine));
@@ -440,11 +474,16 @@ void Plan::paintEvent(QPaintEvent *) {
         p.setBrush(Qt::NoBrush);
         p.drawRect(QRectF(pnt-QPointF(5,5),QSizeF(10,10)));
     }
+    if(m_datumSnap && m_drawing){const auto at=fromWorld(m_datumSnap->point);p.setPen(QPen(hintInk,1.5));p.setBrush(Qt::NoBrush);p.drawEllipse(at,5,5);p.drawText(at+QPointF(9,-9),(m_datumSnap->intersection?"Axes ":"Axis ")+m_datumSnap->names.join(" × "));}
     p.restore();
     paintRulers(p);
+    const auto level=m_document.workingLevelId();
+    if(!level.isEmpty())for(const auto &v:m_document.elevationLevels()){const auto l=v.toObject();if(l.value("id").toString()==level){const auto label=QString("Working level: %1 · %2 mm").arg(l.value("name").toString()).arg(l.value("elevation").toDouble()*1000,0,'f',2);p.setPen(hintInk);p.drawText(QPointF(Ruler+8,height()-10),label);break;}}
+
 }
 QPointF Plan::snap(QPointF position,Qt::KeyboardModifiers modifiers) {
     m_snap.reset();
+    m_datumSnap.reset();
     if (modifiers.testFlag(Qt::AltModifier)) return position;
     const double step=m_profileTool?(m_scale>600?.005:.01):.1;
     if (!m_sketch.isEmpty() && modifiers.testFlag(Qt::ShiftModifier)) {
@@ -476,6 +515,17 @@ QPointF Plan::snap(QPointF position,Qt::KeyboardModifiers modifiers) {
     }
     const auto base=m_sketch.isEmpty()?std::optional<QPointF>{}:std::optional<QPointF>{m_sketch.last()};
     m_snap=objectSnap(lines,position,11.0/m_scale,base,m_partition);
+    if (m_datumsVisible) {
+        const auto datum=datums::snap(m_document.constructionAxes(),position,11.0/m_scale);
+        const bool separated=datum && (m_sketch.isEmpty() ||
+            length(datum->point-m_sketch.last())>(m_profileTool?.0003:.01));
+        if (separated && (!m_snap || length(datum->point-position)-
+                (datum->intersection?1.65/m_scale:0)<length(m_snap->point-position))) {
+            m_snap.reset();
+            m_datumSnap=datum;
+            return datum->point;
+        }
+    }
     if (m_snap && (m_sketch.isEmpty() || length(m_snap->point-m_sketch.last())>(m_profileTool?.0003:.01))) return m_snap->point;
     return gridSnap(position,step);
 }

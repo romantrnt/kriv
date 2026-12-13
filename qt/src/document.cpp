@@ -2,6 +2,7 @@
 #include <QFileInfo>
 #include "document.hpp"
 #include "wall_paint.hpp"
+#include "datums.hpp"
 #include "cad.hpp"
 #include "sketch.hpp"
 #include "drafting.hpp"
@@ -223,10 +224,11 @@ static bool validFinish(const QJsonObject &finish) {
 }
 static bool validDocument(const QJsonObject &json, QString *error) {
     const int version=json.value("version").toInt();
-    if ((version<1 || version>3) || json.value("units").toString()!="m" ||
+    if ((version<1 || version>4) || json.value("units").toString()!="m" ||
         !json.value("name").isString() || !json.value("room").isObject() ||
         !json.value("objects").isArray() || !json.value("assets").isObject())
-        return fail(error,"Expected a version 1–3 .kriv document in metres.");
+        return fail(error,"Expected a version 1–4 .kriv document in metres.");
+    if (!datums::validate(json,error)) return false;
     const auto room=json.value("room").toObject();
     if (version>=2 && room.value("points").isArray() && room.value("points").toArray().isEmpty()) {
         for (const auto *feature : {"doors","windows","partitions"})
@@ -487,7 +489,7 @@ bool Document::addProfile(const QPolygonF &points,QString *error) {
     const auto centre=points.boundingRect().center();
     return storeCad({{"kind","cad"},{"name",QString("Body %1").arg(objects().size()+1)},
                      {"color","#7499a6"},{"cad",parameters},{"x",centre.x()},{"z",centre.y()},
-                     {"y",0},{"angle",0}},"Draw profile",error);
+                     {"y",constructionElevation()},{"angle",0}},"Draw profile",error);
 }
 bool Document::editSketch(const QString &id,const QJsonArray &constraints,QString *error) {
     for (const auto &value : objects()) {

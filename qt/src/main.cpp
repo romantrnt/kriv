@@ -1,5 +1,6 @@
 #include "window.hpp"
 #include "workspace_style.hpp"
+#include "datums_smoke.hpp"
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QFileInfo>
@@ -40,10 +41,14 @@ int main(int argc,char **argv) {
     parser.addOption(verifyRender);
     const QCommandLineOption verifyPaint("verify-wall-paint","Verify native wall painting and save evidence.","directory");
     parser.addOption(verifyPaint);
+    const QCommandLineOption testDatums("test-datums","Test construction datum persistence and geometry without a window.","directory");
+    const QCommandLineOption verifyDatums("verify-datums","Run the native construction datum editor and Plan acceptance scenario.","directory");
+    parser.addOption(testDatums);parser.addOption(verifyDatums);
     const QCommandLineOption roundtrip("roundtrip-to","Open and save a copy for format verification.","room");
     parser.addOption(roundtrip);
     parser.process(application);
     if (parser.isSet(revision)) { puts(KRIV_REVISION); return 0; }
+    if (parser.isSet(testDatums)) return kriv::runDatumTests(parser.value(testDatums));
     if (parser.isSet(roundtrip)) {
         const auto paths=parser.positionalArguments();
         kriv::Document document;
@@ -64,7 +69,7 @@ int main(int argc,char **argv) {
     if (desktop.isValid())
         window.resize(window.size().boundedTo(desktop.size()-QSize(24,104)));
     if (!parser.isSet(verify) && !parser.isSet(verifyCad) && !parser.isSet(verifySketch)
-        && !parser.isSet(verifyRender) && !parser.isSet(verifyPaint)) {
+        && !parser.isSet(verifyRender) && !parser.isSet(verifyPaint) && !parser.isSet(verifyDatums)) {
         window.restoreWorkspace();
         window.enableRecovery();
     }
@@ -94,6 +99,10 @@ int main(int argc,char **argv) {
         QTimer::singleShot(180,&window,[&application,&window,evidence] {
             application.exit(kriv::runWallPaintSmoke(window,evidence));
         });
+    }
+    if (parser.isSet(verifyDatums)) {
+        const auto evidence=parser.value(verifyDatums);
+        QTimer::singleShot(180,&window,[&application,&window,evidence]{application.exit(kriv::runDatumSmoke(window,evidence));});
     }
     return application.exec();
 }

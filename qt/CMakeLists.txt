@@ -35,6 +35,8 @@ string(REGEX MATCH "[0-9]+_[0-9]+" KRIV_BOOST_VERSION "${KRIV_BOOST_DEFINE}")
 string(REPLACE "_" "." KRIV_BOOST_VERSION "${KRIV_BOOST_VERSION}")
 
 qt_add_executable(kriv-qt
+    src/datums.cpp src/document_datums.cpp src/datums_ui.cpp src/datums_smoke.cpp
+    src/datums.hpp src/datums_ui.hpp src/datums_smoke.hpp
     src/wall_paint.cpp src/wall_paint_smoke.cpp
     src/cycles_scene.cpp src/render_smoke.cpp src/final_render.cpp src/final_render.hpp src/main.cpp src/document.cpp src/plan.cpp src/viewport.cpp src/window.cpp src/smoke.cpp src/room_tools.cpp src/editors.cpp src/recovery.cpp src/glb.cpp src/floor_material.cpp src/light_graph.cpp src/light_bridge.cpp src/panels.cpp src/cad.cpp src/cad_ui.cpp src/cad_smoke.cpp src/sketch.cpp src/sketch_ui.cpp src/sketch_smoke.cpp
     src/document.hpp src/plan.hpp src/viewport.hpp src/window.hpp src/view_mode.hpp src/drafting.hpp src/cad.hpp
@@ -70,6 +72,7 @@ file(READ README.md KRIV_ARCHIVE_README)
 string(REPLACE "../docs/MATERIALS.md" "docs/MATERIALS.md" KRIV_ARCHIVE_README "${KRIV_ARCHIVE_README}")
 string(REPLACE "../docs/SKETCH.md" "docs/SKETCH.md" KRIV_ARCHIVE_README "${KRIV_ARCHIVE_README}")
 string(REPLACE "../docs/CAD.md" "docs/CAD.md" KRIV_ARCHIVE_README "${KRIV_ARCHIVE_README}")
+string(REPLACE "../docs/DATUMS.md" "docs/DATUMS.md" KRIV_ARCHIVE_README "${KRIV_ARCHIVE_README}")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/README.md" CONTENT "${KRIV_ARCHIVE_README}")
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/README.md" ../LICENSE ../THIRD_PARTY_NOTICES.md DESTINATION .)
 install(FILES ../licenses/CADCraft-MIT.txt ../licenses/Tabler-MIT.txt DESTINATION licenses)
@@ -86,7 +89,7 @@ file(READ ../docs/MATERIALS.md KRIV_ARCHIVE_MATERIALS)
 string(REPLACE "../tools/qa/make_material_chair.py" "../tools/make_material_chair.py" KRIV_ARCHIVE_MATERIALS "${KRIV_ARCHIVE_MATERIALS}")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/MATERIALS.md" CONTENT "${KRIV_ARCHIVE_MATERIALS}")
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/MATERIALS.md" DESTINATION docs)
-install(FILES ../docs/SKETCH.md ../docs/CAD.md ../docs/FORMAT.md DESTINATION docs)
+install(FILES ../docs/SKETCH.md ../docs/CAD.md ../docs/FORMAT.md ../docs/DATUMS.md DESTINATION docs)
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/REVISION.txt" CONTENT "${KRIV_REVISION}\n")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/BUILD.txt" CONTENT
   "kriv ${KRIV_VERSION}\nRevision ${KRIV_REVISION}\nPlatform ${CMAKE_SYSTEM_NAME} ${CMAKE_SYSTEM_PROCESSOR}\nQt ${Qt6_VERSION}\nOCCT ${KRIV_OCCT_VERSION}\nPlaneGCS FreeCAD 1.1.1 0108fd4b4850cc46e625b60e53cea7a7bbe69f8d\nEigen 3.4.0\nBoost headers ${KRIV_BOOST_VERSION}\nCompiler ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}\n")
@@ -98,13 +101,17 @@ if(BUILD_TESTING)
     target_link_libraries(kriv-cycles-tests PRIVATE Qt6::Gui)
     target_compile_options(kriv-cycles-tests PRIVATE -Wall -Wextra -Wpedantic)
     add_test(NAME standalone-cycles COMMAND kriv-cycles-tests "${CMAKE_CURRENT_BINARY_DIR}/cycles-test-evidence")
+    add_test(NAME construction-datums
+        COMMAND kriv-qt --test-datums "${CMAKE_CURRENT_BINARY_DIR}/test-evidence/datums")
+    set_tests_properties(construction-datums PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
 
 option(KRIV_PARENT_MOTION_TEST "Build the portable furniture motion regression" OFF)
 if(KRIV_PARENT_MOTION_TEST)
     enable_testing()
     add_executable(kriv-parent-motion-test tests/parent_motion.cpp src/document.cpp src/document.hpp
-        src/room_tools.cpp src/cad.cpp src/sketch.cpp src/glb.cpp src/light_graph.cpp)
+        src/room_tools.cpp src/cad.cpp src/sketch.cpp src/glb.cpp src/light_graph.cpp
+        src/wall_paint.cpp src/datums.cpp src/document_datums.cpp)
     set_target_properties(kriv-parent-motion-test PROPERTIES AUTOMOC ON)
     target_include_directories(kriv-parent-motion-test PRIVATE src third_party/planegcs "${KRIV_OCCT_INCLUDE}")
     target_link_libraries(kriv-parent-motion-test PRIVATE kriv-planegcs ${KRIV_OCCT_LIBRARIES} Qt6::Widgets Qt6::OpenGL)

@@ -1,33 +1,32 @@
-name: Read unmodified video frames from the two 4c6db02a gesture recordings
+name: Request one 0.8.0 Windows native run on bf2e229f
 on:
   push:
     branches: ['review/studio-080-19f92eea']
     paths: ['.github/workflows/review080.yml']
 permissions:
-  actions: read
   contents: read
+  actions: write
+concurrency:
+  group: kriv-080-windows-native-bf2e229f8e2a60a68239e12a25048408b5646b8b
+  cancel-in-progress: false
 jobs:
-  frames:
+  request:
+    if: github.repository == 'romantrnt/kriv' && github.run_attempt == 1
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 2
     steps:
-      - name: Decode public UI clips without building or rendering
+      - name: Reuse an existing run or dispatch the frozen branch once
         env:
           GH_TOKEN: ${{ github.token }}
+          EXPECTED: 'bf2e229f8e2a60a68239e12a25048408b5646b8b'
+          TARGET: 'feature/studio-interaction-071'
+          WORKFLOW: '452265636'
         run: |
           set -euo pipefail
-          gh api 'repos/romantrnt/kriv/actions/artifacts/16701008105/zip' > wheel.zip
-          gh api 'repos/romantrnt/kriv/actions/artifacts/16701631092/zip' > planner.zip
-          command -v ffmpeg || { sudo apt-get update -qq; sudo apt-get install -yqq --no-install-recommends ffmpeg; }
-          python3 - <<'PY'
-          import zipfile,base64,textwrap,subprocess
-          for kind in ('wheel','planner'):
-              with zipfile.ZipFile(kind+'.zip') as z:
-                  clip=next(x for x in z.namelist() if x.endswith('.mp4'))
-                  with open(kind+'.mp4','wb') as out:out.write(z.read(clip))
-              t=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',kind+'.mp4']))
-              print("CLIP",kind,t)
-              for pct in ([10,24,34,45,52,67,80,93] if kind=='wheel' else [38,63,82]):
-                  raw=subprocess.check_output(['ffmpeg','-loglevel','error','-ss',str(t*pct/100),'-i',kind+'.mp4','-frames:v','1','-f','image2pipe','-vcodec','mjpeg','-q:v','2','-'])
-                  for chunk in textwrap.wrap(base64.b64encode(raw).decode(),3072):print('DEMO-JPEG','video/'+kind+str(pct),chunk)
-          PY
+          repo="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$repo/git/ref/heads/$TARGET" --jq .object.sha)" = "$EXPECTED"
+          gh api "$repo/actions/runs/49175594795" --jq '[.head_sha,.conclusion] | join(" ")' | grep -Fx "$EXPECTED success"
+          # Only the native x64 build is requested here.
+          existing=$(gh api "$repo/actions/workflows/$WORKFLOW/runs?head_sha=$EXPECTED&per_page=20" --jq '.workflow_runs[].id')
+          if [ -n "$existing" ]; then echo "Existing run $existing";exit 0;fi
+          gh workflow run "$WORKFLOW" --repo "$GITHUB_REPOSITORY" --ref "$TARGET" -f source_sha="$EXPECTED"

@@ -1244,10 +1244,14 @@ void Viewport::sampleWallStroke(QPointF screen) {
     update();
 }
 void Viewport::mouseDoubleClickEvent(QMouseEvent *e) {
-    if (e->button()==Qt::LeftButton && m_document.toggleMotion(objectAt(e->position()))) {
-        clearGesture();
-        e->accept();
-        return;
+    if (!m_wallPainting && e->button()==Qt::LeftButton) {
+        const auto hit=pick(e->position());
+        const QString target=hit?hit->batch->object:QString{};
+        if (m_document.toggleMotion(target)) {
+            clearGesture();
+            e->accept();
+            return;
+        }
     }
     QOpenGLWidget::mouseDoubleClickEvent(e);
 }

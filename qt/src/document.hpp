@@ -37,7 +37,9 @@ public:
     QUndoStack undo;
     bool dirty() const { return !undo.isClean(); }
 
-    bool recover(const QString &snapshot,QString *error);
+    bool recover(QJsonObject snapshot,QString *error);
+    QJsonObject recoverySnapshot() const;
+    bool matchesRecovery(const QJsonObject &snapshot) const;
     bool load(const QString &path, QString *error);
     bool save(const QString &path, QString *error);
     void newModel();
@@ -81,6 +83,7 @@ private:
     void edit(QJsonObject next, const QString &label, QString nextSelection);
     void apply(const QJsonObject &state, const QString &selection);
     QString m_path;
+    QString m_recoverySource;
     QString m_selected;
     QJsonObject m_data;
 };

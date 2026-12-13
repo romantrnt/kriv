@@ -1,3 +1,5 @@
+#include <QCryptographicHash>
+#include <QFileInfo>
 #include "document.hpp"
 #include "cad.hpp"
 #include "sketch.hpp"
@@ -290,26 +292,57 @@ private:
     QString previousSelection,nextSelection;
 };
 
+static constexpr auto recoverySourceField="_krivRecoverySource";
+
+static QString recoverySource(const QString &path,const QByteArray &savedBytes) {
+    if (path.isEmpty() || path.startsWith(":/")) return {};
+    const auto canonical=QFileInfo(path).canonicalFilePath();
+    if (canonical.isEmpty()) return {};
+    // Path scopes the snapshot to one file. Saved bytes distinguish a different
+    // document placed at the same path, and snapshots need not contain the path.
+    QCryptographicHash identity(QCryptographicHash::Sha256);
+    identity.addData(QFile::encodeName(canonical));
+    identity.addData(QByteArray(1,'\0'));
+    identity.addData(savedBytes);
+    return QString::fromLatin1(identity.result().toHex());
+}
+
 Document::Document(QObject *parent) : QObject(parent), undo(this) {}
 bool Document::load(const QString &path, QString *error) {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) return fail(error,file.errorString());
     if (file.size()>40'000'000) return fail(error,"The document exceeds 40 MB.");
     QJsonParseError parse;
-    const auto next=QJsonDocument::fromJson(file.readAll(),&parse).object();
+    const auto bytes=file.readAll();
+    auto next=QJsonDocument::fromJson(bytes,&parse).object();
     if (parse.error!=QJsonParseError::NoError) return fail(error,parse.errorString());
     if (!validDocument(next,error)) return false;
     undo.clear();
     m_path=path.startsWith(":/") ? QString{} : path;
+    m_recoverySource=recoverySource(m_path,bytes);
+    next.remove(recoverySourceField);
     apply(next,{});
     emit replaced();
     return true;
 }
-bool Document::recover(const QString &snapshot,QString *error) {
-    if (!load(snapshot,error)) return false;
+bool Document::recover(QJsonObject snapshot,QString *error) {
+    const auto source=snapshot.take(recoverySourceField).toString();
+    if (!validDocument(snapshot,error)) return false;
+    undo.clear();
     m_path.clear();
+    m_recoverySource=source;
+    apply(snapshot,{});
     undo.resetClean();
+    emit replaced();
     return true;
+}
+QJsonObject Document::recoverySnapshot() const {
+    auto snapshot=m_data;
+    if (!m_recoverySource.isEmpty()) snapshot.insert(recoverySourceField,m_recoverySource);
+    return snapshot;
+}
+bool Document::matchesRecovery(const QJsonObject &snapshot) const {
+    return !m_recoverySource.isEmpty() && snapshot.value(recoverySourceField).toString()==m_recoverySource;
 }
 bool Document::save(const QString &path, QString *error) {
     if (!validDocument(m_data,error)) return false;
@@ -319,6 +352,7 @@ bool Document::save(const QString &path, QString *error) {
     if (!file.open(QIODevice::WriteOnly) || file.write(bytes)!=bytes.size() || !file.commit())
         return fail(error,file.errorString());
     m_path=path;
+    m_recoverySource=recoverySource(m_path,bytes);
     undo.setClean();
     emit changed();
     return true;
@@ -337,6 +371,7 @@ void Document::newModel() {
                             {"doors",QJsonArray{}},{"windows",QJsonArray{}},{"partitions",QJsonArray{}}};
     undo.clear();
     m_path.clear();
+    m_recoverySource.clear();
     apply({{"version",2},{"units","m"},{"name","Untitled model"},{"room",scene},
            {"assets",QJsonObject{}},{"objects",QJsonArray{}}},{});
     undo.setClean();
@@ -479,6 +514,7 @@ bool Document::newRoom(const QPolygonF &points,QString *error) {
     }
     undo.clear();
     m_path.clear();
+    m_recoverySource.clear();
     apply({{"version",1},{"units","m"},{"name","Untitled room"},{"room",room},
            {"assets",QJsonObject{}},{"objects",QJsonArray{}}},{});
     undo.resetClean();

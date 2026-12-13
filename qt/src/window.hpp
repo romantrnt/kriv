@@ -34,7 +34,7 @@ class Window final : public QMainWindow {
 public:
     explicit Window(QWidget *parent=nullptr);
     ~Window() override;
-    bool enableRecovery(bool offerRestore);
+    void enableRecovery();
     bool openPath(const QString &path);
     bool savePath(const QString &path);
     void setViewMode(ViewMode mode);

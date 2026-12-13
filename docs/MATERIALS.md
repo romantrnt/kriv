@@ -6,6 +6,12 @@
 2. Choose **Material Preview** from the viewport shading controls to see the textile under the studio light. Choose **Rendered** for scene lighting. In 3D select the visible chair and drag it with the left button. Use Undo or the Item transform fields for exact positions.
 3. Save as `.kriv` and reopen. The original GLB, including supported textures, stays embedded in the room. Export via **File → Export Blender scene** and use Blender's built-in glTF importer. Built-in parquet uses the same repeating image and UVs in the editor and exported GLB. The material colour stays with the room, and each renderer applies its own lighting. Select Material Preview or Rendered in Blender to see the textured materials.
 
+## Edit the material in Item properties
+
+Select an imported or catalog item and open **Properties → Item → Material**. Enter a hex **Colour multiplier** and press Enter. White (`#ffffff`) keeps the source colours. The multiplier is entered in sRGB and applied in linear light to every surface's original colour and texture. Set **Roughness** to 0–1. **Original** keeps the individual values from the model or catalog. An active lamp's emitter follows its light settings.
+
+Edits affect the selected instance and share the document's Undo and Redo history. **Reset material** clears both edits in one step. Save and reopen the .kriv to retain the overlay and original asset. Blender export applies the effective material to each matching primitive and preserves the mapped images. UVs, geometry, placement and embedded source bytes stay intact.
+
 ## Interchange scope
 
 - Import static indexed or unindexed triangle geometry, nested static transforms, material slots, vertex colours and UV0. UVs can be floating-point or normalized unsigned 8- or 16-bit coordinates. The colour path combines the material's linear base colour factor, vertex colour and sRGB base-colour image.

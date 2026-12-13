@@ -168,6 +168,23 @@ static bool validRoom(const QJsonObject &room, QString *error) {
     }
     return true;
 }
+bool hasFurnitureMaterial(const QJsonObject &item) {
+    const auto kind=item.value("kind").toString();
+    return kind=="import" || std::any_of(catalog().cbegin(),catalog().cend(),
+        [&](const auto &entry){return kind==entry.kind;});
+}
+static bool validFinish(const QJsonObject &finish) {
+    if (finish.contains("tint")) {
+        const auto tint=finish.value("tint").toString();
+        if (tint.size()!=7 || !tint.startsWith('#') || !QColor(tint).isValid()) return false;
+    }
+    if (finish.contains("roughness")) {
+        const auto field=finish.value("roughness");
+        const double value=field.toDouble();
+        if (!field.isDouble() || !std::isfinite(value) || value<0 || value>1) return false;
+    }
+    return true;
+}
 static bool validDocument(const QJsonObject &json, QString *error) {
     const int version=json.value("version").toInt();
     if ((version<1 || version>3) || json.value("units").toString()!="m" ||
@@ -188,6 +205,10 @@ static bool validDocument(const QJsonObject &json, QString *error) {
         if (id.isEmpty() || seen.contains(id) || !item.value("kind").isString())
             return fail(error,"Object identities in the document are invalid.");
         seen.insert(id);
+        if (item.contains("furnitureFinish") &&
+            (!hasFurnitureMaterial(item) || !item.value("furnitureFinish").isObject() ||
+             !validFinish(item.value("furnitureFinish").toObject())))
+            return fail(error,"A furniture material has an invalid tint or roughness.");
         for (const auto *field : {"x","y","z","w","d","h","angle"}) {
             if (!item.value(field).isDouble() || !std::isfinite(item.value(field).toDouble()))
                 return fail(error,"An object has invalid dimensions or coordinates.");
@@ -687,6 +708,29 @@ bool Document::move(const QJsonObject &item) {
             edit(next,isCad(item)?"Transform body":"Move furniture",m_selected);
             return true;
         }
+    }
+    return false;
+}
+bool Document::setFurnitureMaterial(const QString &id,QJsonObject finish) {
+    if (id.isEmpty() || !validFinish(finish)) return false;
+    if (finish.contains("tint")) {
+        const auto tint=QColor(finish.value("tint").toString()).name();
+        if (tint=="#ffffff") finish.remove("tint");
+        else finish.insert("tint",tint);
+    }
+    auto items=objects();
+    for (qsizetype i=0;i<items.size();++i) {
+        auto item=items[i].toObject();
+        if (item.value("id")!=id || !hasFurnitureMaterial(item)) continue;
+        const auto previous=item;
+        if (finish.isEmpty()) item.remove("furnitureFinish");
+        else item.insert("furnitureFinish",finish);
+        if (item==previous) return true;
+        items.replace(i,item);
+        auto next=data();
+        next.insert("objects",items);
+        edit(next,finish.isEmpty()?"Reset furniture material":"Edit furniture material",m_selected);
+        return true;
     }
     return false;
 }

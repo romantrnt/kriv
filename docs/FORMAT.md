@@ -54,3 +54,8 @@ Version 3 extends the existing scene document. It is required when an authored b
 - A row has `type` and `a`. `horizontal` and `vertical` address the edge. `length` adds its positive driving value `x`. `parallel`, `perpendicular` and `equal` specify a second edge `b`. `fix` addresses a vertex and stores its sketch-frame coordinates as `x` and `y`.
 - `width`, `depth` and `profile` retain their version 2 shapes as the derived geometry cache. The reader checks that this cache and the solved points match the driving constraints. The stable sketch frame preserves world placement through changes to the bounding box. Fixed holes keep their position in that frame. Centred holes follow the current bounding box.
 - A suppressed hole retains its parameters and position in the feature list. Solids and Plan exclude that cut until it is resumed. The prospective sketch and active feature chain must evaluate and pass collision checks before a single Undo entry is committed.
+
+
+## Furniture material overrides
+
+An imported or catalog object may contain `furnitureFinish` in .kriv versions 1–3. The optional `tint` is an sRGB `#rrggbb` multiplier, with white used when absent. Optional `roughness` is a number between 0 and 1. Absent roughness keeps the values from the source material slots. The overlay belongs to one scene instance. It leaves the object transform, geometry and original asset unchanged. Reset removes the overlay.

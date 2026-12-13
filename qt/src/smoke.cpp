@@ -640,6 +640,84 @@ int runSmoke(Window &window,const QString &evidence) {
     }
     check(keptFabric && keptParquet,"export embeds byte-identical chair fabric and textured parquet");
 
+    const auto original=document.objects().first().toObject();
+    const auto assetBefore=document.data().value("assets");
+    const auto importedId=original.value("id").toString();
+    auto enterMaterial=[&](const QString &colour,const QString &roughness) {
+        window.propertiesDock()->show();
+        auto *tint=window.findChild<QLineEdit *>("furniture-tint");
+        auto *field=window.findChild<QDoubleSpinBox *>("furniture-roughness");
+        if (!tint || !field || !tint->isVisible() || !field->isVisible()) return false;
+        auto enter=[](QLineEdit *entry,const QString &value) {
+            entry->setFocus();
+            QTest::keyClick(entry,Qt::Key_A,Qt::ControlModifier);
+            QTest::keyClicks(entry,value);
+            QTest::keyClick(entry,Qt::Key_Return);
+        };
+        enter(tint,colour);
+        auto *value=field->findChild<QLineEdit *>();
+        if (!value) return false;
+        enter(value,roughness);
+        return true;
+    };
+    document.select(importedId);
+    window.propertiesDock()->show();
+    QTest::qWait(140);
+    const auto initialFrame=view->grabFramebuffer();
+    const auto startIndex=document.undo.index();
+    const bool changed=enterMaterial("#c7a8ff","0.24");
+    const QJsonObject expectedFinish{{"tint","#c7a8ff"},{"roughness",.24}};
+    auto changedObject=document.selectedObject();
+    const bool usesFinish=changedObject.take("furnitureFinish").toObject()==expectedFinish;
+    check(changed && usesFinish && changedObject==original && document.data().value("assets")==assetBefore &&
+          document.undo.index()==startIndex+2,"Item controls add two undoable edits without changing mesh, source GLB or placement");
+    QTest::qWait(170);
+    check(view->grabFramebuffer()!=initialFrame && frame("18-material-edited"),"material changes the live Rendered frame");
+    action("edit-undo");
+    check(document.selectedObject().value("furnitureFinish").toObject()==QJsonObject{{"tint","#c7a8ff"}},
+          "Undo restores original slot roughness while keeping the tint");
+    action("edit-redo");
+    check(document.selectedObject().value("furnitureFinish").toObject()==expectedFinish,"Redo restores the roughness override");
+
+    const auto savedFinish=out.filePath("furniture-material.kriv");
+    check(window.savePath(savedFinish) && window.openPath(savedFinish),"save and reopen the edited furniture material");
+    document.select(importedId);
+    check(document.selectedObject().value("furnitureFinish").toObject()==expectedFinish &&
+          document.data().value("assets")==assetBefore,"reopened item keeps the overlay and the original asset bytes");
+
+    auto *reset=window.findChild<QPushButton *>("furniture-reset-material");
+    const auto resetIndex=document.undo.index();
+    if (reset) QTest::mouseClick(reset,Qt::LeftButton);
+    check(reset && document.selectedObject()==original && document.undo.index()==resetIndex+1,
+          "Reset material removes only the overlay in one history entry");
+    action("edit-undo");
+    check(document.selectedObject().value("furnitureFinish").toObject()==expectedFinish,"one Undo restores both material controls after Reset");
+    action("edit-redo");
+    check(document.selectedObject()==original,"Redo restores the original material again");
+    action("edit-undo");
+
+    const bool placedChair=document.place(document.candidate("chair",{.65,.6}));
+    check(placedChair && enterMaterial("#ffb2ab","0.36") &&
+          document.selectedObject().value("furnitureFinish").toObject()==QJsonObject{{"tint","#ffb2ab"},{"roughness",.36}},
+          "the same Item controls edit built-in furniture");
+    const auto mixedMaterials=out.filePath("furniture-materials.glb");
+    check(view->exportBlender(mixedMaterials,&issue),"export the imported and catalog materials in one GLB");
+    QFile mixedExport(mixedMaterials);
+    const auto exportedRoots=mixedExport.open(QIODevice::ReadOnly)?readGlb(mixedExport.readAll()):QVector<GlbRoot>{};
+    bool importedRoughness=false,catalogRoughness=false;
+    for (const auto &root : exportedRoots) {
+        for (const auto &v : root.mesh) {
+            if (v.appearance<0) continue;
+            const auto &look=root.materials[v.appearance];
+            if (root.name=="Woven lounge chair" && look.texture.bytes==fabric)
+                importedRoughness=std::abs(look.roughness-.24f)<1e-6 && look.baseColor.y()<.5f;
+            if (root.name=="Armchair")
+                catalogRoughness=std::abs(look.roughness-.36f)<1e-6 && look.baseColor.y()<.5f;
+        }
+    }
+    check(importedRoughness && catalogRoughness,"GLB carries both effective finishes and the original chair texture");
+
+
     qInfo()<<"RESULT"<<passed<<"passed"<<failed<<"failed";
     return failed?1:0;
 }

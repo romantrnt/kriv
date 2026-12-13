@@ -16,7 +16,7 @@ Extract the ZIP, then start kriv from that directory.
 ./run.sh --revision
 ```
 
-The binary uses the system Qt runtime and XCB or Wayland platform plugin. It was built on Arch Linux with the Qt version in `BUILD.txt`. Use a compatible Qt runtime, glibc and C++ runtime. Solid and Rendered use OpenGL 3.3 core. The ZIP includes synthetic room and CAD examples, build records, Blender scripts and the applicable licenses. The review ZIP carries replaceable Open CASCADE 7.9.3 libraries under `lib/` and their source and build recipe under `sources/`. The launcher resolves the bundled libraries. Point `KRIV_OCCT_LIBRARY_DIR` at an ABI-compatible build to substitute them. The regular source-build ZIP uses Open CASCADE from the system.
+The binary uses the system Qt runtime and XCB or Wayland platform plugin. It was built on Arch Linux with the Qt version in `BUILD.txt`. Use a compatible Qt runtime, glibc and C++ runtime. Solid and Rendered use OpenGL 3.3 core. The ZIP includes synthetic room and CAD examples, build records, Blender scripts and the applicable licenses. The review ZIP carries replaceable Open CASCADE 7.9.3 libraries under `lib/` and their source and build recipe under `sources/`. The launcher resolves the bundled libraries. Point `KRIV_OCCT_LIBRARY_DIR` at an ABI-compatible build to substitute them. The source-build ZIP produced by the Ubuntu CI recipe uses that system's Open CASCADE. The Arch-built ZIP uses the build host's Qt and system ABI. For another distribution, build a ZIP against that distribution's Qt, C++ runtime and OCCT. Check `BUILD.txt` before reusing a binary on another system.
 
 A source build uses CMake 3.21+, Ninja, a C++20 compiler, OpenGL headers, Boost development headers, Qt 6.4+ development packages for Widgets, OpenGL Widgets, SVG and Test, and Open CASCADE development libraries for modeling and STEP. From the source checkout, use the same packaging command as the CI workflow. It downloads a checksum-pinned Eigen 3.4.0 source archive. Set `KRIV_EIGEN_SOURCE` to its local path for an offline build.
 
@@ -49,7 +49,7 @@ Set `Exec=` in the installed desktop file to the absolute path of this archive's
 
 ## GLB furniture materials
 
-Use **File → Import furniture GLB** to import `woven-chair.glb` into the current room. Material Preview and Rendered show its embedded weave. Save as `.kriv` to keep the source asset with the room. **File → Export Blender scene** carries the material, mapped image and current placement, along with the room's parquet texture. [Supported material subset](../docs/MATERIALS.md)
+Use **File → Import furniture GLB** to import `woven-chair.glb` into the current room. Material Preview and Rendered show its embedded weave. Select the item and use **Properties → Item → Material** to adjust Colour multiplier and Roughness or restore the source finish. Save as `.kriv` to keep the source asset with the room. **File → Export Blender scene** carries the material, mapped image and current placement, along with the room's parquet texture. [Supported material subset](../docs/MATERIALS.md)
 
 ## CAD
 

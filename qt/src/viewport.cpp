@@ -92,6 +92,64 @@ void floorMesh(QVector<Vertex> &mesh,QPolygonF polygon,QColor color) {
         if (!added) break;
     }
 }
+void floorRimMesh(QVector<Vertex> &mesh,const QPolygonF &outline,double thickness,QColor tint) {
+    QPainterPath rim;
+    rim.setFillRule(Qt::WindingFill);
+    const auto half=thickness*.5;
+    for (int i=0;i<outline.size();++i) {
+        const auto a=outline[i],b=outline[(i+1)%outline.size()];
+        const auto direction=unit(b-a)*half,side=perpendicular(direction);
+        rim.addPolygon(QPolygonF{a-direction-side,b+direction-side,b+direction+side,a-direction+side});
+        rim.closeSubpath();
+    }
+    // Keep the footprint of the original edge boxes while removing their overlapping faces.
+    rim=rim.simplified();
+    constexpr float top=-.0005f,bottom=-.1755f;
+    constexpr double epsilon=1e-8;
+    const auto colour=srgb(tint);
+    QVector<QLineF> edges;
+    QVector<double> scanlines;
+    for (const auto &contour : rim.toSubpathPolygons()) {
+        for (int i=0;i<contour.size();++i) {
+            const auto a=contour[i],b=contour[(i+1)%contour.size()];
+            const QLineF edge(a,b);
+            if (edge.length()<=epsilon) continue;
+            edges.append(edge);
+            scanlines.append(a.y());
+            const auto outward=perpendicular(unit(b-a));
+            const bool inside=rim.contains(edge.center()+outward*1e-5);
+            const auto first=inside?b:a,second=inside?a:b;
+            quad(mesh,position(first,bottom),position(second,bottom),
+                 position(second,top),position(first,top),colour,0);
+        }
+    }
+    std::sort(scanlines.begin(),scanlines.end());
+    const auto end=std::unique(scanlines.begin(),scanlines.end(),[](double a,double b){return std::abs(a-b)<=epsilon;});
+    scanlines.erase(end,scanlines.end());
+    auto xAt=[](QLineF edge,double z) {return edge.x1()+(z-edge.y1())*edge.dx()/edge.dy();};
+    auto cap=[&](QPointF a,QPointF b,QPointF c) {
+        if (std::abs(cross(b-a,c-a))<=epsilon) return;
+        triangle(mesh,position(a,top),position(b,top),position(c,top),{0,1,0},colour,0);
+        triangle(mesh,position(a,bottom),position(c,bottom),position(b,bottom),{0,-1,0},colour,0);
+    };
+    // Each strip is bounded by consecutive contour vertices. Odd-even pairing
+    // tiles the caps of the rim, including concave corners and the central hole.
+    QVector<QLineF> crossed;
+    for (int row=1;row<scanlines.size();++row) {
+        const double low=scanlines[row-1],high=scanlines[row],mid=(low+high)*.5;
+        crossed.clear();
+        for (const auto &edge : edges)
+            if (mid>std::min(edge.y1(),edge.y2()) && mid<std::max(edge.y1(),edge.y2())) crossed.append(edge);
+        std::sort(crossed.begin(),crossed.end(),[&](QLineF a,QLineF b){return xAt(a,mid)<xAt(b,mid);});
+        for (int i=1;i<crossed.size();i+=2) {
+            const auto left=crossed[i-1],right=crossed[i];
+            const QPointF a(xAt(left,low),low),b(xAt(left,high),high);
+            const QPointF c(xAt(right,high),high),d(xAt(right,low),low);
+            cap(a,b,c);
+            cap(a,c,d);
+        }
+    }
+}
 struct Opening { double start,end,bottom,top; QJsonObject data; bool window; };
 void wallGeometry(QVector<Vertex> &mesh,QVector<Batch> &batches,const QLineF &axis, double thickness,
                   double height,QColor color,QVector<Opening> openings,bool exterior) {
@@ -121,8 +179,15 @@ void wallGeometry(QVector<Vertex> &mesh,QVector<Batch> &batches,const QLineF &ax
             spans=std::move(remaining);
         }
         for (const auto &span : spans) {
-            panel(a,b,span.first,span.second,color,thickness);
-            if (span.first<.001) panel(a,b,0.0,.065,QColor("#b6a38b"),thickness+.015);
+            // The trim covers the full wall cross-section below 65 mm. Sharing
+            // this span avoids coplanar layers on the end faces of cutaway walls.
+            constexpr double trimHeight=.065;
+            if (span.first<.001) {
+                panel(a,b,0.0,trimHeight,QColor("#b6a38b"),thickness+.015);
+                panel(a,b,trimHeight,span.second,color,thickness);
+            } else {
+                panel(a,b,span.first,span.second,color,thickness);
+            }
         }
     }
     for (const auto &o : openings) {
@@ -483,11 +548,7 @@ void Viewport::rebuild() {
     if (!polygon.isEmpty()) {
         m_surfaces.append(floorMaterial());
         floorMesh(m_vertices,polygon,floor.lighter(117));
-    }
-    for (int i=0;i<polygon.size();++i) {
-        const QLineF edge(polygon[i],polygon[(i+1)%polygon.size()]);
-        const auto angle=float(-qRadiansToDegrees(std::atan2(edge.dy(),edge.dx())));
-        box(m_vertices,position(edge.center(),-.088f),{float(edge.length()+thickness),.175f,float(thickness)},floor.darker(130),0,angle);
+        floorRimMesh(m_vertices,polygon,thickness,floor.darker(130));
     }
     if (!m_vertices.isEmpty()) m_batches.append({0,int(m_vertices.size())});
     for (const auto &raw : m_document.objects()) {
@@ -535,6 +596,28 @@ void Viewport::rebuild() {
             }
         }
         furniture(m_vertices,m_catalog,item,normalized.isEmpty()?nullptr:&normalized);
+        const auto finish=item.value("furnitureFinish").toObject();
+        if (!finish.isEmpty()) {
+            const auto tint=srgb(QColor(finish.value("tint").toString("#ffffff")));
+            const auto roughness=finish.value("roughness");
+            QHash<int,int> effectiveSlots;
+            for (qsizetype i=start;i<m_vertices.size();++i) {
+                auto &vertex=m_vertices[i];
+                if (vertex.material==2) continue; // The lamp's emitter is controlled by its light settings.
+                const int source=vertex.appearance;
+                auto effective=effectiveSlots.find(source);
+                if (effective==effectiveSlots.end()) {
+                    SurfaceMaterial look;
+                    if (source>=0) look=m_surfaces[source];
+                    else look.name=item.value("name").toString()+" material";
+                    look.baseColor*=tint;
+                    if (roughness.isDouble()) look.roughness=roughness.toDouble();
+                    effective=effectiveSlots.insert(source,m_surfaces.size());
+                    m_surfaces.append(std::move(look));
+                }
+                vertex.appearance=effective.value();
+            }
+        }
         m_batches.append({start,int(m_vertices.size())-start,{},false,item.value("id").toString()});
     }
     for (int i=0;i<polygon.size();++i)

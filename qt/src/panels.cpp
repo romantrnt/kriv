@@ -5,6 +5,7 @@
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSignalBlocker>
@@ -93,6 +94,61 @@ void Window::buildProperties() {
     selected->addWidget(m_inspectorDetails);
     m_cadPane=buildCadProperties();
     itemTab->addWidget(m_cadPane);
+    m_materialPane=new QWidget;
+    itemTab->addWidget(m_materialPane);
+    auto *materialLayout=new QVBoxLayout(m_materialPane);
+    materialLayout->setContentsMargins(0,0,0,0);
+    materialLayout->setSpacing(5);
+    auto *material=section(materialLayout,"Material","item-material-section");
+    auto *materialForm=new QFormLayout(material);
+    auto *tintRow=new QWidget(material);
+    auto *tintLayout=new QHBoxLayout(tintRow);
+    tintLayout->setContentsMargins(0,0,0,0);
+    m_materialTint=new QLineEdit(tintRow);
+    m_materialTint->setObjectName("furniture-tint");
+    m_materialTint->setAccessibleName("Colour multiplier");
+    m_materialTint->setMaxLength(7);
+    m_materialTint->setToolTip("Enter an sRGB hex multiplier. White keeps the source colours.");
+    tintLayout->addWidget(m_materialTint,1);
+    m_materialSwatch=new QLabel(tintRow);
+    m_materialSwatch->setFixedSize(17,17);
+    tintLayout->addWidget(m_materialSwatch);
+    materialForm->addRow("Colour multiplier",tintRow);
+
+    m_materialRoughness=new QDoubleSpinBox(material);
+    m_materialRoughness->setObjectName("furniture-roughness");
+    m_materialRoughness->setRange(-.01,1);
+    m_materialRoughness->setDecimals(2);
+    m_materialRoughness->setSingleStep(.01);
+    m_materialRoughness->setSpecialValueText("Original");
+    m_materialRoughness->setKeyboardTracking(false);
+    m_materialRoughness->setToolTip("Set the same roughness across this item's surfaces. Original uses each source slot.");
+    materialForm->addRow("Roughness",m_materialRoughness);
+    m_materialReset=new QPushButton("Reset material",material);
+    m_materialReset->setObjectName("furniture-reset-material");
+    materialForm->addRow(m_materialReset);
+
+    connect(m_materialTint,&QLineEdit::editingFinished,this,[this] {
+        const auto item=m_document.selectedObject();
+        if (!hasFurnitureMaterial(item)) return;
+        auto finish=item.value("furnitureFinish").toObject();
+        const auto value=m_materialTint->text().trimmed();
+        finish.insert("tint",value);
+        if (!m_document.setFurnitureMaterial(item.value("id").toString(),finish))
+            statusBar()->showMessage("Use a six-digit hex colour such as #ffffff.",4500);
+        updateProperties();
+    });
+    connect(m_materialRoughness,&QDoubleSpinBox::valueChanged,this,[this](double value) {
+        const auto item=m_document.selectedObject();
+        if (!hasFurnitureMaterial(item)) return;
+        auto finish=item.value("furnitureFinish").toObject();
+        if (value<0) finish.remove("roughness");
+        else finish.insert("roughness",value);
+        m_document.setFurnitureMaterial(item.value("id").toString(),finish);
+    });
+    connect(m_materialReset,&QPushButton::clicked,this,[this] {
+        m_document.setFurnitureMaterial(m_document.selection(),{});
+    });
     auto *transform=section(itemTab,"Transform","item-transform-section");
     auto *itemForm=new QFormLayout(transform);
     for (const QString key : {"x","z","y","angle"}) {
@@ -169,6 +225,17 @@ void Window::updateProperties() {
             const QSignalBlocker field(i.value());
             i.value()->setValue(selected.value(i.key()).toDouble()*(i.key()=="angle"?1:1000));
         }
+    }
+    const bool materialAvailable=hasFurnitureMaterial(selected);
+    m_materialPane->setVisible(materialAvailable);
+    if (materialAvailable) {
+        const auto finish=selected.value("furnitureFinish").toObject();
+        const auto tint=finish.value("tint").toString("#ffffff");
+        const QSignalBlocker tintSignals(m_materialTint),roughnessSignals(m_materialRoughness);
+        if (m_materialTint->text()!=tint) m_materialTint->setText(tint);
+        m_materialSwatch->setStyleSheet("background-color: "+tint+"; border: 1px solid palette(mid);");
+        m_materialRoughness->setValue(finish.value("roughness").toDouble(-.01));
+        m_materialReset->setEnabled(!finish.isEmpty());
     }
     const QSignalBlocker thickness(m_thickness),lighting(m_lighting);
     m_thickness->setValue(room.value("thickness").toDouble()*1000);

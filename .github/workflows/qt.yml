@@ -5,6 +5,8 @@ on:
       - 'qt/**'
       - 'assets/**'
       - 'licenses/**'
+      - 'docs/**'
+      - 'tools/qa/make_material_chair.py'
       - 'tools/render_in_blender.py'
       - 'README.md'
       - '.github/workflows/qt.yml'
@@ -13,6 +15,8 @@ on:
       - 'qt/**'
       - 'assets/**'
       - 'licenses/**'
+      - 'docs/**'
+      - 'tools/qa/make_material_chair.py'
       - 'tools/render_in_blender.py'
       - 'README.md'
       - '.github/workflows/qt.yml'
@@ -31,7 +35,7 @@ jobs:
       - name: Install build and X11 dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build qt6-base-dev libqt6opengl6-dev qt6-svg-dev libocct-foundation-dev libocct-modeling-data-dev libocct-modeling-algorithms-dev libocct-data-exchange-dev libgl1-mesa-dri libboost-dev curl bzip2 xvfb xauth jq zip unzip
+          sudo apt-get install -y build-essential ca-certificates cmake git pkg-config ninja-build qt6-base-dev libqt6opengl6-dev qt6-svg-dev libocct-foundation-dev libocct-modeling-data-dev libocct-modeling-algorithms-dev libocct-data-exchange-dev libgl1-mesa-dri libboost-dev curl bzip2 xvfb xauth jq zip unzip
       - name: Build and package the Linux preview
         run: |
           ./qt/package-linux.sh build/qt "${RUNNER_TEMP}/package" 2

@@ -11,6 +11,7 @@
 namespace kriv {
 struct CatalogItem { const char *kind; const char *label; double width, depth, height; const char *color; };
 const QVector<CatalogItem> &catalog();
+bool hasFurnitureMaterial(const QJsonObject &item);
 QPointF point(const QJsonValue &value);
 QJsonArray jsonPoint(QPointF value);
 QPolygonF outline(const QJsonObject &room);
@@ -58,6 +59,7 @@ public:
     bool fits(const QJsonObject &item, QString *reason = nullptr) const;
     bool place(const QJsonObject &item);
     bool move(const QJsonObject &item);
+    bool setFurnitureMaterial(const QString &id,QJsonObject finish);
     bool addImported(const QByteArray &bytes,int node,double metresPerUnit,QString *reason);
     void removeSelection();
     void setSection(bool enabled,int axis,double offset);

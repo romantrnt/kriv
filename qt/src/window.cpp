@@ -17,6 +17,7 @@
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QGridLayout>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QImageReader>
 #include <QMenu>
@@ -142,7 +143,7 @@ private:
             item->setData(Category,asset.category);
             item->setData(Tags,asset.tags.join(' '));
             item->setData(Thumbnail,asset.preview);
-            item->setToolTip(asset.name.toHtmlEscaped()+" · "+asset.category.toHtmlEscaped());
+            item->setToolTip(asset.name.toHtmlEscaped()+"\n"+asset.category.toHtmlEscaped());
         }
     }
 
@@ -314,6 +315,9 @@ Window::Window(QWidget *parent) : QMainWindow(parent),m_document(this) {
     m_summary=new QLabel(this);
     m_summary->setObjectName("finished-area-summary");
     m_coordinate=new QLabel(this);
+    m_coordinate->setObjectName("workspace-coordinate");
+    m_objectCount=new QLabel(this);
+    m_objectCount->setObjectName("workspace-object-count");
     m_placementWarning=new QLabel(this);
     m_placementWarning->setObjectName("placement-warning");
     m_placementWarning->hide();
@@ -321,6 +325,7 @@ Window::Window(QWidget *parent) : QMainWindow(parent),m_document(this) {
     m_coordinate->setMinimumWidth(122);
     m_coordinate->setAlignment(Qt::AlignRight|Qt::AlignVCenter);
     statusBar()->addPermanentWidget(m_summary);
+    statusBar()->addPermanentWidget(m_objectCount);
     statusBar()->addPermanentWidget(m_coordinate);
     auto display=[this](const QString &message){statusBar()->showMessage(message,4500);};
     connect(m_plan,&Plan::notice,this,display);
@@ -372,7 +377,11 @@ void Window::actions() {
     m_toolbar->setObjectName("tools");
     m_toolbar->setMovable(false);
     m_toolbar->setFloatable(false);
-    m_toolbar->setIconSize(QSize(21,21));
+    m_toolbar->setIconSize(QSize(19,19));
+    auto *wordmark=new QLabel("kriv",m_toolbar);
+    wordmark->setObjectName("wordmark");
+    m_toolbar->addWidget(wordmark);
+    m_toolbar->addSeparator();
     auto *newRoom=file->addAction("&New room",QKeySequence::New,this,[this]{startSketch(false);});
     newRoom->setStatusTip("Create a plan from wall corners");
     file->addAction("&Open…",QKeySequence::Open,this,&Window::openDialog);
@@ -477,6 +486,9 @@ void Window::actions() {
 
     m_swapView=m_toolbar->addAction(toolIcon(Glyph::Cube),"Return to 3D");
     m_swapView->setObjectName("swap-plan-3d");
+    m_swapView->setIconText("3D view");
+    if(auto *button=qobject_cast<QToolButton *>(m_toolbar->widgetForAction(m_swapView)))
+        button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     connect(m_swapView,&QAction::triggered,this,[this]{
         setViewMode(m_mode==ViewMode::Plan?m_last3D:ViewMode::Plan);
     });
@@ -485,7 +497,7 @@ void Window::actions() {
     view->addAction("Return to 3D",QKeySequence("Ctrl+1"),this,[this]{setViewMode(m_last3D);});
     auto *shading=view->addMenu("Viewport shading");
     auto *group3D=new QActionGroup(this);
-    m_shadingControls=new QWidget(m_viewportPage);
+    m_shadingControls=new QFrame(m_viewportPage);
     m_shadingControls->setObjectName("viewport-shading");
     auto *row=new QHBoxLayout(m_shadingControls);
     row->setSpacing(2);
@@ -502,12 +514,13 @@ void Window::actions() {
         button->setDefaultAction(action);
         button->setAccessibleName(label);
         button->setIconSize({20,20});
-        button->setFixedSize(28,28);
+        button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        button->setMinimumHeight(28);
         row->addWidget(button);
     };
     addShading(ViewMode::Wireframe,"Wireframe","view-wireframe",Glyph::Wireframe,"4");
     addShading(ViewMode::Solid,"Solid","view-solid",Glyph::Solid,"2");
-    addShading(ViewMode::MaterialPreview,"Material Preview","view-material",Glyph::Material,"5");
+    addShading(ViewMode::MaterialPreview,"Material","view-material",Glyph::Material,"5");
     addShading(ViewMode::Rendered,"Rendered","view-rendered",Glyph::Rendered,"3");
     m_modes[1]->setChecked(true);
     auto *shadingOptions=new QMenu(m_shadingControls);
@@ -701,7 +714,7 @@ void Window::openFurnitureLibrary() {
     }
     m_library->show();
     m_library->raise();
-    statusBar()->showMessage(QString("%1 added · %2 models across loaded libraries").arg(name).arg(count),5000);
+    statusBar()->showMessage(QString("%1 added. %2 models across loaded libraries").arg(name).arg(count),5000);
 }
 bool Window::openPath(const QString &path) {
     if (!canReplace()) return false;
@@ -787,6 +800,7 @@ void Window::setViewMode(ViewMode mode) {
     m_mode=mode;
     const auto isPlan=mode==ViewMode::Plan;
     m_swapView->setText(isPlan?"Return to 3D":"Plan");
+    m_swapView->setIconText(isPlan?"3D view":"Plan");
     m_swapView->setIcon(toolIcon(isPlan?Glyph::Cube:Glyph::Plan));
     if (isPlan) {
         m_stack->setCurrentWidget(m_plan);
@@ -814,12 +828,13 @@ void Window::startSketch(bool partition) {
 }
 void Window::setSummary() {
     const auto filled=finishedArea(m_document.room());
-    setWindowTitle(m_document.name()+"[*] — kriv");
+    setWindowTitle(m_document.name()+"[*]");
     setWindowModified(m_document.dirty());
     const auto count=m_document.objects().size();
     const auto objects=count==1?QStringLiteral("1 object"):QString("%1 objects").arg(count);
-    m_summary->setText(outline(m_document.room()).isEmpty() ? objects :
-                       QString("%1 m² finished   ·   %2").arg(filled,0,'f',2).arg(objects));
+    m_summary->setText(outline(m_document.room()).isEmpty()?QString{}:
+                       QString("%1 m² finished").arg(filled,0,'f',2));
+    m_objectCount->setText(objects);
     updateProperties();
     rebuildOutliner();
     updatePlacementWarning();

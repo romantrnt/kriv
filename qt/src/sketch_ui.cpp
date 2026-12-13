@@ -299,7 +299,7 @@ void Window::editSketchConstraints() {
         if (solved) {
             canvas->profile=solved->points;
             canvas->update();
-            solverStatus=solved->degreesOfFreedom==0?"Fully constrained · 0 DOF":
+            solverStatus=solved->degreesOfFreedom==0?"Fully constrained":
                 QString("%1 degrees of freedom").arg(solved->degreesOfFreedom);
         } else solverStatus=error;
         loadRow(current);

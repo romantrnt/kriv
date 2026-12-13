@@ -378,7 +378,7 @@ void Window::refreshCadProperties(const QJsonObject &item) {
     m_features->clear();
     auto addRow=[&](const QString &name,const QString &value,int feature) {
         auto *entry=new QTreeWidgetItem(m_features,{name,value});
-        entry->setToolTip(0,name+" · "+value);
+        entry->setToolTip(0,name+"\n"+value);
         entry->setData(0,Qt::UserRole,feature);
         if (feature==selected && feature!=-3) m_features->setCurrentItem(entry);
     };
@@ -409,9 +409,9 @@ void Window::refreshCadProperties(const QJsonObject &item) {
     const auto shape=evaluateCad(cad);
     if (shape && solid) {
         const auto size=shape->sizeMm;
-        m_cadStats->setText(QString("%1 × %2 × %3 mm\n%4 mm³ · valid solid")
+        m_cadStats->setText(QString("%1 × %2 × %3 mm\n%4 mm³\nValid solid")
             .arg(size.x(),0,'f',2).arg(size.z(),0,'f',2).arg(size.y(),0,'f',2).arg(shape->volumeMm3,0,'f',2)
-            +(placed?"\nRoom placement · same CAD body":""));
+            +(placed?"\nPlaced in this room":""));
     } else m_cadStats->setText("Closed profile");
 }
 }

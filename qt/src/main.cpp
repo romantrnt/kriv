@@ -1,4 +1,5 @@
 #include "window.hpp"
+#include "workspace_style.hpp"
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QFileInfo>
@@ -21,6 +22,7 @@ int main(int argc,char **argv) {
     application.setApplicationVersion(KRIV_VERSION);
     application.setOrganizationName("kriv");
     application.setApplicationDisplayName("kriv");
+    kriv::applyStudioChrome(application);
     QCommandLineParser parser;
     parser.setApplicationDescription("Native drafting and 3D");
     parser.addHelpOption();

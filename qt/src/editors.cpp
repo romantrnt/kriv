@@ -244,7 +244,7 @@ void Window::assignMeasurement() {
     }
     QDialog dialog(this);
     dialog.setObjectName("measurement-editor");
-    dialog.setWindowTitle(QString("Finished measurement · Wall %1").arg(target+1));
+    dialog.setWindowTitle(QString("Finished measurement for wall %1").arg(target+1));
     auto *form=new QFormLayout(&dialog);
     auto *input=field(form,"Reading","measurement-reading",insideEdge(room,target).length()*1000,60000);
     input->setMinimum(200);
@@ -282,7 +282,7 @@ void Window::assignMeasurement() {
         candidate=m_document.previewLength(target,previewed/1000,&error);
         m_plan->showRoomPreview(candidate);
         apply->setEnabled(!candidate.isEmpty());
-        showStatus(candidate.isEmpty()?error:QString("Wall %1 · %2 → %3 mm")
+        showStatus(candidate.isEmpty()?error:QString("Wall %1: %2 to %3 mm")
             .arg(target+1).arg(insideEdge(room,target).length()*1000,0,'f',1).arg(previewed,0,'f',1));
     });
     connect(apply,&QPushButton::clicked,&dialog,[&] {

@@ -129,7 +129,7 @@ private:
     CatalogList *m_catalog=nullptr;
     QComboBox *m_catalogCategory=nullptr;
     QLabel *m_placementWarning=nullptr;
-    QLabel *m_summary=nullptr,*m_coordinate=nullptr;
+    QLabel *m_summary=nullptr,*m_coordinate=nullptr,*m_objectCount=nullptr;
     QLabel *m_inspectorName=nullptr,*m_inspectorDetails=nullptr;
     QDoubleSpinBox *m_thickness=nullptr;
     QComboBox *m_lighting=nullptr;

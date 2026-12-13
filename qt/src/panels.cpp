@@ -289,7 +289,7 @@ void Window::rebuildOutliner() {
     m_roomBranch->setHidden(outline(room).isEmpty());
     const auto section=room.value("section").toObject();
     m_viewsBranch->child(2)->setText(0,section.value("enabled").toBool()?
-        QString("Section %1 · %2 mm").arg(section.value("axis").toInt()==1?"Z":"X").arg(section.value("offset").toDouble()*1000):
+        QString("Section %1 at %2 mm").arg(section.value("axis").toInt()==1?"Z":"X").arg(section.value("offset").toDouble()*1000):
         "Section…");
     QJsonArray items;
     for (auto value : m_document.objects()) {

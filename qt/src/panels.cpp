@@ -390,7 +390,7 @@ void Window::updateProperties() {
     const bool picture=kind=="picture",rug=(kind=="rug" && selected["textile"]!="tablecloth") || flatTextile(selected);
     auto *surfaces=m_propertiesTabs->findChild<QComboBox *>("hang-wall");
     const auto prev=surfaces->currentData();surfaces->clear();
-    if(picture || rug) {
+    if(picture || rug || (catalogLight(selected) && selected["behavior"].toObject()["mount"]=="wall")) {
         const int n=outline(room).size();
         for(int i=0;i<n;++i)surfaces->addItem(tr("Wall %1").arg(i+1),i+1);
         for(int i=0;i<room["partitions"].toArray().size();++i){

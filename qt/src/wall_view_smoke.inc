@@ -170,11 +170,11 @@ static void exerciseWallView(Window &w,const QDir &out) {
     QTest::mousePress(v,Qt::LeftButton,{},seat);
     QMouseEvent moving(QEvent::MouseMove,dest,v->mapToGlobal(dest),Qt::NoButton,Qt::LeftButton,Qt::NoModifier);
     QApplication::sendEvent(v,&moving);
-    const auto eye=v->cameraPosition();
+    const auto tightEye=v->cameraPosition();
     QWheelEvent turn(dest,v->mapToGlobal(dest),{},QPoint(0,120),Qt::LeftButton,Qt::NoModifier,Qt::ScrollUpdate,false);
     QApplication::sendEvent(v,&turn);QTest::qWait(130);
     frame("tight-drag.png");
-    check(v->placementPreview()["angle"].toDouble()==15 && d.data()==tight && v->cameraPosition()==eye,"wheel turns the chair in hand, not the camera");
+    check(v->placementPreview()["angle"].toDouble()==15 && d.data()==tight && v->cameraPosition()==tightEye,"wheel turns the chair in hand, not the camera");
     QTest::mouseRelease(v,Qt::LeftButton,{},dest);QTest::qWait(90);
     check(d.undo.index()==at+1 && d.selectedObject()["angle"].toDouble()==15 && d.selectedObject()["y"].toDouble()==0 &&
           d.selectedObject()["z"].toDouble()>1.9,"one drag turns and places on floor");

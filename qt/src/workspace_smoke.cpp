@@ -1,3 +1,4 @@
+#include <QDockWidget>
 #include "user_settings.hpp"
 #include "ui_preferences.hpp"
 #include <QSettings>
@@ -225,6 +226,7 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
             require(wait([&]{return window.viewport()->hasFocus();},1000),"viewport owns shortcut focus");
         };
         if(qEnvironmentVariableIsSet("KRIV_VERIFY_SYSTEM_DARK")) {
+            window.setViewMode(ViewMode::Rendered);QTest::qWait(140);
             auto *v=window.viewport();focusViewport();
             QCursor::setPos(v->mapToGlobal(v->rect().center()));
             QTest::keyClick(v,Qt::Key_T);QTest::qWait(80);
@@ -609,7 +611,10 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                         auto fabric=entry;
                         fabric["id"]="flat-test";fabric["name"]="Orientation test";
                         fabric["behavior"]=QJsonObject{{"type","textile"},{"familyId","test-fabric"},{"state","flat"},{"placement","floor"},{"turn",0}};
-                        entries.prepend(light);entries.prepend(fabric);
+                        auto folded=fabric;folded["id"]="folded-test";folded["name"]="Folded sample";
+                        auto state=folded.value("behavior").toObject();state["state"]="folded";folded["behavior"]=state;
+                        folded["metresPerUnit"]=.5;
+                        entries.prepend(light);entries.prepend(folded);entries.prepend(fabric);
                         entry["id"]="chair-alt";entry["name"]="Woven chair II";entry["preview"]="chair.png";entries.append(entry);
                     }
                     QJsonObject lib{{"name","Public samples"},{"schema","kriv.asset-library"},{"version",1},{"assets",entries}};
@@ -709,6 +714,15 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                     auto textile=doc.selectedObject();
                     require(flatTextile(textile) && !textile["solid"].toBool() && textile["y"].toDouble()==0,"flat catalog textile preserves asset and floor");
                     const auto textileId=doc.selection();
+                    auto *variants=window.findChild<QComboBox *>("catalog-variants");
+                    require(variants && variants->isVisible() && variants->count()==2,"two variants share one row");
+                    variants->setFocus();QTest::keyClick(variants,Qt::Key_Down);QTest::qWait(250);
+                    auto *replace=window.findChild<QPushButton *>("replace-textile");
+                    require(replace && replace->isVisible(),"instance replacement is explicit");
+                    QTest::mouseClick(replace,Qt::LeftButton);QTest::qWait(120);
+                    require(doc.objects().size()==1 && doc.selection()==textileId && doc.selectedObject()["catalogId"]=="folded-test" &&
+                        qAbs(doc.selectedObject()["w"].toDouble()-.5*textile["w"].toDouble())<.0001,"one variant selected without stacking or stale dimensions");
+                    doc.undo.undo();require(doc.selectedObject()==textile,"Undo variant restores flat item");
                     QString reason;
                     require(doc.hangSelection(0,false,&reason) && doc.selectedObject()["hung"].toBool() &&
                         doc.selectedObject()["asset"]==textile["asset"] && doc.selection()==textileId,"one textile instance hangs by physical dimensions");

@@ -60,8 +60,8 @@ QVector3D sunVector(const QJsonObject &look) {
     const double pitch=look["altitude"].toDouble(52.)*std::acos(-1.)/180.;
     return {float(std::sin(yaw)*std::cos(pitch)),float(std::sin(pitch)),float(std::cos(yaw)*std::cos(pitch))};
 }
-QJsonObject defaultWindowLook(){return {{"exposure",.35},{"windows",1.35},{"lamps",1.65},
-    {"azimuth",241.},{"altitude",31.},{"sky",.67},{"softness",4.},{"sun",1.28}};}
+QJsonObject defaultWindowLook(){return {{"exposure",.35},{"windows",2.05},{"lamps",2.15},
+    {"azimuth",210.},{"altitude",41.},{"sky",.94},{"softness",5.},{"sun",1.32}};}
 bool validWindowLook(const QJsonObject &look) {
     auto optional=[&](const char *k,double lo,double hi){
         return !look.contains(k)||(look[k].isDouble()&&look[k].toDouble()>=lo&&look[k].toDouble()<=hi);

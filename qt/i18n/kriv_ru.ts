@@ -739,6 +739,9 @@
     </context>
     <context>
         <name>kriv::Viewport</name>
+        <message><source>Point at the visible face of a wall.</source><translation>Укажите видимую сторону стены.</translation></message>
+        <message><source>Ceiling</source><translation>Потолок</translation></message>
+        <message><source>Wall %1</source><translation>Стена %1</translation></message>
         <message><source>    %1°    Wheel rotates</source><translation>    %1°    Колесо вращает</translation></message>
         <message><source>Rotation blocked here. Try another angle.</source><translation>Здесь есть препятствие. Попробуйте другой угол.</translation></message>
         <message><source>Select a freestanding, unlinked furniture item to duplicate.</source><translation>Выберите отдельный предмет мебели без связей.</translation></message>
@@ -805,6 +808,8 @@
 </context>
     <context>
         <name>kriv::Window</name>
+        <message><source>Textile variant</source><translation>Вариант текстиля</translation></message>
+        <message><source>Replace selected textile</source><translation>Заменить выбранный текстиль</translation></message>
         <message><source>This catalogue uses estimated light positions.</source><translation>Положение источников света в этом каталоге оценочное.</translation></message>
         <message><source>Rendered view shows up to eight local sources. Cycles renders all sources.</source><translation>Вид с освещением показывает до восьми локальных источников. Cycles рассчитывает все.</translation></message>
         <message><source>Hide panels temporarily. Press again to restore your layout.</source><translation>Временно скрыть панели. Нажмите ещё раз для восстановления раскладки.</translation></message>
@@ -2217,6 +2222,11 @@ Unclassified: %1 m²</source>
     </context>
     <context>
         <name>kriv::Document</name>
+        <message><source>Choose another variant of this textile.</source><translation>Выберите другой вариант этого текстиля.</translation></message>
+        <message><source>Hang or lay the textile before switching to this variant.</source><translation>Повесьте или положите текстиль перед выбором этого варианта.</translation></message>
+        <message><source>This variant is too large.</source><translation>Этот вариант слишком велик.</translation></message>
+        <message><source>The model bytes have changed.</source><translation>Файл модели изменился.</translation></message>
+        <message><source>Change textile variant</source><translation>Изменить вариант текстиля</translation></message>
         <message><source>Edit light source</source><translation>Изменить источник света</translation></message>
         <message><source>Window light</source><translation>Свет из окна</translation></message>
         <message><source>Save lighting copy</source><translation>Сохранить копию освещения</translation></message>

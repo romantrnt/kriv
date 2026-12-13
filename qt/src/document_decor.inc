@@ -23,10 +23,16 @@ bool Document::attachPicture(const QByteArray &source,bool crop,QString *error) 
     return false;
 }
 bool Document::hangSelection(int wall,bool reverse,QString *error) {
-    auto item=selectedObject();const auto shell=room();const auto axis=wallAxis(shell,wall);
+    const auto item=wallPlacement(selectedObject(),wall,reverse,error);
+    return !item.isEmpty() && move(item);
+}
+QJsonObject Document::wallPlacement(QJsonObject item,int wall,bool reverse,QString *error,
+                                    std::optional<QPointF> pointer) const {
+    const auto shell=room();const auto axis=wallAxis(shell,wall);
     const auto kind=item.value("kind").toString();
     const bool rug=kind=="rug" || flatTextile(item);
-    if((!rug && kind!="picture") || axis.isNull() || (reverse && wall<outline(shell).size()))return false;
+    const bool fixture=catalogLight(item) && item["behavior"].toObject()["mount"]=="wall";
+    if((!rug && !fixture && kind!="picture") || axis.isNull() || (reverse && wall<outline(shell).size()))return {};
     if(rug && !item["hung"].toBool()) {
         const auto depth=item["d"].toDouble();item["d"]=item["h"].toDouble();item["h"]=depth;
         item["floorPose"]=QJsonObject{{"x",item.value("x")},{"z",item.value("z")},{"angle",item.value("angle")}};
@@ -36,14 +42,16 @@ bool Document::hangSelection(int wall,bool reverse,QString *error) {
     const auto normal=inwardNormal(shell,wall)*(reverse?-1:1);
     const double clearance=shell["thickness"].toDouble()*.5+walllayers::total(shell,wall,!reverse)+d*.5+.004;
     const auto along=unit(axis.p2()-axis.p1());
-    const double y=(height-h)*.5;
-    if(y<.07 || w>axis.length())return fail(error,tr("The item is too large for this wall."));
+    if((height-h)*.5<.07 || w>axis.length()){
+        fail(error,tr("The item is too large for this wall."));return {};
+    }
+    const double y=pointer?std::clamp(pointer->y()-h*.5,.04,height-h-.04):(height-h)*.5;
     item["angle"]=qRadiansToDegrees(std::atan2(normal.x(),normal.y()));
     item["y"]=y;item["hung"]=true;
     // Try the centre, then slide to either side of an opening without rescaling.
-    QVector<double> candidates{axis.length()*.5};
+    QVector<double> candidates{pointer?std::clamp(pointer->x(),w*.5,axis.length()-w*.5):axis.length()*.5};
     const auto openings=roomOpenings(shell,wall);
-    for(const auto &o:openings){
+    if(!pointer)for(const auto &o:openings){
         const auto mid=o.data["offset"].toDouble(),sep=(o.data["width"].toDouble()+w)*.5+.06;
         candidates<<mid-sep<<mid+sep;
     }
@@ -59,9 +67,9 @@ bool Document::hangSelection(int wall,bool reverse,QString *error) {
         const auto center=axis.p1()+along*at+normal*clearance;
         item["x"]=center.x();item["z"]=center.y();
         if(!fits(item) || objectFootprint(item).intersects(partitionWalls(shell)))continue;
-        if(move(item))return true;
+        return item;
     }
-    return fail(error,tr("No clear span here. Choose another wall."));
+    fail(error,tr("No clear span here. Choose another wall."));return {};
 }
 bool Document::layRug(QString *error) {
     auto item=selectedObject();if((item["kind"]!="rug" && !flatTextile(item)) || !item["hung"].toBool())return false;

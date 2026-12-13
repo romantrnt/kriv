@@ -95,6 +95,8 @@ public:
     bool place(const QJsonObject &item);
     bool move(const QJsonObject &item);
     bool attachPicture(const QByteArray &source,bool crop,QString *error);
+    QJsonObject wallPlacement(QJsonObject item,int wall,bool reverse,QString *error,
+                              std::optional<QPointF> pointer={}) const;
     bool hangSelection(int wall,bool reverse,QString *error);
     bool layRug(QString *error);
     bool addTablecloth(QString *error);
@@ -102,6 +104,7 @@ public:
     bool addImported(const QByteArray &bytes,int node,double metresPerUnit,QString *reason);
     std::optional<PreparedFurniture> prepareFurniture(const QByteArray &bytes,int node,double scale,
                                                       const QString &name,QString *reason) const;
+    bool replaceTextile(const PreparedFurniture &prepared,QString *reason);
     bool placeFurniture(const PreparedFurniture &prepared,std::optional<QPointF> position,QString *reason);
     void removeSelection();
     bool bindMotionParent(const QString &id,const QString &parentId);

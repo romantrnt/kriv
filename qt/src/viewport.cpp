@@ -518,6 +518,9 @@ uniform vec4 section;
 uniform int lamps;
 uniform vec4 lampPositions[8];
 uniform vec3 lampTints[8];
+uniform int contactCount;
+uniform vec4 contactFootprint[32];
+uniform vec2 contactAxis[32];
 
 float sunlight(vec3 normal) {
  vec3 q=vLight.xyz/vLight.w*.5+.5;
@@ -592,6 +595,19 @@ void main() {
    illuminated=base*(.19+.67*wash*(.20+.80*sunlight(n))+.40*side);
  }
  if(windowExposure>0.) {
+    // Soft occlusion for floor receivers, in metres. Final rendering gets
+    // its actual indirect shadows from Cycles, never from this preview.
+    if((vSurface==1.0 || vSurface==4.0) && n.y>.9 && vPos.y<.04){
+       float occlusion=0.;
+       for(int i=0;i<contactCount;++i){
+          vec2 d=vPos.xz-contactFootprint[i].xy;
+          vec2 a=contactAxis[i];
+          vec2 q=abs(vec2(dot(d,a),dot(d,vec2(-a.y,a.x))))-contactFootprint[i].zw;
+          float sd=length(max(q,vec2(0.)))+min(max(q.x,q.y),0.);
+          occlusion=max(occlusion,.20*(1.-smoothstep(-.08,.17,sd))+.15*(1.-smoothstep(-.04,.035,sd)));
+       }
+       illuminated*=1.-occlusion;
+    }
     illuminated*=windowExposure;
     vec3 peak=max(illuminated-vec3(.64),vec3(0.));
     illuminated=min(illuminated,vec3(.64))+peak/(vec3(1.)+peak/.36);
@@ -1209,7 +1225,8 @@ void Viewport::drawScene(bool shadow,const QString &marked) {
         if (pass==1 && batch.object!=m_grabbed)continue;
         if (!shadow && editorHidden(batch)) continue;
         QMatrix4x4 turn;
-        if((m_turning || m_dragWheel) && batch.object==m_grabbed && !m_preview.isEmpty() && pass==0){
+        if(m_moving && batch.object==m_grabbed && !m_preview.isEmpty() && pass==0 &&
+           m_preview["angle"]!=m_document.selectedObject()["angle"]){
             QVector3D pivot(float(m_preview["x"].toDouble()),0,float(m_preview["z"].toDouble()));
             turn.translate(pivot);turn.rotate(m_preview["angle"].toDouble()-m_document.selectedObject()["angle"].toDouble(),0,1,0);turn.translate(-pivot);
         }
@@ -1353,6 +1370,24 @@ void Viewport::paintGL() {
     if(!emitters.isEmpty())m_program.setUniformValueArray("windowLights",emitters.constData(),int(emitters.size()));
     m_program.setUniformValue("windowExposure",look.isEmpty()?0.f:float(std::exp2(look["exposure"].toDouble())));
     m_program.setUniformValue("lampGain",float(look["lamps"].toDouble(1)));
+    QVector4D contacts[32];QVector2D axes[32];int count=0;
+    if(!look.isEmpty())for(const auto raw:m_document.objects()){
+        auto object=raw.toObject();
+        if(m_moving && !m_duplicate && object["id"]==m_grabbed && !m_preview.isEmpty())object=m_preview;
+        if(!object["solid"].toBool(true) || object["y"].toDouble()>.04 || object["y"].toDouble()<-.01 ||
+           isCad(object) || object["hung"].toBool() || object["h"].toDouble()<.08)continue;
+        const auto angle=qDegreesToRadians(object["angle"].toDouble());
+        const auto w=object["w"].toDouble(),depth=object["d"].toDouble();
+        if(w<.075 || depth<.075)continue;
+        contacts[count]={float(object["x"].toDouble()),float(object["z"].toDouble()),float(.43*w),float(.43*depth)};
+        axes[count]={float(std::cos(angle)),float(-std::sin(angle))};
+        if(++count==32)break;
+    }
+    m_program.setUniformValue("contactCount",count);
+    if(count){
+        m_program.setUniformValueArray("contactFootprint",contacts,count);
+        m_program.setUniformValueArray("contactAxis",axes,count);
+    }
     if(!look.isEmpty()){
         m_program.setUniformValue("environmentAmbient",float(environment.ambient*.62*look["sky"].toDouble(1)));
         m_program.setUniformValue("environmentKey",float(environment.key*.72*look["sun"].toDouble(1)));
@@ -1794,6 +1829,31 @@ void Viewport::mouseDoubleClickEvent(QMouseEvent *e) {
 }
 QJsonObject Viewport::surfacePreview(QJsonObject item,QPointF screen) {
     m_supportName.clear();
+    const auto mount=item.value("behavior").toObject().value("mount").toString();
+    if((flatTextile(item) && item.value("hung").toBool()) || mount=="wall"){
+        const auto hit=pick(screen,item.value("id").toString());
+        if(!hit || hit->batch->paintWall<0 || hit->batch->paintSides.value(hit->triangle)==0){
+            emit notice(tr("Point at the visible face of a wall."));return {};
+        }
+        const auto wall=hit->batch->paintWall;
+        const auto axis=wallAxis(m_document.room(),wall);
+        const auto along=unit(axis.p2()-axis.p1());
+        const auto sign=hit->batch->paintSides.value(hit->triangle);
+        const bool reverse=QPointF::dotProduct(perpendicular(along),inwardNormal(m_document.room(),wall))*sign<0;
+        const double distance=QPointF::dotProduct(QPointF(hit->point.x(),hit->point.z())-axis.p1(),along);
+        QString error;
+        const auto mounted=m_document.wallPlacement(item,wall,reverse,&error,QPointF(distance,hit->point.y()));
+        if(mounted.isEmpty())emit notice(error.isEmpty()?tr("Point at the visible face of a wall."):error);
+        else m_supportName=tr("Wall %1").arg(wall+1);
+        return mounted;
+    }
+    if(mount=="ceiling" && m_wallMode==ByAngle && !outline(m_document.room()).isEmpty()){
+        if(const auto at=floorPoint(screen)){
+            const auto y=m_document.room()["height"].toDouble()-item["h"].toDouble();
+            item["y"]=y;m_supportName=tr("Ceiling");return m_document.atPosition(item,*at+m_grabOffset);
+        }
+        return {};
+    }
     targetFloor(screen);
     if(movesOnFloor(item) && m_wallMode==ByAngle){
         if(auto p=floorPoint(screen)){
@@ -2084,8 +2144,11 @@ void Viewport::wheelEvent(QWheelEvent *e) {
     update();
 }
 void Viewport::previewFurniture(const QMimeData *mime,QPointF screen) {
-    if (const auto point=floorPoint(screen)) {
-        m_grabOffset={};m_preview=catalogPreview(m_document,*mime,*point);
+    const auto point=floorPoint(screen);
+    const auto *prepared=CatalogAssetDrag::find(*mime);
+    const bool wallDrop=prepared && (prepared->item["hung"].toBool() || prepared->item["behavior"].toObject()["mount"]=="wall");
+    if (point || (m_document.plannerPlacement() && wallDrop)) {
+        m_grabOffset={};m_preview=catalogPreview(m_document,*mime,point.value_or(QPointF{}));
         if(m_document.plannerPlacement())m_preview=surfacePreview(m_preview,screen);
     }
     else m_preview={};

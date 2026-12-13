@@ -483,7 +483,7 @@ std::optional<bool> Document::lightState(const QString &id) const {
 // Embedded poses are data only. Each change, including interlocks, is one undo step.
 bool Document::setAttachedLight(QJsonObject emitter) {
     if(!validEmitter(emitter))return false;
-    for(auto b:m_data["motions"].toArray())if(b.toObject()["id"]==m_selected)return false;
+    for(auto b:m_data.value("motions").toArray())if(b.toObject()["id"]==m_selected)return false;
     auto list=objects();
     for(int i=0;i<list.size();++i){
         auto item=list.at(i).toObject();
@@ -1318,6 +1318,38 @@ std::optional<PreparedFurniture> Document::prepareFurniture(
                                     {"d",std::max(.001f,extents.z())},{"h",std::max(.001f,extents.y())},
                                     {"color","#9d8870"},{"y",0},{"angle",0},{"solid",true},{"on",false}}};
 }
+bool Document::replaceTextile(const PreparedFurniture &prepared,QString *reason) {
+    const auto before=selectedObject();
+    const auto a=before["behavior"].toObject(),b=prepared.item["behavior"].toObject();
+    if(a["type"]!="textile" || b["type"]!="textile" || a["familyId"]!=b["familyId"] ||
+       !validBehavior(b) || !validBehavior(a))return fail(reason,tr("Choose another variant of this textile."));
+    const bool hung=before["hung"].toBool();
+    if(hung!=(b["placement"]=="wall"))return fail(reason,tr("Hang or lay the textile before switching to this variant."));
+    auto after=prepared.item;
+    for(const auto *key:{"id","x","y","z","angle","floorPose","furnitureFinish","materialGraph"})
+        if(before.contains(key))after[key]=before[key];
+    const auto sourceSize=before["catalogSize"].toArray();
+    if(sourceSize.size()==3){
+        int i=0;
+        for(const auto *key:{"w","h","d"}){
+            const bool swapped=hung!=(a["placement"]=="wall");
+            const auto original=sourceSize.at(swapped && i>0 ? 3-i : i).toDouble();++i;
+            if(original<=0)continue;
+            const double measured=after.value(key).toDouble()*before[key].toDouble()/original;
+            if(measured<=0 || measured>30)return fail(reason,tr("This variant is too large."));
+            after[key]=measured;
+        }
+    }
+    if(!canPlace(after,reason))return false;
+    auto next=data();auto list=objects();auto assets=next["assets"].toObject();
+    const auto hash=QString::fromLatin1(QCryptographicHash::hash(prepared.bytes,QCryptographicHash::Sha256).toHex());
+    if(hash!=after["asset"].toString())return fail(reason,tr("The model bytes have changed."));
+    assets.insert(hash,QString::fromLatin1(prepared.bytes.toBase64()));
+    for(int i=0;i<list.size();++i)if(list.at(i).toObject()["id"]==m_selected){list.replace(i,after);break;}
+    next["objects"]=list;next["assets"]=assets;
+    if(QJsonDocument(next).toJson().size()>40'000'000)return fail(reason,tr("This variant is too large."));
+    edit(next,tr("Change textile variant"),m_selected);return true;
+}
 bool Document::placeFurniture(const PreparedFurniture &prepared,std::optional<QPointF> position,QString *reason) {
     if (objects().size()>=300) return fail(reason,"The document already contains 300 objects.");
     auto furniture=prepared.item;
@@ -1327,7 +1359,7 @@ bool Document::placeFurniture(const PreparedFurniture &prepared,std::optional<QP
     if (bounds.isEmpty()) bounds=QRectF(-3,-3,6,6);
     const auto centre=bounds.center();
     auto placeAt=[&](QPointF p) {
-        furniture=atPosition(furniture,p);
+        if(!(position && furniture.value("hung").toBool() && furniture.contains("x")))furniture=atPosition(furniture,p);
         return canPlace(furniture,reason);
     };
     bool found=placeAt(position.value_or(centre));

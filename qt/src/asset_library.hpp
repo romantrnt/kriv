@@ -21,6 +21,7 @@ struct LibraryAsset {
     int root;
     QJsonObject light{},behavior{};
     QString sha256{};
+    int libraryGroup=-1;
 };
 struct AssetLibrary {
     QString name;

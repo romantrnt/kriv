@@ -162,8 +162,10 @@ public:
         const auto last=category.currentData().toString();
         QSet<QString> categories;
         QVector<LibraryAsset> assets;
-        for (auto it=m_libraries.cbegin(); it!=m_libraries.cend(); ++it)
+        int group=0;
+        for (auto it=m_libraries.cbegin(); it!=m_libraries.cend(); ++it,++group)
             for (auto asset : it->assets) {
+                asset.libraryGroup=group;
                 if (asset.category!="Built-in") categories.insert(asset.category);
                 asset.tags.append(it->name);
                 assets.append(std::move(asset));
@@ -194,18 +196,62 @@ private:
         QTimer::singleShot(0,this,[this]{setMinimumHeight(minimumSizeHint().height());});
         static_cast<CatalogThumbnails *>(itemDelegate())->clearCache();
         const auto fallback=outlineIcon("box");
-        for (qsizetype i=0;i<m_assets.size();++i) {
+        m_families.clear();
+        for(int i=0;i<m_assets.size();++i){
+            const auto &a=m_assets[i];
+            if(a.behavior["type"]!="textile")continue;
+            auto &variants=m_families[family(a)];
+            if(a.behavior["state"]=="flat" && a.behavior["placement"]=="floor")variants.prepend(i);
+            else variants.append(i);
+        }
+        QSet<QString> seen;
+        for (int row=0;row<m_assets.size();++row) {
+            const auto key=family(m_assets[row]);
+            if(!key.isEmpty() && seen.contains(key))continue;
+            if(!key.isEmpty())seen.insert(key);
+            const int i=key.isEmpty()?row:m_families.value(key).first();
             const auto &asset=m_assets[i];
             auto *item=new QListWidgetItem(fallback,asset.name,this);
             item->setData(AssetIndex,int(i));
             item->setData(Category,asset.category);
-            item->setData(Tags,asset.tags.join(' '));
+            auto terms=asset.tags;
+            for(int index:m_families.value(key))terms<<m_assets[index].name<<m_assets[index].tags;
+            item->setData(Tags,terms.join(' '));
             item->setData(Thumbnail,asset.preview);
             item->setToolTip(asset.name.toHtmlEscaped()+"\n"+asset.category.toHtmlEscaped());
         }
     }
 
 public:
+    QString family(const LibraryAsset &asset) const {
+        if(asset.behavior["type"]!="textile")return {};
+        return QString::number(asset.libraryGroup)+"/"+asset.behavior["familyId"].toString();
+    }
+    void listVariants(QComboBox *list,const QListWidgetItem *item) const {
+        QSignalBlocker blocker(list);list->clear();list->hide();
+        if(!item || !item->data(AssetIndex).isValid())return;
+        const int index=item->data(AssetIndex).toInt();
+        const auto ids=m_families.value(family(m_assets.at(index)));
+        if(ids.size()<2)return;
+        for(int id:ids)list->addItem(m_assets.at(id).name,id);
+        list->setCurrentIndex(list->findData(index));list->show();
+    }
+    void chooseVariant(int index){
+        auto *row=currentItem();
+        if(!row || index<0 || index>=m_assets.size() || !row->data(AssetIndex).isValid())return;
+        const auto &a=m_assets[index];
+        if(family(a).isEmpty() || family(a)!=family(m_assets[row->data(AssetIndex).toInt()]))return;
+        row->setData(AssetIndex,index);row->setData(Thumbnail,a.preview);
+        row->setText(a.name);row->setToolTip(a.name.toHtmlEscaped()+"\n"+a.category.toHtmlEscaped());
+    }
+    bool matchesTextile(const QJsonObject &selected) const {
+        auto *row=currentItem();
+        if(!row || !row->data(AssetIndex).isValid() || selected["behavior"].toObject()["type"]!="textile")return false;
+        const auto &a=m_assets[row->data(AssetIndex).toInt()];
+        if(a.id==selected["catalogId"].toString() || a.behavior["familyId"]!=selected["behavior"].toObject()["familyId"])return false;
+        for(int index:m_families.value(family(a)))if(m_assets[index].id==selected["catalogId"].toString())return true;
+        return false;
+    }
     const PreparedFurniture *prepare(QString &error) {
         const auto *item=currentItem();
         if (!item || !item->data(AssetIndex).isValid()) return nullptr;
@@ -227,6 +273,7 @@ public:
         if(!asset.behavior.isEmpty()){
             auto &object=value->item;
             object["behavior"]=asset.behavior;
+            if(asset.behavior["type"]=="textile")object["catalogSize"]=QJsonArray{object.value("w"),object.value("h"),object.value("d")};
             if(catalogLight(object))object["on"]=asset.behavior["defaultOn"];
             if(flatTextile(object)){
                 object["solid"]=false;
@@ -271,6 +318,7 @@ protected:
 private:
     Document &m_document;
     QMap<QString,AssetLibrary> m_libraries;
+    QHash<QString,QVector<int>> m_families;
     QVector<LibraryAsset> m_assets;
     int m_builtInCount=0,m_preparedIndex=-1;
     std::optional<PreparedFurniture> m_prepared;
@@ -835,6 +883,17 @@ void Window::buildLibrary() {
         }
         if (m_catalog->currentItem() && m_catalog->currentItem()->isHidden()) m_catalog->setCurrentItem(nullptr);
     };
+    auto *variants=new QComboBox(content);variants->setObjectName("catalog-variants");
+    variants->setAccessibleName(tr("Textile variant"));variants->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
+    auto *replaceTextile=new QPushButton(tr("Replace selected textile"),content);replaceTextile->setObjectName("replace-textile");
+    auto syncVariant=[this,variants,replaceTextile]{
+        m_catalog->listVariants(variants,m_catalog->currentItem());
+        replaceTextile->setVisible(m_catalog->matchesTextile(m_document.selectedObject()));
+    };
+    connect(m_catalog,&QListWidget::currentItemChanged,this,syncVariant);
+    connect(&m_document,&Document::selectionChanged,this,syncVariant);
+    connect(&m_document,&Document::changed,this,syncVariant);
+    syncVariant();
     auto *toggleModel=new QToolButton(content);toggleModel->setObjectName("catalog-3d");
     toggleModel->setText(tr("3D preview"));toggleModel->setCheckable(true);
     auto showSelection=[preview,details,place,sample,modelPreview,toggleModel](const QListWidgetItem *item) {
@@ -904,6 +963,16 @@ void Window::buildLibrary() {
             measureSelection->start();
         }
     });
+    connect(variants,&QComboBox::activated,this,[this,variants,showSelection,syncVariant,measureSelection](int i){
+        m_catalog->chooseVariant(variants->itemData(i).toInt());
+        showSelection(m_catalog->currentItem());syncVariant();measureSelection->start();
+    });
+    connect(replaceTextile,&QPushButton::clicked,this,[this,details,measure]{
+        if(!m_catalog->matchesTextile(m_document.selectedObject()))return;
+        if(const auto *source=measure()){
+            QString reason;if(!m_document.replaceTextile(*source,&reason))details->setText(reason);
+        }
+    });
     connect(m_catalog,&QListWidget::itemDoubleClicked,this,[measure,measureSelection] {
         measureSelection->stop();
         measure();
@@ -933,6 +1002,8 @@ void Window::buildLibrary() {
     layout->addLayout(categories);
     layout->addWidget(search);
     layout->addWidget(m_catalog);
+    layout->addWidget(variants);
+    layout->addWidget(replaceTextile);
     layout->addWidget(preview);
     layout->addWidget(modelPreview);
     layout->addWidget(details);

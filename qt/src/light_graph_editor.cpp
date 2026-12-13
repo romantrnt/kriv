@@ -206,7 +206,7 @@ struct LightGraphEditor::Impl {
         redo->setIcon(outlineIcon("arrow-forward-up"));
         for (auto *a:{undo,redo}) qobject_cast<QToolButton *>(toolbar->widgetForAction(a))->setToolButtonStyle(Qt::ToolButtonIconOnly);
         toolbar->addSeparator();
-        auto *addMenu=new QMenu(LightGraphEditor::tr("Add"),toolbar);auto *addButton=new QToolButton(toolbar);addButton->setObjectName("light-graph-add-menu");addButton->setText(LightGraphEditor::tr("Add"));addButton->setIcon(outlineIcon("plus"));addButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);addButton->setMenu(addMenu);addButton->setPopupMode(QToolButton::InstantPopup);toolbar->addWidget(addButton);
+        auto *addMenu=new QMenu(LightGraphEditor::tr("Add"),toolbar);auto *addButton=new QToolButton(toolbar);addButton->setObjectName("light-graph-add-menu");addButton->setText(LightGraphEditor::tr("Add"));addButton->setIcon(outlineIcon("cube-plus"));addButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);addButton->setMenu(addMenu);addButton->setPopupMode(QToolButton::InstantPopup);toolbar->addWidget(addButton);
         for (const QString &kind:{QString("source"),QString("gain"),QString("temperature")}) {
             auto *a=addMenu->addAction(kind=="source"?LightGraphEditor::tr("Add source"):kind=="gain"?LightGraphEditor::tr("Add gain"):LightGraphEditor::tr("Add temperature"));
             a->setObjectName("light-graph-add-"+kind);

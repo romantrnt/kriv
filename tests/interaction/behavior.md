@@ -32,6 +32,6 @@ A textile variant can use the following descriptor.
 }
 ```
 
-Use flat on the floor or wall, rolled or folded on the floor. The turn metadata (0 or 90) describes the authored GLB. It is never applied a second time. Hang on wall and Lay on floor reorient the same flat mesh, retaining its UVs and identity. A floor textile is not a solid support. Separate rolled and folded catalog entries are distinct source meshes.
+Use flat on the floor or wall, rolled or folded on the floor. The turn metadata (0 or 90) describes the authored GLB. It is never applied a second time. Hang on wall and Lay on floor reorient the same flat mesh, retaining its UVs and identity. A floor textile is not a solid support. Variants of the same family are grouped within one library. Choose a mesh in the library, then use Replace selected textile to update just that instance or Place to create another one. Replacement keeps its identity, user scaling and finish. Only the chosen asset is required at reopen. Selecting a different authored mesh requires the source library to be available.
 
 Only public test meshes are used by the checks. The woven-chair fixture used for schema tests is a transform and UV probe, not an example of a realistic lamp or rug.

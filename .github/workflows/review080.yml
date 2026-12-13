@@ -16,7 +16,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api "repos/romantrnt/kriv/actions/jobs/151255759914/logs" > "$RUNNER_TEMP/record.log"
+          gh api --allow-escape-sequences "repos/romantrnt/kriv/actions/jobs/151255759914/logs" > "$RUNNER_TEMP/record.log"
           python3 - "$RUNNER_TEMP/record.log" <<'PY'
           import sys,re
           keys=set("motion/welcome motion/free motion/context motion/day motion/evening motion/overcast png/welcome png/free".split())

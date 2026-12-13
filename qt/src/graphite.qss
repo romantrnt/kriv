@@ -11,7 +11,7 @@ QToolButton { background: transparent; color: palette(button-text); border: 1px 
 QPushButton:hover, QToolButton:hover { background: palette(midlight); }
 QPushButton:pressed, QToolButton:pressed { background: palette(dark); }
 QPushButton:checked, QToolButton:checked { background: palette(highlight); color: palette(highlighted-text); }
-QPushButton:focus, QToolButton:focus, QComboBox:focus, QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus { border-color: palette(highlight); }
+QPushButton:focus, QToolButton:focus, QComboBox:focus, QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus { border-color: palette(text); }
 QPushButton:disabled, QToolButton:disabled, QComboBox:disabled, QLineEdit:disabled { color: palette(placeholder-text); }
 QComboBox::drop-down, QSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::up-button, QDoubleSpinBox::down-button { border: none; background: transparent; }
 QComboBox QAbstractItemView { background: palette(base); color: palette(text); selection-background-color: palette(highlight); selection-color: palette(highlighted-text); }
@@ -27,3 +27,26 @@ QTabBar::tab:focus { color: palette(highlight); }
 QGroupBox { border: none; margin-top: 1.4em; }
 QGroupBox::title { subcontrol-origin: margin; left: 0; padding: 0; }
 QHeaderView::section { background: palette(window); color: palette(window-text); border: none; padding: 4px; }
+
+QToolBar#tools { padding: 2px 7px; spacing: 4px; }
+QToolBar#editor-header { background: palette(button); padding: 1px 4px; spacing: 1px; }
+QToolBar#editor-header QToolButton { padding: 3px 5px; }
+QWidget#viewport-shading { background: transparent; border: none; }
+QWidget#open-tools QToolButton { text-align: left; padding: 2px 5px; min-height: 18px; }
+QLabel[sectionHeading="true"] { font-weight: 600; color: palette(placeholder-text); padding: 7px 5px 2px 5px; }
+QToolButton[inspectorSection="true"] { text-align: left; font-weight: 600; background: transparent; border: none; padding: 5px 2px; }
+QToolButton[inspectorSection="true"]:checked { background: transparent; color: palette(window-text); }
+QLabel#wordmark { font-weight: 700; font-size: 17px; padding: 0 12px 0 2px; }
+QTabBar#workspace-tabs::tab { padding: 5px 14px; }
+QTabBar#workspace-tabs::tab:selected { background: palette(button); color: palette(text); }
+QTreeWidget { border: none; }
+QTreeWidget::item { padding: 2px 1px; }
+QListWidget { border: none; }
+QListWidget::item { padding: 2px 3px; }
+QStatusBar { background: palette(window); color: palette(placeholder-text); }
+QStatusBar::item { border: none; }
+
+QLabel#property-context { font-weight: 600; padding: 5px 10px; background: palette(window); }
+QTabBar::tab:left { padding: 9px 6px; }
+
+QWidget#editor-header-group { background: palette(button); }

@@ -2,14 +2,17 @@
 #include <QCoreApplication>
 #include "cad.hpp"
 #include <QApplication>
+#include <QAction>
 #include "ui_icons.hpp"
 #include <QComboBox>
 #include <QPainter>
+#include <QIconEngine>
 #include <QDockWidget>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSignalBlocker>
@@ -22,28 +25,27 @@
 
 namespace kriv {
 namespace {
-QIcon sceneSymbol(bool folder) {
-    QIcon result;
-    for (int density : {1,2}) {
-        QPixmap pixmap(16*density,16*density);
-        pixmap.setDevicePixelRatio(density);
-        pixmap.fill(Qt::transparent);
-        QPainter p(&pixmap);
-        p.setRenderHint(QPainter::Antialiasing);
-        p.setPen(QPen(QApplication::palette().color(QPalette::Text).darker(119),1.15,
-                      Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
-        if (folder) {
-            p.drawPolyline(QPolygonF{{1.5,12},{1.5,4},{6,4},{7.8,6},{14.5,6},{14.5,12},{1.5,12}});
-        } else {
+class SceneSymbolEngine final : public QIconEngine {
+public:
+    explicit SceneSymbolEngine(bool folder):m_folder(folder){}
+    QIconEngine *clone() const override {return new SceneSymbolEngine(m_folder);}
+    void paint(QPainter *painter,const QRect &rect,QIcon::Mode,QIcon::State) override {
+        painter->save();painter->translate(rect.topLeft());painter->scale(rect.width()/16.,rect.height()/16.);
+        auto &p=*painter;p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(QPen(QApplication::palette().color(QPalette::Text),1.15,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+        if(m_folder)p.drawPolyline(QPolygonF{{1.5,12},{1.5,4},{6,4},{7.8,6},{14.5,6},{14.5,12},{1.5,12}});
+        else {
             p.drawPolyline(QPolygonF{{8,2.5},{13.5,5.5},{13.5,11},{8,14},{2.5,11},{2.5,5.5},{8,2.5}});
-            p.drawPolyline(QPolygonF{{2.5,5.5},{8,8.5},{13.5,5.5}});
-            p.drawLine(QPointF(8,8.5),QPointF(8,14));
+            p.drawPolyline(QPolygonF{{2.5,5.5},{8,8.5},{13.5,5.5}});p.drawLine(QPointF(8,8.5),QPointF(8,14));
         }
-        p.end();
-        result.addPixmap(pixmap);
+        painter->restore();
     }
-    return result;
-}
+    QPixmap pixmap(const QSize &size,QIcon::Mode mode,QIcon::State state) override {
+        QPixmap result(size);result.fill(Qt::transparent);QPainter p(&result);paint(&p,QRect(QPoint(),size),mode,state);return result;
+    }
+private:bool m_folder;
+};
+QIcon sceneSymbol(bool folder) {return QIcon(new SceneSymbolEngine(folder));}
 QWidget *section(QVBoxLayout *parent,const QString &title,const char *name) {
     auto *heading=new QToolButton;
     heading->setText(title);
@@ -101,10 +103,10 @@ void Window::buildProperties() {
     m_thickness->setSingleStep(10);
     m_thickness->setKeyboardTracking(false);
     roomForm->addRow(tr("Wall thickness"),m_thickness);
-    auto *planTools=section(roomTab,"Room checks","room-checks-section");
+    auto *planTools=section(roomTab,tr("Room checks"),"room-checks-section");
     auto *roomTools=new QVBoxLayout(planTools);
     roomTools->setContentsMargins(4,4,4,8);
-    auto *measurement=new QPushButton("Set a dimension…",planTools);
+    auto *measurement=new QPushButton(tr("Set a dimension…"),planTools);
     auto *sweep=new QPushButton(tr("Door sweep"),planTools);
     auto *passage=new QPushButton(tr("Passage width…"),planTools);
     for (auto *button : {measurement,sweep,passage}) roomTools->addWidget(button);
@@ -296,7 +298,7 @@ void Window::buildOutliner() {
     m_roomBranch->setIcon(0,sceneSymbol(true));
     m_furnitureBranch=new QTreeWidgetItem(model,{tr("Furniture")});
     m_bodyBranch=new QTreeWidgetItem(model,{tr("CAD bodies")});
-    m_draftBranch=new QTreeWidgetItem(model,{"Exact drafting"});
+    m_draftBranch=new QTreeWidgetItem(model,{tr("Exact drafting")});
     m_draftBranch->setExpanded(true);
     m_bodyBranch->setIcon(0,sceneSymbol(false));
     m_furnitureBranch->setIcon(0,sceneSymbol(true));
@@ -316,7 +318,21 @@ void Window::buildOutliner() {
         if (!item || item==m_viewsBranch || item->parent()==m_viewsBranch) return;
         m_document.select(item->data(0,Qt::UserRole).toString());
     });
-    m_outliner->setWidget(m_sceneTree);
+    auto *browser=new QWidget(m_outliner);
+    auto *browserLayout=new QVBoxLayout(browser);browserLayout->setContentsMargins(0,0,0,0);browserLayout->setSpacing(0);
+    auto *header=new QWidget(browser);auto *headerLayout=new QHBoxLayout(header);headerLayout->setContentsMargins(6,4,6,4);
+    auto *search=new QLineEdit(header);search->setObjectName("scene-search");search->setPlaceholderText(tr("Search scene"));search->setClearButtonEnabled(true);
+    headerLayout->addWidget(search,1);
+    auto *filter=new QToolButton(header);filter->setText(tr("Filter"));filter->setObjectName("scene-filter");
+    auto *menu=new QMenu(filter);
+    for(auto *branch:{m_roomBranch,m_furnitureBranch,m_bodyBranch,m_draftBranch,m_viewsBranch}) {
+        auto *a=menu->addAction(branch->text(0));a->setCheckable(true);a->setChecked(true);
+        connect(a,&QAction::toggled,this,[this,branch](bool visible){if(visible)m_hiddenSceneGroups.remove(branch);else m_hiddenSceneGroups.insert(branch);filterSceneTree();});
+    }
+    filter->setMenu(menu);filter->setPopupMode(QToolButton::InstantPopup);headerLayout->addWidget(filter);
+    connect(search,&QLineEdit::textChanged,this,[this](const QString &value){m_sceneQuery=value;filterSceneTree();});
+    browserLayout->addWidget(header);browserLayout->addWidget(m_sceneTree,1);
+    m_outliner->setWidget(browser);
     addDockWidget(Qt::RightDockWidgetArea,m_outliner);
     splitDockWidget(m_outliner,m_properties,Qt::Vertical);
     m_outliner->hide();
@@ -365,8 +381,8 @@ void Window::rebuildOutliner() {
         auto *row=new QTreeWidgetItem(branch,{item.value("name").toString()});
         row->setData(0,Qt::UserRole,item.value("id"));
         const auto kind=item.value("kind").toString();
-        const auto icon=kind=="drafting"?QIcon(":/assets/icons/tabler/polygon.svg"):
-            isCad(item) || kind=="import"?QIcon(":/assets/icons/tabler/box.svg"):QIcon(":/assets/icons/"+kind+".svg");
+        const auto icon=kind=="drafting"?paletteIcon(":/assets/icons/tabler/polygon.svg"):
+            isCad(item) || kind=="import"?paletteIcon(":/assets/icons/tabler/box.svg"):QIcon(":/assets/icons/"+kind+".svg");
         row->setIcon(0,icon.isNull()?style()->standardIcon(QStyle::SP_FileIcon):icon);
         if (isCad(item)) {
             auto add=[&](const QString &feature) {
@@ -383,9 +399,26 @@ void Window::rebuildOutliner() {
     m_furnitureBranch->setText(0,tr("Furniture (%1)").arg(m_furnitureBranch->childCount()));
     m_bodyBranch->setText(0,tr("CAD bodies (%1)").arg(m_bodyBranch->childCount()));
     m_bodyBranch->setHidden(m_bodyBranch->childCount()==0);
-    m_draftBranch->setText(0,QString("Exact drafting (%1)").arg(m_draftBranch->childCount()));
+    m_draftBranch->setText(0,tr("Exact drafting (%1)").arg(m_draftBranch->childCount()));
     m_draftBranch->setHidden(m_draftBranch->childCount()==0);
+    filterSceneTree();
     syncOutliner();
+}
+
+void Window::filterSceneTree() {
+    if(!m_sceneTree)return;
+    const auto query=m_sceneQuery.trimmed();
+    const auto match=[&](auto &&self,QTreeWidgetItem *item,bool inherited)->bool {
+        const bool own=inherited||item->text(0).contains(query,Qt::CaseInsensitive);
+        bool child=false;for(int i=0;i<item->childCount();++i)child=self(self,item->child(i),own)||child;
+        const bool empty=(item==m_bodyBranch||item==m_draftBranch||item==m_furnitureBranch)&&item->childCount()==0;
+        const bool missingRoom=item==m_roomBranch&&outline(m_document.room()).isEmpty();
+        const bool visible=!empty&&!missingRoom&&!m_hiddenSceneGroups.contains(item)&& (query.isEmpty()||own||child);
+        item->setHidden(!visible);
+        if(!query.isEmpty()&&child)item->setExpanded(true);
+        return visible;
+    };
+    for(int i=0;i<m_sceneTree->topLevelItemCount();++i)match(match,m_sceneTree->topLevelItem(i),query.isEmpty());
 }
 
 void Window::syncOutliner() {

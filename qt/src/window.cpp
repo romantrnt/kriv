@@ -130,8 +130,8 @@ public:
         const int count=assets.size();
         setAssets(std::move(assets));
         category.clear();
-        category.addItem("All categories");
-        category.addItem("Built-in","Built-in");
+        category.addItem(tr("All categories"));
+        category.addItem(tr("Built-in"),QStringLiteral("Built-in"));
         for (const auto &label : labels) category.addItem(label,label);
         const int restore=category.findData(last);
         if (restore>0) category.setCurrentIndex(restore);
@@ -321,6 +321,7 @@ Window::Window(QWidget *parent) : QMainWindow(parent),m_document(this) {
     buildProperties();
     buildOutliner();
     actions();
+    buildWorkspaceShell();
     m_summary=new QLabel(this);
     m_summary->setObjectName("finished-area-summary");
     m_coordinate=new QLabel(this);
@@ -493,12 +494,14 @@ void Window::actions() {
 
     m_toolbar->addSeparator();
     auto *fit=m_toolbar->addAction(toolIcon(Glyph::Fit),tr("Fit room"),this,[this]{m_plan->fit();m_viewport->fit();});
+    fit->setObjectName("frame-room");
     fit->setShortcut(QKeySequence("F"));
     view->addAction(fit);
-    view->addAction(tr("Frame selection"),QKeySequence("."),this,[this] {
+    auto *frameSelection=view->addAction(tr("Frame selection"),QKeySequence("."),this,[this] {
         if (m_mode==ViewMode::Plan) m_plan->frameSelection();
         else m_viewport->frameSelection();
     });
+    frameSelection->setObjectName("frame-selection");
     m_toolbar->addSeparator();
 
     m_swapView=m_toolbar->addAction(toolIcon(Glyph::Cube),tr("Return to 3D"));
@@ -557,6 +560,7 @@ void Window::actions() {
     m_shadingControls->raise();
     view->addSeparator();
     auto *grid=view->addAction(tr("Grid"));
+    grid->setObjectName("show-grid");
     grid->setCheckable(true);
     grid->setChecked(true);
     connect(grid,&QAction::toggled,m_plan,&Plan::showGrid);
@@ -612,6 +616,7 @@ void Window::actions() {
     viewportLayout->addWidget(strip,0,0,Qt::AlignLeft|Qt::AlignTop);
     strip->raise();
     auto *tools=view->addAction(tr("Toolbar"),QKeySequence("Shift+T"),this,[strip](bool enabled){strip->setVisible(enabled);});
+    tools->setObjectName("toggle-viewport-tools");
     tools->setCheckable(true);
     tools->setChecked(true);
     auto *paint=menuBar()->addMenu("&Paint");
@@ -732,7 +737,7 @@ void Window::buildLibrary() {
         else details->setText(error);
     });
     showSelection(nullptr);
-    auto *addLibrary=new QPushButton("Add library…",content);
+    auto *addLibrary=new QPushButton(tr("Add library…"),content);
     addLibrary->setObjectName("catalog-add-library");
     connect(addLibrary,&QPushButton::clicked,this,&Window::openFurnitureLibrary);
     layout->addWidget(addLibrary);
@@ -868,6 +873,7 @@ void Window::setViewMode(ViewMode mode) {
         m_stack->setCurrentWidget(m_viewportPage);
         m_viewport->setFocus();
     }
+    updateWorkspacePresentation();
 }
 void Window::startSketch(bool partition) {
     if (!partition && !m_document.canAddFirstRoom() && !canReplace()) { m_selectAction->setChecked(true); return; }

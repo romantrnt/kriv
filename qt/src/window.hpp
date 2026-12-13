@@ -4,6 +4,7 @@
 #include <QMainWindow>
 #include <QElapsedTimer>
 #include <QLockFile>
+#include <QSet>
 #include <QTemporaryDir>
 #include <memory>
 
@@ -18,6 +19,7 @@ class QMenu;
 class QListWidget;
 class QStackedWidget;
 class QToolBar;
+class QTabBar;
 class QTreeWidget;
 class QTreeWidgetItem;
 class QTabWidget;
@@ -56,6 +58,7 @@ public:
     qint64 lastSaveMs() const {return m_lastSaveMs;}
 protected:
     void closeEvent(QCloseEvent *event) override;
+    bool eventFilter(QObject *,QEvent *) override;
 private:
     bool m_rememberWorkspace=false;
     void showWorkbench();
@@ -65,6 +68,8 @@ private:
     bool save(bool choosePath=false);
     void openDialog();
     void actions();
+    void buildWorkspaceShell();
+    void updateWorkspacePresentation();
     void buildLibrary();
     void openFurnitureLibrary();
     void updatePlacementWarning();
@@ -72,6 +77,7 @@ private:
     void buildOutliner();
     void rebuildOutliner();
     void syncOutliner();
+    void filterSceneTree();
     void updateProperties();
     void editOpening(OpeningRef ref,const QJsonObject &opening);
     void importFurniture();
@@ -102,12 +108,16 @@ private:
     Viewport *m_viewport=nullptr;
     FinalRenderDialog *m_finalRender=nullptr;
     QStackedWidget *m_stack=nullptr;
-    QToolBar *m_toolbar=nullptr;
-    QWidget *m_viewportPage=nullptr,*m_shadingControls=nullptr;
+    QToolBar *m_toolbar=nullptr,*m_editorHeader=nullptr;
+    QTabBar *m_workspaces=nullptr;
+    QComboBox *m_editorMode=nullptr;
+    QWidget *m_viewportPage=nullptr,*m_shadingControls=nullptr,*m_editorHeaderGroup=nullptr;
     QVector<QAction *> m_modes;
     QAction *m_swapView=nullptr;
     QDockWidget *m_library=nullptr,*m_properties=nullptr,*m_outliner=nullptr;
     QTreeWidget *m_sceneTree=nullptr;
+    QString m_sceneQuery;
+    QSet<QTreeWidgetItem *> m_hiddenSceneGroups;
     QTreeWidgetItem *m_roomBranch=nullptr,*m_furnitureBranch=nullptr,*m_bodyBranch=nullptr,*m_viewsBranch=nullptr,*m_draftBranch=nullptr;
     QAction *m_constraintsAction=nullptr;
     QWidget *m_cadPane=nullptr;
@@ -148,6 +158,7 @@ private:
     qint64 m_lastOpenMs=0,m_lastSaveMs=0;
 };
 
+int runWorkspaceSmoke(Window &window,const QString &evidence);
 int runSmoke(Window &window,const QString &evidence);
 int runRenderSmoke(Window &window,const QString &evidence);
 int runCadSmoke(Window &window,const QString &evidence);

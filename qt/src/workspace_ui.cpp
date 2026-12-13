@@ -1,0 +1,170 @@
+#include "window.hpp"
+#include "plan.hpp"
+#include "viewport.hpp"
+#include <QAbstractSpinBox>
+#include <QAction>
+#include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDockWidget>
+#include <QEvent>
+#include <QFrame>
+#include <QHBoxLayout>
+#include <QResizeEvent>
+#include <QKeyEvent>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMenu>
+#include <QMenuBar>
+#include <QPlainTextEdit>
+#include <QScrollArea>
+#include <QSignalBlocker>
+#include <QStackedWidget>
+#include <QTabBar>
+#include <QTabWidget>
+#include <QTextEdit>
+#include <QToolBar>
+#include <QToolButton>
+#include <QTreeWidget>
+#include <QVBoxLayout>
+#include <QWidgetAction>
+
+namespace kriv {
+namespace {
+QToolButton *actionButton(QAction *action,QWidget *parent,bool label=false) {
+    auto *b=new QToolButton(parent);b->setDefaultAction(action);
+    b->setToolButtonStyle(label?Qt::ToolButtonTextBesideIcon:Qt::ToolButtonIconOnly);
+    b->setIconSize({18,18});b->setAutoRaise(true);b->setFocusPolicy(Qt::StrongFocus);
+    return b;
+}
+QToolButton *popupButton(const QString &title,QMenu *menu,QWidget *parent) {
+    auto *b=new QToolButton(parent);b->setText(title);b->setMenu(menu);
+    b->setPopupMode(QToolButton::InstantPopup);b->setFocusPolicy(Qt::StrongFocus);return b;
+}
+}
+void Window::buildWorkspaceShell() {
+    static const char *extraLabels[]={QT_TRANSLATE_NOOP("Workspace","&Motion"),QT_TRANSLATE_NOOP("Workspace","&Paint"),QT_TRANSLATE_NOOP("Workspace","Paint wall side"),QT_TRANSLATE_NOOP("Workspace","Wall palette…"),QT_TRANSLATE_NOOP("Workspace","Construction axes and levels…"),QT_TRANSLATE_NOOP("Workspace","Construction axes"),QT_TRANSLATE_NOOP("Workspace","Render image…"),QT_TRANSLATE_NOOP("Workspace","Remove a furniture library…"),QT_TRANSLATE_NOOP("Workspace","Exact drafting"),QT_TRANSLATE_NOOP("Workspace","Circle from centre and radius"),QT_TRANSLATE_NOOP("Workspace","Arc from centre and endpoints"),QT_TRANSLATE_NOOP("Workspace","Cubic spline from four control points"),QT_TRANSLATE_NOOP("Workspace","Aligned dimension from two points and an offset"),QT_TRANSLATE_NOOP("Workspace","Edit exact parameters…")};
+    for(auto *a:findChildren<QAction *>())for(const auto *source:extraLabels)if(a->text()==QString::fromUtf8(source)){a->setText(QCoreApplication::translate("Workspace",source));break;}
+    // All actions remain shared with their existing menus and controllers.
+    const auto top=m_toolbar->actions();
+    QAction *open=nullptr,*save=nullptr;
+    for(auto *menu:menuBar()->actions())if(menu->menu())for(auto *a:menu->menu()->actions()) {
+        if(a->shortcut()==QKeySequence::Open)open=a;
+        if(a->shortcut()==QKeySequence::Save)save=a;
+    }
+    for(auto *a:top)m_toolbar->removeAction(a);
+    auto *mark=new QLabel("kriv",m_toolbar);mark->setObjectName("wordmark");m_toolbar->addWidget(mark);
+    if(open)m_toolbar->addAction(open);
+    if(save)m_toolbar->addAction(save);
+    m_workspaces=new QTabBar(m_toolbar);m_workspaces->setObjectName("workspace-tabs");
+    m_workspaces->setExpanding(false);m_workspaces->setDrawBase(false);
+    m_workspaces->addTab(tr("Planning"));m_workspaces->addTab(tr("Modeling"));m_workspaces->addTab(tr("Materials"));
+    m_toolbar->addWidget(m_workspaces);
+    auto *space=new QWidget(m_toolbar);space->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);m_toolbar->addWidget(space);
+    if(auto *render=findChild<QAction *>("final-render"))m_toolbar->addAction(render);
+    m_toolbar->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    connect(m_workspaces,&QTabBar::currentChanged,this,[this](int i) {
+        if(i!=2)if(auto *paint=findChild<QAction *>("paint-wall-side"))paint->setChecked(false);
+        setViewMode(i==0?ViewMode::Plan:i==1?ViewMode::Solid:ViewMode::MaterialPreview);
+    });
+
+    // Blender's editor header lives with the editor rather than floating on the image.
+    auto *canvas=new QWidget(this);canvas->setObjectName("workspace-canvas");
+    auto *layout=new QVBoxLayout(canvas);layout->setContentsMargins(0,0,0,0);layout->setSpacing(0);
+    m_editorHeaderGroup=new QWidget(canvas);m_editorHeaderGroup->setObjectName("editor-header-group");
+    auto *headerLayout=new QBoxLayout(QBoxLayout::LeftToRight,m_editorHeaderGroup);headerLayout->setContentsMargins(0,0,0,0);headerLayout->setSpacing(0);
+    m_editorHeader=new QToolBar(m_editorHeaderGroup);m_editorHeader->setObjectName("editor-header");m_editorHeader->setMovable(false);
+    m_editorMode=new QComboBox(m_editorHeader);m_editorMode->setObjectName("editor-kind");
+    m_editorMode->addItem(tr("Plan"));m_editorMode->addItem(tr("3D View"));
+    m_editorMode->setAccessibleName(tr("Editor"));m_editorHeader->addWidget(m_editorMode);
+    connect(m_editorMode,&QComboBox::activated,this,[this](int i){setViewMode(i==0?ViewMode::Plan:m_last3D);});
+    if(auto *fit=findChild<QAction *>("frame-room"))m_editorHeader->addWidget(actionButton(fit,m_editorHeader));
+    auto *nav=new QMenu(m_editorHeader);
+    for(auto *a:top)if(a->shortcut()==QKeySequence("F"))nav->addAction(a);
+    if(auto *a=findChild<QAction *>("frame-selection"))nav->addAction(a);
+    m_editorHeader->addWidget(popupButton(tr("View"),nav,m_editorHeader));
+    auto *overlay=new QMenu(m_editorHeader);overlay->setObjectName("overlay-options");
+    for(const auto *id:{"show-grid","show-datums","section-plane"})if(auto *a=findChild<QAction *>(id))overlay->addAction(a);
+    m_editorHeader->addWidget(popupButton(tr("Overlays"),overlay,m_editorHeader));
+    auto *placement=findChild<QAction *>("placement-policy");
+    auto *snap=new QMenu(m_editorHeader);snap->setObjectName("snapping-options");if(placement)snap->addAction(placement);
+    if(auto *a=findChild<QAction *>("edit-datums"))snap->addAction(a);
+    m_editorHeader->addWidget(popupButton(tr("Placement"),snap,m_editorHeader));
+    auto *stretch=new QWidget(m_editorHeader);stretch->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);m_editorHeader->addWidget(stretch);
+    m_shadingControls->setParent(m_editorHeaderGroup);
+    for(auto *b:m_shadingControls->findChildren<QToolButton *>()) {
+        if(b->defaultAction())b->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        b->setMinimumHeight(24);b->setFocusPolicy(Qt::StrongFocus);
+    }
+    headerLayout->addWidget(m_editorHeader,1);headerLayout->addWidget(m_shadingControls,0,Qt::AlignRight);
+    if(auto *options=m_shadingControls->findChild<QToolButton *>("viewport-shading-settings")) {
+        auto *menu=options->menu();menu->addSeparator();
+        auto *panel=new QWidget(menu);auto *form=new QVBoxLayout(panel);form->setContentsMargins(10,8,10,8);
+        auto *title=new QLabel(tr("Scene lighting"),panel);title->setProperty("sectionHeading",true);form->addWidget(title);
+        auto *preset=new QComboBox(panel);preset->setObjectName("shading-lighting");preset->addItems({tr("Afternoon"),tr("Overcast"),tr("After dark")});
+        preset->setAccessibleName(tr("Scene lighting"));form->addWidget(preset);
+        connect(preset,&QComboBox::activated,&m_document,&Document::setLighting);
+        connect(menu,&QMenu::aboutToShow,this,[this,preset]{const QSignalBlocker guard(preset);preset->setCurrentIndex(m_lighting->currentIndex());});
+        auto *embedded=new QWidgetAction(menu);embedded->setDefaultWidget(panel);menu->addAction(embedded);
+    }
+    layout->addWidget(m_editorHeaderGroup);
+    takeCentralWidget();
+    m_stack->setParent(canvas);layout->addWidget(m_stack,1);setCentralWidget(canvas);
+    if(auto *strip=findChild<QWidget *>("viewport-toolbar"))strip->hide();
+
+    // Properties use an editor-local vertical context rail, as in the reference.
+    auto *inspector=new QWidget(m_properties);auto *inspectorLayout=new QVBoxLayout(inspector);
+    inspectorLayout->setContentsMargins(0,0,0,0);inspectorLayout->setSpacing(0);
+    auto *context=new QLabel(inspector);context->setObjectName("property-context");inspectorLayout->addWidget(context);
+    const QStringList contexts={tr("Room"),tr("Item"),tr("Lighting")};
+    const QList<QIcon> contextIcons={m_drawAction->icon(),findChild<QAction *>("exact-transform")->icon(),m_modes[2]->icon()};
+    m_propertiesTabs->setTabPosition(QTabWidget::West);m_propertiesTabs->setIconSize({18,18});
+    for(int i=0;i<contexts.size();++i){m_propertiesTabs->setTabToolTip(i,contexts[i]);m_propertiesTabs->setTabIcon(i,contextIcons[i]);m_propertiesTabs->setTabText(i,QString());}
+    context->setText(contexts.value(m_propertiesTabs->currentIndex()));
+    connect(m_propertiesTabs,&QTabWidget::currentChanged,context,[context,contexts](int i){context->setText(contexts.value(i));});
+    inspectorLayout->addWidget(m_propertiesTabs,1);m_properties->setWidget(inspector);
+    // Open, labelled tools precede the library in the same left region.
+    m_library->setWindowTitle(tr("Library"));
+    auto *libraryLayout=qobject_cast<QVBoxLayout *>(m_library->widget()->layout());
+    auto *tools=new QWidget(m_library);tools->setObjectName("open-tools");
+    auto *toolLayout=new QVBoxLayout(tools);toolLayout->setContentsMargins(0,0,0,6);toolLayout->setSpacing(1);
+    auto heading=[&](const QString &text){auto *label=new QLabel(text,tools);label->setWordWrap(true);label->setProperty("sectionHeading",true);toolLayout->addWidget(label);};
+    auto add=[&](QAction *a){if(!a)return;if(a->icon().isNull()){QPixmap spacer(18,18);spacer.fill(Qt::transparent);a->setIcon(QIcon(spacer));}auto *b=actionButton(a,tools,true);if(a->objectName()=="draw-cadcraft-circle")b->setText(tr("Circle"));if(a->objectName()=="draw-cadcraft-arc")b->setText(tr("Arc"));b->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);toolLayout->addWidget(b);};
+    heading(tr("Room and objects"));
+    add(m_selectAction);add(m_drawAction);add(m_partitionAction);add(findChild<QAction *>("exact-transform"));
+    heading(tr("CAD"));
+    for(const auto *id:{"draw-cadcraft-circle","draw-cadcraft-arc","draw-profile","extrude-profile","create-hole"})add(findChild<QAction *>(id));
+    heading(tr("Surface"));add(findChild<QAction *>("paint-wall-side"));add(findChild<QAction *>("open-wall-palette"));
+    if(libraryLayout)libraryLayout->insertWidget(0,tools);
+    if(auto *toggle=findChild<QAction *>("toggle-viewport-tools")) {
+        toggle->disconnect(this);connect(toggle,&QAction::toggled,tools,&QWidget::setVisible);
+    }
+    // Shortcuts belong to the canvas; plain typing belongs to native editors.
+    qApp->installEventFilter(this);
+    updateWorkspacePresentation();
+}
+void Window::updateWorkspacePresentation() {
+    const bool plan=m_mode==ViewMode::Plan;
+    if(m_editorMode){const QSignalBlocker blocked(m_editorMode);m_editorMode->setCurrentIndex(plan?0:1);}
+    if(m_workspaces){const QSignalBlocker blocked(m_workspaces);m_workspaces->setCurrentIndex(plan?0:(m_mode==ViewMode::MaterialPreview||m_mode==ViewMode::Rendered?2:1));}
+    if(m_shadingControls)m_shadingControls->setVisible(!plan);
+    if(auto *grid=findChild<QAction *>("show-grid"))grid->setEnabled(plan);
+    if(auto *axes=findChild<QAction *>("show-datums"))axes->setEnabled(plan);
+    if(auto *a=findChild<QAction *>("paint-wall-side"))a->setEnabled(!plan);
+}
+bool Window::eventFilter(QObject *watched,QEvent *event) {
+    if(watched==m_editorHeaderGroup&&event->type()==QEvent::Resize) {
+        auto *layout=qobject_cast<QBoxLayout *>(m_editorHeaderGroup->layout());
+        const auto direction=m_editorHeaderGroup->width()<720?QBoxLayout::TopToBottom:QBoxLayout::LeftToRight;
+        if(layout&&layout->direction()!=direction)layout->setDirection(direction);
+    }
+    if(event->type()==QEvent::ShortcutOverride) {
+        auto *key=static_cast<QKeyEvent *>(event);auto *focus=QApplication::focusWidget();
+        bool editor=false;for(auto *w=focus;w;w=w->parentWidget()) {
+            if(qobject_cast<QLineEdit *>(w)||qobject_cast<QAbstractSpinBox *>(w)||qobject_cast<QTextEdit *>(w)||qobject_cast<QPlainTextEdit *>(w)||qobject_cast<QComboBox *>(w)){editor=true;break;}
+        }
+        if(editor&&focus&&isAncestorOf(focus)&&!(key->modifiers()&(Qt::ControlModifier|Qt::AltModifier|Qt::MetaModifier))){key->accept();return true;}
+    }
+    return QMainWindow::eventFilter(watched,event);
+}
+}

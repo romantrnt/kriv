@@ -36,6 +36,8 @@ int main(int argc,char **argv) {
     parser.addOption(verify);
     const QCommandLineOption verifyInterface("verify-interface","Check native interface preferences and capture public-example UI.","directory");
     parser.addOption(verifyInterface);
+    const QCommandLineOption verifyWorkspace("verify-workspace","Check one public-example editing path through the native workspace.","directory");
+    parser.addOption(verifyWorkspace);
     const QCommandLineOption verifyCad("verify-cad","Run the native CAD acceptance scenario and save evidence.","directory");
     parser.addOption(verifyCad);
     const QCommandLineOption verifySketch("verify-sketch","Run the native sketch and rebuild acceptance scenario.","directory");
@@ -76,9 +78,13 @@ int main(int argc,char **argv) {
     if (!parser.isSet(verify) && !parser.isSet(verifyCad) && !parser.isSet(verifySketch)
         && !parser.isSet(verifyRender) && !parser.isSet(verifyPaint) && !parser.isSet(verifyDatums) && !parser.isSet(verifyCadcraft)) {
         window.restoreWorkspace();
-        if(!parser.isSet(verifyInterface))window.enableRecovery();
+        if(!parser.isSet(verifyInterface)&&!parser.isSet(verifyWorkspace))window.enableRecovery();
     }
     window.show();
+    if(parser.isSet(verifyWorkspace)) {
+        const auto evidence=parser.value(verifyWorkspace);
+        QTimer::singleShot(180,&window,[&application,&window,evidence]{application.exit(kriv::runWorkspaceSmoke(window,evidence));});
+    }
     if(parser.isSet(verifyInterface)) {
         const auto evidence=parser.value(verifyInterface);
         QTimer::singleShot(180,&window,[&application,&window,evidence]{application.exit(kriv::runInterfaceSmoke(window,evidence));});

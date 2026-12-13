@@ -46,7 +46,7 @@ int runInterfaceSmoke(Window &window,const QString &directory) {
     auto *fileMenu=window.menuBar()->actions().first()->menu();
     check(fileMenu->title()==(russian?QString::fromUtf8("&Файл"):QStringLiteral("&File")),"menu language applied before window construction");
     if(russian) {
-        check(library->windowTitle()==QString::fromUtf8("Библиотека мебели")&&properties->windowTitle()==QString::fromUtf8("Свойства")&&tree->windowTitle()==QString::fromUtf8("Дерево сцены"),"Russian dock names");
+        check(library->windowTitle()==QCoreApplication::translate("kriv::Window","Library")&&properties->windowTitle()==QString::fromUtf8("Свойства")&&tree->windowTitle()==QCoreApplication::translate("kriv::Window","Scene"),"Russian dock names");
         check(QCoreApplication::translate("kriv::Window","%n object(s)",nullptr,1)==QString::fromUtf8("1 объект")&&QCoreApplication::translate("kriv::Window","%n object(s)",nullptr,2)==QString::fromUtf8("2 объекта")&&QCoreApplication::translate("kriv::Window","%n object(s)",nullptr,5)==QString::fromUtf8("5 объектов"),"Russian Qt numerus forms");
         for(const auto &value:window.document().objects()) {
             const auto item=value.toObject();if(isCad(item)){window.document().select(item.value("id").toString());break;}

@@ -25,29 +25,29 @@ QString validTheme(const QString &value) { return value=="graphite"?value:"syste
 QString validLanguage(const QString &value) { return value=="ru"||value=="en"?value:"system"; }
 QPalette graphite() {
     QPalette p;
-    p.setColor(QPalette::Window,QColor("#29292c"));
-    p.setColor(QPalette::WindowText,QColor("#efeff2"));
-    p.setColor(QPalette::Base,QColor("#202023"));
-    p.setColor(QPalette::AlternateBase,QColor("#303034"));
-    p.setColor(QPalette::Text,QColor("#efeff2"));
-    p.setColor(QPalette::Button,QColor("#36363a"));
-    p.setColor(QPalette::ButtonText,QColor("#efeff2"));
-    p.setColor(QPalette::ToolTipBase,QColor("#efeff2"));
-    p.setColor(QPalette::ToolTipText,QColor("#202023"));
-    p.setColor(QPalette::Highlight,QColor("#c3c3ca"));
-    p.setColor(QPalette::HighlightedText,QColor("#18181b"));
-    p.setColor(QPalette::PlaceholderText,QColor("#aaaab2"));
-    p.setColor(QPalette::Light,QColor("#777780"));
-    p.setColor(QPalette::Midlight,QColor("#4b4b52"));
-    p.setColor(QPalette::Mid,QColor("#777780"));
-    p.setColor(QPalette::Dark,QColor("#161619"));
-    p.setColor(QPalette::Shadow,QColor("#0c0c0f"));
-    p.setColor(QPalette::Link,QColor("#d0d0d8"));
-    p.setColor(QPalette::LinkVisited,QColor("#b5b5bf"));
+    p.setColor(QPalette::Window,QColor("#2c2c2c"));
+    p.setColor(QPalette::WindowText,QColor("#e8e8e8"));
+    p.setColor(QPalette::Base,QColor("#242424"));
+    p.setColor(QPalette::AlternateBase,QColor("#303030"));
+    p.setColor(QPalette::Text,QColor("#e8e8e8"));
+    p.setColor(QPalette::Button,QColor("#383838"));
+    p.setColor(QPalette::ButtonText,QColor("#e8e8e8"));
+    p.setColor(QPalette::ToolTipBase,QColor("#e8e8e8"));
+    p.setColor(QPalette::ToolTipText,QColor("#242424"));
+    p.setColor(QPalette::Highlight,QColor("#515151"));
+    p.setColor(QPalette::HighlightedText,QColor("#ffffff"));
+    p.setColor(QPalette::PlaceholderText,QColor("#aaaaaa"));
+    p.setColor(QPalette::Light,QColor("#606060"));
+    p.setColor(QPalette::Midlight,QColor("#444444"));
+    p.setColor(QPalette::Mid,QColor("#606060"));
+    p.setColor(QPalette::Dark,QColor("#222222"));
+    p.setColor(QPalette::Shadow,QColor("#181818"));
+    p.setColor(QPalette::Link,QColor("#d0d0d0"));
+    p.setColor(QPalette::LinkVisited,QColor("#b5b5b5"));
     for (const auto role : {QPalette::WindowText,QPalette::Text,QPalette::ButtonText})
-        p.setColor(QPalette::Disabled,role,QColor("#94949d"));
-    p.setColor(QPalette::Disabled,QPalette::Highlight,QColor("#505058"));
-    p.setColor(QPalette::Disabled,QPalette::HighlightedText,QColor("#ccccd2"));
+        p.setColor(QPalette::Disabled,role,QColor("#929292"));
+    p.setColor(QPalette::Disabled,QPalette::Highlight,QColor("#454545"));
+    p.setColor(QPalette::Disabled,QPalette::HighlightedText,QColor("#cccccc"));
     return p;
 }
 }

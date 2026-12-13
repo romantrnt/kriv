@@ -6,6 +6,7 @@
 #include "plan.hpp"
 #include "light_graph.hpp"
 #include "KoTriangleColorSelector.h"
+#include "kis_round_hud_button.h"
 #include <QApplication>
 #include <QCursor>
 #include <QDoubleSpinBox>
@@ -1163,42 +1164,57 @@ void Viewport::setWallPainting(bool enabled) {
         emit notice("Select a wall side. Q opens the palette; drag on the selected side to paint.");
     }
 }
+class RadialPalette final : public QFrame {
+public:
+    explicit RadialPalette(QWidget *parent):QFrame(parent,Qt::Popup) {
+        setAttribute(Qt::WA_TranslucentBackground);setFixedSize(340,354);
+    }
+protected:
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(QPen(palette().color(QPalette::Mid),1));p.setBrush(palette().color(QPalette::Window));
+        p.drawEllipse(QRectF(1,1,width()-2,height()-2));
+    }
+};
+
 void Viewport::showWallPalette() {
-    if (!m_wallPainting) return;
+    if (!m_wallPainting || !isVisible()) return;
     if (!m_wallPalette) {
-        auto *popup=new QFrame(this,Qt::Popup);
+        auto *popup=new RadialPalette(this);
         popup->setObjectName("wall-palette");
-        popup->setFrameShape(QFrame::StyledPanel);
-        auto *form=new QFormLayout(popup);
+
         auto *target=new QLabel(popup);
         target->setObjectName("wall-palette-target");
         auto targetFont=target->font();
         targetFont.setBold(true);
         target->setFont(targetFont);
-        form->addRow(target);
+        target->setAlignment(Qt::AlignCenter);target->setGeometry(60,16,220,24);
         auto *selector=new KoTriangleColorSelector(popup);
         selector->setObjectName("wall-colour-triangle");
-        selector->setFixedSize(192,192);
+        selector->setGeometry(74,46,192,192);
         selector->setColor(m_paintColor);
-        form->addRow(selector);
+
         connect(selector,&KoTriangleColorSelector::colorChanged,this,[this](const QColor &color) {
             m_paintColor=color;
         });
         auto *size=new QDoubleSpinBox(popup);
+        size->setObjectName("wall-brush-size");
         size->setRange(10,500);
         size->setDecimals(0);
-        size->setSuffix(" mm");
+        size->setSuffix(tr(" mm"));
         size->setValue(m_brushDiameter*1000);
         connect(size,&QDoubleSpinBox::valueChanged,this,[this](double mm) { m_brushDiameter=mm/1000; });
-        form->addRow("Brush size",size);
+        auto *sizeLabel=new QLabel(tr("Size"),popup);sizeLabel->setGeometry(80,242,75,22);
+        size->setGeometry(74,264,92,28);size->setAccessibleName(tr("Brush size"));
         auto *opacity=new QDoubleSpinBox(popup);
         opacity->setDecimals(0);
         opacity->setRange(1,100);
         opacity->setSuffix("%");
         opacity->setValue(m_brushOpacity*100);
         connect(opacity,&QDoubleSpinBox::valueChanged,this,[this](double value) { m_brushOpacity=value/100; });
-        form->addRow("Opacity",opacity);
-        auto *fill=new QPushButton("Fill side",popup);
+        auto *opacityLabel=new QLabel(tr("Opacity"),popup);opacityLabel->setGeometry(180,242,90,22);
+        opacity->setGeometry(174,264,92,28);opacity->setAccessibleName(tr("Opacity"));
+        auto *fill=new QPushButton(tr("Fill side"),popup);
         fill->setObjectName("fill-wall-side");
         connect(fill,&QPushButton::clicked,this,[this,popup] {
             QString error;
@@ -1211,14 +1227,22 @@ void Viewport::showWallPalette() {
                 }
             });
         });
-        form->addRow(fill);
+        fill->setGeometry(110,306,120,28);
+        const QStringList swatches={"#e2dfd6","#8b9995","#607d87","#c18d72","#b8a58b","#424548"};
+        for(int i=0;i<swatches.size();++i) {
+            auto *b=new KisRoundHudButton(popup);const auto colour=swatches[i];
+            b->setAccessibleName(tr("Set brush colour %1").arg(colour));b->setToolTip(colour);
+            const int x=i<3?22:294,y=104+(i%3)*39;
+            b->setGeometry(x,y,24,24);auto swatchPalette=b->palette();swatchPalette.setColor(QPalette::Window,QColor(colour));swatchPalette.setColor(QPalette::Mid,QColor(colour).darker(115));b->setPalette(swatchPalette);
+            connect(b,&QAbstractButton::clicked,this,[this,selector,colour]{m_paintColor=QColor(colour);selector->setColor(m_paintColor);});
+        }
         m_wallPalette=popup;
     }
     const auto wall=m_wallFace.wall;
     m_wallPalette->findChild<QPushButton *>("fill-wall-side")->setEnabled(wall>=0);
-    m_wallPalette->findChild<QLabel *>("wall-palette-target")->setText(wall<0?"Select a wall side":
-        QString("Wall %1, side %2").arg(wall+1).arg(m_wallFace.side==1?"A":"B"));
-    m_wallPalette->adjustSize();
+    m_wallPalette->findChild<QLabel *>("wall-palette-target")->setText(wall<0?tr("Select a wall side"):
+        tr("Wall %1, side %2").arg(wall+1).arg(m_wallFace.side==1?"A":"B"));
+
     const auto mouse=QCursor::pos();
     const auto cursor=rect().contains(mapFromGlobal(mouse))?mouse:mapToGlobal(rect().center());
     const auto area=screen()->availableGeometry();

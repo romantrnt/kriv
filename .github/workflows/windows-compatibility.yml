@@ -48,6 +48,33 @@ jobs:
             mingw-w64-ucrt-x86_64-pugixml
             mingw-w64-ucrt-x86_64-tbb
             mingw-w64-ucrt-x86_64-fmt
+      - name: Preflight pinned Cycles dependencies with UCRT64 TBB import library
+        run: |
+          set -euo pipefail
+          root="$PWD"
+          build="$PWD/build/windows-release"
+          prefix=$(cygpath -am /ucrt64)
+          test -f /ucrt64/lib/libtbb12.dll.a
+          test -f /ucrt64/include/tbb/tbb.h
+          mkdir -p "$build/deps"
+          cat > "$build/ucrt-tbb.cmake" <<EOF
+          set(TBB_LIBRARY "$prefix/lib/libtbb12.dll.a" CACHE FILEPATH "UCRT64 oneTBB import library" FORCE)
+          set(TBB_INCLUDE_DIR "$prefix/include" CACHE PATH "UCRT64 oneTBB headers" FORCE)
+          EOF
+          export CMAKE_TOOLCHAIN_FILE="$(cygpath -am "$build/ucrt-tbb.cmake")"
+          echo "CMAKE_TOOLCHAIN_FILE=$CMAKE_TOOLCHAIN_FILE" >> "$GITHUB_ENV"
+          unset CMAKE_GENERATOR
+          git clone --no-checkout https://github.com/blender/cycles.git "$build/deps/cycles"
+          git -C "$build/deps/cycles" checkout --detach 21981b16bd43ffe5012c689155d9c470d7ab811c
+          python - "$root/qt/windows/build.sh" "$build/cycles-configure.sh" <<'PYCODE'
+          import pathlib,sys
+          source=pathlib.Path(sys.argv[1]).read_text()
+          begin=source.index('cmake -S "$build/deps/cycles"')
+          end=source.index('cmake --build "$build/cycles"',begin)
+          pathlib.Path(sys.argv[2]).write_text(source[begin:end])
+          PYCODE
+          # Run exactly the frozen source recipe's configure before expensive compilation.
+          source "$build/cycles-configure.sh"
       - name: Compile application and standalone CPU renderer; package and audit DLL closure
         run: |
           set -euo pipefail

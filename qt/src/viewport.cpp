@@ -705,6 +705,25 @@ void Viewport::fit() {
     m_zoom=1.0;
     update();
 }
+void Viewport::frameCatalogueItem() {
+    // This viewport is backed by a throwaway, one-item document. Share the
+    // model, material and texture path with the scene, without a second editor.
+    m_catalogueOnly=true;
+    setFocusPolicy(Qt::NoFocus);
+    setAcceptDrops(false);
+    setAttribute(Qt::WA_TransparentForMouseEvents);
+    m_navigation->hide();
+    m_feedback->hide();
+    m_showGrid=false;
+    m_shading=ViewMode::MaterialPreview;
+    m_insideCamera=false;
+    m_orthographic=true;
+    m_yaw=.56;
+    m_pitch=.41;
+    m_zoom=1;
+    update();
+}
+
 void Viewport::frameSelection() {
     const auto id=m_document.selection();
     if (id.isEmpty()) return;
@@ -832,7 +851,7 @@ void Viewport::initializeShadow() {
     glGenFramebuffers(1,&m_shadowFramebuffer);
     glGenTextures(1,&m_shadowTexture);
     glBindTexture(GL_TEXTURE_2D,m_shadowTexture);
-    glTexImage2D(GL_TEXTURE_2D,0,GL_DEPTH_COMPONENT24,ShadowSide,ShadowSide,0,GL_DEPTH_COMPONENT,GL_FLOAT,nullptr);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_DEPTH_COMPONENT24,m_catalogueOnly?384:ShadowSide,m_catalogueOnly?384:ShadowSide,0,GL_DEPTH_COMPONENT,GL_FLOAT,nullptr);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
@@ -1209,6 +1228,16 @@ void Viewport::paintGL() {
     const auto shell=outline(room);
     const auto bounds=shell.boundingRect();
     const auto span=sceneSpan();
+    if (m_catalogueOnly && !m_batches.isEmpty()) {
+        const auto &batch=m_batches.first();
+        m_target=(batch.minimum+batch.maximum)*.5f;
+        const auto size=batch.maximum-batch.minimum;
+        const double across=size.x()*std::cos(m_yaw)+size.z()*std::sin(m_yaw);
+        const double depth=size.x()*std::sin(m_yaw)+size.z()*std::cos(m_yaw);
+        const double upright=size.y()*std::cos(m_pitch)+depth*std::sin(m_pitch);
+        const double visible=std::max(upright,across*height()/std::max(1,width()));
+        m_frameSpan=std::max(.01,visible*.566/(1.72*std::tan(qDegreesToRadians(m_photoCamera.fieldOfView*.5))));
+    }
     const auto framing=m_frameSpan>0?m_frameSpan:span;
     const auto radius=float(framing*1.72*m_zoom);
     const QVector3D offset(std::sin(m_yaw)*std::cos(m_pitch),std::sin(m_pitch),std::cos(m_yaw)*std::cos(m_pitch));
@@ -1241,7 +1270,7 @@ void Viewport::paintGL() {
         sectionPlane=QVector4D(z?0:1,0,z?1:0,float(sectionInfo.value("offset").toDouble()));
     }
     glBindFramebuffer(GL_FRAMEBUFFER,m_shadowFramebuffer);
-    glViewport(0,0,ShadowSide,ShadowSide);
+    glViewport(0,0,m_catalogueOnly?384:ShadowSide,m_catalogueOnly?384:ShadowSide);
     glClear(GL_DEPTH_BUFFER_BIT);
     m_depth.bind(); m_depth.setUniformValue("lightSpace",lightSpace);
     m_depth.setUniformValue("section",sectionPlane);
@@ -1311,7 +1340,7 @@ void Viewport::paintGL() {
     glBindTexture(GL_TEXTURE_2D,m_shadowTexture);
     m_program.setUniformValue("shadowDepth",0);
     m_program.setUniformValue("baseColorTexture",1);
-    const auto marked=m_moving?QString{}:m_document.selection();
+    const auto marked=(m_moving||m_catalogueOnly)?QString{}:m_document.selection();
     if (!marked.isEmpty()) {
         glEnable(GL_STENCIL_TEST);
         glStencilMask(0xff);

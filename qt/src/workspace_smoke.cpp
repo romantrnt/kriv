@@ -15,6 +15,9 @@
 #include <QDoubleSpinBox>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileDialog>
+#include <QTemporaryDir>
+#include <QProcess>
 #include <QJsonDocument>
 #include <QLineEdit>
 #include <QLabel>
@@ -90,6 +93,26 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         require(catalog&&details&&catalog->count()>0,"catalogue preview controls available");
         const auto catalogueUndo=window.document().undo.index();
         QTest::mouseClick(catalog->viewport(),Qt::LeftButton,{},catalog->visualItemRect(catalog->item(0)).center());QTest::qWait(80);
+        auto *model=window.findChild<Viewport *>("catalog-model-preview");
+        auto *supplied=window.findChild<QLabel *>("catalog-supplied-preview");
+        auto nonemptyPreview=[&]{
+            if(!model || !model->isVisible() || !model->ready() || model->height()<112)return false;
+            const auto img=model->grabFramebuffer().convertToFormat(QImage::Format_RGB32);
+            if(img.isNull())return false;
+            int painted=0;
+            const auto bg=img.pixel(1,1);
+            for(int y=0;y<img.height();y+=2)for(int x=0;x<img.width();x+=2)painted+=img.pixel(x,y)!=bg;
+            return painted>img.width()*img.height()/250;
+        };
+        require(wait(nonemptyPreview,3000),"built-in selection shows an actual 3D model");
+        auto sofaPreview=model->grabFramebuffer();
+        const auto art=catalog->item(0)->icon().pixmap(26,23).toImage();
+        bool colour=false;
+        for(int j=0;j<art.height();++j)for(int i=0;i<art.width();++i) {
+            const auto c=art.pixelColor(i,j);
+            colour|=c.alpha()>180 && c.red()>c.blue()+45;
+        }
+        require(colour && catalog->iconSize().height()<=23,"compact authored sofa icon keeps its terracotta fill");
         require(details->text().section('(',0,0).count(QChar(0x00d7))==2&&details->text().contains(QLocale().toString(::kriv::catalog().first().height,'f',2)),"builtin preview shows width, depth and height before placement");
         require(window.document().data()==original&&window.document().undo.index()==catalogueUndo,"preview does not change scene or Undo");
         qInfo()<<"catalogue geometry"<<catalog->size()<<"viewport"<<catalog->viewport()->size()<<"row"<<catalog->sizeHintForRow(0)<<"minimum"<<catalog->minimumSize()<<"hint"<<catalog->minimumSizeHint()<<"parent"<<catalog->parentWidget()->size();
@@ -257,6 +280,7 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole).toString()==object.value("id").toString())localized=(*it)->text(0)==QCoreApplication::translate("Catalog","Sofa");
         require(localized,"default builtin display is localized while raw names remain unchanged");
         frame("02-materials.png");
+        if(systemDark)frame("catalogue-sofa.png");
         auto *sceneSearch=window.findChild<QLineEdit *>("scene-search");require(sceneSearch,"native scene filter is available");sceneSearch->setText(object.value("name").toString());QTest::qWait(80);frame("03-scene-search.png");sceneSearch->clear();
         auto *shading=window.findChild<QToolButton *>("viewport-shading-settings");require(shading&&shading->isVisible()&&shading->visibleRegion().contains(shading->rect().center()),"shading settings reachable in editor header");
         bool popupChecked=false;
@@ -417,6 +441,76 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
             const auto rectangle=doc.data();
             require(window.savePath(out.filePath("new-room.kriv")) && window.openPath(out.filePath("new-room.kriv"))
                     && doc.data()==rectangle,"template and custom dimensions round-trip");
+            if(systemDark && qEnvironmentVariableIsSet("GITHUB_ACTIONS")) {
+                QTemporaryDir fixture;
+                require(fixture.isValid(),"private CI test directory");
+                QFile source(":/assets/woven-chair.glb");
+                require(source.copy(fixture.filePath("chair.glb")),"copy the public woven-chair fixture");
+                auto chooseRow=[&](int i) {
+                    catalog->scrollToItem(catalog->item(i));QTest::qWait(120);
+                    QTest::mouseClick(catalog->viewport(),Qt::LeftButton,{},catalog->visualItemRect(catalog->item(i)).center());
+                    QTest::qWait(320);
+                };
+                auto loadLibrary=[&](bool withPhoto) {
+                    QFile manifest(fixture.filePath("catalog.json"));
+                    QJsonObject entry{{"id","chair"},{"category","Seating"},{"name","Woven chair"},
+                                      {"file","chair.glb"},{"metresPerUnit",1},{"root",0}};
+                    if(withPhoto)entry.insert("preview","chair.png");
+                    QJsonObject lib{{"name","Public samples"},{"schema","kriv.asset-library"},{"version",1},{"assets",QJsonArray{entry}}};
+                    require(manifest.open(QIODevice::WriteOnly),"fixture manifest opens");
+                    manifest.write(QJsonDocument(lib).toJson());manifest.close();
+                    QTimer::singleShot(280,&manifest,[path=manifest.fileName()] {
+                        if(auto *d=qobject_cast<QFileDialog *>(QApplication::activeModalWidget())) {
+                            d->selectFile(path);
+                            QMetaObject::invokeMethod(d,"accept");
+                        }
+                    });
+                    window.findChild<QAction *>("open-furniture-library")->trigger();
+                    require(catalog->count()>16,"File opens local GLB catalogue");
+                    chooseRow(catalog->count()-1);
+                };
+                loadLibrary(false);
+                require(wait(nonemptyPreview,3000) && model->grabFramebuffer()!=sofaPreview && supplied->isHidden(),
+                        "import without an image shows its own GLB model");
+                require(model->grabFramebuffer().save(fixture.filePath("chair.png")),"save supplied GLB image fixture");
+                require(details->text().count(QChar(0x00d7))==2,"import dimensions before placement");
+                frame("catalogue-import.png");
+                loadLibrary(true);
+                require(supplied->isVisible() && !supplied->pixmap().isNull() && model->isHidden(),
+                        "supplied large preview retained when present");
+                require(doc.data()==rectangle && !doc.dirty(),"previewing both libraries is read-only");
+                chooseRow(0);
+                require(wait(nonemptyPreview,3000) && supplied->isHidden(),"switching back restores built-in geometry");
+#if defined(Q_OS_LINUX)
+                if(qEnvironmentVariableIsSet("KRIV_CI_XVFB_DRAG")) {
+                    auto dropRow=[&](int index) {
+                        chooseRow(index);
+                        const auto from=catalog->viewport()->mapToGlobal(catalog->visualItemRect(catalog->item(index)).center());
+                        const auto to=plan->mapToGlobal(plan->rect().center());
+                        auto xy=[](QPoint p){return QStringList{QString::number(p.x()),QString::number(p.y())};};
+                        QStringList events;
+                        events<<"mousemove"<<xy(from)<<"sleep"<<"0.1"<<"mousedown"<<"1"<<"sleep"<<"0.1"
+                              <<"mousemove"<<xy(from+QPoint(18,0))<<"sleep"<<"0.25"
+                              <<"mousemove"<<xy(to-QPoint(40,0))<<"sleep"<<"0.25"<<"mousemove"<<xy(to)
+                              <<"sleep"<<"0.3"<<"mouseup"<<"1";
+                        QProcess pointer;
+                        pointer.start("/usr/bin/xdotool",events);
+                        require(wait([&]{return pointer.state()==QProcess::NotRunning;},5000) && pointer.exitCode()==0,
+                                "isolated X11 native drag gesture completed");
+                        QTest::qWait(220);
+                    };
+                    dropRow(0);
+                    require(doc.objects().size()==1 && doc.selectedObject()["kind"]=="sofa","real drag from coloured row places a sofa");
+                    frame("catalogue-drop.png");
+                    doc.undo.undo();
+                    require(doc.data()==rectangle,"built-in drop undoes as one edit");
+                    dropRow(catalog->count()-1);
+                    require(doc.objects().size()==1 && doc.selectedObject()["kind"]=="import","real drag from supplied GLB row places that model");
+                    doc.undo.undo();
+                    require(doc.data()==rectangle,"import drop undo removes its embedded bytes");
+                }
+#endif
+            }
             return 0;
         }
         {

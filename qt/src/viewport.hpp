@@ -51,6 +51,7 @@ public:
     QJsonObject placementPreview() const {return m_preview;}
     void fit();
     void frameSelection();
+    void frameCatalogueItem();
     void eyeLevel(double height=1.25);
     bool placeCamera(QPointF eye,QPointF target,double height=1.25);
     bool insideCamera() const {return m_insideCamera;}
@@ -140,7 +141,7 @@ private:
     std::optional<OpeningRef> m_pressedDoor;
     float m_support=0;
     bool m_moving=false,m_modalMove=false;
-    bool m_showGrid=true,m_orthographic=false;
+    bool m_showGrid=true,m_orthographic=false,m_catalogueOnly=false;
     int m_moveAxis=-1,m_interactionTool=0;
     QJsonObject m_grabOriginal;
     QVector3D m_grabPoint;

@@ -80,10 +80,16 @@ class CatalogThumbnails final : public QStyledItemDelegate {
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
     void clearCache() { m_cache.clear(); }
+    QSize sizeHint(const QStyleOptionViewItem &option,const QModelIndex &index) const override {
+        auto size=QStyledItemDelegate::sizeHint(option,index);
+        if(index.data(AssetIndex).isValid())size.setHeight(std::max(41,size.height()));
+        return size;
+    }
 
 protected:
     void initStyleOption(QStyleOptionViewItem *option,const QModelIndex &index) const override {
         QStyledItemDelegate::initStyleOption(option,index);
+        if(index.data(AssetIndex).isValid())option->decorationSize={52,39};
         const auto path=index.data(Thumbnail).toString();
         if (path.isEmpty()) return;
         auto *icon=m_cache.object(path);
@@ -107,7 +113,7 @@ public:
         setDragEnabled(true);
         setDragDropMode(QAbstractItemView::DragOnly);
         setDefaultDropAction(Qt::CopyAction);
-        setIconSize(QSize(28,23));
+        setIconSize(QSize(26,23));
         setUniformItemSizes(true);
         setItemDelegate(new CatalogThumbnails(this));
         for (const auto &entry : catalog()) {
@@ -166,7 +172,9 @@ private:
         m_preparedIndex=-1;
         while (count()>m_builtInCount) delete takeItem(count()-1);
         m_assets=std::move(assets);
-        setIconSize(QSize(52,39));
+        // Only external rows need the larger thumbnail size.
+        setUniformItemSizes(m_assets.isEmpty());
+        setIconSize(QSize(26,23));
         QTimer::singleShot(0,this,[this]{setMinimumHeight(minimumSizeHint().height());});
         static_cast<CatalogThumbnails *>(itemDelegate())->clearCache();
         const auto fallback=outlineIcon("box");
@@ -705,7 +713,18 @@ void Window::buildLibrary() {
     m_catalog=new CatalogList(m_document,content);
     m_catalog->setObjectName("catalog-list");
     auto *preview=new QLabel(content);
+    preview->setObjectName("catalog-supplied-preview");
     preview->setAlignment(Qt::AlignCenter);
+    preview->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
+    preview->setFixedHeight(112);
+    auto *sample=new Document(content);
+    sample->newModel();
+    auto *modelPreview=new Viewport(*sample,content);
+    modelPreview->setObjectName("catalog-model-preview");
+    modelPreview->setFixedHeight(132);
+    modelPreview->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
+    modelPreview->frameCatalogueItem();
+    modelPreview->hide();
     auto *details=new QLabel(content);
     details->setObjectName("catalog-details");
     details->setTextFormat(Qt::PlainText);
@@ -727,10 +746,19 @@ void Window::buildLibrary() {
         }
         if (m_catalog->currentItem() && m_catalog->currentItem()->isHidden()) m_catalog->setCurrentItem(nullptr);
     };
-    auto showSelection=[preview,details,place](const QListWidgetItem *item) {
+    auto showSelection=[preview,details,place,sample,modelPreview](const QListWidgetItem *item) {
         const bool external=item && item->data(AssetIndex).isValid();
-        const auto image=external?catalogImage(item->data(Thumbnail).toString(),QSize(184,112)):QPixmap{};
+        sample->newModel();
+        const auto dpr=preview->devicePixelRatioF();
+        auto image=external?catalogImage(item->data(Thumbnail).toString(),QSize(std::max(140,preview->parentWidget()->width()-16),112)*dpr):QPixmap{};
+        if(!image.isNull())image.setDevicePixelRatio(dpr);
         preview->setPixmap(image);
+        const bool builtin=item && !external && sample->place(sample->candidate(item->data(BuiltInKind).toString(),{}));
+        if(builtin) {
+            modelPreview->setAccessibleName(item->text());
+            modelPreview->frameCatalogueItem();
+        }
+        modelPreview->setVisible(builtin);
         preview->setVisible(!image.isNull());
         details->setVisible(item!=nullptr);
         details->setText(item?(external?item->data(Category).toString():item->toolTip()):QString{});
@@ -739,7 +767,7 @@ void Window::buildLibrary() {
     connect(search,&QLineEdit::textChanged,this,filter);
     connect(m_catalogCategory,&QComboBox::currentIndexChanged,this,filter);
     connect(m_catalog,&QListWidget::currentItemChanged,this,showSelection);
-    auto measure=[this,details] {
+    auto measure=[this,details,sample,modelPreview,preview] {
         QString error;
         const auto *prepared=m_catalog->prepare(error);
         if (!prepared) {
@@ -747,6 +775,11 @@ void Window::buildLibrary() {
             return prepared;
         }
         const auto &item=prepared->item;
+        if(preview->isHidden() && modelPreview->isHidden() && sample->placeFurniture(*prepared,QPointF{},&error)) {
+            modelPreview->setAccessibleName(item.value("name").toString());
+            modelPreview->frameCatalogueItem();
+            modelPreview->show();
+        }
         details->setText(tr("%1 × %2 × %3  (W × D × H)").arg(displayLength(item.value("w").toDouble()),displayLength(item.value("d").toDouble()),displayLength(item.value("h").toDouble())));
         return prepared;
     };
@@ -791,6 +824,7 @@ void Window::buildLibrary() {
     layout->addWidget(search);
     layout->addWidget(m_catalog);
     layout->addWidget(preview);
+    layout->addWidget(modelPreview);
     layout->addWidget(details);
     layout->addWidget(place);
     m_library->setWidget(content);

@@ -38,25 +38,29 @@ private:QString m_resource;
 }
 QIcon outlineIcon(const QString &name) {return paletteIcon(":/assets/icons/tabler/"+name+".svg");}
 QIcon furnitureIcon(const QString &kind) {
-    static const QHash<QString,QString> symbols{
-        {"sofa","sofa"},
-        {"chair","armchair"},
-        {"bed","bed"},
-        {"shelf","books"},
-        {"lamp","lamp"},
-        {"plant","plant"},
-        {"rug","rectangle"},
-        {"desk","desk"},
-        {"cabinet","archive"},
-        {"books","books"},
-        {"vase","bottle"},
-        {"radio","radio"},
-        {"picture","photo"},
-        {"block","box"}
-    };
-    if(symbols.contains(kind))return outlineIcon(symbols.value(kind));
-    // A generic table glyph means a data grid. Keep the actual furniture silhouettes.
-    if(kind=="table" || kind=="side_table" || kind=="stool")return paletteIcon(":/assets/icons/"+kind+".svg");
+    // Preserve the original kriv author colours. Rasterize once at high DPI
+    // instead of relying on a deployed SVG icon-engine plugin or tinting art.
+    static QHash<QString,QIcon> icons;
+    static const QStringList builtins={"sofa","table","chair","bed","shelf","lamp","plant","rug",
+                                       "desk","cabinet","side_table","stool","books","vase","radio","picture"};
+    if(builtins.contains(kind)) {
+        if(!icons.contains(kind)) {
+            QSvgRenderer asset(":/assets/icons/"+kind+".svg");
+            if(!asset.isValid())return outlineIcon("box");
+            QIcon original;
+            for(int scale:{1,2,3,4}) {
+                QPixmap pixmap(26*scale,23*scale);
+                pixmap.fill(Qt::transparent);
+                QPainter painter(&pixmap);
+                asset.render(&painter);
+                painter.end();
+                for(auto mode:{QIcon::Normal,QIcon::Active,QIcon::Selected})
+                    original.addPixmap(pixmap,mode);
+            }
+            icons.insert(kind,original);
+        }
+        return icons.value(kind);
+    }
     return outlineIcon("box");
 }
 QIcon kritaToolIcon(const QString &name) {

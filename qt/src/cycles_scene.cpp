@@ -104,7 +104,7 @@ bool saveCycles(const QString &path,const QVector<Vertex> &vertices,const QVecto
     const auto environment=sceneLightPreset(preset,interior);
     xml.writeStartElement("background");
     element(xml,"background",{{"name","world"},{"color",xyz(environment.worldColour)},
-        {"strength",number(environment.worldStrength)}});
+        {"strength",number(environment.worldStrength*(interior?room["windowLook"].toObject()["sky"].toDouble(1):1))}});
     if(interior) {
     // A camera backdrop does not supply or remove illumination from the room.
     element(xml,"background",{{"name","backdrop"},{"color",xyz(environment.backdrop)},{"strength","1"}});
@@ -194,12 +194,12 @@ bool saveCycles(const QString &path,const QVector<Vertex> &vertices,const QVecto
     xml.writeStartElement("state"); xml.writeAttribute("shader","light_emission");
     const auto key=evaluateLightGraph(room);
     const auto look=interior?room["windowLook"].toObject():QJsonObject{};
-    const double lux=environment.sunLux*(look.isEmpty()?1.:.72);
+    const double lux=environment.sunLux*(look.isEmpty()?1.:.72*look["sun"].toDouble(1.));
     QMatrix4x4 sun;
-    sun.rotate(QQuaternion::rotationTo({0,0,-1},{.48f,-.82f,.43f}));
+    sun.rotate(QQuaternion::rotationTo({0,0,-1},-sunVector(look)));
     xml.writeStartElement("transform"); xml.writeAttribute("matrix",matrix(sun));
     element(xml,"light",{{"light_type","sun"},{"strength",xyz(key.colour*float(lux*key.gain/683))},
-        {"angle",number(look.isEmpty()?environment.sunAngle:std::max(.18,environment.sunAngle))},{"use_mis","true"}});
+        {"angle",number(look.isEmpty()?environment.sunAngle:look["softness"].toDouble(10.31324)*std::acos(-1.)/180.)},{"use_mis","true"}});
     xml.writeEndElement();
     // Direct daylight into the room. A spherical light in front of glass
     // makes a conspicuous bright disk in every pane's reflection.
@@ -219,12 +219,12 @@ bool saveCycles(const QString &path,const QVector<Vertex> &vertices,const QVecto
     }
     for (const auto &entry : objects) {
         const auto item=entry.toObject();
-        if (item.value("kind")!="lamp" || !item.value("on").toBool()) continue;
-        const QVector3D location(item.value("x").toDouble(),item.value("y").toDouble()+item.value("h").toDouble()*.83,item.value("z").toDouble());
-        const auto power=float(item.value("brightness").toDouble(1)*look["lamps"].toDouble(1)*130*4*std::acos(-1.0)/683);
+        if (!isLuminaire(item) || !item.value("on").toBool()) continue;
+        const auto location=emitterPosition(item);
+        const auto power=float(emitterPower(item)*look["lamps"].toDouble(1)*130*4*std::acos(-1.0)/683);
         if (!finite(location) || !std::isfinite(power)) return fail(error,"The room contains an invalid light.");
         xml.writeStartElement("transform"); xml.writeAttribute("translate",xyz(location));
-        element(xml,"light",{{"light_type","point"},{"strength",xyz(QVector3D(1,.72,.41)*std::max(0.f,power))},
+        element(xml,"light",{{"light_type","point"},{"strength",xyz(emitterTint(item)*std::max(0.f,power))},
             {"radius",interior?"0.10":"0.04"},{"normalize","true"},{"use_mis","true"}});
         xml.writeEndElement();
     }

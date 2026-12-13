@@ -26,6 +26,10 @@ cycles_sha=21981b16bd43ffe5012c689155d9c470d7ab811c
 if [[ ! -d "$build/deps/cycles/.git" ]]; then git clone --no-checkout https://github.com/blender/cycles.git "$build/deps/cycles"; fi
 git -C "$build/deps/cycles" checkout --detach "$cycles_sha"
 [[ $(git -C "$build/deps/cycles" rev-parse HEAD) == "$cycles_sha" ]]
+preview_patch="$root/qt/render/progressive.patch"
+if ! git -C "$build/deps/cycles" apply --reverse --check "$preview_patch" 2>/dev/null; then
+  git -C "$build/deps/cycles" apply "$preview_patch"
+fi
 # UCRT64 uses MinGW GCC. Select Cycles' GNU alignment and SIMD code paths.
 # The MSVC __declspec(align) form is ignored by GCC, breaking kernel layouts.
 prefix=$(cygpath -am /ucrt64)

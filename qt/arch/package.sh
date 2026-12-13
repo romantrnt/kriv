@@ -29,6 +29,10 @@ git init -q "$src"
 git -C "$src" fetch --depth 1 https://github.com/blender/cycles.git "$cycles_sha"
 git -C "$src" checkout --detach FETCH_HEAD
 test "$(git -C "$src" rev-parse HEAD)" = "$cycles_sha"
+preview_patch="$root/qt/render/progressive.patch"
+if ! git -C "$src" apply --reverse --check "$preview_patch" 2>/dev/null; then
+  git -C "$src" apply "$preview_patch"
+fi
 cmake -S "$src" -B "$work/renderer" -G Ninja \
   -DCMAKE_POLICY_VERSION_MINIMUM=3.10 -DCMAKE_BUILD_TYPE=Release \
   -DWITH_LIBS_PRECOMPILED=OFF \
@@ -47,6 +51,8 @@ install -Dm644 "$src/LICENSE" "$stage/licenses/Cycles-Apache-2.0.txt"
 git -C "$src" archive --prefix=cycles/ "$cycles_sha" | gzip -n > "$stage/sources/cycles-$cycles_sha.tar.gz"
 git archive --prefix=kriv/ "$rev" | gzip -n > "$stage/sources/kriv-$rev.tar.gz"
 printf '%s\n' "$cycles_sha" > "$stage/render/SOURCE.txt"
+cp "$root/qt/render/progressive.patch" "$stage/sources/cycles-progressive.patch"
+printf '%s\n' 'Modified by kriv for opt-in live CPU previews. Apply sources/cycles-progressive.patch to the above revision.' >> "$stage/render/SOURCE.txt"
 for app in "$stage/kriv-qt" "$stage/render/cycles"; do
   ldd "$app" | tee -a "$work/runtime.txt"
 done
@@ -104,6 +110,7 @@ xvfb-run -a -s '-screen 0 1920x1080x24' bash -euc '
       failed=1
     }
   }
+  export KRIV_EXPECT_PROGRESS=1
   smoke render "$1" render
   smoke workspace "$1" workspace
   smoke nodes "$1" object-nodes

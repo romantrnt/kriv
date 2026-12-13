@@ -423,10 +423,9 @@ bool saveGlb(QString path,const QVector<Vertex> &vertices,const QVector<ScenePar
           nominalLux*key.gain,xyz(key.colour),{{"krivNominalLux",nominalLux}});
     for (const auto &entry : objects) {
         const auto item=entry.toObject();
-        if (item.value("kind")!="lamp" || !item.value("on").toBool()) continue;
-        auto value=[&](const char *name) { return item.value(name).toDouble(); };
-        light(item.value("name").toString(),"point",{{"translation",QJsonArray{value("x"),value("y")+value("h")*.83,value("z")}}},
-              item.value("brightness").toDouble(1)*130,{1,.72,.41});
+        if (!isLuminaire(item) || !item.value("on").toBool()) continue;
+        light(item.value("name").toString(),"point",{{"translation",xyz(emitterPosition(item))}},
+              emitterPower(item)*130,xyz(emitterTint(item)));
     }
     QJsonObject model{{"asset",QJsonObject{{"version","2.0"},{"generator","kriv Qt"}}},{"scene",0},
         {"scenes",QJsonArray{QJsonObject{{"name","kriv room"},{"nodes",sceneNodes},{"extras",QJsonObject{{"krivRoom",room}}}}}},

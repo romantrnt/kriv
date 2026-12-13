@@ -321,6 +321,9 @@ static bool validDocument(const QJsonObject &json, QString *error) {
         }
         if(item["kind"]=="procedural" && item.contains("geometryGraph")){auto checked=item;if(!objectGraphDimensions(checked,item["geometryGraph"].toObject(),error))return false;for(const auto *key:{"w","h","d"})if(std::abs(checked[key].toDouble()-item[key].toDouble())>1e-5)return fail(error,"Node dimensions differ from their generated mesh.");}
         if(item["kind"]=="procedural" && !item.contains("geometryGraph"))return fail(error,"A node object needs a geometry graph.");
+        if(item.contains("attachedLight") && (!isLuminaire(item) || item["kind"]!="import" ||
+            !item["on"].isBool() || !validEmitter(item["attachedLight"].toObject())))
+            return fail(error,"Invalid local light source.");
         if (item.contains("furnitureFinish") &&
             (!hasFurnitureMaterial(item) || !item.value("furnitureFinish").isObject() ||
              !validFinish(item.value("furnitureFinish").toObject())))
@@ -470,12 +473,31 @@ std::optional<bool> Document::lightState(const QString &id) const {
     }
     for (const auto &raw:objects()) {
         const auto item=raw.toObject();
-        if (item.value("id")==id && item.value("kind")=="lamp") return item.value("on").toBool();
+        if (item.value("id")==id && isLuminaire(item)) return item.value("on").toBool();
     }
     return {};
 }
 
 // Embedded poses are data only. Each change, including interlocks, is one undo step.
+bool Document::setAttachedLight(QJsonObject emitter) {
+    if(!validEmitter(emitter))return false;
+    for(auto b:m_data["motions"].toArray())if(b.toObject()["id"]==m_selected)return false;
+    auto list=objects();
+    for(int i=0;i<list.size();++i){
+        auto item=list.at(i).toObject();
+        if(item["id"]!=m_selected || item["kind"]!="import")continue;
+        if(emitter.isEmpty()){item.remove("attachedLight");item["on"]=false;}
+        else {
+            if(!item.contains("attachedLight"))item["on"]=true;
+            item["attachedLight"]=emitter;
+        }
+        if(item==list.at(i).toObject())return true;
+        list.replace(i,item);
+        auto next=data();next["objects"]=list;edit(next,tr("Edit light source"),m_selected);
+        return true;
+    }
+    return false;
+}
 bool Document::toggleMotion(const QString &id) {
     auto bindings=m_data.value("motions").toArray();
     if (id.isEmpty() || bindings.size()>128) return false;
@@ -490,7 +512,7 @@ bool Document::toggleMotion(const QString &id) {
     if (!lookup.contains(id)) {
         for (qsizetype i=0;i<items.size();++i) {
             auto lamp=items.at(i).toObject();
-            if (lamp.value("id")!=id || lamp.value("kind")!="lamp") continue;
+            if (lamp.value("id")!=id || !isLuminaire(lamp)) continue;
             lamp.insert("on",!lamp.value("on").toBool());
             items.replace(i,lamp);
             next.insert("objects",items);

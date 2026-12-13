@@ -16,6 +16,8 @@ git -C "$root" archive --format=tar "$revision" | gzip -n > "$stage/sources/kriv
 cp "$build/deps/eigen3_3.4.0.orig.tar.bz2" "$stage/sources/"
 cp "$build/deps/cycles/LICENSE" "$stage/licenses/windows/Cycles-Apache-2.0.txt"
 printf '%s\n' 'https://github.com/blender/cycles.git 21981b16bd43ffe5012c689155d9c470d7ab811c' > "$stage/render/SOURCE.txt"
+cp "$root/qt/render/progressive.patch" "$stage/sources/cycles-progressive.patch"
+printf '%s\n' 'Modified by kriv for opt-in live CPU previews. Apply sources/cycles-progressive.patch to the above revision.' >> "$stage/render/SOURCE.txt"
 deploy=$(command -v windeployqt6 || command -v windeployqt)
 "$deploy" --release --no-patchqt --no-translations --no-compiler-runtime "$(cygpath -am "$stage/kriv-qt.exe")"
 printf '[Paths]\nPrefix=.\nPlugins=.\nTranslations=translations\n' > "$stage/qt.conf"

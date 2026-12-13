@@ -12,6 +12,22 @@ struct SceneLightPreset {
 };
 SceneLightPreset sceneLightPreset(int index,bool interior=false);
 QJsonObject defaultWindowLook();
+QVector3D sunVector(const QJsonObject &look);
+QVector3D emitterTint(const QJsonObject &item);
+QVector3D emitterPosition(const QJsonObject &item);
+inline bool isLuminaire(const QJsonObject &item) {
+    return item["kind"]=="lamp" || (item["kind"]=="import" && item["attachedLight"].isObject());
+}
+inline bool validEmitter(const QJsonObject &settings) {
+    auto bounded=[&](const char *key,double low,double high){
+        return !settings.contains(key) || (settings[key].isDouble() && settings[key].toDouble()>=low && settings[key].toDouble()<=high);
+    };
+    return bounded("height",0,3) && bounded("kelvin",1800,7000) && bounded("power",0,30)
+        && (!settings.contains("on") || settings["on"].isBool());
+}
+inline double emitterPower(const QJsonObject &item) {
+    return item["attachedLight"].toObject()["power"].toDouble(item["brightness"].toDouble(1.));
+}
 bool validWindowLook(const QJsonObject &look);
 struct WindowOpening { QVector3D inward; double width, height; };
 QVector<QVector4D> windowEmitters(const QJsonObject &room,QVector<WindowOpening> *openings=nullptr);

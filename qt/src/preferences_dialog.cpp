@@ -40,7 +40,7 @@ class PreferencesDialog final : public QDialog {
     QListWidget *categories;QLineEdit *search;QLabel *status,*noResults;QDialogButtonBox *buttons=nullptr;
     QComboBox *theme,*language;QListWidget *libraries;
     QVector<Group> groups;
-    QMap<QAction *,QKeySequenceEdit *> shortcuts;
+    QMap<QAction *,QKeySequenceEdit *> shortcuts,alternates;
     QString originalTheme;
 public:
     PreferencesDialog(UiPreferences &p,QWidget *parent):QDialog(parent),prefs(p),originalTheme(p.theme()) {
@@ -73,7 +73,7 @@ public:
         check(navigation,tr("Invert horizontal orbit"),"navigation/invertX");check(navigation,tr("Invert vertical orbit"),"navigation/invertY");
         number(navigation,tr("Zoom sensitivity"),"navigation/zoomSensitivity",.1,4,2,.1);check(navigation,tr("Invert wheel zoom"),"navigation/invertZoom");
         combo(navigation,tr("Plan zoom anchor"),"navigation/planZoomAnchor",{{tr("Pointer"),"cursor"},{tr("View centre"),"centre"}});
-        const int keys=group(tr("Shortcuts"),tr("Named workspace actions. Exact and prefix conflicts must be resolved before saving. Text fields keep normal typing."));
+        const int keys=group(tr("Controls"),tr("Search by command or key. Record a primary or alternative shortcut, clear it or restore a single command. Esc cancels gestures. X, Y and Z constrain a move."));
         if(parent)for(auto *a:parent->findChildren<QAction *>())if(!a->objectName().isEmpty()&&!a->isSeparator()&&!a->menu()&&!a->text().isEmpty()) {
             if(!a->property("factoryShortcut").isValid())a->setProperty("factoryShortcut",a->shortcut().toString(QKeySequence::PortableText));
             auto *edit=new QKeySequenceEdit(a->shortcut(),this);edit->setObjectName("shortcut-"+a->objectName());edit->setClearButtonEnabled(true);
@@ -81,8 +81,26 @@ public:
             edit->setMaximumSequenceLength(2);
 #endif
             shortcuts.insert(a,edit);
-            const QString label=QString(a->text()).remove('&');row(keys,label,edit,{},[edit]{return edit->keySequence().toString(QKeySequence::PortableText);},[edit](QVariant v){edit->setKeySequence(QKeySequence(v.toString(),QKeySequence::PortableText));});
-            connect(edit,&QKeySequenceEdit::keySequenceChanged,this,[this]{validate();});
+            auto *pair=new QWidget(this);
+            auto *line=new QHBoxLayout(pair);line->setContentsMargins(0,0,0,0);
+            auto *alt=new QKeySequenceEdit(a->shortcuts().value(1),pair);
+            alt->setObjectName("alternate-"+a->objectName());alt->setClearButtonEnabled(true);
+#if QT_VERSION >= QT_VERSION_CHECK(6,5,0)
+            alt->setMaximumSequenceLength(2);
+#endif
+            alternates.insert(a,alt);
+            const QString label=QString(a->text()).remove('&');
+            edit->setAccessibleName(label);alt->setAccessibleName(tr("Alternative for %1").arg(label));
+            alt->setToolTip(alt->accessibleName());
+            auto *resetKey=new QPushButton(tr("Reset"),pair);resetKey->setObjectName("reset-"+a->objectName());
+            line->addWidget(edit,1);line->addWidget(alt,1);line->addWidget(resetKey);
+            const auto defaults=a->property("factoryShortcuts").toStringList();
+            connect(resetKey,&QPushButton::clicked,this,[edit,alt,defaults]{
+                edit->setKeySequence(QKeySequence(defaults.value(0),QKeySequence::PortableText));
+                alt->setKeySequence(QKeySequence(defaults.value(1),QKeySequence::PortableText));
+            });
+            row(keys,label,pair,{},[edit,alt]{return edit->keySequence().toString()+" "+alt->keySequence().toString();},[](QVariant){});
+            for(auto *key:{edit,alt})connect(key,&QKeySequenceEdit::keySequenceChanged,this,[this]{validate();});
         }
         const int units=group(tr("Units and snapping"),tr("Display units never rescale a model. Exact CAD drawing input stays in millimetres. Free placement still bypasses planner furniture snapping."));
         combo(units,tr("Property and preview units"),"display/units",{{tr("Metres"),"m"},{tr("Millimetres"),"mm"}});
@@ -109,7 +127,7 @@ public:
         status=new QLabel(this);status->setObjectName("preferences-status");status->setWordWrap(true);root->addWidget(status);
         auto *footer=new QHBoxLayout;auto *resetSection=new QPushButton(tr("Reset section"),this);resetSection->setObjectName("preferences-reset-section");resetSection->setToolTip(tr("Clear search to reset one section."));connect(search,&QLineEdit::textChanged,resetSection,[resetSection](const QString &text){resetSection->setEnabled(text.trimmed().isEmpty());});auto *resetAll=new QPushButton(tr("Restore defaults"),this);resetAll->setObjectName("preferences-reset-all");footer->addWidget(resetSection);footer->addWidget(resetAll);footer->addStretch();
         buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Apply|QDialogButtonBox::Cancel,this);footer->addWidget(buttons);root->addLayout(footer);
-        connect(categories,&QListWidget::currentRowChanged,this,[this]{search->clear();filter();});connect(search,&QLineEdit::textChanged,this,[this]{filter();});categories->setCurrentRow(0);
+        connect(categories,&QListWidget::currentRowChanged,this,[this]{search->clear();filter();});connect(search,&QLineEdit::textChanged,this,[this]{filter();});categories->setCurrentRow(parent && parent->property("openControls").toBool()?keys:0);
         connect(theme,&QComboBox::currentIndexChanged,this,[this]{prefs.applyTheme(theme->currentData().toString());});
         connect(resetSection,&QPushButton::clicked,this,[this,keys,library]{reset(categories->currentRow(),keys,library);});connect(resetAll,&QPushButton::clicked,this,[this,keys,library]{for(int i=0;i<groups.size();++i)reset(i,keys,library);});
         connect(buttons->button(QDialogButtonBox::Apply),&QPushButton::clicked,this,[this]{save();});connect(buttons,&QDialogButtonBox::accepted,this,[this]{if(save())accept();});connect(buttons,&QDialogButtonBox::rejected,this,&QDialog::reject);
@@ -117,17 +135,31 @@ public:
     }
     ~PreferencesDialog(){prefs.applyTheme(originalTheme);}
 private:
-    void filter(){int matches=0;const auto query=search->text().simplified().toCaseFolded();for(int i=0;i<groups.size();++i){auto &g=groups[i];bool any=query.isEmpty()?categories->currentRow()==i:g.title.toCaseFolded().contains(query);for(auto &r:g.rows){const bool hit=query.isEmpty()||g.title.toCaseFolded().contains(query)||r.words.contains(query);r.widget->setVisible(hit);if(hit&&!query.isEmpty())any=true;}g.widget->setVisible(any);if(any)++matches;}noResults->setVisible(matches==0); }
-    void reset(int index,int keys,int library){if(index<0||index>=groups.size())return;for(auto &r:groups[index].rows)if(!r.key.isEmpty())r.set(preferenceDefaults().value(r.key));if(index==0){theme->setCurrentIndex(0);language->setCurrentIndex(0);}if(index==keys)for(auto i=shortcuts.begin();i!=shortcuts.end();++i)i.value()->setKeySequence(QKeySequence(i.key()->property("factoryShortcut").toString(),QKeySequence::PortableText));if(index==library)libraries->clear();validate();}
+    void filter(){int matches=0;const auto query=search->text().simplified().toCaseFolded();for(int i=0;i<groups.size();++i){auto &g=groups[i];bool any=query.isEmpty()?categories->currentRow()==i:g.title.toCaseFolded().contains(query);for(auto &r:g.rows){const bool hit=query.isEmpty()||g.title.toCaseFolded().contains(query)||r.words.contains(query)||(g.title==tr("Controls") && r.get().toString().toCaseFolded().contains(query));r.widget->setVisible(hit);if(hit&&!query.isEmpty())any=true;}g.widget->setVisible(any);if(any)++matches;}noResults->setVisible(matches==0); }
+    void reset(int index,int keys,int library){if(index<0||index>=groups.size())return;for(auto &r:groups[index].rows)if(!r.key.isEmpty())r.set(preferenceDefaults().value(r.key));if(index==0){theme->setCurrentIndex(0);language->setCurrentIndex(0);}if(index==keys)for(auto i=shortcuts.begin();i!=shortcuts.end();++i){
+        const auto defaults=i.key()->property("factoryShortcuts").toStringList();
+        i.value()->setKeySequence(QKeySequence(defaults.value(0),QKeySequence::PortableText));
+        alternates[i.key()]->setKeySequence(QKeySequence(defaults.value(1),QKeySequence::PortableText));
+    }if(index==library)libraries->clear();validate();}
     QString problem() const {
-        QList<QPair<QAction *,QKeySequence>> values;for(auto i=shortcuts.begin();i!=shortcuts.end();++i){values.append({i.key(),i.value()->keySequence()});if(i.value()->keySequence().toString(QKeySequence::PortableText)==i.key()->property("factoryShortcut").toString()){const auto defaults=i.key()->property("factoryShortcuts").toStringList();for(int n=1;n<defaults.size();++n)values.append({i.key(),QKeySequence(defaults[n],QKeySequence::PortableText)});}}
+        QList<QPair<QAction *,QKeySequence>> values;
+        for(auto i=shortcuts.begin();i!=shortcuts.end();++i){
+            const auto primary=i.value()->keySequence(),alternate=alternates.value(i.key())->keySequence();
+            if(!primary.isEmpty() && !alternate.isEmpty() &&
+               (primary.matches(alternate)!=QKeySequence::NoMatch || alternate.matches(primary)!=QKeySequence::NoMatch))
+                return tr("Shortcut conflict: %1 / %2").arg(i.key()->text(),alternate.toString());
+            values.append({i.key(),primary});values.append({i.key(),alternate});
+        }
         if(parentWidget())for(auto *a:parentWidget()->findChildren<QAction *>())if(!shortcuts.contains(a)&&!a->shortcut().isEmpty())for(const auto &sequence:a->shortcuts())values.append({a,sequence});
         for(int i=0;i<values.size();++i)for(int j=i+1;j<values.size();++j)if(values[i].first!=values[j].first&&!values[i].second.isEmpty()&&!values[j].second.isEmpty()&&(values[i].second.matches(values[j].second)!=QKeySequence::NoMatch||values[j].second.matches(values[i].second)!=QKeySequence::NoMatch))return tr("Shortcut conflict: %1 / %2").arg(QString(values[i].first->text()).remove('&'),QString(values[j].first->text()).remove('&'));
         for(const auto &g:groups)for(const auto &r:g.rows){if(r.key=="render/fileName"){const auto name=r.get().toString();if(name.isEmpty()||QFileInfo(name).fileName()!=name||!name.endsWith(".png",Qt::CaseInsensitive))return tr("Use a PNG file name without folders.");}if(r.key=="render/outputDirectory"){const auto path=r.get().toString();if(!path.isEmpty()&&(!QFileInfo(path).isDir()||!QFileInfo(path).isWritable()))return tr("Choose an existing writable output folder.");}}
         return {};
     }
     void validate(){if(!buttons)return;const auto error=problem();status->setText(error);buttons->button(QDialogButtonBox::Ok)->setEnabled(error.isEmpty());buttons->button(QDialogButtonBox::Apply)->setEnabled(error.isEmpty());}
-    bool save(){const auto error=problem();if(!error.isEmpty()){status->setText(error);return false;}QSettings s;for(const auto &g:groups)for(const auto &r:g.rows)if(!r.key.isEmpty())s.setValue("preferences/"+r.key,r.get());for(auto i=shortcuts.begin();i!=shortcuts.end();++i){const auto key="preferences/shortcuts/"+i.key()->objectName();const auto value=i.value()->keySequence().toString(QKeySequence::PortableText);if(value==i.key()->property("factoryShortcut").toString())s.remove(key);else s.setValue(key,value);}QStringList manifests;for(int i=0;i<libraries->count();++i)manifests.append(libraries->item(i)->text());s.setValue("catalog/manifests",manifests);s.sync();if(s.status()!=QSettings::NoError||!prefs.save(theme->currentData().toString(),language->currentData().toString())){status->setText(tr("Could not save preferences."));return false;}originalTheme=prefs.theme();status->setText(tr("Preferences saved. Language changes apply after restart."));return true;}
+    bool save(){const auto error=problem();if(!error.isEmpty()){status->setText(error);return false;}QSettings s;for(const auto &g:groups)for(const auto &r:g.rows)if(!r.key.isEmpty())s.setValue("preferences/"+r.key,r.get());for(auto i=shortcuts.begin();i!=shortcuts.end();++i){const auto key="preferences/shortcuts/"+i.key()->objectName();const auto value=i.value()->keySequence().toString(QKeySequence::PortableText);const auto second=alternates[i.key()]->keySequence().toString(QKeySequence::PortableText);
+        const auto defaults=i.key()->property("factoryShortcuts").toStringList();
+        if(value==defaults.value(0) && second==defaults.value(1)){s.remove(key);s.remove(key+"-alt");}
+        else{s.setValue(key,value);s.setValue(key+"-alt",second);}}QStringList manifests;for(int i=0;i<libraries->count();++i)manifests.append(libraries->item(i)->text());s.setValue("catalog/manifests",manifests);s.sync();if(s.status()!=QSettings::NoError||!prefs.save(theme->currentData().toString(),language->currentData().toString())){status->setText(tr("Could not save preferences."));return false;}originalTheme=prefs.theme();status->setText(tr("Preferences saved. Language changes apply after restart."));return true;}
 };
 }
 void showGeneralPreferences(UiPreferences &preferences,QWidget *parent){PreferencesDialog dialog(preferences,parent);dialog.exec();}

@@ -1,5 +1,6 @@
 #pragma once
 #include <QDir>
+#include "light_graph.hpp"
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -17,6 +18,7 @@ struct LibraryAsset {
     QStringList tags;
     double metresPerUnit;
     int root;
+    QJsonObject light{};
 };
 struct AssetLibrary {
     QString name;
@@ -84,7 +86,10 @@ inline std::optional<AssetLibrary> loadAssetLibrary(const QString &path,QString 
             tags.append(value);
         }
         ids.insert(id);
-        result.assets.append({id,name,category,file,preview,tags,scale,root});
+        const auto light=row.value("light").toObject();
+        if(row.contains("light") && (light.isEmpty() || !validEmitter(light)))
+            return reject(prefix+"Expected a light object with valid power, kelvin, height or on.");
+        result.assets.append({id,name,category,file,preview,tags,scale,root,light});
     }
     return result;
 }

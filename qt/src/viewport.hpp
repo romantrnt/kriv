@@ -101,6 +101,7 @@ public:
     bool exportCycles(const QString &path,const QSize &size,QString *error,int style=0);
     void setWallPainting(bool enabled);
     void showWallPalette();
+    void openWallCanvas();
     QWidget *createWallPresets(QWidget *parent);
 signals:
     void wallViewChanged();
@@ -171,7 +172,12 @@ private:
     std::optional<QPointF> floorPoint(QPointF screen,float level=0) const;
     struct SurfaceHit { const Batch *batch; int triangle; QVector3D point; };
     std::optional<SurfaceHit> pick(QPointF screen,const QString &ignore={}) const;
+    friend class WallCanvas;
     void ensureWallPalette();
+    void paletteAt(QPoint cursor);
+    void commitBrush(const QJsonArray &points);
+    void cancelDot(){++m_dotGeneration;}
+    quint64 m_dotGeneration=0;
     void sampleWallStroke(QPointF screen);
     void clearGesture();
     bool directLight(const QString &id) const;

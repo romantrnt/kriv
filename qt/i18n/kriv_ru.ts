@@ -184,6 +184,7 @@
     </context>
     <context>
         <name>kriv::FinalRenderDialog</name>
+        <message><source>Cycles CPU   Sample %1 / %2</source><translation>Cycles CPU   Сэмпл %1 из %2</translation></message>
         <message><source>Window light</source><translation>Свет из окна</translation></message>
         <message><source>Scene lighting</source><translation>Как в сцене</translation></message>
         <message><source>Neutral</source><translation>Нейтральный</translation></message>
@@ -450,6 +451,10 @@
     </context>
     <context>
         <name>kriv::PreferencesDialog</name>
+        <message><source>Controls</source><translation>Управление</translation></message>
+        <message><source>Search by command or key. Record a primary or alternative shortcut, clear it or restore a single command. Esc cancels gestures. X, Y and Z constrain a move.</source><translation>Ищите команду по имени или клавишам. Назначьте основное и запасное сочетания, очистите или сбросьте одну команду. Esc отменяет действие. X, Y и Z задают ось перемещения.</translation></message>
+        <message><source>Alternative for %1</source><translation>Дополнительные клавиши для %1</translation></message>
+        <message><source>Reset</source><translation>Сброс</translation></message>
         <message>
             <source>Preferences</source>
             <translation>Настройки</translation>
@@ -733,6 +738,13 @@
     </context>
     <context>
         <name>kriv::Viewport</name>
+        <message><source>Palette</source><translation>Палитра</translation></message>
+        <message><source>Fit</source><translation>Вписать</translation></message>
+        <message><source>Back to 3D</source><translation>Вернуться в 3D</translation></message>
+        <message><source>Click a visible wall side first.</source><translation>Сначала выберите видимую сторону стены.</translation></message>
+        <message><source>Double-click for palette    Wheel to zoom    Middle drag to pan    Esc to return</source><translation>Двойной щелчок открывает палитру    Колесо меняет масштаб    Средняя кнопка сдвигает вид    Esc возвращает в 3D</translation></message>
+        <message><source>Light on</source><translation>Свет включён</translation></message>
+        <message><source>Light off</source><translation>Свет выключен</translation></message>
         <message><source>Shift snaps 15°</source><translation>Shift для шага 15°</translation></message>
         <message><source>Blocked</source><translation>Есть препятствие</translation></message>
         <message><source>Move</source><translation>Сдвиг</translation></message>
@@ -786,6 +798,20 @@
 </context>
     <context>
         <name>kriv::Window</name>
+        <message><source>Default gestures</source><translation>Жесты по умолчанию</translation></message>
+        <message><source>Wall canvas</source><translation>Холст стены</translation></message>
+        <message><source>Select a wall side to edit it flat. Double-click opens the palette.</source><translation>Выберите сторону стены для рисования на плоскости. Двойной щелчок откроет палитру.</translation></message>
+        <message><source>Attach light</source><translation>Добавить свет</translation></message>
+        <message><source>Detach light</source><translation>Убрать источник света</translation></message>
+        <message><source>Cannot attach a light to a linked object.</source><translation>Объект уже связан с другим действием.</translation></message>
+        <message><source>Intensity</source><translation>Интенсивность</translation></message>
+        <message><source>Emitter height</source><translation>Высота источника</translation></message>
+        <message><source>Temperature</source><translation>Температура</translation></message>
+        <message><source>Sun bearing</source><translation>Азимут солнца</translation></message>
+        <message><source>Sun height</source><translation>Высота солнца</translation></message>
+        <message><source>Sun diameter</source><translation>Диаметр солнца</translation></message>
+        <message><source>Sky fill</source><translation>Свет неба</translation></message>
+        <message><source>Sun strength</source><translation>Яркость солнца</translation></message>
         <message><source>Close node editor</source><translation>Закрыть редактор узлов</translation></message>
         <message><source>Show or hide handles while keeping the cut active</source><translation>Показать или скрыть ручки, оставив разрез</translation></message>
         <message><source>Exit section</source><translation>Выйти из разреза</translation></message>
@@ -2174,6 +2200,7 @@ Unclassified: %1 m²</source>
     </context>
     <context>
         <name>kriv::Document</name>
+        <message><source>Edit light source</source><translation>Изменить источник света</translation></message>
         <message><source>Window light</source><translation>Свет из окна</translation></message>
         <message><source>Save lighting copy</source><translation>Сохранить копию освещения</translation></message>
         <message><source>Choose a picture frame first.</source><translation>Сначала выберите рамку.</translation></message>

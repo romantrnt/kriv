@@ -50,7 +50,14 @@ void applyUserShortcuts(QWidget *window) {
         if(!a->property("factoryShortcut").isValid())a->setProperty("factoryShortcut",a->shortcut().toString(QKeySequence::PortableText));
         if(!a->property("factoryShortcuts").isValid()){QStringList values;for(const auto &v:a->shortcuts())values.append(v.toString(QKeySequence::PortableText));a->setProperty("factoryShortcuts",values);}
         const auto key="preferences/shortcuts/"+a->objectName();
-        if(s.contains(key))a->setShortcut(QKeySequence(s.value(key).toString(),QKeySequence::PortableText));
+        if(s.contains(key)){
+            QList<QKeySequence> keys;
+            for(const auto &v:{key,key+"-alt"}){
+                const auto seq=QKeySequence(s.value(v).toString(),QKeySequence::PortableText);
+                if(!seq.isEmpty())keys.append(seq);
+            }
+            a->setShortcuts(keys);
+        }
         else {QList<QKeySequence> values;for(const auto &v:a->property("factoryShortcuts").toStringList())values.append(QKeySequence(v,QKeySequence::PortableText));a->setShortcuts(values);}
     }
 }

@@ -137,7 +137,30 @@ void Window::buildProperties() {
     m_lightSwitch=new QCheckBox(tr("Light on"),context);
     m_lightSwitch->setObjectName("item-light-switch");
     m_lightSwitch->setToolTip(tr("In Planner, click a light to switch it. Alt-click selects it."));
+    auto *attach=new QPushButton(tr("Attach light"),context);
+    attach->setObjectName("item-attach-light");selected->addWidget(attach);
+    connect(attach,&QPushButton::clicked,this,[this]{
+        const bool remove=m_document.selectedObject().contains("attachedLight");
+        if(m_document.setAttachedLight(remove?QJsonObject{}:QJsonObject{{"height",1.08},{"kelvin",3000},{"power",2.5}})){
+            if(!remove)setViewMode(ViewMode::Rendered);
+        }else statusBar()->showMessage(tr("Cannot attach a light to a linked object."),5000);
+    });
     selected->addWidget(m_lightSwitch);
+    auto *source=new QWidget(context);source->setObjectName("item-emitter");selected->addWidget(source);
+    auto *sourceForm=new QFormLayout(source);sourceForm->setContentsMargins(0,0,0,0);
+    auto setting=[&](QString key,QString name,double lo,double hi,double step,QString suffix){
+        auto *field=new QDoubleSpinBox(source);field->setObjectName("emitter-"+key);
+        field->setDecimals(step>=1?0:2);field->setRange(lo,hi);field->setSingleStep(step);
+        field->setKeyboardTracking(false);field->setSuffix(suffix);sourceForm->addRow(name,field);
+        connect(field,&QDoubleSpinBox::valueChanged,this,[this,key](double x){
+            auto light=m_document.selectedObject()["attachedLight"].toObject();
+            light[key]=key=="height"?x/100.:x;
+            if(!m_document.setAttachedLight(light))updateProperties();
+        });
+    };
+    setting("power",tr("Intensity"),0,30,.25,"×");
+    setting("height",tr("Emitter height"),0,300,1,"%");
+    setting("kelvin",tr("Temperature"),1800,7000,100," K");
     connect(m_lightSwitch,&QCheckBox::clicked,this,[this] {
         const auto id=m_document.selection();
         if (!m_document.lightState(id).has_value() || !m_document.toggleMotion(id)) {
@@ -277,14 +300,19 @@ void Window::buildProperties() {
     });
     auto *controls=new QWidget(light);controls->setObjectName("look-controls");
     auto *params=new QFormLayout(controls);params->setRowWrapPolicy(QFormLayout::WrapLongRows);
-    auto param=[&](QString key,const QString &name,double low){
-        auto *v=new QDoubleSpinBox(controls);v->setObjectName("look-"+key);v->setRange(low,4);
-        v->setSingleStep(.1);v->setKeyboardTracking(false);params->addRow(name,v);
+    auto param=[&](QString key,const QString &name,double low,double high=4,double step=.1){
+        auto *v=new QDoubleSpinBox(controls);v->setObjectName("look-"+key);v->setRange(low,high);
+        v->setSingleStep(step);if(high>4)v->setSuffix("°");v->setKeyboardTracking(false);params->addRow(name,v);
         connect(v,&QDoubleSpinBox::valueChanged,this,[this,key](double x){
             auto p=m_document.room()["windowLook"].toObject();p[key]=x;m_document.setWindowLook(p);
         });
     };
     param("exposure",tr("Exposure (EV)"),-4);param("windows",tr("Windows"),0);param("lamps",tr("Lamps"),0);
+    param("azimuth",tr("Sun bearing"),0,360,5);
+    param("altitude",tr("Sun height"),1,89,2);
+    param("softness",tr("Sun diameter"),.1,30,.5);
+    param("sky",tr("Sky fill"),0);
+    param("sun",tr("Sun strength"),0);
     auto *save=new QPushButton(tr("Save copy"),controls);save->setObjectName("look-copy");
     auto *load=new QPushButton(tr("Use copy"),controls);load->setObjectName("look-recall");
     auto *resetLook=new QPushButton(tr("Reset look"),controls);resetLook->setObjectName("look-reset");
@@ -345,6 +373,22 @@ void Window::updateProperties() {
     auto *fit=m_propertiesTabs->findChild<QComboBox *>("picture-fit");
     fit->setVisible(picture && selected.contains("artwork"));fit->setCurrentIndex(selected["artwork"].toObject()["crop"].toBool()?1:0);
     const auto lightState=m_document.lightState(selected.value("id").toString());
+    auto *attach=m_propertiesTabs->findChild<QPushButton *>("item-attach-light");
+    const bool attached=selected.contains("attachedLight");
+    bool bound=false;
+    for(const auto b:m_document.data()["motions"].toArray())if(b.toObject()["id"]==selected["id"])bound=true;
+    attach->setVisible(selected["kind"]=="import" && !bound);
+    attach->setText(attached?tr("Detach light"):tr("Attach light"));
+    m_propertiesTabs->findChild<QWidget *>("item-emitter")->setVisible(attached);
+    if(attached) {
+        const auto source=selected["attachedLight"].toObject();
+        for(const auto key:{"power","height","kelvin"}){
+            auto *field=m_propertiesTabs->findChild<QDoubleSpinBox *>(QString("emitter-")+key);
+            const QSignalBlocker guard(field);
+            const QString k(key);
+            field->setValue(k=="height"?source[k].toDouble(.83)*100.:source[k].toDouble(k=="kelvin"?3000.:1.));
+        }
+    }
     m_lightSwitch->setVisible(lightState.has_value());
     m_lightSwitch->setChecked(lightState.value_or(false));
     const auto draft=m_document.selectedDrafting();
@@ -417,9 +461,10 @@ void Window::updateProperties() {
     m_propertiesTabs->findChild<QWidget *>("look-controls")->setVisible(enabled);
     if(enabled){
         m_propertiesTabs->findChild<QPushButton *>("look-recall")->setEnabled(room.contains("windowLookCopy"));
-        for(const auto key:{"exposure","windows","lamps"}){
+        for(const auto key:{"exposure","windows","lamps","azimuth","altitude","softness","sky","sun"}){
             auto *v=m_propertiesTabs->findChild<QDoubleSpinBox *>(QString("look-")+key);
-            const QSignalBlocker block(v);v->setValue(setting[key].toDouble());
+            const QSignalBlocker block(v);const QString k(key);
+            v->setValue(setting[key].toDouble(k=="azimuth"?228.:k=="altitude"?52.:k=="softness"?10.31:1.));
         }
     }
 }

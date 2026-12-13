@@ -62,6 +62,12 @@ int runRenderSmoke(Window &window,const QString &evidence) {
         output->setText(frame);width->setValue(640);height->setValue(400);samples->setValue(32);threads->setValue(2);
         if (QFile::exists(frame)) approveOverwrite();
         QTest::mouseClick(start,Qt::LeftButton);
+        if(qEnvironmentVariableIsSet("KRIV_EXPECT_PROGRESS")){
+            auto *preview=dialog->findChild<QLabel *>("render-preview");
+            require(until([&]{return preview->property("liveSample").toInt()>0 || !finished.isEmpty();}),"Cycles progress timed out");
+            require(finished.isEmpty() && preview->property("liveSample").toInt()>0 && preview->property("liveSample").toInt()<32 && !preview->pixmap().isNull(),"No in-flight Combined pass");
+            require(dialog->grab().save(QDir(evidence).filePath("in-flight.png")),"Could not capture live sample");
+        }
         require(until([&]{return !finished.isEmpty();}),"Native CPU render timed out.");
         require(finished.size()==1 && finished[0][0].toBool() && !finished[0][1].toBool(),qPrintable(dialog->findChild<QLabel *>("render-status")->text()));
         QImageReader reader(frame,"png");const auto image=reader.read();
@@ -105,6 +111,16 @@ int runRenderSmoke(Window &window,const QString &evidence) {
                 window.document().data()==original,"Window light did not make an independent frame");
         qInfo()<<"CYCLES A/B 640x400, 32 spp"<<QCryptographicHash::hash(before,QCryptographicHash::Sha256).toHex()
                <<QCryptographicHash::hash(bytes(second),QCryptographicHash::Sha256).toHex();
+        if(qEnvironmentVariableIsSet("KRIV_EXPECT_PROGRESS")) {
+            const auto prior=QDir(evidence).absoluteFilePath("legacy-window.png");
+            require(window.document().setWindowLook({{"exposure",.35},{"windows",1.},{"lamps",1.15}}),"legacy Window light setup");
+            output->setText(prior);finished.clear();
+            if(QFile::exists(prior))approveOverwrite();
+            QTest::mouseClick(start,Qt::LeftButton);
+            require(until([&]{return !finished.isEmpty();}) && finished[0][0].toBool() && QImage(prior).size()==image.size() && QImage(prior)!=QImage(second),"legacy and new lighting compared at fixed camera and samples");
+            window.document().undo.undo();
+            require(window.document().data()==original,"lighting A/B left original document intact");
+        }
         style->setCurrentIndex(0);
         finished.clear();const auto missing=QDir(evidence).absoluteFilePath("missing-runtime.png");
         output->setText(missing);const auto runtime=qgetenv("KRIV_CYCLES_RUNTIME");

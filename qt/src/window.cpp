@@ -220,6 +220,12 @@ public:
         if (file.error()!=QFileDevice::NoError) { error=file.errorString(); return nullptr; }
         auto value=m_document.prepareFurniture(bytes,asset.root,asset.metresPerUnit,asset.name,&error);
         if (!value) return nullptr;
+        if(!asset.light.isEmpty()){
+            auto settings=asset.light;
+            value->item["on"]=settings.take("on").toBool(true);
+            if(settings.isEmpty())settings["height"]=1.08;
+            value->item["attachedLight"]=settings;
+        }
         m_prepared=std::move(value);
         m_preparedIndex=index;
         return &*m_prepared;
@@ -701,7 +707,10 @@ void Window::actions() {
     palette->setShortcut(QKeySequence("Q"));
     palette->setShortcutContext(Qt::WindowShortcut);
     palette->setEnabled(false);
-    connect(brush,&QAction::toggled,this,[this,palette](bool enabled) {
+    auto *canvas=paint->addAction(outlineIcon("rectangle"),tr("Wall canvas"),m_viewport,&Viewport::openWallCanvas);
+    canvas->setObjectName("open-wall-canvas");canvas->setEnabled(false);
+    canvas->setToolTip(tr("Select a wall side to edit it flat. Double-click opens the palette."));
+    connect(brush,&QAction::toggled,this,[this,palette,canvas](bool enabled) {
         if (enabled && m_mode!=ViewMode::MaterialPreview && m_mode!=ViewMode::Rendered)
             setViewMode(ViewMode::MaterialPreview);
         if(enabled) {
@@ -711,11 +720,15 @@ void Window::actions() {
         }
         m_viewport->setWallPainting(enabled);
         palette->setEnabled(enabled && m_mode!=ViewMode::Plan);
+        canvas->setEnabled(enabled && m_mode!=ViewMode::Plan);
     });
     m_toolbar->addAction(brush);
     addCadActions(file,insert);
     addDraftingActions(insert);
     help->addAction(tr("Controls"),this,[this] {
+        setProperty("openControls",true);UiPreferences::instance().showDialog(this);setProperty("openControls",false);
+    })->setObjectName("controls-dialog");
+    help->addAction(tr("Default gestures"),this,[this] {
         QMessageBox::information(this,tr("kriv controls"),
             "1 opens Plan, Ctrl+1 returns to 3D. Choose viewport shading at the top right. F fits the room.\n"
             "Plan: scroll to zoom, right or middle drag to pan. Click a dimension to edit in millimetres.\n"

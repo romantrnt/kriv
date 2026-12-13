@@ -1,0 +1,60 @@
+diff --git a/src/integrator/path_trace.cpp b/src/integrator/path_trace.cpp
+--- a/src/integrator/path_trace.cpp
++++ b/src/integrator/path_trace.cpp
+@@ -24,6 +24,11 @@
+ #include "util/tbb.h"
+ #include "util/time.h"
+ 
++// Modified for kriv: optional CPU progress on a private working directory.
++#include <cstdio>
++#include <cstdlib>
++#include <vector>
++
+ CCL_NAMESPACE_BEGIN
+ 
+ PathTrace::PathTrace(Device *device,
+@@ -247,6 +252,44 @@
+     return;
+   }
+ 
++  // kriv standalone CPU: a single-slot mailbox of scene-linear RGB frames.
++  // Leave the ordinary tile writer, EXR/PNG and sample scheduler untouched.
++  if (render_work.path_trace.num_samples && output_driver_ && std::getenv("KRIV_PROGRESS_FRAME")) {
++    static thread_local double last_update = -100.0;
++    const int samples = get_num_samples_in_buffer();
++    if (samples == 1 || time_dt() - last_update >= 0.42) {
++      last_update = time_dt();
++      if (auto *pending = std::fopen("preview.rgb", "rb")) {
++        std::fclose(pending);
++      }
++      else {
++        const PathTraceTile tile(*this);
++        const int w = tile.size.x, h = tile.size.y;
++        if (w > 0 && h > 0 && w <= 8192 && h <= 8192 && w*h <= 16777216 && tile.size == tile.full_size) {
++          std::vector<float> rgba(size_t(w)*h*4);
++          if (tile.get_pass_pixels("combined", 4, rgba.data())) {
++            const int step = 1 + ((w > h ? w : h) - 1) / 800;
++            const int header[] = {samples, (w + step - 1) / step, (h + step - 1) / step};
++            std::vector<float> rgb;
++            rgb.reserve(header[1] * header[2] * 3);
++            for (int y = h-1; y >= 0; y -= step)
++              for (int x = 0; x < w; x += step)
++                for (int c = 0; c < 3; ++c)
++                  rgb.push_back(rgba[4 * (y*w+x)+c]);
++            if (auto *out = std::fopen("preview.tmp", "wb")) {
++              const bool ok = std::fwrite(header, sizeof(header), 1, out) == 1 &&
++                              std::fwrite(rgb.data(), sizeof(float), rgb.size(), out) == rgb.size();
++              if (std::fclose(out) == 0 && ok && std::rename("preview.tmp", "preview.rgb") == 0) {
++                std::fputs("\nKRIV_FRAME\n", stdout);
++                std::fflush(stdout);
++              }
++            }
++          }
++        }
++      }
++    }
++  }
++
+   write_tile_buffer(render_work);
+   update_display(render_work);
+ 

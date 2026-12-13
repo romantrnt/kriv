@@ -28,6 +28,8 @@
 #include <QPushButton>
 #include <QScreen>
 #include <QCursor>
+#include <QCheckBox>
+#include <QKeySequenceEdit>
 #include <cmath>
 #include <QSignalSpy>
 #include <QSpinBox>
@@ -63,6 +65,37 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         if(qEnvironmentVariableIsSet("KRIV_PUBLIC_LIGHT_FIXTURE"))return runDirectLightSmoke(window,directory);
         auto frame=[&](const char *name){QTest::qWait(150);require(window.grab().save(out.filePath(name)),"actual Qt window captured");};
         if(qEnvironmentVariableIsSet("KRIV_WALL_VIEW_QA")){exerciseWallView(window,out);return 0;}
+        if(qEnvironmentVariableIsSet("KRIV_CONTROL_QA")){
+            bool conflict=false,reset=false,applied=false;
+            QTimer::singleShot(220,&window,[&]{
+                auto *dialog=qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                if(!dialog)return;
+                auto *edit=dialog->findChild<QKeySequenceEdit *>("alternate-tool-turn-object");
+                auto *search=dialog->findChild<QLineEdit *>("preferences-search");
+                auto *box=dialog->findChild<QDialogButtonBox *>();
+                auto *restore=dialog->findChild<QPushButton *>("reset-tool-turn-object");
+                if(edit && search && box && restore && edit->isVisible()){
+                    search->setText("Rotate object");edit->setKeySequence(QKeySequence("Ctrl+S"));
+                    conflict=!box->button(QDialogButtonBox::Ok)->isEnabled();
+                    restore->click();reset=edit->keySequence().isEmpty();
+                    edit->setKeySequence(QKeySequence("Ctrl+Alt+9"));
+                    QTest::qWait(80);dialog->grab().save(out.filePath("controls.png"));
+                    if(box->button(QDialogButtonBox::Ok)->isEnabled()){
+                        box->button(QDialogButtonBox::Ok)->click();applied=true;return;
+                    }
+                    qWarning()<<dialog->findChild<QLabel *>("preferences-status")->text();
+                }
+                dialog->reject();
+            });
+            window.findChild<QAction *>("controls-dialog")->trigger();
+            require(conflict && reset && applied,"Controls catches conflicts and permits a reset and a non-conflicting alternative");
+            auto *turn=window.findChild<QAction *>("tool-turn-object");
+            require(turn->shortcuts().contains(QKeySequence("R")) && turn->shortcuts().contains(QKeySequence("Ctrl+Alt+9")),"both key sequences available");
+            window.activateWindow();window.raise();QTest::qWait(100);
+            QTest::keyClick(&window,Qt::Key_9,Qt::ControlModifier|Qt::AltModifier);
+            require(turn->isChecked(),"alternative shortcut activates rotation tool");
+            return 0;
+        }
         if(qEnvironmentVariableIsSet("KRIV_DECOR_QA")){exerciseDecor(window,out);return 0;}
         if(qEnvironmentVariableIsSet("KRIV_WINDOW_LIGHT_QA")){
             auto &d=window.document();auto *v=window.viewport();
@@ -614,8 +647,25 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                     require(doc.data()==rectangle,"built-in drop undoes as one edit");
                     dropRow(catalog->count()-1);
                     require(doc.objects().size()==1 && doc.selectedObject()["kind"]=="import","real drag from supplied GLB row places that model");
+                    const auto imported=doc.data();
+                    const auto id=doc.selection();
+                    auto *attach=window.findChild<QPushButton *>("item-attach-light");
+                    require(attach && attach->isVisible() && !doc.lightState(id).has_value(),"a plain GLB stays decorative until attached");
+                    QTest::mouseClick(attach,Qt::LeftButton);QTest::qWait(120);
+                    require(doc.lightState(id).value_or(false),"explicit attachment makes an emitter");
+                    auto *power=window.findChild<QDoubleSpinBox *>("emitter-power");
+                    power->setValue(3.75);QTest::qWait(90);
+                    auto *sw=window.findChild<QCheckBox *>("item-light-switch");
+                    sw->click();require(doc.lightState(id)==false,"new light switches off");
+                    doc.undo.undo();frame("attach.png");
+                    require(doc.lightState(id)==true && doc.selectedObject()["attachedLight"].toObject()["power"]==3.75,"Undo restores an independently controllable light");
+                    const auto savedLight=doc.data();
+                    doc.undo.undo();doc.undo.undo();
+                    require(doc.data()==imported,"Undo attachment restores original mesh");
                     doc.undo.undo();
                     require(doc.data()==rectangle,"import drop undo removes its embedded bytes");
+                    for(int j=0;j<3;++j)doc.undo.redo();
+                    require(window.savePath(out.filePath("attached.kriv")) && window.openPath(out.filePath("attached.kriv")) && doc.data()==savedLight && doc.lightState(id)==true,"GLB and attached light survive save/reopen");
                 }
 #endif
 

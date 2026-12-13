@@ -236,6 +236,7 @@ void FinalRenderDialog::start() {
     m_cancelled=false;
     m_closeWhenFinished=false;
     m_log.clear();
+    m_preview->setProperty("liveSample",0);
     m_details->clear();
     m_details->hide();
     m_image={};
@@ -327,6 +328,7 @@ void FinalRenderDialog::start() {
     environment.insert("LD_LIBRARY_PATH",executable.absolutePath()+"/lib"+
                        (previousLibraries.isEmpty()?QString{}:":"+previousLibraries));
 #endif
+    environment.insert("KRIV_PROGRESS_FRAME","1");
     environment.remove("DISPLAY");
     environment.remove("WAYLAND_DISPLAY");
     process->setProcessEnvironment(environment);
@@ -360,6 +362,32 @@ void FinalRenderDialog::start() {
 void FinalRenderDialog::readOutput(QProcess *process) {
     if (m_process!=process || !m_running) return;
     m_log+=process->readAllStandardOutput();
+    // The producer closes and renames the entire slot before notifying us.
+    // Wait for a complete line even if the process splits its stdout writes.
+    if(!m_cancelled && m_directory && m_log.contains("KRIV_FRAME")) {
+        m_log.replace("KRIV_FRAME","");
+        QFile slot(m_directory->filePath("preview.rgb"));
+        if(slot.open(QIODevice::ReadOnly)){
+            int h[3]={};
+            LinearFrame frame;
+            if(slot.read(reinterpret_cast<char *>(h),sizeof h)==sizeof h && h[0]>0 &&
+               h[1]>0 && h[1]<=800 && h[2]>0 && h[2]<=800 && slot.size()==qint64(sizeof h)+12LL*h[1]*h[2]){
+                frame.size=QSize(h[1],h[2]);frame.rgb.resize(h[1]*h[2]*3);
+                if(slot.read(reinterpret_cast<char *>(frame.rgb.data()),frame.rgb.size()*4)!=frame.rgb.size()*4)frame.rgb.clear();
+            }
+            slot.close();slot.remove();
+            if(!frame.rgb.isEmpty()){
+                QString error;
+                const auto partial=displayLinearFrame(frame,m_interior,&error,m_interior?m_exposure:0.);
+                if(!partial.isNull()){
+                    m_preview->setPixmap(QPixmap::fromImage(partial.scaled(m_preview->contentsRect().size(),Qt::KeepAspectRatio,Qt::SmoothTransformation)));
+                    m_progress->setRange(0,m_samples->value());m_progress->setValue(h[0]);
+                    m_status->setText(tr("Cycles CPU   Sample %1 / %2").arg(h[0]).arg(m_samples->value()));
+                    m_preview->setProperty("liveSample",h[0]);
+                }
+            }
+        }
+    }
     if (m_log.size()>logLimit) m_log.remove(0,m_log.size()-logLimit);
 }
 

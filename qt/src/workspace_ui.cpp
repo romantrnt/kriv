@@ -129,6 +129,7 @@ void Window::buildWorkspaceShell() {
     // The panel switches stay reachable when their docks are hidden.
     for(auto *dock:{m_library,m_outliner,m_properties}) {
         auto *toggle=dock->toggleViewAction();
+        toggle->setObjectName("toggle-"+dock->objectName());
         auto *switcher=actionButton(toggle,m_toolbar);
         switcher->setObjectName("switch-"+dock->objectName());
         switcher->setAccessibleName(dock->windowTitle());
@@ -322,7 +323,7 @@ void Window::buildWorkspaceShell() {
     group("spatial-commands",{"tool-move-object","tool-turn-object","tool-orbit-camera","tool-pan-camera","frame-selection","section-plane"});
     group("shared-transform",{"exact-transform"});
     group("solid-commands",{"extrude-profile","create-hole","place-cad-in-room"});
-    group("surface-commands",{"open-material-graph","open-geometry-graph","open-light-graph","paint-wall-side","open-wall-palette"});
+    group("surface-commands",{"open-material-graph","open-geometry-graph","open-light-graph","paint-wall-side","open-wall-palette","open-wall-canvas"});
     auto *presets=m_viewport->createWallPresets(tools);
     presets->hide();
     column->addWidget(presets);

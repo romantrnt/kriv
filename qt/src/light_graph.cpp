@@ -42,8 +42,28 @@ SceneLightPreset sceneLightPreset(int index,bool interior) {
     }
 }
 
-QJsonObject defaultWindowLook(){return {{"exposure",.35},{"windows",1.0},{"lamps",1.15}};}
+QVector3D emitterTint(const QJsonObject &item) {
+    const auto params=item["attachedLight"].toObject();
+    return params.isEmpty()?QVector3D(1,.72f,.41f):tint(params["kelvin"].toDouble(3000.));
+}
+QVector3D emitterPosition(const QJsonObject &item) {
+    const auto h=item["attachedLight"].toObject()["height"].toDouble(.83);
+    return {float(item["x"].toDouble()),float(item["y"].toDouble()+item["h"].toDouble()*h),float(item["z"].toDouble())};
+}
+QVector3D sunVector(const QJsonObject &look) {
+    if(!look.contains("azimuth") && !look.contains("altitude"))return QVector3D(-.48f,.82f,-.43f).normalized();
+    const double yaw=look["azimuth"].toDouble(228.)*std::acos(-1.)/180.;
+    const double pitch=look["altitude"].toDouble(52.)*std::acos(-1.)/180.;
+    return {float(std::sin(yaw)*std::cos(pitch)),float(std::sin(pitch)),float(std::cos(yaw)*std::cos(pitch))};
+}
+QJsonObject defaultWindowLook(){return {{"exposure",.35},{"windows",1.35},{"lamps",1.65},
+    {"azimuth",241.},{"altitude",31.},{"sky",.67},{"softness",4.},{"sun",1.28}};}
 bool validWindowLook(const QJsonObject &look) {
+    auto optional=[&](const char *k,double lo,double hi){
+        return !look.contains(k)||(look[k].isDouble()&&look[k].toDouble()>=lo&&look[k].toDouble()<=hi);
+    };
+    if(!optional("azimuth",0,360)||!optional("altitude",1,89)||!optional("sky",0,4)
+       ||!optional("softness",.1,30)||!optional("sun",0,4))return false;
     for(auto key:{"exposure","windows","lamps"}){
         const auto v=look.value(key);
         if(!v.isDouble() || v.toDouble()<(QStringView(u"exposure")==QLatin1String(key)?-4.:0.) || v.toDouble()>4.)return false;

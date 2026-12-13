@@ -73,8 +73,9 @@ struct ObjectGraphPane::Impl {
   const QStringList kinds=domain=="material"?QStringList{"rgb","number","image","pbr"}:QStringList{"number","vector","cube","transform"};
   for(const auto &kind:kinds){auto *a=menu->addAction(objectNodeSpec(kind).title);a->setObjectName("object-graph-add-"+kind);QObject::connect(a,&QAction::triggered,owner,[this,kind]{auto id=model.addNode(kind);if(id==InvalidNodeId)return;model.setNodeData(id,NodeRole::Position,QPointF(0,scene->itemsBoundingRect().bottom()+50));commit();scene->clearSelection();if(auto *n=scene->nodeGraphicsObject(id))n->setSelected(true);view->autoFrame=true;view->frame();});}
   if(domain=="material") {
-   assign=bar->addAction(ObjectGraphPane::tr("Assign"));assign->setObjectName("assign-node-material");QObject::connect(assign,&QAction::triggered,owner,[this]{commit();});
-   reset=bar->addAction(ObjectGraphPane::tr("Restore source"));reset->setObjectName("reset-node-material");QObject::connect(reset,&QAction::triggered,owner,[this]{QString error;if(!document.setObjectGraph(target,"material",{},&error))status->setText(error);});
+   auto *materialMenu=new QMenu(bar);auto *materialButton=new QToolButton(bar);materialButton->setObjectName("object-material-menu");materialButton->setText(ObjectGraphPane::tr("Material"));materialButton->setMenu(materialMenu);materialButton->setPopupMode(QToolButton::InstantPopup);bar->addWidget(materialButton);
+   assign=materialMenu->addAction(ObjectGraphPane::tr("Assign"));assign->setObjectName("assign-node-material");QObject::connect(assign,&QAction::triggered,owner,[this]{commit();});
+   reset=materialMenu->addAction(ObjectGraphPane::tr("Restore source"));reset->setObjectName("reset-node-material");QObject::connect(reset,&QAction::triggered,owner,[this]{QString error;if(!document.setObjectGraph(target,"material",{},&error))status->setText(error);});
   }
   auto *remove=bar->addAction(ObjectGraphPane::tr("Delete node"));remove->setObjectName("object-graph-delete");auto *frame=bar->addAction(ObjectGraphPane::tr("Frame graph"));frame->setObjectName("object-graph-frame");layout->addWidget(bar);
   scene=new BasicGraphicsScene(model,owner);scene->setGroupingEnabled(false);installLightGraphVisuals(*scene);view=new GraphCanvas(scene,d,owner);view->setObjectName("object-graph-view");layout->addWidget(view,1);

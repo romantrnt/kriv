@@ -497,6 +497,10 @@ Temperature: %2 K</translation>
             <source>Undo</source>
             <translation>Undo</translation>
         </message>
+        <message>
+            <source>Material</source>
+            <translation>Material</translation>
+        </message>
     </context>
     <context>
         <name>kriv::Document</name>

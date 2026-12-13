@@ -29,6 +29,7 @@ jobs:
           ref: 19f92eea4fa934063753d8a937930907f65dfddf
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
+          merge-multiple: true
           name: arch-review-19f92eea4fa934063753d8a937930907f65dfddf
           run-id: 49161934880
           github-token: ${{ github.token }}
@@ -39,7 +40,10 @@ jobs:
           runtime_sha=617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46
           curl -fL --retry 3 --proto '=https' --proto-redir '=https' -o "$RUNNER_TEMP/runtime-x86_64" \
             https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
-          dist="$RUNNER_TEMP/bundle/dist"
+          find "$RUNNER_TEMP/bundle" -maxdepth 6 -type f | head -80 || true
+          archive=$(find "$RUNNER_TEMP/bundle" -type f -name 'kriv-0.8.0-arch-x86_64.tar.gz' -print -quit)
+          test -f "$archive"
+          dist=$(dirname "$archive")
           (cd "$dist" && echo '25486d3a0576d794d8731006a3caa213c052b5faaeffcb02aab4dc5cb0f17828  kriv-0.8.0-arch-x86_64.tar.gz' | sha256sum -c -)
           archive="$dist/kriv-0.8.0-arch-x86_64.tar.gz"
           python packaging/linux/build_appimage.py --archive "$archive" --sha256 "$(sha256sum "$archive" | cut -d' ' -f1)" \
@@ -78,7 +82,8 @@ jobs:
         run: |
           cd "$RUNNER_TEMP"
           mkdir -p photos
-          cp -r bundle/kit-render kit-render
+          original=$(find bundle -type f -name 'seated-window.png' -print -quit)
+          if test -n "$original"; then cp -r "$(dirname "$original")" kit-render; fi
           python - <<'PY'
           from pathlib import Path
           import base64,shutil,textwrap

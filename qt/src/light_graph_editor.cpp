@@ -1,5 +1,7 @@
 #include "light_graph_editor.hpp"
 #include "graph_canvas.hpp"
+#include "graph_header.hpp"
+#include <QTabBar>
 #include "object_graph_editor.hpp"
 #include <QTabWidget>
 #include "document.hpp"
@@ -196,15 +198,15 @@ struct LightGraphEditor::Impl {
     bool busy=false;
     Impl(Document &d,LightGraphEditor *owner):document(d) {
         neutralStyle();scene=new BasicGraphicsScene(model,owner);scene->setGroupingEnabled(false);installLightGraphVisuals(*scene);view=new GraphCanvas(scene,d,owner);
-        auto *body=new QWidget(owner);auto *layout=new QVBoxLayout(body);layout->setContentsMargins(6,6,6,6);
-        auto *toolbar=new QToolBar(body);toolbar->setObjectName("light-graph-toolbar");
+        auto *body=new QWidget(owner);auto *layout=new QVBoxLayout(body);layout->setContentsMargins(0,0,0,0);layout->setSpacing(0);
+        auto *toolbar=new QToolBar(body);toolbar->setObjectName("light-graph-toolbar");configureGraphHeader(toolbar);graphContext(toolbar,"lighting",[owner](const QString &key){owner->showDomain(key);});
         auto *undo=d.undo.createUndoAction(toolbar,LightGraphEditor::tr("Undo"));undo->setObjectName("light-graph-undo");toolbar->addAction(undo);
         auto *redo=d.undo.createRedoAction(toolbar,LightGraphEditor::tr("Redo"));redo->setObjectName("light-graph-redo");toolbar->addAction(redo);
         undo->setIcon(QIcon::fromTheme("edit-undo",owner->style()->standardIcon(QStyle::SP_ArrowBack)));
         redo->setIcon(QIcon::fromTheme("edit-redo",owner->style()->standardIcon(QStyle::SP_ArrowForward)));
         for (auto *a:{undo,redo}) qobject_cast<QToolButton *>(toolbar->widgetForAction(a))->setToolButtonStyle(Qt::ToolButtonIconOnly);
         toolbar->addSeparator();
-        auto *addMenu=new QMenu(toolbar);auto *addButton=new QToolButton(toolbar);addButton->setObjectName("light-graph-add-menu");addButton->setText(LightGraphEditor::tr("Add"));addButton->setMenu(addMenu);addButton->setPopupMode(QToolButton::InstantPopup);toolbar->addWidget(addButton);
+        auto *addMenu=new QMenu(LightGraphEditor::tr("Add"),toolbar);auto *addButton=new QToolButton(toolbar);addButton->setObjectName("light-graph-add-menu");addButton->setText(LightGraphEditor::tr("Add"));addButton->setMenu(addMenu);addButton->setPopupMode(QToolButton::InstantPopup);toolbar->addWidget(addButton);
         for (const QString &kind:{QString("source"),QString("gain"),QString("temperature")}) {
             auto *a=addMenu->addAction(kind=="source"?LightGraphEditor::tr("Add source"):kind=="gain"?LightGraphEditor::tr("Add gain"):LightGraphEditor::tr("Add temperature"));
             a->setObjectName("light-graph-add-"+kind);
@@ -217,7 +219,7 @@ struct LightGraphEditor::Impl {
             });
         }
         auto *del=toolbar->addAction(LightGraphEditor::tr("Delete node"));del->setObjectName("light-graph-delete");QObject::connect(del,&QAction::triggered,owner,[this]{remove();});
-        auto *frame=toolbar->addAction(LightGraphEditor::tr("Frame graph"));frame->setObjectName("light-graph-frame");QObject::connect(frame,&QAction::triggered,owner,&LightGraphEditor::frameGraph);
+        auto *frame=toolbar->addAction(LightGraphEditor::tr("Frame graph"));frame->setObjectName("light-graph-frame");graphIconAction(toolbar,del,QStyle::SP_TrashIcon);graphIconAction(toolbar,frame,QStyle::SP_TitleBarMaxButton);QObject::connect(frame,&QAction::triggered,owner,&LightGraphEditor::frameGraph);
         layout->addWidget(toolbar);auto *row=new QHBoxLayout;row->addWidget(view,1);
         auto *inspector=new QWidget(body);inspector->setMinimumWidth(270);inspector->setMaximumWidth(285);auto *form=new QFormLayout(inspector);
         selected=new QComboBox(inspector);selected->setObjectName("light-graph-node");form->addRow(LightGraphEditor::tr("Node"),selected);
@@ -230,12 +232,14 @@ struct LightGraphEditor::Impl {
         auto *inspect=toolbar->addAction(LightGraphEditor::tr("Inspector"));inspect->setObjectName("light-graph-inspector");inspect->setCheckable(true);
         QObject::connect(inspect,&QAction::toggled,inspector,&QWidget::setVisible);
         layout->addLayout(row,1);
-        domains=new QTabWidget(owner);domains->setObjectName("node-domains");domains->addTab(body,LightGraphEditor::tr("Lighting"));
-        domains->addTab(new ObjectGraphPane(d,"material",domains),LightGraphEditor::tr("Material"));
+        domains=new QTabWidget(owner);domains->setObjectName("node-domains");domains->tabBar()->hide();domains->setDocumentMode(true);domains->setStyleSheet("QTabWidget::pane {border:0;}");domains->addTab(body,LightGraphEditor::tr("Lighting"));
+        auto *materialPane=new ObjectGraphPane(d,"material",domains);domains->addTab(materialPane,LightGraphEditor::tr("Material"));
+        QObject::connect(materialPane,&ObjectGraphPane::domainRequested,owner,&LightGraphEditor::showDomain);
         auto *geometryPane=new ObjectGraphPane(d,"geometry",domains);domains->addTab(geometryPane,LightGraphEditor::tr("Geometry"));
+        QObject::connect(geometryPane,&ObjectGraphPane::domainRequested,owner,&LightGraphEditor::showDomain);
         QObject::connect(geometryPane,&ObjectGraphPane::frameObjectRequested,owner,&LightGraphEditor::frameObjectRequested);
         owner->setWidget(domains);
-        QObject::connect(domains,&QTabWidget::currentChanged,owner,[owner]{QTimer::singleShot(0,owner,&LightGraphEditor::frameGraph);});
+        QObject::connect(domains,&QTabWidget::currentChanged,owner,[owner](int index){for(auto *context:owner->findChildren<QComboBox *>("graph-context")){const QSignalBlocker block(context);context->setCurrentIndex(index);}QTimer::singleShot(0,owner,&LightGraphEditor::frameGraph);});
         QObject::connect(selected,&QComboBox::currentIndexChanged,owner,[this] {
             properties();
             if (auto *node=scene->nodeGraphicsObject(chosen());node && !node->isSelected()) {
@@ -251,6 +255,7 @@ struct LightGraphEditor::Impl {
         });
         QObject::connect(&d,&Document::changed,owner,[this]{sync();});
         model.parameterEdited=[this]{commit();};
+        view->contextRequested=[this,addMenu,frame,del](QPoint point){QMenu popup(view);popup.addMenu(addMenu);popup.addSeparator();popup.addAction(frame);popup.addAction(del);popup.exec(point);};
         view->fold=[this](NodeId id){model.parameter(id,"collapsed",!model.item(id)["collapsed"].toBool());};
         view->commit=[this]{commit();};view->remove=[this]{remove();};sync();
     }
@@ -290,6 +295,7 @@ struct LightGraphEditor::Impl {
     }
 };
 LightGraphEditor::LightGraphEditor(Document &document,QWidget *parent):QDockWidget(tr("Node editor"),parent),m(std::make_unique<Impl>(document,this)) {
+    auto *hiddenTitle=new QWidget(this);hiddenTitle->setFixedHeight(0);setTitleBarWidget(hiddenTitle);
     setObjectName("native-light-graph");setAllowedAreas(Qt::BottomDockWidgetArea|Qt::RightDockWidgetArea);setMinimumHeight(360);
     QTimer::singleShot(0,this,&LightGraphEditor::frameGraph);
 }

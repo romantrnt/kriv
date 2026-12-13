@@ -3,6 +3,7 @@
 #include "object_graph.hpp"
 #include "document.hpp"
 #include "graph_canvas.hpp"
+#include "graph_header.hpp"
 #include "light_graph_visual.hpp"
 #include <QtNodes/AbstractGraphModel>
 #include <QtNodes/BasicGraphicsScene>
@@ -62,25 +63,26 @@ public:
 };
 }
 struct ObjectGraphPane::Impl {
- Document &document;QString domain,target;ObjectModel model;BasicGraphicsScene *scene;GraphCanvas *view;QComboBox *objects;QLabel *status;QAction *assign=nullptr,*reset=nullptr;bool busy=false;
+ Document &document;QString domain,target;ObjectModel model;BasicGraphicsScene *scene;GraphCanvas *view;QComboBox *objects;QLabel *status;QAction *assign=nullptr,*reset=nullptr;QToolButton *materialButton=nullptr;bool busy=false;
  Impl(Document &d,QString mode,ObjectGraphPane *owner):document(d),domain(mode),model(mode) {
-  owner->setObjectName("object-graph-"+domain);auto *layout=new QVBoxLayout(owner);layout->setContentsMargins(6,6,6,6);
-  auto *bar=new QToolBar(owner);bar->setObjectName("object-graph-toolbar");objects=new QComboBox(bar);objects->setObjectName("graph-object");objects->setMinimumWidth(150);objects->setMaximumWidth(270);bar->addWidget(objects);
-  if(domain=="geometry"){auto *create=new QPushButton(ObjectGraphPane::tr("Create node object"),bar);create->setObjectName("create-node-object");bar->addWidget(create);QObject::connect(create,&QPushButton::clicked,owner,[this,owner]{QString error;if(!document.addNodeObject(&error)){status->setText(error);return;}Q_EMIT owner->frameObjectRequested();view->autoFrame=true;view->frame();});}
+  owner->setObjectName("object-graph-"+domain);auto *layout=new QVBoxLayout(owner);layout->setContentsMargins(0,0,0,0);layout->setSpacing(0);
+  auto *bar=new QToolBar(owner);bar->setObjectName("object-graph-toolbar");configureGraphHeader(bar);graphContext(bar,domain,[owner](const QString &key){Q_EMIT owner->domainRequested(key);});objects=new QComboBox(bar);objects->setObjectName("graph-object");objects->setMinimumWidth(105);objects->setMaximumWidth(160);bar->addWidget(objects);
+  if(domain=="geometry"){auto *create=new QPushButton("+",bar);create->setObjectName("create-node-object");create->setFixedWidth(24);create->setToolTip(ObjectGraphPane::tr("Create node object"));create->setAccessibleName(ObjectGraphPane::tr("Create node object"));bar->addWidget(create);QObject::connect(create,&QPushButton::clicked,owner,[this,owner]{QString error;if(!document.addNodeObject(&error)){status->setText(error);return;}Q_EMIT owner->frameObjectRequested();view->autoFrame=true;view->frame();});}
   auto *undo=d.undo.createUndoAction(bar,ObjectGraphPane::tr("Undo"));undo->setObjectName("object-graph-undo");auto *redo=d.undo.createRedoAction(bar,ObjectGraphPane::tr("Redo"));redo->setObjectName("object-graph-redo");
   for(auto *a:{undo,redo}){a->setIcon(owner->style()->standardIcon(a==undo?QStyle::SP_ArrowBack:QStyle::SP_ArrowForward));bar->addAction(a);qobject_cast<QToolButton *>(bar->widgetForAction(a))->setToolButtonStyle(Qt::ToolButtonIconOnly);}
-  auto *menu=new QMenu(bar);auto *add=new QToolButton(bar);add->setObjectName("object-graph-add");add->setText(ObjectGraphPane::tr("Add"));add->setMenu(menu);add->setPopupMode(QToolButton::InstantPopup);bar->addWidget(add);
+  auto *menu=new QMenu(ObjectGraphPane::tr("Add"),bar);auto *add=new QToolButton(bar);add->setObjectName("object-graph-add");add->setText(ObjectGraphPane::tr("Add"));add->setMenu(menu);add->setPopupMode(QToolButton::InstantPopup);bar->addWidget(add);
   const QStringList kinds=domain=="material"?QStringList{"rgb","number","image","pbr"}:QStringList{"number","vector","cube","transform"};
   for(const auto &kind:kinds){auto *a=menu->addAction(objectNodeSpec(kind).title);a->setObjectName("object-graph-add-"+kind);QObject::connect(a,&QAction::triggered,owner,[this,kind]{auto id=model.addNode(kind);if(id==InvalidNodeId)return;model.setNodeData(id,NodeRole::Position,QPointF(0,scene->itemsBoundingRect().bottom()+50));commit();scene->clearSelection();if(auto *n=scene->nodeGraphicsObject(id))n->setSelected(true);view->autoFrame=true;view->frame();});}
   if(domain=="material") {
-   auto *materialMenu=new QMenu(bar);auto *materialButton=new QToolButton(bar);materialButton->setObjectName("object-material-menu");materialButton->setText(ObjectGraphPane::tr("Material"));materialButton->setMenu(materialMenu);materialButton->setPopupMode(QToolButton::InstantPopup);bar->addWidget(materialButton);
+   auto *materialMenu=new QMenu(bar);materialButton=new QToolButton(bar);materialButton->setObjectName("object-material-menu");materialButton->setText(ObjectGraphPane::tr("Material"));materialButton->setMenu(materialMenu);materialButton->setPopupMode(QToolButton::InstantPopup);bar->addWidget(materialButton);
    assign=materialMenu->addAction(ObjectGraphPane::tr("Assign"));assign->setObjectName("assign-node-material");QObject::connect(assign,&QAction::triggered,owner,[this]{commit();});
    reset=materialMenu->addAction(ObjectGraphPane::tr("Restore source"));reset->setObjectName("reset-node-material");QObject::connect(reset,&QAction::triggered,owner,[this]{QString error;if(!document.setObjectGraph(target,"material",{},&error))status->setText(error);});
   }
-  auto *remove=bar->addAction(ObjectGraphPane::tr("Delete node"));remove->setObjectName("object-graph-delete");auto *frame=bar->addAction(ObjectGraphPane::tr("Frame graph"));frame->setObjectName("object-graph-frame");layout->addWidget(bar);
+  auto *remove=bar->addAction(ObjectGraphPane::tr("Delete node"));remove->setObjectName("object-graph-delete");auto *frame=bar->addAction(ObjectGraphPane::tr("Frame graph"));frame->setObjectName("object-graph-frame");graphIconAction(bar,remove,QStyle::SP_TrashIcon);graphIconAction(bar,frame,QStyle::SP_TitleBarMaxButton);layout->addWidget(bar);
   scene=new BasicGraphicsScene(model,owner);scene->setGroupingEnabled(false);installLightGraphVisuals(*scene);view=new GraphCanvas(scene,d,owner);view->setObjectName("object-graph-view");layout->addWidget(view,1);
-  status=new QLabel(owner);status->setObjectName("object-graph-status");status->setWordWrap(true);layout->addWidget(status);
+  status=new QLabel(owner);status->setObjectName("object-graph-status");status->setWordWrap(true);status->setContentsMargins(5,1,5,1);status->setStyleSheet("font-size:11px;");layout->addWidget(status);
   QObject::connect(frame,&QAction::triggered,owner,[this]{view->autoFrame=true;view->frame();});QObject::connect(remove,&QAction::triggered,owner,[this]{removeSelected();});
+  view->contextRequested=[this,menu,frame,remove](QPoint point){QMenu popup(view);popup.setObjectName("graph-context-menu");popup.addMenu(menu);popup.addSeparator();popup.addAction(frame);popup.addAction(remove);popup.exec(point);};
   view->fold=[this](NodeId n){model.parameter(n,"collapsed",!model.item(n)["collapsed"].toBool());};view->commit=[this]{commit();};view->remove=[this]{removeSelected();};model.edited=[this]{commit();};
   QObject::connect(objects,&QComboBox::activated,owner,[this](int index){document.select(objects->itemData(index).toString());sync();view->autoFrame=true;view->frame();});
   QObject::connect(&d,&Document::changed,owner,[this]{sync();});QObject::connect(&d,&Document::selectionChanged,owner,[this]{sync();});sync();
@@ -90,7 +92,8 @@ struct ObjectGraphPane::Impl {
  QJsonObject current() const {for(auto v:document.objects())if(v.toObject()["id"]==target)return v.toObject();return {};}
  void sync(){if(busy)return;const QSignalBlocker block(objects);objects->clear();QString chosen=document.selection();QSet<QString> supported;for(auto v:document.objects()){auto item=v.toObject();if(supports(item)){auto id=item["id"].toString();objects->addItem(item["name"].toString(),id);supported.insert(id);}}
   if(!supported.contains(chosen))chosen=supported.contains(target)?target:QString();
-  const bool changedTarget=chosen!=target;target=chosen;objects->setCurrentIndex(objects->findData(target));objects->setToolTip(objects->currentText());view->setEnabled(!target.isEmpty());
+  const bool changedTarget=chosen!=target;if(changedTarget)scene->clearSelection();target=chosen;objects->setCurrentIndex(objects->findData(target));objects->setToolTip(objects->currentText());view->setEnabled(!target.isEmpty());
+  if(materialButton){materialButton->setText(current().contains("materialGraph")?ObjectGraphPane::tr("Surface"):ObjectGraphPane::tr("Source"));materialButton->setToolTip(current().contains("materialGraph")?ObjectGraphPane::tr("Node surface"):ObjectGraphPane::tr("Source surface"));}
   if(assign)assign->setEnabled(!target.isEmpty()&&!current().contains("materialGraph"));
   if(reset)reset->setEnabled(!target.isEmpty()&&current().contains("materialGraph"));
   if(target.isEmpty()){model.load({});status->setText(ObjectGraphPane::tr("Choose an object. Geometry graphs require a node object."));return;}

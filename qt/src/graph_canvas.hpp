@@ -21,6 +21,7 @@ class GraphCanvas final : public QtNodes::GraphicsView {
 public:
     std::function<void()> commit,remove;
     std::function<void(QtNodes::NodeId)> fold;
+    std::function<void(QPoint)> contextRequested;
     Document &document;
     GraphCanvas(BasicGraphicsScene *s,Document &d,QWidget *parent):GraphicsView(s,parent),document(d) {
         for (auto *a:actions()) {a->setEnabled(false);a->setShortcuts({});}
@@ -82,6 +83,6 @@ public:
         if (event->key()==Qt::Key_Delete) {if (remove) remove();event->accept();return;}
         GraphicsView::keyPressEvent(event);
     }
-    void contextMenuEvent(QContextMenuEvent *event) override {event->accept();}
+    void contextMenuEvent(QContextMenuEvent *event) override {if(contextRequested)contextRequested(event->globalPos());event->accept();}
 };
 }

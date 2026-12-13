@@ -505,6 +505,26 @@ Temperature: %2 K</translation>
             <source>Material</source>
             <translation>Material</translation>
         </message>
+        <message>
+            <source>Surface</source>
+            <translation>Surface</translation>
+        </message>
+        <message>
+            <source>Source</source>
+            <translation>Source</translation>
+        </message>
+        <message>
+            <source>Node surface</source>
+            <translation>Node surface</translation>
+        </message>
+        <message>
+            <source>Source surface</source>
+            <translation>Source surface</translation>
+        </message>
+        <message>
+            <source>Whole-object material</source>
+            <translation>Whole-object material</translation>
+        </message>
     </context>
     <context>
         <name>kriv::Document</name>

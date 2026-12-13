@@ -7,12 +7,17 @@
 namespace kriv {
 Window::~Window()=default;
 void Window::openLightGraph() {
+    const bool firstOpen=!m_lightEditor;
     if (!m_lightEditor) {
         m_lightEditor=new LightGraphEditor(m_document,this);
         connect(m_lightEditor,&LightGraphEditor::frameObjectRequested,m_viewport,&Viewport::frameSelection);
         addDockWidget(Qt::BottomDockWidgetArea,m_lightEditor);
         resizeDocks({m_lightEditor},{480},Qt::Vertical);
     }
+    setCorner(Qt::BottomRightCorner,Qt::RightDockWidgetArea);
+    setCorner(Qt::TopRightCorner,Qt::RightDockWidgetArea);
+    m_outliner->show();m_properties->show();
+    if(firstOpen){resizeDocks({m_properties},{260},Qt::Horizontal);resizeDocks({m_outliner,m_properties},{220,620},Qt::Vertical);}
     setViewMode(ViewMode::Rendered);
     m_lightEditor->showDomain("lighting");
     m_lightEditor->show();m_lightEditor->raise();

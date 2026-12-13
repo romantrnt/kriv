@@ -11,3 +11,6 @@ imports/
 *.tmp
 *.zip
 __pycache__/
+.upstream-qtnodes/
+/build-native-light/
+/light-node-evidence/

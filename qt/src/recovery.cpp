@@ -1,3 +1,4 @@
+#include "user_settings.hpp"
 #include "window.hpp"
 #include "plan.hpp"
 #include "viewport.hpp"
@@ -66,8 +67,9 @@ void Window::enableRecovery() {
         if (!m_recoveryLock->tryLock(0)) { m_recoveryPath.clear(); return; }
     }
     m_recoveryTimer=new QTimer(this);
+    m_recoveryTimer->setObjectName("recovery-timer");
     m_recoveryTimer->setSingleShot(true);
-    m_recoveryTimer->setInterval(450);
+    m_recoveryTimer->setInterval(int(preferenceNumber("recovery/idleMs",250,60000)));
     connect(m_recoveryTimer,&QTimer::timeout,this,&Window::writeRecovery);
     connect(&m_document,&Document::changed,this,[this]{m_recoveryTimer->start();});
     connect(&m_document.undo,&QUndoStack::cleanChanged,this,[this]{m_recoveryTimer->start();});

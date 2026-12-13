@@ -1,6 +1,7 @@
 #include "room_tools.hpp"
 #include "document.hpp"
 #include "drafting.hpp"
+#include "wall_layers.hpp"
 #include <QHash>
 #include <QSet>
 #include <QtMath>
@@ -71,6 +72,11 @@ QVector<Obstacle> obstacles(const QJsonObject &room,const QJsonArray &objects,do
     const auto count=outline(room).size();
     for (int wall=0;wall<count+room.value("partitions").toArray().size();++wall) {
         if (wall==wallIgnored) continue;
+        if(walllayers::enabled(room)) {
+            auto shape=walllayers::obstacle(room,wall,0,height);
+            if(!shape.isEmpty())result.append({shape,wall<count?QString("Wall %1").arg(wall+1):QString("Partition %1").arg(wall-count+1)});
+            continue;
+        }
         const auto axis=wallAxis(room,wall);
         const auto unitAxis=unit(axis.p2()-axis.p1());
         const auto across=perpendicular(unitAxis)*room.value("thickness").toDouble()*.5;

@@ -1,0 +1,18 @@
+[package]
+name = "kriv-cadcraft"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+name = "kriv_cadcraft"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+cadcraft-engine = { git = "https://github.com/storytold/cadcraft", rev = "8273ef22d6170d81c2aeec8bcf5d53d9f8c02ff0" }
+serde_json = "1"
+
+[profile.release]
+opt-level = 1
+debug = 0

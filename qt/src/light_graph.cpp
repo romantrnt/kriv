@@ -1,4 +1,6 @@
 #include "light_graph.hpp"
+#include <QPolygonF>
+#include <QLineF>
 #include <QHash>
 #include <QJsonArray>
 #include <QSet>
@@ -25,9 +27,60 @@ QVector3D tint(double kelvin) {
 }
 }
 
+SceneLightPreset sceneLightPreset(int index,bool interior) {
+    if(!interior) {
+        switch(std::clamp(index,0,2)) {
+        case 1:return {{.58f,.65f,.76f},{},.68,936,.05,.52,.61};
+        case 2:return {{.58f,.65f,.76f},{},.12,144,.05,.08,.18};
+        default:return {{.58f,.65f,.76f},{},.55,1944,.05,1.08,.46};
+        }
+    }
+    switch(std::clamp(index,0,2)) {
+    case 1: return {{.72f,.76f,.82f},{.075f,.10f,.12f},.95,550,.35,.35,.74};
+    case 2: return {{.40f,.50f,.72f},{.028f,.042f,.065f},.80,90,.20,.07,.38};
+    default:return {{.66f,.72f,.82f},{.095f,.14f,.16f},.85,1800,.035,1.0,.62};
+    }
+}
+
+QJsonObject defaultWindowLook(){return {{"exposure",.35},{"windows",1.0},{"lamps",1.15}};}
+bool validWindowLook(const QJsonObject &look) {
+    for(auto key:{"exposure","windows","lamps"}){
+        const auto v=look.value(key);
+        if(!v.isDouble() || v.toDouble()<(QStringView(u"exposure")==QLatin1String(key)?-4.:0.) || v.toDouble()>4.)return false;
+    }
+    return true;
+}
+QVector<QVector4D> windowEmitters(const QJsonObject &room,QVector<WindowOpening> *openings) {
+    if(openings)openings->clear();
+    QVector<QVector4D> emitters;
+    const auto look=room["windowLook"].toObject();
+    if(room["renderStyle"]!="interior" || !validWindowLook(look))return emitters;
+    QPolygonF p;
+    for(auto raw:room["points"].toArray()){
+        auto a=raw.toArray();if(a.size()!=2)return {};
+        p<<QPointF(a.at(0).toDouble(),a.at(1).toDouble());
+    }
+    for(auto raw:room["windows"].toArray()){
+        const auto w=raw.toObject();const int index=w["wall"].toInt(-1);
+        if(index<0 || index>=p.size() || emitters.size()>=8)continue;
+        const QLineF line(p[index],p[(index+1)%p.size()]);if(line.length()<.001)continue;
+        const auto at=line.pointAt(w["offset"].toDouble()/line.length());
+        QPointF n(-line.dy()/line.length(),line.dx()/line.length());
+        if(!p.containsPoint(at+n*.01,Qt::OddEvenFill))n=-n;
+        const auto centre=at+n*(room["thickness"].toDouble()*.5+.12);
+        const double h=w["height"].toDouble(),y=w["sill"].toDouble()+h*.5;
+        const double area=std::clamp(h*w["width"].toDouble(),0.,8.);
+        const double power=area*look["windows"].toDouble()*(room["lighting"].toInt()==2?.08:1.);
+        if(power>0) {
+            emitters.append(QVector4D(centre.x(),y,centre.y(),power));
+            if(openings)openings->append(WindowOpening{{float(n.x()),0,float(n.y())},w["width"].toDouble(),h});
+        }
+    }
+    return emitters;
+}
 QJsonObject defaultLightGraph() {
-    return {{"nodes",QJsonArray{node("source","source",0,0),node("gain","gain",200,0),
-                              node("temperature","temperature",200,160),node("output","output",410,130)}},
+    return {{"nodes",QJsonArray{node("source","source",0,0),node("gain","gain",320,0),
+                              node("temperature","temperature",320,200),node("output","output",800,110)}},
             {"links",QJsonObject{{"gain","source"},{"output","gain"},{"color","temperature"}}}};
 }
 bool validLightGraph(const QJsonObject &graph) {

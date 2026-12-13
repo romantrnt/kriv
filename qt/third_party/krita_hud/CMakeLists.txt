@@ -1,0 +1,5 @@
+add_library(kriv_krita_hud STATIC kis_round_hud_button.cpp kis_round_hud_button.h)
+target_link_libraries(kriv_krita_hud PUBLIC Qt6::Widgets)
+target_include_directories(kriv_krita_hud PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+install(FILES kis_round_hud_button.cpp kis_round_hud_button.h kis_global.h CMakeLists.txt COPYING NOTICE.md DESTINATION sources/krita-hud)
+install(FILES COPYING NOTICE.md DESTINATION licenses/krita-hud)

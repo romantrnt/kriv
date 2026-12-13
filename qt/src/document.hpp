@@ -7,8 +7,10 @@
 #include <QPainterPath>
 #include <QPolygonF>
 #include <QUndoStack>
+#include <optional>
 
 namespace kriv {
+struct WallFace;
 struct CatalogItem { const char *kind; const char *label; double width, depth, height; const char *color; };
 const QVector<CatalogItem> &catalog();
 bool hasFurnitureMaterial(const QJsonObject &item);
@@ -21,7 +23,13 @@ QPolygonF insideOutline(const QJsonObject &room);
 QLineF insideEdge(const QJsonObject &room, int edge);
 double area(const QPolygonF &polygon);
 double finishedArea(const QJsonObject &room);
+QPainterPath finishedFloorFootprint(const QJsonObject &room);
 QPainterPath polygonPath(const QPolygonF &polygon);
+
+struct PreparedFurniture {
+    QByteArray bytes;
+    QJsonObject item;
+};
 
 class Document final : public QObject {
     Q_OBJECT
@@ -29,6 +37,10 @@ public:
     explicit Document(QObject *parent = nullptr);
     const QJsonObject &data() const { return m_data; }
     QJsonObject room() const { return m_data.value("room").toObject(); }
+    QJsonArray drafting() const { return m_data.value("drafting").toArray(); }
+    QJsonObject selectedDrafting() const;
+    bool addDrafting(QJsonObject entity,QString *error);
+    bool editDrafting(QJsonObject entity,QString *error);
     QJsonArray objects() const { return m_data.value("objects").toArray(); }
     QJsonObject selectedObject() const;
     QString selection() const { return m_selected; }
@@ -43,31 +55,66 @@ public:
     bool load(const QString &path, QString *error);
     bool save(const QString &path, QString *error);
     void newModel();
+    QJsonArray constructionAxes() const;
+    QJsonArray elevationLevels() const;
+    QString workingLevelId() const;
+    double constructionElevation() const; // Metres; independent of camera/view.
+    bool setConstructionAxis(QString id,QString name,QPointF originMm,double angle,bool visible,QString *error);
+    bool removeConstructionAxis(const QString &id,QString *error);
+    bool setElevationLevel(QString id,QString name,double elevationMm,QString *error);
+    bool removeElevationLevel(const QString &id,QString *error);
+    bool setWorkingLevel(const QString &id,QString *error);
     bool addProfile(const QPolygonF &points,QString *error);
     bool editSketch(const QString &id,const QJsonArray &constraints,QString *error);
     bool editCad(const QString &id,const QJsonObject &parameters,const QString &operation,QString *error);
     bool importStep(const QByteArray &bytes,const QString &name,QString *error);
     bool canAddFirstRoom() const;
     bool newRoom(const QPolygonF &points, QString *error);
+    bool newRectangle(double insideWidth,double insideDepth,double height,double thickness,QString *error);
     QJsonObject previewLength(int edge,double insideMetres,QString *error) const;
     bool resizeWall(int edge, double insideMetres, QString *error);
     bool addPartition(QPointF a,QPointF b,QString *error);
+    bool toggleDoor(OpeningRef ref,QString *error);
     bool setOpening(OpeningRef ref,const QJsonObject &opening,QString *reason);
     bool setThickness(double metres, QString *error);
+    bool setAreaZones(const QJsonArray &zones,QString *error);
+    bool setWallLayers(int wall,bool positive,const QJsonArray &layers,QString *error);
     void select(const QString &id);
     QString objectAt(QPointF world) const;
     QJsonObject candidate(const QString &kind, QPointF position) const;
     QJsonObject moved(QPointF position) const;
+    QJsonObject onSurface(QJsonObject item,const QString &supportId) const;
+    QJsonObject onHighestSurface(QJsonObject item) const;
     QJsonObject cadRoomPlacement(QPointF position) const;
     bool releaseCadRoomPlacement();
     bool fits(const QJsonObject &item, QString *reason = nullptr) const;
+    bool canPlace(const QJsonObject &item, QString *reason = nullptr) const;
+    bool plannerPlacement() const { return m_plannerPlacement; }
+    void setPlannerPlacement(bool enabled) { m_plannerPlacement=enabled; }
+    QJsonObject atPosition(QJsonObject item,QPointF position) const;
     bool place(const QJsonObject &item);
     bool move(const QJsonObject &item);
+    bool attachPicture(const QByteArray &source,bool crop,QString *error);
+    bool hangSelection(int wall,bool reverse,QString *error);
+    bool layRug(QString *error);
+    bool addTablecloth(QString *error);
     bool setFurnitureMaterial(const QString &id,QJsonObject finish);
     bool addImported(const QByteArray &bytes,int node,double metresPerUnit,QString *reason);
+    std::optional<PreparedFurniture> prepareFurniture(const QByteArray &bytes,int node,double scale,
+                                                      const QString &name,QString *reason) const;
+    bool placeFurniture(const PreparedFurniture &prepared,std::optional<QPointF> position,QString *reason);
     void removeSelection();
-    void setSection(bool enabled,int axis,double offset);
+    bool bindMotionParent(const QString &id,const QString &parentId);
+    std::optional<bool> lightState(const QString &id) const;
+    bool setSavedCamera(const QJsonObject &camera);
+    bool toggleMotion(const QString &id);
     void setLighting(int preset);
+    bool setWindowLook(QJsonObject look,bool storeCopy=false);
+    bool setInteriorLighting(bool enabled,QString *error=nullptr);
+    bool setWallFill(WallFace face,const QColor &color,QString *error);
+    bool addWallStroke(WallFace face,const QJsonObject &stroke,QString *error);
+    bool addNodeObject(QString *error=nullptr);
+    bool setObjectGraph(const QString &id,const QString &domain,const QJsonObject &graph,QString *error=nullptr);
     bool setLightGraph(const QJsonObject &graph);
 
 signals:
@@ -77,14 +124,18 @@ signals:
 
 private:
     friend class Edit;
+    bool editDatums(QJsonObject datums,const QString &label,QString *error);
     bool storeCad(QJsonObject item,const QString &operation,QString *error);
     bool checkRoomEdit(const QJsonObject &next,QString *reason) const;
     bool editRoom(QJsonObject next, const QString &label, QString *reason);
     void edit(QJsonObject next, const QString &label, QString nextSelection);
+    bool commitWallFinish(WallFace face,const QJsonObject &finish,const QString &command,QString *error);
+    bool createRoom(const QPolygonF &points,double height,double thickness,bool addToModel,QString *error);
     void apply(const QJsonObject &state, const QString &selection);
     QString m_path;
     QString m_recoverySource;
     QString m_selected;
     QJsonObject m_data;
+    bool m_plannerPlacement=true;
 };
 }

@@ -1,8 +1,10 @@
+#include "user_settings.hpp"
+#include <QLocale>
+#include <QAction>
 #include "window.hpp"
 #include "cad.hpp"
 #include "plan.hpp"
 #include "viewport.hpp"
-#include <QAction>
 #include <QApplication>
 #include <QCheckBox>
 #include <QDialog>
@@ -25,6 +27,10 @@ int runCadSmoke(Window &window,const QString &evidence) {
     QDir out(evidence);
     if (!out.mkpath(".")) return 1;
     auto &document=window.document();
+    // This fixture exercises snapping, collisions and room bounds explicitly.
+    auto *policy=window.findChild<QAction *>("placement-policy");
+    if (!policy) return 1;
+    policy->setChecked(true);
     int good=0,bad=0;
     auto check=[&](bool pass,const char *label) {
         qInfo().noquote()<<(pass?"PASS":"FAIL")<<label;
@@ -120,9 +126,18 @@ int runCadSmoke(Window &window,const QString &evidence) {
     const auto returned=evaluateCad(exchange.selectedObject().value("cad").toObject());
     if (!imported) qWarning().noquote()<<error;
     check(imported && returned && close(returned->volumeMm3,after),"STEP imports as one bounded solid at its source origin");
-    document.setSection(true,0,.05);
-    check(shot("03-section.png"),"capture section crossing the centred hole");
-    document.undo.undo();
+    window.setViewMode(ViewMode::Solid);
+    auto *cutView=window.viewport();cutView->fit();QTest::qWait(180);
+    const auto bodyBeforeCut=cutView->grabFramebuffer();
+    const auto stateBeforeCut=document.data();const auto historyBeforeCut=document.undo.index();
+    action("section-plane");
+    auto *cutField=window.findChild<QDoubleSpinBox *>("section-offset");
+    if(cutField)cutField->setValue(50);
+    QTest::qWait(150);
+    check(cutField && cutView->wallMode()==Viewport::Section && close(cutView->sectionOffset(),.05) &&
+          bodyBeforeCut!=cutView->grabFramebuffer() && stateBeforeCut==document.data() &&
+          historyBeforeCut==document.undo.index() && shot("03-section.png"),"50 mm live cut crosses bore without changing CAD history");
+    cutView->setWallMode(Viewport::ByAngle);
     window.setViewMode(ViewMode::Rendered);
     check(window.viewport()->exportBlender(out.filePath("plate.glb"),&error),"same body exports as a lit GLB scene");
 
@@ -345,7 +360,9 @@ int runCadSmoke(Window &window,const QString &evidence) {
         auto *line=field->findChild<QLineEdit *>();
         line->setFocus();
         QTest::keyClick(line,Qt::Key_A,Qt::ControlModifier);
-        QTest::keyClicks(line,value);
+        const auto typed=field->objectName().endsWith("-angle") || displayUnitScale()==1000
+            ? value : field->locale().toString(value.toDouble()/1000.,'f',3);
+        QTest::keyClicks(line,typed);
         QTest::keyClick(line,Qt::Key_Return);
     };
     window.propertiesDock()->show();

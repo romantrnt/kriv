@@ -1,3 +1,6 @@
+#include "user_settings.hpp"
+#include <QLocale>
+#include <QAction>
 #include "window.hpp"
 #include "plan.hpp"
 #include "light_graph.hpp"
@@ -46,7 +49,17 @@ QToolButton *buttonFor(Window &window,QAction *action) {
     return nullptr;
 }
 void clickTool(Window &window,QAction *action) {
+    if (!action) return;
     if (auto *button=buttonFor(window,action)) QTest::mouseClick(button,Qt::LeftButton);
+    else if (action->objectName()=="swap-plan-3d") {
+        const bool plan=window.viewMode()==ViewMode::Plan;
+        QWidget *canvas=plan?static_cast<QWidget *>(window.plan()):static_cast<QWidget *>(window.viewport());
+        canvas->setFocus();QTest::qWait(40);
+        QTest::keyClick(canvas,Qt::Key_1,plan?Qt::ControlModifier:Qt::NoModifier);
+    } else if (action==window.drawAction() || action==window.partitionAction()) {
+        window.plan()->setFocus();QTest::qWait(40);
+        QTest::keyClick(window.plan(),action==window.drawAction()?Qt::Key_D:Qt::Key_P);
+    } else action->trigger(); // Current View menu dock toggles.
 }
 void chooseView(Window &window,int index) {
     const auto swap=window.findChild<QAction *>("swap-plan-3d");
@@ -85,9 +98,15 @@ int activateDialogButton(QMessageBox::StandardButton button) {
 int runSmoke(Window &window,const QString &evidence) {
     if (!QDir().mkpath(evidence)) return 2;
     const QDir out(evidence);
+    window.raise();window.activateWindow();
+    if(!QTest::qWaitForWindowActive(&window,1500))return 1;
     auto *plan=window.plan();
     auto *view=window.viewport();
     auto &document=window.document();
+    // This fixture exercises snapping, collisions and room bounds explicitly.
+    auto *policy=window.findChild<QAction *>("placement-policy");
+    if (!policy) return 1;
+    policy->setChecked(true);
     int passed=0,failed=0;
     auto check=[&](bool result,const char *name) {
         qInfo().noquote()<< (result?"PASS":"FAIL") << name;
@@ -105,11 +124,13 @@ int runSmoke(Window &window,const QString &evidence) {
     const auto sample=document.data();
     check(sample.value("version")==1 && !sample.value("objects").toArray().isEmpty(),"startup opens version 1 example");
     check(frame("01-plan"),"capture live plan");
-    const auto switchX=buttonFor(window,window.findChild<QAction *>("swap-plan-3d"))->mapTo(&window,QPoint()).x();
+    auto *entry=window.findChild<QComboBox *>("editor-kind");
+    if (!entry || !entry->isVisible()) { qCritical()<<"Missing editor selector"; return 1; }
+    const auto switchX=entry->mapTo(&window,QPoint()).x();
     clickTool(window,window.propertiesDock()->toggleViewAction());
     QTest::qWait(230);
     check(window.propertiesDock()->isVisible() && !window.shadingControls()->isVisible() &&
-          switchX==buttonFor(window,window.findChild<QAction *>("swap-plan-3d"))->mapTo(&window,QPoint()).x(),
+          switchX==entry->mapTo(&window,QPoint()).x(),
           "Properties leaves the Plan entry anchored and shading off the drawing canvas");
     const auto first=document.objects().at(0).toObject();
     const QPointF centre(first.value("x").toDouble(),first.value("z").toDouble());
@@ -136,7 +157,7 @@ int runSmoke(Window &window,const QString &evidence) {
     clickTool(window,window.propertiesDock()->toggleViewAction());
     QTest::qWait(230);
     const auto *shading=window.shadingControls();
-    check(shading->isVisible() && shading->geometry().right()==view->width()-1,
+    check(shading->isVisible() && shading->mapTo(&window,shading->rect().topRight()).x()==view->mapTo(&window,view->rect().topRight()).x(),
           "shading buttons remain anchored to the viewport with Properties open");
     clickTool(window,window.propertiesDock()->toggleViewAction());
     chooseView(window,2);
@@ -170,7 +191,7 @@ int runSmoke(Window &window,const QString &evidence) {
     check(window.viewMode()==ViewMode::Plan && document.selection()==selected,"returning to Plan keeps selection");
     clickTool(window,window.findChild<QAction *>("swap-plan-3d"));
     check(window.viewMode()==ViewMode::Rendered && document.selection()==selected && view->cameraPosition()==camera,
-          "the 3D return button restores the last shading, camera and selection");
+          "Ctrl+1 restores the last shading, camera and selection");
     chooseView(window,0);
 
     auto *outliner=window.findChild<QDockWidget *>("outliner");
@@ -191,7 +212,7 @@ int runSmoke(Window &window,const QString &evidence) {
     auto *itemInput=itemX->findChild<QLineEdit *>();
     itemInput->setFocus();
     QTest::keyClick(itemInput,Qt::Key_A,Qt::ControlModifier);
-    QTest::keyClicks(itemInput,"-110");
+    QTest::keyClicks(itemInput,itemX->locale().toString(-.11*displayUnitScale(),'f',2));
     QTest::keyClick(itemInput,Qt::Key_Return);
     const auto transformApplied=std::abs(document.selectedObject().value("x").toDouble()+.11)<.0001;
     document.undo.undo();
@@ -279,7 +300,7 @@ int runSmoke(Window &window,const QString &evidence) {
         auto *line=thickness->findChild<QLineEdit *>();
         line->setFocus();
         QTest::keyClick(line,Qt::Key_A,Qt::ControlModifier);
-        QTest::keyClicks(line,"300");
+        QTest::keyClicks(line,thickness->locale().toString(.30*displayUnitScale(),'f',thickness->decimals()));
         QTest::keyClick(line,Qt::Key_Return);
     }
     check(outline(document.room())==axes && std::abs(finishedArea(document.room())-9.99)<.0001,
@@ -364,9 +385,15 @@ int runSmoke(Window &window,const QString &evidence) {
     if (example) example->trigger();
     check(dialogUsed && document.data()==expected && fileObject(saved)==previous,
           "Cancel opening a different document preserves the change and saved snapshot");
+    window.raise();window.activateWindow();
+    check(QTest::qWaitForWindowActive(&window,1500),"D has focus after cancelling replacement");
     dialogUsed=0;
-    QTimer::singleShot(120,&window,[&]{dialogUsed=activateDialogButton(QMessageBox::Cancel);});
+    QTimer cancelDraw;
+    cancelDraw.setSingleShot(true);
+    QObject::connect(&cancelDraw,&QTimer::timeout,&window,[&]{dialogUsed=activateDialogButton(QMessageBox::Cancel);});
+    cancelDraw.start(250);
     clickTool(window,window.drawAction());
+    cancelDraw.stop();
     check(dialogUsed && document.data()==expected && document.dirty(),
           "Cancel starting a new room preserves the old document");
     dialogUsed=0;
@@ -523,11 +550,16 @@ int runSmoke(Window &window,const QString &evidence) {
         const auto cameraBefore=view->cameraPosition();
         const auto state=document.data();
         QTest::mousePress(view,Qt::LeftButton,{},back);
-        const auto end=back+(view->project(armCenter+QVector3D(.65f,0,.35f))-view->project(armCenter)).toPoint();
+        // Planner resolves the actual surface under the cursor. Aim at bare floor,
+        // not a screen delta measured at the height of the chair back.
+        const auto end=view->project({1.f,0,.35f}).toPoint();
         QMouseEvent move(QEvent::MouseMove,end,view->mapToGlobal(end),Qt::NoButton,Qt::LeftButton,Qt::NoModifier);
         QApplication::sendEvent(view,&move);
+        const auto preview=view->placementPreview();
+        check(!preview.isEmpty() && document.canPlace(preview,&glbError) && preview.value("y").toDouble()==0,
+              "Planner previews a clear floor drop from the chair back");
         QTest::mouseRelease(view,Qt::LeftButton,{},end);
-        check(document.data()!=state && view->cameraPosition()==cameraBefore && document.fits(document.selectedObject()),
+        check(document.selectedObject()==preview && document.data()!=state && view->cameraPosition()==cameraBefore && document.fits(document.selectedObject()),
               "left drag moves the chair with snap and collision while the camera stays put");
         check(frame("13-picked-and-moved"),"capture chair selected after moving in Rendered");
         document.undo.undo();
@@ -609,17 +641,18 @@ int runSmoke(Window &window,const QString &evidence) {
           "one Undo restores both the Clamp flag and clamped output");
 
     const auto beforeCut=view->grabFramebuffer();
-    QTimer::singleShot(140,&window,[&] {
-        auto *dialog=qobject_cast<QDialog *>(QApplication::activeModalWidget());
-        if (!dialog) return;
-        if (auto *toggle=dialog->findChild<QCheckBox *>()) QTest::mouseClick(toggle,Qt::LeftButton,{},QPoint(7,toggle->height()/2));
-        if (auto *buttons=dialog->findChild<QDialogButtonBox *>()) QTest::mouseClick(buttons->button(QDialogButtonBox::Ok),Qt::LeftButton);
-    });
+    const auto uncutData=document.data();
+    const auto uncutIndex=document.undo.index();
     action("section-plane");
     QTest::qWait(150);
-    check(document.room().value("section").toObject().value("enabled").toBool() &&
-          view->grabFramebuffer()!=beforeCut,"exact section plane clips the same live 3D room");
+    auto *distance=window.findChild<QDoubleSpinBox *>("section-offset");
+    if(distance)distance->setValue(120);
+    QTest::qWait(150);
+    check(distance && view->wallMode()==Viewport::Section && std::abs(view->sectionOffset()-.12)<.00001 &&
+          document.data()==uncutData && document.undo.index()==uncutIndex &&
+          view->grabFramebuffer()!=beforeCut,"120 mm section clips only the live 3D room, with no document edit");
     check(frame("15-section"),"capture real 3D clipping section");
+    view->setWallMode(Viewport::ByAngle);
 
     Document geometry;
     QString issue;

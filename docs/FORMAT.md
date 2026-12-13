@@ -31,7 +31,7 @@ The Qt preview reads version 1 documents and preserves fields it does not edit. 
 
 Optional `room.lightGraph` stores `nodes` and `links`. Every node has a unique `id`, a `kind` of `source`, `gain`, `temperature` or `output`, editor coordinates `x` and `y`, a `gain` and a `kelvin` value. `links` maps each downstream node ID to its upstream ID. The reserved `links.color` entry links the output colour to a temperature node. A Multiply node may store a Boolean `clamp`, defaulting to false. Its result is clamped to [0, 1] before passing to the next node. The optional unlinked Emission `color` stores three linear RGB channels. The graph has a single `output` and rejects loops. Missing graph data uses the standard key light.
 
-Optional `room.section` stores `enabled`, `axis` (0 for X, 1 for Z) and an `offset` in metres. The section clips the live 3D view. The standard GLB export contains the full room. Recovery snapshots are separate, atomic copies in the application's local-data directory.
+Optional `room.section` stores `enabled`, `axis` (0 for X, 1 for Z) and an `offset` in metres. The legacy value initializes the editor on load. New section angles, wall visibility and room focus are transient. The standard GLB export contains the full room. Recovery snapshots are separate, atomic copies in the application's local-data directory.
 
 
 ## Version 2 CAD documents
@@ -64,3 +64,67 @@ Version 3 extends the existing scene document. It is required when an authored b
 ## Furniture material overrides
 
 An imported or catalog object may contain `furnitureFinish` in .kriv versions 1–3. The optional `tint` is an sRGB `#rrggbb` multiplier, with white used when absent. Optional `roughness` is a number between 0 and 1. Absent roughness keeps the values from the source material slots. The overlay belongs to one scene instance. It leaves the object transform, geometry and original asset unchanged. Reset removes the overlay.
+
+
+## Version 4 construction datums (Qt candidate)
+
+An optional top-level `datums` object stores named construction axes and elevation
+levels. The first datum edit upgrades the document to version 4. Version 1–3
+files without this field still open and save without an implicit upgrade.
+See [construction datums](DATUMS.md) for the schema, units, working-plane behaviour
+and compatibility tests. Earlier builds that only accept versions 1–3 cannot
+open version 4 files.
+
+## Version 4 exact drafting
+
+Version 4 adds optional `drafting`, an array of independent Plan entities with stable string `id` and `type`. Coordinates and radii are metres; angles are radians. Supported definitions are:
+
+- `circle`: `center:[x,y]`, positive `radius`.
+- `arc`: `center`, `radius`, `start`, `end`, with a nonzero sweep shorter than a turn.
+- `spline`: `control:[[x,y],...]` and `degree`; the adapter constructs the upstream clamped B-spline with unit weights.
+- `dimension`: two measured points `a`, `b` and dimension-line position `at`. It is an aligned reference annotation with labels in millimetres.
+
+These definitions remain analytic/control geometry; no display tessellation is saved as a substitute. Identities are unique across drafting and scene objects. The same validated document, Undo and recovery paths apply. See [CADCraft integration](CADCRAFT.md) for input/display budgets and unsupported geometry. Version 1–3 files keep their version until drafting is added.
+
+
+## Version 5 physical wall layers (Qt candidate)
+
+Optional `room.wallLayers` stores ordered material/thickness stacks on each wall
+side. A first authored stack upgrades the working document to version 5; earlier
+files without stacks are not implicitly upgraded. All physical inward layers
+count in the finished room dimensions. See [wall-layer geometry and schema](WALL_LAYERS.md)
+for sides, opening cuts, joined corners, units and current limits.
+
+## Version 5 explicit area zones
+
+Optional `room.areaZones` classifies existing floor polygons as `interior` or
+`balcony`. Reports clip to the physical finished floor, retain the unchanged total
+and expose any unclassified remainder. No estimate is a geometry input and no
+legal coefficient is assumed. See [explicit zone data](AREA_ZONES.md).
+## Version 5 object graphs
+
+Node-object geometry and whole-object material graphs require document version 5.
+See [Object nodes](OBJECT_NODES.md). The graph is the editable source; GLB contains evaluated output.
+
+## Version 5 interior display profile
+
+Optional `room.renderStyle` is `standard` or `interior`. Absence means standard.
+Enabling the interior profile is one Undo action and upgrades to version 5; merely
+opening an older file does not add this field or migrate it. It selects an
+original lighting/material presentation, not another geometry representation.
+Layers, lighting graphs and object graphs coexist in the same version 5 document.
+
+A picture may have an optional `artwork` object. The `png` string holds base64 PNG pixels and `crop` is a boolean. A hanging rug keeps its original `x`, `z` and `angle` in `floorPose`. The flag `hung` indicates a vertical textile. The measured height and depth describe its current orientation. A tablecloth is a nonsolid rug with `textile` set to `tablecloth`.
+
+Optional `room.windowLook` and `room.windowLookCopy` hold `exposure` (−4 to +4 EV), `windows` and `lamps` (0 to 4). Only the first applies when the room uses interior lighting. Render dialog overrides are transient.
+
+## Version 5 camera bookmark
+
+The optional top-level `photoView` stores a single explicitly saved camera. The
+`eye` and `target` triples are in metres (Y up). An inside view uses those
+points directly. An orbit view uses `target`, `yaw` and `pitch` in radians,
+the saved framing `span` in metres and dimensionless `zoom`. The flags are
+`inside`, `eyeLevel` and `orthographic`. Lens settings are `fov` in degrees,
+`focus` in metres and `fStop` (zero disables depth of field). Recalling a view
+never writes to the document. Older projects have no bookmark until the
+user explicitly saves one.

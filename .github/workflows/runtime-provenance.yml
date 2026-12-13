@@ -1,0 +1,20 @@
+name: Windows source provenance preflight
+on:
+  push:
+    branches: [integration/desktop-070]
+    paths: ['.github/workflows/runtime-provenance.yml','tools/qa/windows_sources.*']
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Check archives and original notices without compiling Windows
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq install libarchive-tools
+          python3 tools/qa/windows_sources.py

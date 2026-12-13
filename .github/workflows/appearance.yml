@@ -1,0 +1,33 @@
+name: System appearance on Qt 6.4
+on:
+  push:
+    paths: ['qt/src/ui_preferences.*', 'qt/src/*.qss', 'tests/appearance/**', '.github/workflows/appearance.yml']
+  pull_request:
+    paths: ['qt/src/ui_preferences.*', 'qt/src/*.qss', 'tests/appearance/**', '.github/workflows/appearance.yml']
+permissions:
+  contents: read
+jobs:
+  appearance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Check clean starts, live portal signals and explicit overrides
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq install qt6-base-dev python3-gi python3-dbus dbus-daemon
+          cmake -S tests/appearance -B build/appearance
+          cmake --build build/appearance --parallel 2
+          export QT_QPA_PLATFORM=offscreen
+          check() {
+            XDG_CONFIG_HOME="$(mktemp -d)" timeout 20 dbus-run-session -- /usr/bin/python3 tests/appearance/portal.py build/appearance/appearance "$1" "$2" "$3"
+          }
+          check 1 light ''
+          check 2 dark ''
+          check 0 light ''
+          check 0 dark ''
+          check 1 light light
+          check 2 dark graphite
+          check 1 light system

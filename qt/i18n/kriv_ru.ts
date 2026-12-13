@@ -1625,6 +1625,10 @@ Temperature: %2 K</source>
             <source>Z</source>
             <translation>Z</translation>
         </message>
+        <message>
+            <source>Geometry</source>
+            <translation>Геометрия</translation>
+        </message>
     </context>
     <context>
         <name>kriv::ObjectGraphPane</name>

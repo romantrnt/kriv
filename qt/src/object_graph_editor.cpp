@@ -66,7 +66,7 @@ struct ObjectGraphPane::Impl {
  Impl(Document &d,QString mode,ObjectGraphPane *owner):document(d),domain(mode),model(mode) {
   owner->setObjectName("object-graph-"+domain);auto *layout=new QVBoxLayout(owner);layout->setContentsMargins(6,6,6,6);
   auto *bar=new QToolBar(owner);bar->setObjectName("object-graph-toolbar");objects=new QComboBox(bar);objects->setObjectName("graph-object");objects->setMinimumWidth(150);objects->setMaximumWidth(270);bar->addWidget(objects);
-  if(domain=="geometry"){auto *create=new QPushButton(ObjectGraphPane::tr("Create node object"),bar);create->setObjectName("create-node-object");bar->addWidget(create);QObject::connect(create,&QPushButton::clicked,owner,[this]{QString error;if(!document.addNodeObject(&error))status->setText(error);view->autoFrame=true;view->frame();});}
+  if(domain=="geometry"){auto *create=new QPushButton(ObjectGraphPane::tr("Create node object"),bar);create->setObjectName("create-node-object");bar->addWidget(create);QObject::connect(create,&QPushButton::clicked,owner,[this,owner]{QString error;if(!document.addNodeObject(&error)){status->setText(error);return;}Q_EMIT owner->frameObjectRequested();view->autoFrame=true;view->frame();});}
   auto *undo=d.undo.createUndoAction(bar,ObjectGraphPane::tr("Undo"));undo->setObjectName("object-graph-undo");auto *redo=d.undo.createRedoAction(bar,ObjectGraphPane::tr("Redo"));redo->setObjectName("object-graph-redo");
   for(auto *a:{undo,redo}){a->setIcon(owner->style()->standardIcon(a==undo?QStyle::SP_ArrowBack:QStyle::SP_ArrowForward));bar->addAction(a);qobject_cast<QToolButton *>(bar->widgetForAction(a))->setToolButtonStyle(Qt::ToolButtonIconOnly);}
   auto *menu=new QMenu(bar);auto *add=new QToolButton(bar);add->setObjectName("object-graph-add");add->setText(ObjectGraphPane::tr("Add"));add->setMenu(menu);add->setPopupMode(QToolButton::InstantPopup);bar->addWidget(add);
@@ -90,7 +90,7 @@ struct ObjectGraphPane::Impl {
  QJsonObject current() const {for(auto v:document.objects())if(v.toObject()["id"]==target)return v.toObject();return {};}
  void sync(){if(busy)return;const QSignalBlocker block(objects);objects->clear();QString chosen=document.selection();QSet<QString> supported;for(auto v:document.objects()){auto item=v.toObject();if(supports(item)){auto id=item["id"].toString();objects->addItem(item["name"].toString(),id);supported.insert(id);}}
   if(!supported.contains(chosen))chosen=supported.contains(target)?target:QString();
-  const bool changedTarget=chosen!=target;target=chosen;objects->setCurrentIndex(objects->findData(target));view->setEnabled(!target.isEmpty());
+  const bool changedTarget=chosen!=target;target=chosen;objects->setCurrentIndex(objects->findData(target));objects->setToolTip(objects->currentText());view->setEnabled(!target.isEmpty());
   if(assign)assign->setEnabled(!target.isEmpty()&&!current().contains("materialGraph"));
   if(reset)reset->setEnabled(!target.isEmpty()&&current().contains("materialGraph"));
   if(target.isEmpty()){model.load({});status->setText(ObjectGraphPane::tr("Choose an object. Geometry graphs require a node object."));return;}

@@ -9,6 +9,8 @@ public:
  ObjectGraphPane(Document &,QString domain,QWidget *parent=nullptr);
  ~ObjectGraphPane() override;
  void frameGraph();
+signals:
+ void frameObjectRequested();
 private:
  struct Impl;std::unique_ptr<Impl> m;
 };

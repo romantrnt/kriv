@@ -1,4 +1,5 @@
 #include "window.hpp"
+#include "viewport.hpp"
 #include "light_graph_editor.hpp"
 #include <QStatusBar>
 #include <QTimer>
@@ -8,6 +9,7 @@ Window::~Window()=default;
 void Window::openLightGraph() {
     if (!m_lightEditor) {
         m_lightEditor=new LightGraphEditor(m_document,this);
+        connect(m_lightEditor,&LightGraphEditor::frameObjectRequested,m_viewport,&Viewport::frameSelection);
         addDockWidget(Qt::BottomDockWidgetArea,m_lightEditor);
         resizeDocks({m_lightEditor},{480},Qt::Vertical);
     }

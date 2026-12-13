@@ -232,7 +232,8 @@ struct LightGraphEditor::Impl {
         layout->addLayout(row,1);
         domains=new QTabWidget(owner);domains->setObjectName("node-domains");domains->addTab(body,LightGraphEditor::tr("Lighting"));
         domains->addTab(new ObjectGraphPane(d,"material",domains),LightGraphEditor::tr("Material"));
-        domains->addTab(new ObjectGraphPane(d,"geometry",domains),LightGraphEditor::tr("Geometry"));
+        auto *geometryPane=new ObjectGraphPane(d,"geometry",domains);domains->addTab(geometryPane,LightGraphEditor::tr("Geometry"));
+        QObject::connect(geometryPane,&ObjectGraphPane::frameObjectRequested,owner,&LightGraphEditor::frameObjectRequested);
         owner->setWidget(domains);
         QObject::connect(domains,&QTabWidget::currentChanged,owner,[owner]{QTimer::singleShot(0,owner,&LightGraphEditor::frameGraph);});
         QObject::connect(selected,&QComboBox::currentIndexChanged,owner,[this] {

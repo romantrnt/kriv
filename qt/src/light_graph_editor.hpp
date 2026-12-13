@@ -10,6 +10,8 @@ public:
     ~LightGraphEditor() override;
     void frameGraph();
     void showDomain(const QString &domain);
+signals:
+    void frameObjectRequested();
 private:
     struct Impl;
     std::unique_ptr<Impl> m;

@@ -1,0 +1,55 @@
+name: Windows build compatibility
+on:
+  pull_request:
+    paths:
+      - 'qt/**'
+      - '.github/workflows/windows-compatibility.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            curl
+            bzip2
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-qt6-base
+            mingw-w64-ucrt-x86_64-qt6-svg
+            mingw-w64-ucrt-x86_64-opencascade
+            mingw-w64-ucrt-x86_64-boost
+            mingw-w64-ucrt-x86_64-jq
+      - name: Pin the same Eigen source used by the Linux packages
+        run: |
+          set -euo pipefail
+          mkdir -p build/depends
+          cd build/depends
+          archive=eigen3_3.4.0.orig.tar.bz2
+          curl --fail --silent --show-error --location "https://deb.debian.org/debian/pool/main/e/eigen3/$archive" -o "$archive"
+          printf '%s  %s\n' b4c198460eba6f28d34894e3a5710998818515104d6e74e5cc331ce31e46e626 "$archive" | sha256sum -c
+          tar -xjf "$archive"
+      - name: Compile and check the native build without creating a release
+        run: |
+          set -euo pipefail
+          unset CMAKE_GENERATOR
+          export QT_QPA_PLATFORM=offscreen
+          cmake -S qt -B build/windows -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$(cygpath -am /ucrt64)" \
+            -DKRIV_EIGEN_SOURCE_DIR="$(cygpath -am "$PWD/build/depends/eigen-3.4.0")"
+          cmake --build build/windows --parallel 2
+          cp build/windows/third_party/planegcs/*kriv-planegcs.dll build/windows/
+          test "$(./build/windows/kriv-qt.exe --revision | tr -d '\r\n')" = "$GITHUB_SHA"
+          ./build/windows/kriv-qt.exe --roundtrip-to "$(cygpath -am "$PWD/build/windows/measured-copy.kriv")" qt/examples/measured-room.kriv
+          cmp <(jq -S . qt/examples/measured-room.kriv) <(jq -S . build/windows/measured-copy.kriv)

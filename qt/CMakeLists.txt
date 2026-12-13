@@ -42,7 +42,11 @@ target_include_directories(kriv-qt PRIVATE third_party/planegcs)
 set_target_properties(kriv-qt PROPERTIES INSTALL_RPATH "$ORIGIN/lib")
 target_link_libraries(kriv-qt PRIVATE kriv-planegcs ${KRIV_OCCT_LIBRARIES} Qt6::Widgets Qt6::OpenGLWidgets Qt6::OpenGL Qt6::Test Qt6::Svg)
 target_compile_definitions(kriv-qt PRIVATE KRIV_VERSION="${KRIV_VERSION}" KRIV_REVISION="${KRIV_REVISION}")
-target_compile_options(kriv-qt PRIVATE -Wall -Wextra -Wpedantic)
+if(MSVC)
+    target_compile_options(kriv-qt PRIVATE /W4 /utf-8)
+else()
+    target_compile_options(kriv-qt PRIVATE -Wall -Wextra -Wpedantic)
+endif()
 qt_add_resources(kriv-qt "defaults" PREFIX "/" BASE ".." FILES
     ../assets/demo.kriv ../assets/branding/kriv-mark.svg ../assets/furniture-cm.glb
     ../assets/icons/sofa.svg ../assets/icons/table.svg ../assets/icons/chair.svg ../assets/icons/bed.svg
@@ -56,7 +60,9 @@ qt_add_resources(kriv-qt "blender-editor" PREFIX "/assets" BASE "tools" FILES to
 qt_add_resources(kriv-qt "texture-fixture" PREFIX "/assets" BASE "examples" FILES examples/woven-chair.glb)
 qt_add_resources(kriv-qt "catalog-geometry" PREFIX "/" BASE "." FILES assets/catalog.mesh)
 install(TARGETS kriv-qt RUNTIME DESTINATION .)
-install(PROGRAMS run.sh DESTINATION .)
+if(NOT WIN32)
+    install(PROGRAMS run.sh DESTINATION .)
+endif()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/README.md")
 file(READ README.md KRIV_ARCHIVE_README)
 string(REPLACE "../docs/MATERIALS.md" "docs/MATERIALS.md" KRIV_ARCHIVE_README "${KRIV_ARCHIVE_README}")

@@ -9,6 +9,11 @@ find_package(Threads REQUIRED)
 find_path(PLANGCS_BOOST_INCLUDE boost/graph/connected_components.hpp REQUIRED)
 
 add_library(kriv-planegcs SHARED GCS.cpp Constraints.cpp Geo.cpp SubSystem.cpp qp_eq.cpp bridge.cpp)
+include(GenerateExportHeader)
+generate_export_header(kriv-planegcs
+    BASE_NAME KRIV_PLANEGCS
+    EXPORT_FILE_NAME kriv_planegcs_export.hpp)
+target_include_directories(kriv-planegcs PUBLIC "$<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>")
 target_compile_features(kriv-planegcs PRIVATE cxx_std_20)
 target_compile_definitions(kriv-planegcs PRIVATE EIGEN_MPL2_ONLY)
 target_include_directories(kriv-planegcs SYSTEM PRIVATE "${PLANGCS_BOOST_INCLUDE}")
@@ -19,4 +24,5 @@ else()
     target_link_libraries(kriv-planegcs PRIVATE Eigen3::Eigen)
 endif()
 set_target_properties(kriv-planegcs PROPERTIES AUTOMOC OFF AUTOUIC OFF CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN YES)
-install(TARGETS kriv-planegcs LIBRARY DESTINATION lib)
+# On Windows the runtime DLL must sit beside kriv-qt.exe, not in lib/.
+install(TARGETS kriv-planegcs LIBRARY DESTINATION lib RUNTIME DESTINATION . ARCHIVE DESTINATION lib)

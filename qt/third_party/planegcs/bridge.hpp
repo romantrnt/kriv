@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #pragma once
 #include <cstddef>
+#include "kriv_planegcs_export.hpp"
 
 namespace kriv_gcs {
 struct Point {
@@ -20,6 +21,6 @@ struct Result {
 };
 }
 
-extern "C" __attribute__((visibility("default"))) kriv_gcs::Result
+extern "C" KRIV_PLANEGCS_EXPORT kriv_gcs::Result
 kriv_planegcs_v1(kriv_gcs::Point *points, std::size_t count,
                 const kriv_gcs::Constraint *constraints, std::size_t size) noexcept;

@@ -31,7 +31,7 @@ private slots:
     void initTestCase() {
         QApplication::setOrganizationName("kriv-update-tests");
         QApplication::setApplicationName("kriv-update-tests");
-        QApplication::setApplicationVersion("0.7.0");
+        QApplication::setApplicationVersion("0.8.0");
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,settings.path());
     }
@@ -98,7 +98,7 @@ private slots:
         QSettings().clear();QMainWindow window;installUpdateMenu(&window);
         window.findChild<QAction *>("check-for-updates")->trigger();
         auto *status=window.findChild<QLabel *>("update-status");QVERIFY(status);
-        QTRY_COMPARE_WITH_TIMEOUT(status->text(),QString("This is the latest stable version."),45000);
+        QTRY_COMPARE_WITH_TIMEOUT(status->text(),QString("No newer stable release is available."),45000);
     }
 };
 QTEST_MAIN(UpdatesTest)

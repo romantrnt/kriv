@@ -1,6 +1,8 @@
 # Installer and update candidates
 
-These changes extend the existing native kriv application. They do not publish a release.
+Target: joint kriv 0.8.0 with the accepted Planner and other application changes, built from one frozen integration commit. This component branch is not that final integration commit and does not publish a release.
+
+The old 0.7.0 setup/AppImage were packaging smoke fixtures only. They are not the requested deliverables. Final packages require native 0.8.0 binaries and matching REVISION.txt from the common accepted source SHA.
 
 ## Windows x64
 
@@ -15,25 +17,25 @@ The wrapper consumes the complete, already audited portable ZIP. It verifies its
 
 From a machine with Python 3.11+ and NSIS:
 
-    python packaging/windows/build_installer.py --archive INPUT.zip --sha256 ZIP_SHA256 --revision FULL_SOURCE_SHA --version 0.7.0 --output build/candidates
+    python packaging/windows/build_installer.py --archive INPUT.zip --sha256 ZIP_SHA256 --revision FULL_SOURCE_SHA --version 0.8.0 --output build/candidates
 
-The Windows installer workflow accepts the exact successful portable workflow run, source SHA and application version. It checks that the run succeeded on that SHA, wraps that artifact and installs, launches, upgrades and uninstalls it on windows-2025. It publishes a short-lived Actions candidate artifact, never a GitHub Release.
+The Windows installer workflow runs only on an explicit dispatch with the exact successful 0.8.0 portable workflow run, source SHA and application version. The existing older installer is downloaded only as an upgrade-test fixture; it is not rebuilt or shipped. It checks that the run succeeded on that SHA, wraps that artifact, verifies --version and --revision, upgrades the older installation, protects a portable folder and preserves legacy projects through uninstall on windows-2025. It publishes a short-lived Actions candidate artifact, never a GitHub Release.
 
 ## Linux x86-64 AppImage
 
 The current wrapper uses the existing Arch kit and its SHA-256-locked runtime inventory. It bundles the selected Qt, CAD, imaging and renderer dependencies, original package notices and source/provenance information. Host glibc, the C++ runtime and graphics drivers remain dependencies.
 
-The first candidate contains native components built on Arch. ELF inspection requires glibc 2.44 and GLIBCXX 3.4.32. Normal FUSE launch, extraction fallback, public-project round trip and a native workspace scenario were checked on an Arch x86-64 host with glibc 2.44. Ubuntu compatibility is not established.
+The initial packaging smoke fixture contained native components built on Arch. ELF inspection requires glibc 2.44 and GLIBCXX 3.4.32. Normal FUSE launch, extraction fallback, public-project round trip and a native workspace scenario were checked on an Arch x86-64 host with glibc 2.44. Ubuntu compatibility is not established.
 
 For an Ubuntu/LTS target, rebuild the application, Qt/CAD/imaging dependencies and renderer on the oldest intended native baseline, then package and test there. Merely wrapping the Arch binaries does not lower the baseline. See the [official AppImage guidance](https://docs.appimage.org/reference/best-practices.html).
 
 The original Arch tar.gz and pacman package are retained.
 
-    python packaging/linux/build_appimage.py --archive INPUT.tar.gz --sha256 ARCHIVE_SHA256 --revision FULL_SOURCE_SHA --version 0.7.0 --runtime runtime-x86_64 --runtime-sha256 RUNTIME_SHA256 --output build/candidates --cache build/runtime-cache --download
+    python packaging/linux/build_appimage.py --archive INPUT.tar.gz --sha256 ARCHIVE_SHA256 --revision FULL_SOURCE_SHA --version 0.8.0 --runtime runtime-x86_64 --runtime-sha256 RUNTIME_SHA256 --output build/candidates --cache build/runtime-cache --download
 
 The builder checks every input and runtime-library hash, runs AppRun --revision, records the source/package inventory and emits the AppImage, its SHA-256 and metadata. Downloading missing pinned packages requires the explicit --download flag.
 
-The first build used the official AppImage/type2-runtime continuous asset with SHA-256 617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46. Resolve and verify the current official asset before intentionally updating this toolchain input.
+The packaging smoke build used the official AppImage/type2-runtime continuous asset with SHA-256 617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46. Resolve and verify the current official asset before intentionally updating this toolchain input.
 
 ## Update menu integration
 
@@ -69,3 +71,11 @@ For the explicit live manual GitHub check, set KRIV_UPDATE_LIVE=1 when running u
 3. Pass that exact kit, source SHA, actual application version and external SHA-256 to the wrapper. Do not relabel an older executable.
 4. Repeat the installer lifecycle or AppImage entry-point check and publish only after release approval.
 5. When publishing, use the exact versioned filenames expected by the update selector and a SHA256SUMS file for all release assets. Preserve package-managed update routes.
+
+## Version gate before integration
+
+    python -m unittest discover -s tests/packaging -v
+
+These tiny fixtures prove that a 0.7.0 BUILD.txt cannot produce a package labelled 0.8.0. Both real wrappers also require the exact full source revision and external SHA-256. AppRun and the native Windows lifecycle check the executable's own --version.
+
+The native Windows and Arch archive names now read the version through packaging/read_version.py. The installer workflow has no stale source-SHA or portable-run fallback and never rebuilds 0.7.0 on a component-branch push.

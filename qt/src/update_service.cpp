@@ -286,7 +286,7 @@ private:
                 const auto result=inspectRelease(body,QApplication::applicationVersion(),currentPlatform());
                 if(!result.error.isEmpty()){fail(result.error);return;}
                 if(!result.newer) {
-                    if(manual)message(text("This is the latest stable version.","Установлена последняя стабильная версия.","当前已是最新稳定版。"));
+                    if(manual)message(text("No newer stable release is available.","Более новой стабильной версии нет.","暂无更新的稳定版本。"));
                     return;
                 }
                 info=result.release;

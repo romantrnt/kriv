@@ -47,7 +47,8 @@ FunctionEnd
 Function CheckDestination
   IfFileExists "$INSTDIR\kriv-qt.exe" 0 safe
   IfFileExists "$INSTDIR\kriv-installation.ini" safe
-  MessageBox MB_ICONSTOP "This folder contains a portable application. Choose another folder; the portable copy will be kept."
+  SetErrorLevel 3
+  MessageBox MB_ICONSTOP "This folder contains a portable application. Choose another folder; the portable copy will be kept." /SD IDOK
   Abort
   safe:
 FunctionEnd

@@ -82,6 +82,8 @@ def build(a):
             reports[binary.name]=report.replace(str(payload),"$APPDIR/usr/lib/kriv")
         if subprocess.check_output([appdir/"AppRun","--revision"],env=env,text=True).strip()!=a.revision:
             raise SystemExit("AppRun revision mismatch")
+        if subprocess.check_output([appdir/"AppRun","--version"],env=env,text=True).strip()!="kriv "+a.version:
+            raise SystemExit("AppRun application version mismatch")
         with (payload/"SHA256SUMS").open("w") as sums:
             for p in sorted(payload.rglob("*")):
                 if p.is_file() and p.name!="SHA256SUMS": sums.write(sha(p)+"  "+p.relative_to(payload).as_posix()+"\n")
@@ -92,7 +94,18 @@ def build(a):
             for part in (a.runtime,squash):
                 with part.open("rb") as stream: shutil.copyfileobj(stream,dst)
         output.chmod(0o755)
-        record={"version":a.version,"application_revision":a.revision,"arch_archive_sha256":a.sha256,
+        glibc,glibcxx=set(),set()
+        for binary in payload.rglob("*"):
+            if not binary.is_file(): continue
+            with binary.open("rb") as stream:
+                if stream.read(4)!=b"\x7fELF": continue
+            versions=subprocess.check_output(["readelf","--version-info",str(binary)],text=True,stderr=subprocess.DEVNULL)
+            glibc.update(re.findall(r"\bGLIBC_([0-9]+(?:\.[0-9]+)+)\b",versions))
+            glibcxx.update(re.findall(r"\bGLIBCXX_([0-9]+(?:\.[0-9]+)+)\b",versions))
+        version_key=lambda value:tuple(map(int,value.split(".")))
+        record={"minimum_glibc":max(glibc,key=version_key) if glibc else "unknown",
+            "minimum_glibcxx":max(glibcxx,key=version_key) if glibcxx else "unknown",
+            "version":a.version,"application_revision":a.revision,"arch_archive_sha256":a.sha256,
             "runtime_sha256":a.runtime_sha256,"appimage_sha256":sha(output),"bundled_packages":provenance,
             "baseline":"Arch kit; compatible host glibc, C++ runtime and graphics drivers required","ldd":reports}
         output.with_name(output.name+".json").write_text(json.dumps(record,indent=2)+"\n")

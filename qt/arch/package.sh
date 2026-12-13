@@ -8,11 +8,13 @@ rev=$(git rev-parse HEAD)
 work=$(realpath "${1:?scratch directory}")
 zip=$(realpath "${2:?matching Linux preview zip}")
 out="$work/dist"
-stage="$work/kriv-0.7.0-arch-x86_64"
+app_version=$(python "$root/packaging/read_version.py")
+stage="$work/kriv-$app_version-arch-x86_64"
 mkdir -p "$out"
 test ! -e "$stage"
 unzip -q "$zip" -d "$stage"
 test "$(cat "$stage/REVISION.txt")" = "$rev"
+test "$(head -n1 "$stage/BUILD.txt")" = "kriv $app_version"
 # The two application-specific LGPL libraries must be independently replaceable.
 diff -qr qt/third_party/krita_popup "$stage/sources/krita-popup"
 cmp qt/third_party/krita_popup/LICENSE "$stage/licenses/krita-popup/LICENSE"
@@ -69,12 +71,12 @@ On the same Arch desktop baseline you can then run ../kriv-personal/run.sh offli
 The system glibc, GCC runtime, graphics drivers and desktop libraries are still required.
 INFO
 (cd "$stage" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
-tar -C "$work" -czf "$out/kriv-0.7.0-arch-x86_64.tar.gz" "$(basename "$stage")"
+tar -C "$work" -czf "$out/kriv-$app_version-arch-x86_64.tar.gz" "$(basename "$stage")"
 pkgdir=$(mktemp -d)
 trap 'rm -rf -- "$pkgdir"' EXIT
 cp "$out"/*.tar.gz "$pkgdir/"
 cp qt/arch/PKGBUILD "$pkgdir/"
-sed -i "s/@ARCHIVE_SHA256@/$(sha256sum "$pkgdir"/*.tar.gz | cut -d' ' -f1)/" "$pkgdir/PKGBUILD"
+sed -i "s/@KRIV_VERSION@/$app_version/;s/@ARCHIVE_SHA256@/$(sha256sum "$pkgdir"/*.tar.gz | cut -d' ' -f1)/" "$pkgdir/PKGBUILD"
 if (( EUID == 0 )); then
   chown -R nobody "$pkgdir"
   (cd "$pkgdir" && runuser -u nobody -- env HOME="$pkgdir" makepkg --noconfirm)

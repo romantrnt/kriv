@@ -1,6 +1,6 @@
 # Local package recipe for the validated self-contained Linux kit.
 pkgname=kriv-preview
-pkgver=0.7.0
+pkgver=0.8.0
 pkgrel=1
 pkgdesc='Native room planning, CAD and 3D workbench'
 arch=('x86_64')

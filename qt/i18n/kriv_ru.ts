@@ -470,6 +470,10 @@
             <translation>Системная</translation>
         </message>
         <message>
+            <source>Light</source>
+            <translation>Светлая</translation>
+        </message>
+        <message>
             <source>Graphite</source>
             <translation>Графитовая</translation>
         </message>
@@ -1697,6 +1701,10 @@ Ceiling %2 m</source>
             <location filename="../src/ui_preferences.cpp" line="120" />
             <source>System</source>
             <translation>Системная</translation>
+        </message>
+        <message>
+            <source>Light</source>
+            <translation>Светлая</translation>
         </message>
         <message>
             <location filename="../src/ui_preferences.cpp" line="120" />

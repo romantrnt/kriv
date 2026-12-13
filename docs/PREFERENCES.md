@@ -23,3 +23,9 @@ Structure was checked against Blender `v4.5.3` [space_userpref.py](https://githu
 The public `prefs-en,prefs-ru200,prefs-defaults` cases in `qt/tools/qa-workspace.py` use an isolated authenticated display and a disposable profile. They cover actual keyboard/dialog input, search and empty results, shortcut collision rejection/remapping, section reset, full reset/Cancel and committed reset over three real launches, native checkbox state, actual middle-button camera motion/wheel zoom, millimetre property values, planner/free placement, recovery timer, PNG defaults and a real public library manifest selected through Qt's file dialog. No private apartment or HOZY is used. Screenshots are actual Qt captures at 100% and 200%, not mockups. The QA process forces Qt's file dialog to keep it inside its private display; ordinary runs retain the platform file picker.
 
 Physical Windows, alternate pointer hardware and full 3D navigation presets are not claimed. This is not a complete Blender keymap or a complete translation of every legacy editing dialog. Private apartment acceptance and the too-dark public CPU render remain the separate shell handoff limitations; Preferences does not mask them.
+
+### System appearance
+
+A new profile follows **System**. On Linux the desktop Settings portal can request dark (1) or light (2) and update that choice while kriv is open. No preference (0) uses the Qt colour scheme when available, then the contrast of the original desktop window and text colours. Dark uses neutral Graphite. Light restores light controls. Select **Light** or **Graphite** to pin the appearance independently of desktop changes. A manual choice is remembered on Save. Cancel restores the previous mode.
+
+The previous release saved either `system` or `graphite`. A missing key and the old `system` value both follow the desktop. A saved `graphite` or `light` stays explicit. No scene data is migrated.

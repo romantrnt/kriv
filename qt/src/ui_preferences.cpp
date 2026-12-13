@@ -16,14 +16,40 @@
 #include <QStyle>
 #include <QStyleFactory>
 #include <QStyleHints>
+#if defined(Q_OS_LINUX)
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusServiceWatcher>
+#endif
 #include <QTimer>
 #include <QVBoxLayout>
 
 namespace kriv {
 namespace {
 UiPreferences *preferences=nullptr;
-QString validTheme(const QString &value) { return value=="graphite"?value:"system"; }
+QString validTheme(const QString &value) { return value=="graphite" || value=="light"?value:"system"; }
 QString validLanguage(const QString &value) { return value=="ru"||value=="en"?value:"system"; }
+bool prefersDark(const QPalette &palette) {
+    return palette.color(QPalette::Active,QPalette::Window).lightness() <
+           palette.color(QPalette::Active,QPalette::WindowText).lightness();
+}
+QPalette light(const QPalette &native) {
+    if(!prefersDark(native))return native;
+    // Explicit Light must remain legible even on an entirely dark desktop.
+    QPalette p(QColor("#ededed"));
+    for(auto role:{QPalette::WindowText,QPalette::Text,QPalette::ButtonText})
+        p.setColor(role,QColor("#232323"));
+    p.setColor(QPalette::Base,Qt::white);
+    p.setColor(QPalette::AlternateBase,QColor("#f4f4f4"));
+    p.setColor(QPalette::ToolTipBase,QColor("#ffffff"));
+    p.setColor(QPalette::ToolTipText,QColor("#232323"));
+    p.setColor(QPalette::Highlight,QColor("#505050"));
+    p.setColor(QPalette::HighlightedText,Qt::white);
+    p.setColor(QPalette::PlaceholderText,QColor("#686868"));
+    for(auto role:{QPalette::WindowText,QPalette::Text,QPalette::ButtonText})
+        p.setColor(QPalette::Disabled,role,QColor("#858585"));
+    return p;
+}
 QPalette graphite() {
     QPalette p;
     p.setColor(QPalette::Window,QColor("#2c2c2c"));
@@ -36,6 +62,9 @@ QPalette graphite() {
     p.setColor(QPalette::ToolTipBase,QColor("#e8e8e8"));
     p.setColor(QPalette::ToolTipText,QColor("#242424"));
     p.setColor(QPalette::Highlight,QColor("#515151"));
+#if QT_VERSION >= QT_VERSION_CHECK(6,6,0)
+    p.setColor(QPalette::Accent,QColor("#a0a0a0"));
+#endif
     p.setColor(QPalette::HighlightedText,QColor("#ffffff"));
     p.setColor(QPalette::PlaceholderText,QColor("#aaaaaa"));
     p.setColor(QPalette::Light,QColor("#606060"));
@@ -54,7 +83,7 @@ QPalette graphite() {
 }
 UiPreferences &UiPreferences::instance() { return *preferences; }
 UiPreferences::UiPreferences(QApplication &application):QObject(&application),m_application(application),
-    m_systemStyle(application.style()->objectName()) {
+    m_systemPalette(application.palette()),m_systemStyle(application.style()->objectName()) {
     preferences=this;
     QSettings settings;
     m_theme=validTheme(settings.value("interface/theme","system").toString());
@@ -65,13 +94,78 @@ UiPreferences::UiPreferences(QApplication &application):QObject(&application),m_
     if(m_translationsLoaded)application.installTranslator(&m_translation);
     if(language=="ru"&&(m_qtTranslation.load("qtbase_ru",QCoreApplication::applicationDirPath()+"/translations")||m_qtTranslation.load("qtbase_ru",QLibraryInfo::path(QLibraryInfo::TranslationsPath))))
         application.installTranslator(&m_qtTranslation);
+#if defined(Q_OS_LINUX)
+    const auto service=QStringLiteral("org.freedesktop.portal.Desktop");
+    auto bus=QDBusConnection::sessionBus();
+    if(bus.isConnected()) {
+        bus.connect(service,"/org/freedesktop/portal/desktop","org.freedesktop.portal.Settings",
+                    "SettingChanged",this,SLOT(settingChanged(QString,QString,QDBusVariant)));
+        auto *watch=new QDBusServiceWatcher(service,bus,QDBusServiceWatcher::WatchForOwnerChange,this);
+        connect(watch,&QDBusServiceWatcher::serviceOwnerChanged,this,[this](const QString &,const QString &,const QString &owner) {
+            m_portalScheme=0;
+            if(!owner.isEmpty())readPortal();
+            scheduleRefresh();
+        });
+        readPortal();
+    }
+#endif
     applyTheme(m_theme);
+    application.installEventFilter(this);
 #if QT_VERSION >= QT_VERSION_CHECK(6,5,0)
     connect(application.styleHints(),&QStyleHints::colorSchemeChanged,this,[this] {
-        if(m_applying)return;
-        if(m_theme=="graphite")QTimer::singleShot(0,this,[this]{applyTheme(m_theme);});
+        // Qt delivers the signal before it finishes updating platform roles.
+        scheduleRefresh();
     });
 #endif
+}
+#if defined(Q_OS_LINUX)
+void UiPreferences::readPortal() {
+    auto request=QDBusMessage::createMethodCall("org.freedesktop.portal.Desktop",
+        "/org/freedesktop/portal/desktop","org.freedesktop.portal.Settings","Read");
+    request<<QStringLiteral("org.freedesktop.appearance")<<QStringLiteral("color-scheme");
+    const auto reply=QDBusConnection::sessionBus().call(request,QDBus::Block,250);
+    if(reply.type()==QDBusMessage::ReplyMessage && !reply.arguments().isEmpty())
+        settingChanged("org.freedesktop.appearance","color-scheme",QDBusVariant(reply.arguments().first()));
+}
+void UiPreferences::settingChanged(const QString &group,const QString &key,const QDBusVariant &value) {
+    if(group!="org.freedesktop.appearance" || key!="color-scheme")return;
+    auto unwrapped=value.variant();
+    // Read can return a nested variant, SettingChanged a single variant.
+    while(unwrapped.userType()==qMetaTypeId<QDBusVariant>())
+        unwrapped=unwrapped.value<QDBusVariant>().variant();
+    const auto scheme=unwrapped.toUInt();
+    m_portalScheme=scheme==1 || scheme==2?int(scheme):0;
+    if(m_theme=="system")scheduleRefresh();
+}
+#endif
+QString UiPreferences::effectiveTheme() const {
+    if(m_theme!="system")return m_theme;
+#if defined(Q_OS_LINUX)
+    if(m_portalScheme)return m_portalScheme==1?"graphite":"light";
+#endif
+#if QT_VERSION >= QT_VERSION_CHECK(6,5,0)
+    const auto hint=m_application.styleHints()->colorScheme();
+    if(hint!=Qt::ColorScheme::Unknown)return hint==Qt::ColorScheme::Dark?"graphite":"light";
+#endif
+    return prefersDark(m_systemPalette)?"graphite":"light";
+}
+void UiPreferences::scheduleRefresh() {
+    if(m_applying || m_refreshPending)return;
+    m_refreshPending=true;
+    QTimer::singleShot(0,this,[this]{
+        m_refreshPending=false;
+        applyTheme(m_theme);
+    });
+}
+bool UiPreferences::eventFilter(QObject *object,QEvent *event) {
+    if(!m_applying && object==&m_application && event->type()==QEvent::ApplicationPaletteChange) {
+        const auto incoming=m_application.palette();
+        if(incoming!=m_installedPalette) {
+            m_systemPalette=incoming;
+            scheduleRefresh();
+        }
+    }
+    return false;
 }
 QString UiPreferences::effectiveLanguage() const {
     if(m_language!="system")return m_language;
@@ -81,19 +175,18 @@ void UiPreferences::applyTheme(const QString &value) {
     if(m_applying)return;
     m_applying=true;
     m_theme=validTheme(value);
-    const auto style=m_theme=="graphite"?QStringLiteral("Fusion"):m_systemStyle;
+    const bool dark=effectiveTheme()=="graphite";
+    const auto style=dark || prefersDark(m_systemPalette)?QStringLiteral("Fusion"):m_systemStyle;
+    if(!dark && !m_application.styleSheet().isEmpty())m_application.setStyleSheet({});
     if(m_application.style()->objectName().compare(style,Qt::CaseInsensitive)!=0)
         if(auto *native=QStyleFactory::create(style))m_application.setStyle(native);
-#if QT_VERSION >= QT_VERSION_CHECK(6,8,0)
-    m_application.styleHints()->setColorScheme(m_theme=="graphite"?Qt::ColorScheme::Dark:Qt::ColorScheme::Unknown);
-#endif
-    QPalette system;
-    system.setResolveMask(0); // No application roles: keep following the platform palette.
-    m_application.setPalette(m_theme=="graphite"?graphite():system);
-    if(m_theme=="graphite") {
+    // Never override QStyleHints. It must continue reporting the desktop scheme.
+    m_application.setPalette(dark?graphite():light(m_systemPalette));
+    if(dark && m_application.styleSheet().isEmpty()) {
         QFile flat(":/interface/graphite.qss");
         if(flat.open(QIODevice::ReadOnly))m_application.setStyleSheet(QString::fromUtf8(flat.readAll()));
-    } else m_application.setStyleSheet({});
+    }
+    m_installedPalette=m_application.palette();
     m_applying=false;
 }
 bool UiPreferences::save(const QString &theme,const QString &language) {

@@ -31,6 +31,16 @@ file(STRINGS "${KRIV_OCCT_INCLUDE}/Standard_Version.hxx" KRIV_OCCT_VERSION_LINE 
 string(REGEX MATCH "[0-9]+[.][0-9]+[.][0-9]+" KRIV_OCCT_VERSION "${KRIV_OCCT_VERSION_LINE}")
 
 find_package(Threads REQUIRED)
+function(kriv_add_qtnodes)
+    set(BUILD_TESTING OFF)
+    set(BUILD_EXAMPLES OFF)
+    set(BUILD_DOCS OFF)
+    set(BUILD_SHARED_LIBS OFF)
+    set(QT_NODES_DEVELOPER_DEFAULTS OFF)
+    add_subdirectory(third_party/qtnodes EXCLUDE_FROM_ALL)
+endfunction()
+kriv_add_qtnodes()
+
 add_subdirectory(third_party/planegcs)
 file(STRINGS "${PLANGCS_BOOST_INCLUDE}/boost/version.hpp" KRIV_BOOST_DEFINE REGEX "^#define BOOST_LIB_VERSION ")
 string(REGEX MATCH "[0-9]+_[0-9]+" KRIV_BOOST_VERSION "${KRIV_BOOST_DEFINE}")
@@ -59,6 +69,7 @@ qt_add_executable(kriv-qt
     src/wall_paint.cpp src/wall_paint_smoke.cpp
     src/cycles_scene.cpp src/render_smoke.cpp src/final_render.cpp src/final_render.hpp src/main.cpp src/document.cpp src/plan.cpp src/viewport.cpp src/window.cpp src/smoke.cpp src/room_tools.cpp src/editors.cpp src/recovery.cpp src/glb.cpp src/floor_material.cpp src/light_graph.cpp src/light_bridge.cpp src/panels.cpp src/cad.cpp src/cad_ui.cpp src/cad_smoke.cpp src/sketch.cpp src/sketch_ui.cpp src/sketch_smoke.cpp
     src/cadcraft.cpp src/cadcraft_document.cpp src/cadcraft_ui.cpp src/cadcraft_smoke.cpp
+    src/light_graph_editor.cpp src/light_graph_editor.hpp src/light_graph_smoke.cpp
     src/document.hpp src/plan.hpp src/viewport.hpp src/window.hpp src/view_mode.hpp src/drafting.hpp src/cad.hpp
 )
 qt_add_translations(kriv-qt TS_FILES i18n/kriv_en.ts i18n/kriv_ru.ts RESOURCE_PREFIX "/i18n")
@@ -67,7 +78,7 @@ qt_add_resources(kriv-qt "interface-style" PREFIX "/interface" BASE "src" FILES 
 target_include_directories(kriv-qt SYSTEM PRIVATE "${KRIV_OCCT_INCLUDE}")
 target_include_directories(kriv-qt PRIVATE third_party/planegcs)
 set_target_properties(kriv-qt PROPERTIES INSTALL_RPATH "$ORIGIN/lib")
-target_link_libraries(kriv-qt PRIVATE kriv-planegcs kriv_krita_triangle kriv_krita_hud kriv-cadcraft ${CMAKE_DL_LIBS} Threads::Threads ${KRIV_OCCT_LIBRARIES} Qt6::Widgets Qt6::OpenGLWidgets Qt6::OpenGL Qt6::Test Qt6::Svg)
+target_link_libraries(kriv-qt PRIVATE QtNodes::QtNodes kriv-planegcs kriv_krita_triangle kriv_krita_hud kriv-cadcraft ${CMAKE_DL_LIBS} Threads::Threads ${KRIV_OCCT_LIBRARIES} Qt6::Widgets Qt6::OpenGLWidgets Qt6::OpenGL Qt6::Test Qt6::Svg)
 target_compile_definitions(kriv-qt PRIVATE KRIV_VERSION="${KRIV_VERSION}" KRIV_REVISION="${KRIV_REVISION}")
 if(MSVC)
     target_compile_options(kriv-qt PRIVATE /W4 /utf-8)
@@ -83,7 +94,6 @@ qt_add_resources(kriv-qt "defaults" PREFIX "/" BASE ".." FILES
     ../assets/icons/radio.svg ../assets/icons/picture.svg ../assets/icons/block.svg
     ../assets/icons/tabler/polygon.svg ../assets/icons/tabler/box.svg ../assets/icons/tabler/circle-dot.svg
 )
-qt_add_resources(kriv-qt "blender-editor" PREFIX "/assets" BASE "tools" FILES tools/edit_light_in_blender.py)
 qt_add_resources(kriv-qt "texture-fixture" PREFIX "/assets" BASE "examples" FILES examples/woven-chair.glb)
 qt_add_resources(kriv-qt "catalog-geometry" PREFIX "/" BASE "." FILES assets/catalog.mesh)
 install(TARGETS kriv-qt RUNTIME DESTINATION .)
@@ -99,13 +109,13 @@ string(REPLACE "../docs/DATUMS.md" "docs/DATUMS.md" KRIV_ARCHIVE_README "${KRIV_
 string(REPLACE "../docs/CADCRAFT.md" "docs/CADCRAFT.md" KRIV_ARCHIVE_README "${KRIV_ARCHIVE_README}")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/README.md" CONTENT "${KRIV_ARCHIVE_README}")
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/README.md" ../LICENSE ../THIRD_PARTY_NOTICES.md DESTINATION .)
-install(FILES ../licenses/CADCraft-MIT.txt ../licenses/Tabler-MIT.txt DESTINATION licenses)
+install(FILES ../licenses/CADCraft-MIT.txt ../licenses/Tabler-MIT.txt ../licenses/QtNodes-BSD-3-Clause.txt ../licenses/QtNodes-Lucide-ISC.txt DESTINATION licenses)
 install(DIRECTORY ../licenses/cadcraft/ DESTINATION licenses/cadcraft)
 install(FILES cadcraft/Cargo.toml cadcraft/Cargo.lock cadcraft/cadcraft.h DESTINATION sources/cadcraft)
 install(FILES cadcraft/src/lib.rs DESTINATION sources/cadcraft/src)
 install(FILES ../assets/demo.kriv DESTINATION . RENAME living-room.kriv)
 install(FILES kriv.desktop ../assets/branding/kriv-mark.svg DESTINATION .)
-install(FILES tools/edit_light_in_blender.py ../tools/render_in_blender.py DESTINATION tools)
+install(FILES ../tools/render_in_blender.py DESTINATION tools)
 install(FILES examples/woven-chair.glb examples/measured-room.kriv examples/light-graph-room.kriv
     examples/cad-plate.kriv examples/cad-angle.kriv examples/cad-constrained.kriv examples/mixed-constrained.kriv
     examples/cadcraft-curves.kriv DESTINATION .)
@@ -117,7 +127,7 @@ file(READ ../docs/MATERIALS.md KRIV_ARCHIVE_MATERIALS)
 string(REPLACE "../tools/qa/make_material_chair.py" "../tools/make_material_chair.py" KRIV_ARCHIVE_MATERIALS "${KRIV_ARCHIVE_MATERIALS}")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/MATERIALS.md" CONTENT "${KRIV_ARCHIVE_MATERIALS}")
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/MATERIALS.md" DESTINATION docs)
-install(FILES ../docs/SKETCH.md ../docs/CAD.md ../docs/FORMAT.md ../docs/DATUMS.md ../docs/CADCRAFT.md DESTINATION docs)
+install(FILES ../docs/SKETCH.md ../docs/CAD.md ../docs/FORMAT.md ../docs/DATUMS.md ../docs/CADCRAFT.md ../docs/LIGHTING_NODES.md DESTINATION docs)
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/REVISION.txt" CONTENT "${KRIV_REVISION}\n")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/BUILD.txt" CONTENT
   "kriv ${KRIV_VERSION}\nRevision ${KRIV_REVISION}\nPlatform ${CMAKE_SYSTEM_NAME} ${CMAKE_SYSTEM_PROCESSOR}\nQt ${Qt6_VERSION}\nOCCT ${KRIV_OCCT_VERSION}\nPlaneGCS FreeCAD 1.1.1 0108fd4b4850cc46e625b60e53cea7a7bbe69f8d\nEigen 3.4.0\nBoost headers ${KRIV_BOOST_VERSION}\nCompiler ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}\n")

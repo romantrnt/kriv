@@ -354,7 +354,6 @@ Window::Window(QWidget *parent) : QMainWindow(parent),m_document(this) {
     connect(m_plan,&Plan::openingEdit,this,&Window::editOpening);
     connect(m_plan,&Plan::sketchCanceled,this,[this]{m_selectAction->setChecked(true);});
     connect(&m_document,&Document::changed,this,&Window::setSummary);
-    connect(&m_document,&Document::replaced,this,[this] {m_graphWatching=false;});
     connect(&m_document,&Document::selectionChanged,this,[this] {updateProperties(); syncOutliner();});
     connect(&m_document.undo,&QUndoStack::cleanChanged,this,[this]{setWindowModified(m_document.dirty());});
 }
@@ -573,7 +572,8 @@ void Window::actions() {
     view->addAction(library); view->addAction(properties);
     auto *section=view->addAction(tr("Section plane…"),QKeySequence("Shift+C"),this,&Window::editSection);
     section->setObjectName("section-plane");
-    auto *lightGraph=view->addAction(tr("Lighting graph in Blender…"),QKeySequence("Shift+L"),this,&Window::openLightGraph);
+    auto *lightGraph=view->addAction(tr("Lighting nodes…"),QKeySequence("Shift+L"),this,&Window::openLightGraph);
+    lightGraph->setObjectName("open-light-graph");
     shadingOptions->addAction(fit);
     shadingOptions->addAction(section);
     shadingOptions->addAction(lightGraph);

@@ -1,0 +1,132 @@
+#include "window.hpp"
+#include "light_graph_editor.hpp"
+#include "light_graph.hpp"
+#include "viewport.hpp"
+#include "final_render.hpp"
+#include <QtNodes/BasicGraphicsScene>
+#include <QtNodes/GraphicsView>
+#include <QtNodes/internal/NodeGraphicsObject.hpp>
+#include <QAction>
+#include <QApplication>
+#include <QComboBox>
+#include <QCheckBox>
+#include <QCryptographicHash>
+#include <QDir>
+#include <QDoubleSpinBox>
+#include <QFile>
+#include <QImage>
+#include <QJsonDocument>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMouseEvent>
+#include <QPushButton>
+#include <QSignalSpy>
+#include <QSpinBox>
+#include <QTest>
+#include <QTabWidget>
+#include <cmath>
+#include <functional>
+#include <stdexcept>
+
+namespace kriv {
+namespace {
+void need(bool ok,const char *message) {if (!ok) throw std::runtime_error(message);}
+bool until(const std::function<bool()> &test,int ms=120000) {QElapsedTimer t;t.start();while (!test() && t.elapsed()<ms) QTest::qWait(10);return test();}
+QJsonObject graphOf(Document &d) {auto g=d.room()["lightGraph"].toObject();return validLightGraph(g)?g:defaultLightGraph();}
+double difference(const QImage &a,const QImage &b) {
+    need(!a.isNull() && a.size()==b.size(),"Image comparison size mismatch.");double d=0;
+    for (int y=0;y<a.height();++y) for (int x=0;x<a.width();++x) {
+        const auto p=a.pixelColor(x,y),q=b.pixelColor(x,y);d+=std::abs(p.red()-q.red())+std::abs(p.green()-q.green())+std::abs(p.blue()-q.blue());
+    }
+    return d/(a.width()*a.height()*3.0);
+}
+void drag(QWidget *target,QPoint from,QPoint to) {
+    QTest::mousePress(target,Qt::LeftButton,Qt::NoModifier,from);QTest::qWait(20);
+    for (int k=1;k<=6;++k) {
+        QPointF p=from+(to-from)*k/6;
+        QMouseEvent move(QEvent::MouseMove,p,QPointF(target->mapToGlobal(p.toPoint())),Qt::NoButton,Qt::LeftButton,Qt::NoModifier);
+        QApplication::sendEvent(target,&move);QTest::qWait(10);
+    }
+    QTest::mouseRelease(target,Qt::LeftButton,Qt::NoModifier,to);QTest::qWait(40);
+}
+}
+int runLightGraphSmoke(Window &window,const QString &destination) {
+    try {
+        using namespace QtNodes;
+        need(QDir().mkpath(destination),"Could not create light graph evidence directory.");QDir out(destination);
+        need(window.openPath(":/assets/demo.kriv"),"Could not open public synthetic room.");window.resize(1400,1000);window.setViewMode(ViewMode::Rendered);QTest::qWait(150);
+        auto &doc=window.document();auto *entry=window.findChild<QAction *>("open-light-graph");need(entry,"Lighting graph menu entry missing.");
+        QTest::keyClick(&window,Qt::Key_L,Qt::ShiftModifier);QTest::qWait(150);
+        auto *editor=window.findChild<LightGraphEditor *>("native-light-graph");need(editor && editor->isVisible(),"Shift+L did not open native lighting editor.");
+        editor->hide();
+        if (!window.propertiesDock()->isVisible()) {QTest::keyClick(&window,Qt::Key_N);QTest::qWait(80);}
+        auto *propertyButton=window.findChild<QPushButton *>("open-light-graph-properties");need(propertyButton,"Lighting properties entry missing.");for (auto *tabs:window.propertiesDock()->findChildren<QTabWidget *>()) for (int i=0;i<tabs->count();++i) if (tabs->widget(i)->isAncestorOf(propertyButton)) tabs->setCurrentIndex(i);QTest::qWait(30);need(propertyButton->isVisible(),"Lighting properties button is unreachable.");QTest::mouseClick(propertyButton,Qt::LeftButton);QTest::qWait(80);need(editor->isVisible(),"Properties did not reopen the same native editor.");
+        auto *view=editor->findChild<GraphicsView *>("light-graph-view");auto *scene=editor->findChild<BasicGraphicsScene *>();need(view && scene,"QtNodes native graph not attached.");
+        auto &model=scene->graphModel();auto node=[&](QString kind) {for (auto id:model.allNodeIds()) if (model.nodeData(id,NodeRole::Type).toString()==kind) return id;return InvalidNodeId;};
+        auto *combo=editor->findChild<QComboBox *>("light-graph-node");auto *gain=editor->findChild<QDoubleSpinBox *>("light-graph-gain");auto *kelvin=editor->findChild<QDoubleSpinBox *>("light-graph-kelvin");auto *undo=editor->findChild<QAction *>("light-graph-undo");need(combo && gain && kelvin && undo,"Native property/Undo controls missing.");
+        editor->frameGraph();QTest::qWait(50);const auto initial=graphOf(doc);const auto index=doc.undo.index();
+        const auto gid=node("gain");auto *graphic=scene->nodeGraphicsObject(gid);need(graphic->opacity()>.9 && graphic->boundingRect().width()>50,"Native node body is not visible.");const auto title=view->mapFromScene(graphic->scenePos()+QPointF(35,12));
+        need(view->viewport()->rect().contains(title),"Gain node is outside native graph view.");
+        QTest::mouseClick(view->viewport(),Qt::LeftButton,Qt::NoModifier,title);QTest::qWait(20);
+        need(doc.undo.index()==index && graphOf(doc)==initial,"Selecting a node must not create an edit.");
+        drag(view->viewport(),title,title+QPoint(55,24));
+        need(graphOf(doc)!=initial && doc.undo.index()==index+1,"A real node drag must make exactly one document undo step.");const auto moved=graphOf(doc);
+        undo->trigger();QTest::qWait(40);need(graphOf(doc)==initial,"Global undo did not restore node position.");doc.undo.redo();QTest::qWait(40);need(graphOf(doc)==moved,"Redo did not restore node position.");
+        auto *addGain=editor->findChild<QAction *>("light-graph-add-gain");
+        auto *deleteNode=editor->findChild<QAction *>("light-graph-delete");
+        need(addGain && deleteNode,"Node creation controls missing.");
+        const auto beforeAdd=graphOf(doc);addGain->trigger();QTest::qWait(30);
+        need(graphOf(doc)["nodes"].toArray().size()==beforeAdd["nodes"].toArray().size()+1,"Add gain did not create a node.");
+        deleteNode->trigger();QTest::qWait(30);need(graphOf(doc)==beforeAdd,"Delete selected new node changed unrelated graph data.");
+        undo->trigger();QTest::qWait(20);need(graphOf(doc)["nodes"].toArray().size()==beforeAdd["nodes"].toArray().size()+1,"Undo did not restore deleted node.");
+        undo->trigger();QTest::qWait(20);need(graphOf(doc)==beforeAdd,"Undo did not restore graph before add.");
+        auto set=[&](const QString &id,QDoubleSpinBox *spin,double value) {
+            combo->setCurrentIndex(combo->findData(id));need(spin->isEnabled(),"Chosen node property is disabled.");spin->setFocus();QTest::keyClick(spin,Qt::Key_A,Qt::ControlModifier);QTest::keyClicks(spin,QString::number(value));QTest::keyClick(spin,Qt::Key_Return);QTest::qWait(60);
+        };
+        set("gain",gain,.25);set("temperature",kelvin,3150);need(std::abs(evaluateLightGraph(doc.room()).gain-.25)<1e-6 && evaluateLightGraph(doc.room()).kelvin==3150,"Native parameters do not drive the shared evaluator.");
+        combo->setCurrentIndex(combo->findData("gain"));
+        auto *clamp=editor->findChild<QCheckBox *>("light-graph-clamp");need(clamp && clamp->isEnabled(),"Gain Clamp control missing.");
+        QTest::mouseClick(clamp,Qt::LeftButton);set("gain",gain,2);
+        need(evaluateLightGraph(doc.room()).gain==1,"Clamp did not cap gain at one.");
+        undo->trigger();undo->trigger();QTest::qWait(30);need(evaluateLightGraph(doc.room()).gain==.25,"Undo did not restore pre-Clamp parameters.");
+        auto port=[&](NodeId n,PortType type,PortIndex p) {return view->mapFromScene(scene->nodeGeometry().portScenePosition(n,type,p,scene->nodeGraphicsObject(n)->sceneTransform()));};
+        editor->frameGraph();QTest::qWait(40);const auto oid=node("output"),sid=node("source"),tid=node("temperature");
+        // Detach the power input, then connect a different compatible source.
+        auto outputPort=port(oid,PortType::In,0);drag(view->viewport(),outputPort,outputPort+QPoint(-170,0));
+        need(!graphOf(doc)["links"].toObject().contains("output"),"Dragging input cable away did not disconnect it.");const auto detached=graphOf(doc);const auto invalidIndex=doc.undo.index();
+        need(!model.connectionPossible({tid,0,oid,0}) && !model.connectionPossible({gid,0,gid,0}),"Type mismatch or self-cycle accepted.");
+        drag(view->viewport(),port(tid,PortType::Out,0),port(oid,PortType::In,0));need(graphOf(doc)==detached && doc.undo.index()==invalidIndex,"Invalid colour-to-power drag modified the document.");
+        drag(view->viewport(),port(sid,PortType::Out,0),port(oid,PortType::In,0));need(graphOf(doc)["links"].toObject()["output"]=="source" && evaluateLightGraph(doc.room()).gain==1,"Compatible source bypass did not apply.");
+        view->setFocus();QTest::keyClick(view,Qt::Key_Z,Qt::ControlModifier);QTest::qWait(40);need(graphOf(doc)==detached,"Keyboard Undo in graph did not use the document history.");undo->trigger();QTest::qWait(40);need(graphOf(doc)["links"].toObject()["output"]=="gain","Second Undo did not restore original connection.");
+        const auto saved=graphOf(doc);const auto path=out.absoluteFilePath("native-light-roundtrip.kriv");need(window.savePath(path) && window.openPath(path),"Save/reopen failed.");QTest::qWait(60);need(graphOf(doc)==saved,"Save/reopen lost node positions, parameters or links.");
+        editor->frameGraph();QTest::qWait(40);need(window.grab().save(out.filePath("native-light-editor.png")),"Could not capture real Qt editor window.");
+        auto render=[&](const QString &name) {
+            auto *action=window.findChild<QAction *>("final-render");need(action,"Native final-render menu missing.");action->trigger();QTest::qWait(60);
+            auto *dialog=window.findChild<FinalRenderDialog *>("final-render-dialog");need(dialog && dialog->isVisible(),"Native final renderer did not open.");
+            dialog->findChild<QLineEdit *>("render-output")->setText(out.absoluteFilePath(name+".png"));
+            dialog->findChild<QSpinBox *>("render-width")->setValue(384);dialog->findChild<QSpinBox *>("render-height")->setValue(256);
+            dialog->findChild<QSpinBox *>("render-samples")->setValue(16);dialog->findChild<QSpinBox *>("render-threads")->setValue(2);
+            QSignalSpy done(dialog,&FinalRenderDialog::completed);QTest::mouseClick(dialog->findChild<QPushButton *>("render-start"),Qt::LeftButton);
+            need(until([&]{return !done.empty();}),"Standalone CPU final render timed out.");need(done[0][0].toBool(),qPrintable(dialog->findChild<QLabel *>("render-status")->text()));
+            if (name=="final-warm") need(dialog->grab().save(out.filePath("native-final-render.png")),"Could not capture native render dialog.");
+            const QImage image(out.filePath(name+".png"));need(!image.isNull(),"Final renderer did not write PNG.");dialog->reject();QTest::qWait(40);return image;
+        };
+        set("gain",gain,0);const auto darkView=window.viewport()->grabFramebuffer();need(darkView.save(out.filePath("viewport-key-off.png")),"Viewport key-off capture failed.");const auto darkFinal=render("final-key-off");
+        set("gain",gain,1);const auto warmView=window.viewport()->grabFramebuffer();need(warmView.save(out.filePath("viewport-warm.png")),"Viewport warm capture failed.");const auto warmFinal=render("final-warm");
+        set("temperature",kelvin,8500);const auto coolView=window.viewport()->grabFramebuffer();need(coolView.save(out.filePath("viewport-cool.png")),"Viewport cool capture failed.");const auto coolFinal=render("final-cool");
+        const double vi=difference(darkView,warmView),vc=difference(warmView,coolView),fi=difference(darkFinal,warmFinal),fc=difference(warmFinal,coolFinal);
+        need(vi>.3 && vc>.3 && fi>.3 && fc>.3,"Intensity or temperature has no visible effect in viewport/final rendering.");
+        need(window.viewport()->exportCycles(out.filePath("same-lightgraph.xml"),{384,256},nullptr),"Could not export shared LightGraph Cycles scene.");
+        need(window.grab().save(out.filePath("native-light-editor-cool.png")),"Could not capture final native editor window.");
+        need(window.savePath(out.filePath("native-light-cool.kriv")),"Final graph save failed.");
+        QFile receipt(out.filePath("light-node-acceptance.json"));need(receipt.open(QIODevice::WriteOnly),"Evidence receipt write failed.");
+        receipt.write(QJsonDocument(QJsonObject{{"source","public synthetic assets/demo.kriv"},{"node_component","QtNodes a3f11b9bc41785cac65d7b1e4fdea7828a501199"},{"menu_shortcut",true},{"properties_entry",true},{"real_node_drag_one_undo_step",true},{"typed_reconnect_and_invalid_drop",true},{"document_keyboard_undo",true},{"save_reopen_exact_graph",true},{"shared_evaluator",true},{"add_delete_undo",true},{"clamp_and_undo",true},{"selection_is_not_an_edit",true},{"node_bodies_visible",true},{"viewport_intensity_mean_pixel_delta",vi},{"viewport_temperature_mean_pixel_delta",vc},{"cycles_intensity_mean_pixel_delta",fi},{"cycles_temperature_mean_pixel_delta",fc},{"runtime","Native Qt/C++ and standalone Cycles CPU; no Blender/Python"}}).toJson());
+        qInfo("PASS native light nodes: menu, properties, drag, typed sockets, document Undo, save/reopen, viewport and real CPU final-render changes.");return 0;
+    } catch (const std::exception &error) {
+        QFile failure(QDir(destination).filePath("failure.txt"));
+        if (failure.open(QIODevice::WriteOnly)) failure.write(error.what());
+        window.grab().save(QDir(destination).filePath("failed-native-window.png"));
+        qCritical("Native light node acceptance: %s",error.what());return 1;
+    }
+}
+}

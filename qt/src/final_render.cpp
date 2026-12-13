@@ -67,7 +67,7 @@ FinalRenderDialog::FinalRenderDialog(Viewport &viewport,QWidget *parent)
     setWindowTitle("Final render");
     resize(720,640);
     auto *layout=new QVBoxLayout(this);
-    layout->addWidget(new QLabel("Cycles runs locally on the CPU",this));
+    layout->addWidget(new QLabel("Cycles CPU",this));
 
     auto *form=new QFormLayout;
     auto *outputRow=new QHBoxLayout;

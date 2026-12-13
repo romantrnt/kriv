@@ -25,6 +25,8 @@ def build(a):
         revs=list(unpack.glob("*/REVISION.txt"))
         if len(revs)!=1 or revs[0].read_text().strip()!=a.revision: raise SystemExit("Wrong Arch source SHA")
         src=revs[0].parent
+        if (src/"BUILD.txt").read_text().splitlines()[0].strip()!="kriv "+a.version:
+            raise SystemExit("Application version differs from AppImage version")
         subprocess.run(["sha256sum","--quiet","-c","SHA256SUMS"],cwd=src,check=True)
         shutil.copytree(src,payload); (payload/"make-portable.py").unlink(missing_ok=True)
         packages=json.loads((payload/"arch-runtime.json").read_text()); provenance=[]

@@ -11,7 +11,7 @@ plugins = Path('/usr/lib/qt6/plugins')
 members = {}
 entries = []
 for pattern in ('platforms/libqxcb.so', 'platforms/libqwayland.so', 'platforms/libqoffscreen.so',
-                'imageformats/libqjpeg.so', 'imageformats/libqsvg.so', 'iconengines/libqsvgicon.so',
+                'tls/*.so', 'imageformats/libqjpeg.so', 'imageformats/libqsvg.so', 'iconengines/libqsvgicon.so',
                 'xcbglintegrations/*.so', 'wayland-graphics-integration-client/*.so',
                 'wayland-decoration-client/*.so', 'wayland-shell-integration/*.so'):
     for plugin in sorted(plugins.glob(pattern)):
@@ -21,8 +21,23 @@ for required in ('libqxcb.so', 'libqwayland.so', 'libqoffscreen.so'):
     if 'plugins/platforms/' + required not in members:
         raise SystemExit('Missing Qt platform plugin: ' + required)
 
+# HTTPS update checks need the matching TLS backend and OpenSSL runtime.
+if 'plugins/tls/libqopensslbackend.so' not in members:
+    raise SystemExit('Missing Qt OpenSSL TLS backend')
+for name in ('libssl.so', 'libcrypto.so'):
+    library = Path('/usr/lib')/name
+    if not library.is_file():
+        raise SystemExit('Missing HTTPS runtime: '+name)
+    source = library.resolve()
+    members['lib/'+name] = source
+    dynamic = subprocess.check_output(['readelf', '-d', source], text=True)
+    match = re.search(r'\(SONAME\).*?\[([^\]]+)\]', dynamic)
+    if not match:
+        raise SystemExit('Missing SONAME: '+name)
+    members['lib/'+match.group(1)] = source
+
 # GL drivers, libc, GCC runtimes and the desktop stack come from the host.
-selected = re.compile(r'^lib(?:Qt6|TK|OpenImageIO|OpenColorIO|pugixml|jxl|openjph|jbig|crypto|tbb|hwy|Imath|OpenEXR|IlmThread|Iex|yaml-cpp|pystring|minizip-ng|fmt)')
+selected = re.compile(r'^lib(?:Qt6|TK|OpenImageIO|OpenColorIO|pugixml|jxl|openjph|jbig|crypto|ssl|tbb|hwy|Imath|OpenEXR|IlmThread|Iex|yaml-cpp|pystring|minizip-ng|fmt)')
 for binary in [root/'kriv-qt', root/'render/cycles', *entries]:
     report = subprocess.check_output(['ldd', binary], text=True)
     if 'not found' in report:

@@ -13,7 +13,7 @@ endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets OpenGLWidgets OpenGL Test Svg LinguistTools)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets OpenGLWidgets OpenGL Test Svg LinguistTools Network)
 qt_standard_project_setup()
 add_subdirectory(third_party/krita_triangle)
 add_subdirectory(third_party/krita_popup)
@@ -76,6 +76,7 @@ if(NOT KRIV_CADCRAFT_PREBUILT)
 endif()
 
 qt_add_executable(kriv-qt
+    src/update_service.cpp src/update_service.hpp
     src/viewport_smoke.cpp src/viewport_smoke.hpp src/view_navigation.cpp src/view_navigation.hpp src/photo_smoke.cpp src/photo_smoke.hpp src/user_settings.cpp src/preferences_dialog.cpp src/preferences_smoke.cpp src/workspace_release_smoke.cpp src/workspace_smoke.cpp src/workspace_ui.cpp src/ui_preferences.cpp src/ui_preferences.hpp src/ui_icons.cpp src/ui_icons.hpp src/ui_smoke.cpp src/ui_smoke.hpp
     src/area_zones.cpp src/document_area_zones.cpp src/area_zones_smoke.cpp src/area_zones.hpp
     src/wall_layers.cpp src/document_layers.cpp src/wall_layers_ui.cpp src/wall_layers_smoke.cpp
@@ -95,7 +96,7 @@ qt_add_resources(kriv-qt "interface-style" PREFIX "/interface" BASE "src" FILES 
 target_include_directories(kriv-qt SYSTEM PRIVATE "${KRIV_OCCT_INCLUDE}")
 target_include_directories(kriv-qt PRIVATE third_party/planegcs)
 set_target_properties(kriv-qt PROPERTIES INSTALL_RPATH "$ORIGIN/lib")
-target_link_libraries(kriv-qt PRIVATE OpenColorIO::OpenColorIO OpenImageIO::OpenImageIO QtNodes::QtNodes kriv-planegcs kriv_krita_triangle kriv_krita_popup kriv-cadcraft ${CMAKE_DL_LIBS} Threads::Threads ${KRIV_OCCT_LIBRARIES} Qt6::Widgets Qt6::OpenGLWidgets Qt6::OpenGL Qt6::Test Qt6::Svg)
+target_link_libraries(kriv-qt PRIVATE OpenColorIO::OpenColorIO OpenImageIO::OpenImageIO QtNodes::QtNodes kriv-planegcs kriv_krita_triangle kriv_krita_popup kriv-cadcraft ${CMAKE_DL_LIBS} Threads::Threads ${KRIV_OCCT_LIBRARIES} Qt6::Widgets Qt6::OpenGLWidgets Qt6::OpenGL Qt6::Test Qt6::Svg Qt6::Network)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_package(Qt6 6.4 REQUIRED COMPONENTS DBus)
     target_link_libraries(kriv-qt PRIVATE Qt6::DBus)

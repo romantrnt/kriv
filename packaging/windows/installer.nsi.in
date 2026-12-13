@@ -57,19 +57,21 @@ Section "kriv" Main
   SetShellVarContext current
   SetRegView 64
 @INSTALL_FILES@
+  SetOutPath "$INSTDIR"
   SetOverwrite on
+  File /oname=kriv.ico "@ICON@"
   WriteINIStr "$INSTDIR\kriv-installation.ini" "kriv" "Version" "@VERSION@"
   WriteINIStr "$INSTDIR\kriv-installation.ini" "kriv" "Revision" "@REVISION@"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateDirectory "$SMPROGRAMS\kriv"
-  CreateShortcut "$SMPROGRAMS\kriv\kriv.lnk" "$INSTDIR\kriv-qt.exe" "" "$INSTDIR\kriv-qt.exe"
+  CreateShortcut "$SMPROGRAMS\kriv\kriv.lnk" "$INSTDIR\kriv-qt.exe" "" "$INSTDIR\kriv.ico"
   CreateShortcut "$SMPROGRAMS\kriv\Uninstall kriv.lnk" "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "Software\kriv\Installer" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\kriv" "DisplayName" "kriv"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\kriv" "DisplayVersion" "@VERSION@"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\kriv" "Publisher" "kriv contributors"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\kriv" "InstallLocation" "$INSTDIR"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\kriv" "DisplayIcon" "$INSTDIR\kriv-qt.exe"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\kriv" "DisplayIcon" "$INSTDIR\kriv.ico"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\kriv" "UninstallString" '$\"$INSTDIR\Uninstall.exe$\"'
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\kriv" "QuietUninstallString" '$\"$INSTDIR\Uninstall.exe$\" /S'
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\kriv" "NoModify" 1
@@ -81,6 +83,7 @@ Section "Uninstall"
   SetRegView 64
   ; Exact packaged non-project files only. Never recursively remove directories.
 @UNINSTALL_FILES@
+  Delete "$INSTDIR\kriv.ico"
   Delete "$INSTDIR\kriv-installation.ini"
   Delete "$INSTDIR\Uninstall.exe"
   Delete "$SMPROGRAMS\kriv\kriv.lnk"

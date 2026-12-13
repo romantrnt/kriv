@@ -33,6 +33,8 @@ def build(a):
         if len(revs) != 1 or revs[0].read_text().strip() != a.revision:
             raise SystemExit("Wrong portable revision")
         payload = revs[0].parent.resolve()
+        if (payload/"BUILD.txt").read_text().splitlines()[0].strip() != "kriv "+a.version:
+            raise SystemExit("Application version differs from installer version")
         for name in ("kriv-qt.exe","render/cycles.exe","platforms/qwindows.dll","SHA256SUMS","LICENSE","THIRD_PARTY_NOTICES.md"):
             if not (payload/name).is_file(): raise SystemExit("Incomplete package: "+name)
         for line in (payload/"SHA256SUMS").read_text(encoding="utf-8-sig").splitlines():

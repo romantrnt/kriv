@@ -13,6 +13,13 @@ mkdir -p "$out"
 test ! -e "$stage"
 unzip -q "$zip" -d "$stage"
 test "$(cat "$stage/REVISION.txt")" = "$rev"
+# The two application-specific LGPL libraries must be independently replaceable.
+diff -qr qt/third_party/krita_triangle "$stage/sources/krita-triangle"
+diff -qr qt/third_party/planegcs "$stage/sources/planegcs"
+cmp qt/third_party/krita_triangle/LICENSE "$stage/licenses/krita-triangle/LICENSE"
+cmp qt/third_party/planegcs/COPYING.LIB "$stage/licenses/planegcs/COPYING.LIB"
+test -f "$stage/lib/libkriv_krita_triangle.so"
+test -f "$stage/lib/libkriv-planegcs.so"
 cycles_sha=21981b16bd43ffe5012c689155d9c470d7ab811c
 src="$work/cycles-src"
 git init -q "$src"
@@ -42,11 +49,21 @@ for app in "$stage/kriv-qt" "$stage/render/cycles"; do
 done
 ! grep -F 'not found' "$work/runtime.txt" || exit 1
 pacman -Q qt6-base qt6-svg opencascade openimageio opencolorio pugixml onetbb glibc > "$stage/ARCH-RUNTIME.txt"
+python qt/arch/runtime_manifest.py "$stage"
+install -m644 qt/arch/make-portable.py "$stage/"
 cat > "$stage/START.txt" <<'INFO'
 Arch Linux x86-64. Keep this folder together. Run ./run.sh or ./run.sh /path/to/project.kriv.
 Uses Arch system libraries. See ARCH-RUNTIME.txt for versions and the package dependencies below.
 sudo pacman -S --needed qt6-base qt6-svg opencascade openimageio opencolorio pugixml onetbb
 A working OpenGL driver is required. Use F12 for a local CPU render.
+
+Optional personal copy with pinned Qt, CAD and imaging libraries, without root:
+python make-portable.py --download ../kriv-personal
+This needs Python 3.11+, bsdtar and curl. It checks SHA-256 and uses the local
+pacman cache first. Only the explicit --download option requests missing packages
+from Arch. The destination must be new. Keep the result for your own use.
+On the same Arch desktop baseline you can then run ../kriv-personal/run.sh offline.
+The system glibc, GCC runtime, graphics drivers and desktop libraries are still required.
 INFO
 (cd "$stage" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
 tar -C "$work" -czf "$out/kriv-0.7.0-arch-x86_64.tar.gz" "$(basename "$stage")"
@@ -69,6 +86,12 @@ bsdtar -xf "$out"/*.pkg.tar.zst -C "$work/package-root"
 (cd "$out" && printf '%s\n' "$rev" > REVISION.txt && sha256sum *.tar.gz *.pkg.tar.zst REVISION.txt PKGBUILD | tee SHA256SUMS)
 cd "$work/package-root/opt/kriv"
 export XDG_CONFIG_HOME="$work/kit-profile"
+python make-portable.py --download "$work/personal"
+(cd "$work/personal" && sha256sum --quiet -c SHA256SUMS)
+LD_LIBRARY_PATH="$work/personal/lib" ldd "$work/personal/kriv-qt" > "$work/local-libraries.txt"
+for lib in libQt6Core libTKDESTEP libOpenImageIO; do
+  grep -F "=> $work/personal/lib/$lib." "$work/local-libraries.txt"
+done
 xvfb-run -a -s '-screen 0 1920x1080x24' bash -euc '
   test "$(./run.sh --revision)" = "$(cat REVISION.txt)"
   failed=0
@@ -82,5 +105,7 @@ xvfb-run -a -s '-screen 0 1920x1080x24' bash -euc '
   smoke workspace "$1" workspace
   smoke nodes "$1" object-nodes
   smoke layers "$1" wall-layers
+  cd "$1/personal"
+  smoke portable "$1" render
   exit "$failed"
 ' smoke "$work"

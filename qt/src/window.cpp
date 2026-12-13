@@ -421,7 +421,7 @@ void Window::actions() {
     auto *transformAction=edit->addAction(tr("Exact transform…"),QKeySequence("T"),this,&Window::transformFurniture);
     transformAction->setObjectName("exact-transform");
     transformAction->setIcon(toolIcon(Glyph::Cube));
-    edit->addAction(tr("Delete selection"),QKeySequence::Delete,&m_document,&Document::removeSelection);
+    edit->addAction(outlineIcon("trash"),tr("Delete selection"),QKeySequence::Delete,&m_document,&Document::removeSelection);
 
     auto *group=new QActionGroup(this);
     group->setExclusive(true);
@@ -449,7 +449,7 @@ void Window::actions() {
     connect(datumVisibility,&QAction::toggled,m_plan,&Plan::showConstructionAxes);
     auto *door=insert->addAction(tr("Door opening"),QKeySequence("O"),this,[this]{setViewMode(ViewMode::Plan);m_plan->armOpening(false);});
     door->setObjectName("insert-door");
-    insert->addAction(tr("Window opening"),QKeySequence("Shift+O"),this,[this]{setViewMode(ViewMode::Plan);m_plan->armOpening(true);});
+    insert->addAction(outlineIcon("window"),tr("Window opening"),QKeySequence("Shift+O"),this,[this]{setViewMode(ViewMode::Plan);m_plan->armOpening(true);});
     auto *measure=insert->addAction(tr("Assign measurement…"),QKeySequence("M"),this,&Window::assignMeasurement);
     measure->setObjectName("assign-measurement");
     auto *sweep=checks->addAction(tr("Door sweep"),QKeySequence("Shift+D"),this,&Window::showDoorSweep);
@@ -528,7 +528,7 @@ void Window::actions() {
     });
     auto *planAction=view->addAction(tr("Plan"),QKeySequence("1"),this,[this]{setViewMode(ViewMode::Plan);});
     planAction->setObjectName("view-plan");
-    view->addAction(tr("Return to 3D"),QKeySequence("Ctrl+1"),this,[this]{setViewMode(m_last3D);});
+    view->addAction(outlineIcon("cube"),tr("Return to 3D"),QKeySequence("Ctrl+1"),this,[this]{setViewMode(m_last3D);});
     auto *shading=view->addMenu(tr("Viewport shading"));
     auto *group3D=new QActionGroup(this);
     m_shadingControls=new QFrame(m_viewportPage);
@@ -650,7 +650,8 @@ void Window::actions() {
     tools->setObjectName("toggle-viewport-tools");
     tools->setCheckable(true);
     tools->setChecked(true);
-    auto *paint=menuBar()->addMenu("&Paint");
+    auto *paint=new QMenu("&Paint",menuBar());
+    menuBar()->insertMenu(help->menuAction(),paint);
     auto *brush=paint->addAction(tr("Paint wall side"));
     brush->setObjectName("paint-wall-side");
     brush->setIcon(kritaToolIcon("krita_tool_freehand"));

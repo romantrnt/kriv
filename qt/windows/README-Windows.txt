@@ -10,6 +10,11 @@ Do not copy just the EXE: the DLLs, plugins and render directory are required.
 The included .kriv examples are public synthetic projects. No apartment or game
 files are part of this distribution. Work on a copy of your own projects.
 
+Ctrl+N starts a room from interior measurements. D draws a custom perimeter.
+In 3D choose Free or Planner on the viewport header. Use T in either mode for
+numeric placement. In Planner, drag the lamp onto a clear part of a table and
+check the surface name and height before releasing. Undo and Redo are on top.
+
 One native acceptance pass (not yet performed for this experimental build):
 1. Open living-room.kriv using File > Open. Change one item or a plan dimension.
 2. File > Save As to a different .kriv file. Close the application.
@@ -19,5 +24,6 @@ One native acceptance pass (not yet performed for this experimental build):
 
 REVISION.txt is the exact source revision; it must match the Linux release.
 BUILD.txt and DEPENDENCIES-msys2.txt identify the compiler and dependencies.
-DLLS.json records the transitive binary imports. SHA256SUMS covers payload files.
+DLLS.json records transitive imports and SHA-256 of the two local DLLs,
+their sources and licenses. SHA256SUMS covers payload files.
 See LICENSE, THIRD_PARTY_NOTICES.md, and licenses/ for distribution notices.

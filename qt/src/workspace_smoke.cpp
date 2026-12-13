@@ -66,6 +66,8 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
             auto *a=window.findChild<QAction *>(id);
             require(a && visibleIcon(a->icon()),id);
         }
+        auto *roomContext=window.findChild<QTabWidget *>("properties-tabs");
+        require(roomContext && roomContext->currentIndex()==0,"a furnished plan starts with room dimensions in Properties");
         frame("01-planning.png");
         auto *search=window.findChild<QLineEdit *>("catalog-search");require(search,"library search remains available");
         const auto original=window.document().data();search->setFocus();QTest::keyClicks(search,"dvpq12345");
@@ -151,11 +153,15 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         expected.insert("y",7.1234);
         editHeight(true);
         require(doc.selectedObject()==expected && doc.undo.index()==index+1,"Free changes only elevation, preserving other coordinates exactly");
-        doc.undo.undo();
+        click("edit-undo");
         require(doc.data()==start && doc.selection()==selection,"one Undo restores the original transform");
-        doc.undo.redo();
+        click("edit-redo");
         require(doc.selectedObject()==expected,"Redo replays the exact transform");
-        doc.undo.undo();
+        click("edit-undo");
+        auto *dimensions=window.findChild<QLabel *>("selected-dimensions");
+        require(dimensions && dimensions->isVisible() && dimensions->text().section('(',0,0).count(QChar(0x00d7))==2
+                && dimensions->text().contains(displayLength(object.value("h").toDouble())),
+                "Properties includes height in the same order as the catalogue");
         frame("02-free-3d.png");
         QTest::mouseClick(tabs,Qt::LeftButton,{},tabs->tabRect(2).center());
         require(window.document().selection()==selection&&window.viewMode()==ViewMode::MaterialPreview,"materials preserves document and selection");

@@ -109,8 +109,15 @@ void Window::buildWorkspaceShell() {
         m_toolbar->removeAction(a);
     }
     auto *mark=new QLabel("kriv",m_toolbar);mark->setObjectName("wordmark");m_toolbar->addWidget(mark);
+    auto compactCommand=[this](const char *id) {
+        if(auto *a=findChild<QAction *>(id))m_toolbar->addWidget(actionButton(a,m_toolbar));
+    };
+    compactCommand("new-project");
     if(open)m_toolbar->addAction(open);
     if(save)m_toolbar->addAction(save);
+    compactCommand("edit-undo");
+    compactCommand("edit-redo");
+    m_toolbar->addSeparator();
     m_workspaces=new QTabBar(m_toolbar);m_workspaces->setObjectName("workspace-tabs");
     m_workspaces->setExpanding(false);m_workspaces->setDrawBase(false);
     m_workspaces->addTab(tr("Planning"));m_workspaces->addTab(tr("Modeling"));m_workspaces->addTab(tr("Materials"));

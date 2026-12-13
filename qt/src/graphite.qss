@@ -14,6 +14,10 @@ QPushButton:checked, QToolButton:checked { background: palette(highlight); color
 QPushButton:focus, QToolButton:focus, QComboBox:focus, QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus { border-color: palette(text); }
 QPushButton:disabled, QToolButton:disabled, QComboBox:disabled, QLineEdit:disabled { color: palette(placeholder-text); }
 QComboBox::drop-down, QSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::up-button, QDoubleSpinBox::down-button { border: none; background: transparent; }
+QComboBox::drop-down { width: 18px; }
+QComboBox::down-arrow { image: url(:/assets/icons/tabler/graphite-chevron-down.svg); width: 16px; height: 16px; }
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow { image: url(:/assets/icons/tabler/graphite-chevron-up.svg); width: 12px; height: 12px; }
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow { image: url(:/assets/icons/tabler/graphite-chevron-down.svg); width: 12px; height: 12px; }
 QComboBox QAbstractItemView { background: palette(base); color: palette(text); selection-background-color: palette(highlight); selection-color: palette(highlighted-text); }
 QMenu { border: 1px solid palette(mid); padding: 3px; }
 QMenu::item { padding: 5px 24px 5px 10px; }

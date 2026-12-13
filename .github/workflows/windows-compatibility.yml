@@ -33,7 +33,7 @@ jobs:
           msystem: UCRT64
           update: true
           install: >-
-            curl bzip2 git gzip zip unzip
+            curl bzip2 git gzip zip unzip bsdtar
             mingw-w64-ucrt-x86_64-rust
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-cmake
@@ -55,6 +55,19 @@ jobs:
           [[ $KRIV_EXPECTED_SHA =~ ^[0-9a-f]{40}$ ]]
           unset CMAKE_GENERATOR
           ./qt/windows/build.sh "$PWD/build/windows-release" "$PWD/build/windows-output" 3
+          cd build/windows-output
+          sha256sum -c kriv-0.7.0-windows-x64.zip.sha256
+          cat kriv-0.7.0-windows-x64.zip.sha256
+      - name: Keep dependency inventory when the audit fails
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-audit-${{ env.KRIV_EXPECTED_SHA }}
+          path: |
+            build/windows-output/kriv-0.7.0-windows-x64/DLLS.json
+            build/windows-output/kriv-0.7.0-windows-x64/DEPENDENCIES-msys2.txt
+          if-no-files-found: ignore
+          retention-days: 3
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: kriv-0.7.0-windows-x64-${{ env.KRIV_EXPECTED_SHA }}

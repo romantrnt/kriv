@@ -125,6 +125,7 @@ void Window::buildProperties() {
     m_inspectorName->setWordWrap(true);
     m_inspectorName->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
     m_inspectorDetails=new QLabel(context);
+    m_inspectorDetails->setObjectName("selected-dimensions");
     m_inspectorDetails->setWordWrap(true);
     selected->addWidget(m_inspectorName);
     selected->addWidget(m_inspectorDetails);
@@ -261,18 +262,25 @@ void Window::updateProperties() {
     const auto draft=m_document.selectedDrafting();
     const auto id=draft.isEmpty()?selected.value("id").toString():draft.value("id").toString();
     for (auto it=m_transformFields.begin();it!=m_transformFields.end();++it) it.value()->setEnabled(!selected.isEmpty() && (selected["kind"]!="procedural" || (it.key()!="w" && it.key()!="d" && it.key()!="h")));
-    m_propertiesTabs->setTabVisible(0,!outline(room).isEmpty());
+    const bool hasRoom=!outline(room).isEmpty();
+    const bool roomAppeared=hasRoom && !m_propertiesTabs->isTabVisible(0);
+    // Hiding Item automatically selects its next sibling (Lighting) in Qt.
+    // Remember explicit user choice before the tab bar changes its selection.
+    const bool lightingChosen=m_propertiesTabs->currentIndex()==2;
+    m_propertiesTabs->setTabVisible(0,hasRoom);
     m_propertiesTabs->setTabVisible(1,!id.isEmpty());
-    if (id!=m_inspectedId) {
+    if (id!=m_inspectedId || roomAppeared) {
         if (!id.isEmpty()) m_propertiesTabs->setCurrentIndex(1);
-        else if (m_propertiesTabs->currentIndex()!=2) m_propertiesTabs->setCurrentIndex(outline(room).isEmpty()?2:0);
+        else if (roomAppeared || !lightingChosen) m_propertiesTabs->setCurrentIndex(hasRoom?0:2);
         m_inspectedId=id;
     }
     m_roomMetrics->setText(areazones::description(areazones::report(room),displayPrecision())+tr("\nCeiling: %1").arg(displayLength(room.value("height").toDouble())));
     if (!selected.isEmpty()) {
         m_inspectorName->setText(objectLabel(selected));
         m_inspectorDetails->setVisible(!isCad(selected));
-        m_inspectorDetails->setText(tr("%1 × %2").arg(displayLength(selected.value("w").toDouble()),displayLength(selected.value("d").toDouble())));
+        m_inspectorDetails->setText(tr("%1 × %2 × %3  (W × D × H)").arg(
+            displayLength(selected.value("w").toDouble()),displayLength(selected.value("d").toDouble()),
+            displayLength(selected.value("h").toDouble())));
         for (auto i=m_transformFields.constBegin();i!=m_transformFields.constEnd();++i) {
             const QSignalBlocker field(i.value());
             const auto value=selected.value(i.key()).toDouble();

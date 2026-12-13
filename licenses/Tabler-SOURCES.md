@@ -76,3 +76,12 @@ Paweł Kuna and contributors, MIT. See Tabler-MIT.txt. These are original files 
 | [zoom-scan.svg](https://github.com/tabler/tabler-icons/blob/a90ddb1fb22fbb28bcafcace6a43fe66ff1f16e2/icons/outline/zoom-scan.svg) | `9186a4e4973ed3e36afe048f334d977df5c440ac` |
 
 Three earlier files from that revision are box.svg, circle-dot.svg and polygon.svg.
+
+## Graphite arrows
+
+The dark theme uses these two files with only the stroke colour set to #d8d8d8. Qt stylesheet image URLs do not inherit the foreground role. The system theme retains native controls.
+
+| File | Upstream | Original Git blob |
+| --- | --- | --- |
+| graphite-chevron-down.svg | [chevron-down.svg](https://github.com/tabler/tabler-icons/blob/a90ddb1fb22fbb28bcafcace6a43fe66ff1f16e2/icons/outline/chevron-down.svg) | `19ed12745278709a70b7a62aec775c9761676d22` |
+| graphite-chevron-up.svg | [chevron-up.svg](https://github.com/tabler/tabler-icons/blob/a90ddb1fb22fbb28bcafcace6a43fe66ff1f16e2/icons/outline/chevron-up.svg) | `169168d2f4c18bcb8270c5266a8e011521b0b506` |

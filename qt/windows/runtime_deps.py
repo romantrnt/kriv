@@ -1,6 +1,9 @@
 """MSYS2 UCRT64 PE dependency closure and fail-closed release payload audit."""
 import hashlib,json,os,re,shutil,subprocess,sys
+sys.dont_write_bytecode=True
 from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]/"tools"/"qa"))
+from windows_sources import include as include_sources
 mode='copy'
 args=sys.argv[1:]
 if args and args[0].startswith('--'):
@@ -18,6 +21,26 @@ def imports(p):
 def command(*a): return subprocess.check_output(a,text=True,errors='strict').strip()
 def posix(p):
     return '/ucrt64/'+p.relative_to(prefix).as_posix()
+def corresponding_sources():
+    # Keep both DLLs replaceable. Check the actual distributed files, including
+    # the license copy, against this checkout rather than just testing existence.
+    checkout=Path(__file__).resolve().parents[1]/'third_party'
+    result={}
+    for directory,installed,license_file in (
+        ('krita_triangle','krita-triangle','LICENSE'),
+        ('planegcs','planegcs','COPYING.LIB'),
+    ):
+        origin=checkout/directory
+        copies={'licenses/'+installed+'/'+license_file:origin/license_file}
+        for source in sorted(origin.rglob('*')):
+            if source.is_file():
+                copies['sources/'+installed+'/'+source.relative_to(origin).as_posix()]=source
+        for name,source in copies.items():
+            if not (stage/name).is_file() or digest(stage/name)!=digest(source):
+                raise RuntimeError('Local adapter source or license missing or changed: '+name)
+            result[name]=digest(source)
+    return result
+
 def ffmpeg_sources(target,package):
     # The MSYS2 9.1-2 package ships DLLs without /share/licenses.
     # Match both the exact binary package and the verified packaging sources.
@@ -93,7 +116,9 @@ if mode=='copy':
         matches=[v for v in index.get(p.name.lower(),[]) if digest(v)==digest(p)]
         if not matches: raise RuntimeError(f'No official UCRT64 binary provenance for {p}')
         owners[p.relative_to(stage).as_posix()]={'source':posix(matches[0]),'package':command('pacman','-Qoq',posix(matches[0])),'sha256':digest(p)}
-    manifest.write_text(json.dumps({'binaries':records,'owners':owners,'built':built},indent=2)+'\n',encoding='utf-8')
+    manifest.write_text(json.dumps({'binaries':records,'owners':owners,'built':built,
+        'source_revision':(stage/'REVISION.txt').read_text().strip(),
+        'corresponding_sources':corresponding_sources()},indent=2)+'\n',encoding='utf-8')
 elif mode=='notices':
     data=json.loads(manifest.read_text(encoding='utf-8'))
     missing=[]
@@ -110,13 +135,17 @@ elif mode=='notices':
             destination.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(source,destination);count+=1
         if package=='mingw-w64-ucrt-x86_64-ffmpeg':
             ffmpeg_sources(target,package)
-        elif not count:
-            missing.append(package)
+        else:
+            version=command('pacman','-Q',package).split()[-1]
+            if not include_sources(stage,package,version,not count) and not count:
+                missing.append(package)
     if missing: raise RuntimeError('Missing packaged license notices: '+', '.join(missing))
 elif mode=='audit':
     data=json.loads(manifest.read_text(encoding='utf-8'))
     known={rel:entry['sha256'] for rel,entry in data['owners'].items()}
     known.update(data['built'])
+    if data['source_revision']!=(stage/'REVISION.txt').read_text().strip() or data['corresponding_sources']!=corresponding_sources():
+        raise RuntimeError('Local source provenance changed after staging')
     for rel,expected in known.items():
         if digest(stage/rel)!=expected: raise RuntimeError(f'Binary changed after staging: {rel}')
     for p in [*stage.rglob('*.dll'),*stage.rglob('*.exe')]:

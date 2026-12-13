@@ -27,11 +27,19 @@ This branch is for integration. Check the release tag and the package's `REVISIO
 
 *The same room after editing, saving, reopening and recalling the camera. Linux development build e76be9fa.*
 
+![Shading workspace with editable material nodes](docs/qt/070-nodes.jpg)
+
+*Material nodes driving a textured object in the native viewport, Linux build 93c2ffca.*
+
 ![Native wall palette and five brush thumbnails](docs/qt/070-palette.jpg)
 
 *The Wall palette in e76be9fa. Select a wall side to enable Fill. The five shortcuts change diameter and opacity.*
 
 ## Try a CAD part
+
+![Studio template with 3.8 by 2.8 m inside measurements](docs/qt/070-new-project.jpg)
+
+*New project in Linux build 93c2ffca. Choose Empty model for an independent part.*
 
 Open `cad-constrained.kriv`, select the bracket and edit its 120 mm edge to 140 mm. Use **K** to inspect constraints. Undo and redo, then save a new `.kriv` before exporting STEP. The STEP solid carries geometry. Reopen the project to continue editing its constraint history. `mixed-constrained.kriv` places the two workflows in one file.
 
@@ -40,6 +48,8 @@ Open `cad-constrained.kriv`, select the bracket and edit its 120 mm edge to 140 
 ## Packages and builds
 
 For the Arch x86-64 review kit, install the runtime packages in [the native guide](qt/README.md) and run `./run.sh` inside the extracted folder, or use `pacman -U` on its matching package. For Windows x64, use the separate experimental build if listed. Ubuntu 24.04 is outside this binary target. The ordinary development ZIP has no standalone renderer.
+
+For a personal copy without a system install, run `python make-portable.py --download ../kriv-personal` inside the unpacked Arch kit. The helper checks cached packages first, then requests missing files from official Arch mirrors. It verifies every package and library against the build manifest. The resulting folder still uses the host graphics stack, glibc and C++ runtime. Keep this copy private.
 
 ```sh
 ./qt/package-linux.sh build/qt build/artifacts 2

@@ -57,7 +57,10 @@ int main(int argc,char **argv) {
     // Wayland output geometry may include the compositor panel and titlebar.
     if (desktop.isValid())
         window.resize(window.size().boundedTo(desktop.size()-QSize(24,104)));
-    if (!parser.isSet(verify) && !parser.isSet(verifyCad) && !parser.isSet(verifySketch)) window.enableRecovery();
+    if (!parser.isSet(verify) && !parser.isSet(verifyCad) && !parser.isSet(verifySketch)) {
+        window.restoreWorkspace();
+        window.enableRecovery();
+    }
     window.show();
     if (parser.isSet(verify)) {
         const auto evidence=parser.value(verify);

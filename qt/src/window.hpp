@@ -36,6 +36,7 @@ public:
     explicit Window(QWidget *parent=nullptr);
     ~Window() override;
     void enableRecovery();
+    void restoreWorkspace();
     bool openPath(const QString &path);
     bool savePath(const QString &path);
     void setViewMode(ViewMode mode);
@@ -55,6 +56,8 @@ public:
 protected:
     void closeEvent(QCloseEvent *event) override;
 private:
+    bool m_rememberWorkspace=false;
+    void showWorkbench();
     bool canReplace();
     void writeRecovery();
     void removeRecovery();

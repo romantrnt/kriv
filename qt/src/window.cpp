@@ -29,6 +29,7 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QSignalBlocker>
+#include <QSettings>
 #include <QStackedWidget>
 #include <QStatusBar>
 #include <QStyle>
@@ -468,7 +469,23 @@ void Window::actions() {
     shadingOptions->addAction(lightGraph);
     auto *outliner=m_outliner->toggleViewAction();
     outliner->setShortcut(QKeySequence("Alt+O"));
+    outliner->setIcon(toolIcon(Glyph::Outline));
+    outliner->setIconText("Scene");
+    outliner->setToolTip("Show or hide the scene tree (Alt+O)");
+    m_toolbar->addAction(outliner);
     view->addAction(outliner);
+    library->setIconText("Library");
+    properties->setIconText("Properties");
+    for (auto *action : {library,properties,outliner})
+        if(auto *button=qobject_cast<QToolButton *>(m_toolbar->widgetForAction(action)))
+            button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    view->addSeparator();
+    view->addAction("Show workbench",QKeySequence("Ctrl+Shift+B"),this,&Window::showWorkbench);
+    view->addAction("Focus canvas",QKeySequence("Ctrl+Shift+F"),this,[this]{
+        m_library->hide();
+        m_outliner->hide();
+        m_properties->hide();
+    });
     auto *strip=new QWidget(m_viewportPage);
     strip->setObjectName("viewport-toolbar");
     auto *left=new QVBoxLayout(strip);
@@ -650,8 +667,30 @@ bool Window::canReplace() {
         QMessageBox::Save|QMessageBox::Discard|QMessageBox::Cancel,QMessageBox::Save);
     return choice==QMessageBox::Discard || (choice==QMessageBox::Save && save());
 }
+void Window::showWorkbench() {
+    m_library->show();
+    m_outliner->show();
+    m_properties->show();
+    resizeDocks({m_library,m_properties},{204,245},Qt::Horizontal);
+}
+void Window::restoreWorkspace() {
+    m_rememberWorkspace=true;
+    // At high scale leave the small canvas usable while keeping named toolbar access.
+    const bool wide=width()>=1120;
+    QSettings settings;
+    const auto key=wide?"workspace/wide":"workspace/compact";
+    const auto state=settings.value(key).toByteArray();
+    if (!state.isEmpty() && restoreState(state,1)) return;
+    if (wide) showWorkbench();
+}
 void Window::closeEvent(QCloseEvent *event) {
-    if (canReplace()) { removeRecovery(); event->accept(); } else event->ignore();
+    if (!canReplace()) { event->ignore(); return; }
+    if (m_rememberWorkspace) {
+        QSettings settings;
+        settings.setValue(width()>=1120?"workspace/wide":"workspace/compact",saveState(1));
+    }
+    removeRecovery();
+    event->accept();
 }
 void Window::setViewMode(ViewMode mode) {
     m_mode=mode;

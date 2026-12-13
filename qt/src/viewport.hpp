@@ -67,6 +67,8 @@ public:
     double sectionOffset() const {return m_cutOffset;}
     bool sectionReversed() const {return m_cutReverse;}
     QPointF sectionHandle() const;
+    bool sectionHandlesVisible() const { return m_showCutHandles; }
+    void showSectionHandles(bool show);
     void setManualHide(int wall,bool hidden);
     bool manuallyHidden(int wall) const {return m_manualWalls.contains(wall);}
     bool wallOmitted(int index) const;
@@ -149,7 +151,7 @@ private:
     WallMode m_wallMode=ByAngle;
     int m_cutAxis=0;
     double m_cutOffset=0,m_dragStart=0;
-    bool m_cutReverse=false,m_cutSet=false;
+    bool m_cutReverse=false,m_cutSet=false,m_showCutHandles=true;
     int m_dragCut=0;
     double m_cutYaw=0,m_cutTilt=0,m_startYaw=0,m_startTilt=0;
     QVector3D m_startPivot;

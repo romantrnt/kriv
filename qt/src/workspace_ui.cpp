@@ -213,6 +213,11 @@ void Window::buildWorkspaceShell() {
     flip->setCheckable(true);connect(flip,&QToolButton::clicked,m_viewport,&Viewport::flipSection);
     auto *reset=new QToolButton(bar);reset->setText(tr("Reset"));reset->setObjectName("cut-reset");barLayout->addWidget(reset);
     connect(reset,&QToolButton::clicked,this,[this]{m_viewport->resetSection(m_viewport->sectionAxis());});
+    auto *handles=new QToolButton(bar);handles->setObjectName("section-handles");
+    handles->setText(tr("Handles"));handles->setCheckable(true);
+    handles->setToolTip(tr("Show the plane and handles without changing the cut (Shift+C to show again)"));
+    barLayout->addWidget(handles);
+    connect(handles,&QToolButton::clicked,m_viewport,&Viewport::showSectionHandles);
     auto syncWallControls=[=,this]{
         walls->setCurrentIndex(m_viewport->wallMode());
         const bool cut=m_viewport->wallMode()==Viewport::Section;
@@ -220,6 +225,7 @@ void Window::buildWorkspaceShell() {
         focus->clear();focus->addItem(tr("Focus on room"));focus->addItems(rooms);focus->setCurrentIndex(m_viewport->focusIndex()+1);
         const QSignalBlocker by(yaw),bt(tilt),bd(distance);
         yaw->setValue(m_viewport->sectionYaw());tilt->setValue(m_viewport->sectionTilt());distance->setValue(m_viewport->sectionOffset()*1000);
+        handles->setVisible(cut);handles->setChecked(m_viewport->sectionHandlesVisible());
         flip->setChecked(m_viewport->sectionReversed());values->setVisible(cut);
         axis->setPlaceholderText(tr("Axis"));
         const auto a=m_viewport->sectionAxis();

@@ -781,6 +781,8 @@
 </context>
     <context>
         <name>kriv::Window</name>
+        <message><source>Handles</source><translation>Ручки</translation></message>
+        <message><source>Show the plane and handles without changing the cut (Shift+C to show again)</source><translation>Показывать плоскость и ручки, сохраняя срез (Shift+C возвращает ручки)</translation></message>
         <message><source>3D preview</source><translation>3D-вид</translation></message>
         <message><source>Window light</source><translation>Свет из окна</translation></message>
         <message><source>Look</source><translation>Профиль</translation></message>

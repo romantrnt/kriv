@@ -1426,7 +1426,7 @@ QPointF Viewport::project(QVector3D v) const {
     return {(clip.x()/clip.w()*.5+.5)*width(),(.5-clip.y()/clip.w()*.5)*height()};
 }
 void Viewport::paintSelection(QPainter &painter) {
-    if(m_wallMode==Section)paintSection(painter);
+    if(m_wallMode==Section && m_showCutHandles)paintSection(painter);
     if (m_preview.isEmpty() && m_strokePreview.isEmpty()) return;
     painter.setRenderHint(QPainter::Antialiasing,true);
     if (!m_strokePreview.isEmpty()) {
@@ -1788,7 +1788,7 @@ void Viewport::commitMove() {
 }
 void Viewport::mousePressEvent(QMouseEvent *e) {
     setFocus(Qt::MouseFocusReason);
-    if(m_wallMode==Section && e->button()==Qt::LeftButton && startSectionGesture(e->position())){e->accept();return;}
+    if(m_wallMode==Section && m_showCutHandles && e->button()==Qt::LeftButton && startSectionGesture(e->position())){e->accept();return;}
     if(m_modalMove && e->button()==Qt::LeftButton){commitMove();e->accept();return;}
     m_lightPress.clear();
     m_pressedDoor.reset();

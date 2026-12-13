@@ -83,4 +83,48 @@ static void exerciseWallView(Window &w,const QDir &out) {
     check(!walls->isVisible(),"wall mode selector is hidden in Plan");
     check(d.data()==before,"all wall modes leave the document untouched");
     check(d.undo.index()==history,"all wall modes leave undo history untouched");
+
+    // Arrange on the visible side of an inclined cut. Move across the clipped
+    // support first, then release on the visible tabletop in the same drag.
+    w.findChild<QAction *>("placement-policy")->setChecked(true);
+    d.newModel();
+    check(d.newRoom({{0,0},{6,0},{6,5},{0,5}},&error),"furnishing room");
+    auto table=d.candidate("table",{2.15,2.5});
+    table["w"]=1.5;table["d"]=1.2;table["h"]=.75;
+    check(d.place(table),"visible table");
+    auto farDesk=d.candidate("desk",{4.8,2.5});farDesk["h"]=.93;
+    check(d.place(farDesk),"second table behind plane");
+    auto lamp=d.candidate("lamp",{.85,2.5});
+    lamp["w"]=.3;lamp["h"]=.48;lamp["d"]=.3;
+    check(d.place(lamp),"start with a movable lamp on the floor");
+    const auto original=d.data();const int base=d.undo.index();const auto id=d.selection();
+    w.setViewMode(ViewMode::MaterialPreview);v->fit();v->isometricView();QTest::qWait(200);
+    v->setFocus();QTest::keyClick(v,Qt::Key_C,Qt::ShiftModifier);QTest::qWait(150);
+    drag(v->sectionHandle().toPoint()+QPoint(0,-39),{70,0});
+    drag(v->sectionHandle().toPoint()+QPoint(-50,0),{0,-24});
+    const auto offset=v->sectionOffset();
+    auto *handles=w.findChild<QToolButton *>("section-handles");
+    check(handles && handles->isVisible() && handles->isChecked(),"handles available on release");
+    QTest::mouseClick(handles,Qt::LeftButton);
+    v->axisView(1,1);QTest::qWait(220);
+    const auto start=v->project({.85f,.41f,2.5f}).toPoint();
+    const auto hidden=v->project({4.8f,.93f,2.5f}).toPoint();
+    const auto end=v->project({2.15f,.75f,2.5f}).toPoint();
+    QTest::mousePress(v,Qt::LeftButton,{},start);
+    QTest::mouseMove(v,hidden,70);QTest::qWait(120);
+    check(v->placementPreview().isEmpty(),"clipped tabletop cannot attract the lamp");
+    QTest::mouseMove(v,end,70);QTest::qWait(160);
+    check(std::abs(v->placementPreview()["y"].toDouble()-.75)<.0001 && d.data()==original,
+          "the visible table previews its own height before release");
+    QTest::mouseRelease(v,Qt::LeftButton,{},end);QTest::qWait(160);
+    v->isometricView();frame("section-placement.png");
+    check(d.selection()==id && std::abs(d.selectedObject()["y"].toDouble()-.75)<.0001 &&
+          d.undo.index()==base+1 && v->wallMode()==Viewport::Section && !v->sectionHandlesVisible() &&
+          v->sectionOffset()==offset && std::abs(v->sectionYaw()-35)<.01 && std::abs(v->sectionTilt()-12)<.01,
+          "Planner commits the lamp while keeping the inclined section fixed");
+    const auto placed=d.data();v->axisView(1,1);QTest::keyClick(walls,Qt::Key_Up);
+    frame("section-placed-all.png");
+    check(v->wallMode()==Viewport::AllWalls && d.data()==placed,"All walls keeps the placed lamp");
+    d.undo.undo();
+    check(d.data()==original && v->wallMode()==Viewport::AllWalls,"Undo moves the lamp back without restoring the section");
 }

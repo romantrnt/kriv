@@ -9,9 +9,16 @@ QRectF Viewport::sectionBounds() const {
 }
 void Viewport::setWallMode(WallMode mode) {
     clearGesture();
+    if(mode==Section)m_showCutHandles=true;
     m_wallMode=mode;
     if(mode==Section && !m_cutSet){resetSection(m_cutAxis);return;}
     emit wallViewChanged();update();
+}
+void Viewport::showSectionHandles(bool show) {
+    if(m_showCutHandles==show)return;
+    if(m_dragCut)clearGesture();
+    m_showCutHandles=show;
+    update();emit wallViewChanged();
 }
 void Viewport::setManualHide(int i,bool hide) {
     if(hide)m_manualWalls.insert(i);else m_manualWalls.remove(i);

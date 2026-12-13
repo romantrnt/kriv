@@ -15,6 +15,15 @@ The archive contains kriv application code, original furniture meshes, the synth
 
 The earlier Linux artifacts used Godot Engine's official native export template under MIT. Find the matching engine notice and source links with the [v0.4.2-alpha release](https://github.com/romantrnt/kriv/releases/tag/v0.4.2-alpha) and the [license directory at its source tag](https://github.com/romantrnt/kriv/tree/v0.4.2-alpha/licenses). For the former Godot Workbench's CADCraft port, see [Workbench source attribution](https://github.com/romantrnt/kriv/blob/4f7922b53eba59e8756e4015628193cfb036dfa5/docs/WORKBENCH.md).
 
+## Krita Popup Palette
+
+The one-row preset layout, high-DPI preset painting, hit tests and selection code
+from Krita's kis_popup_palette.cpp and .h are adapted in a separate shared library.
+Copyright 2009 Vera Lukman, 2011 Sven Langkamp and 2016 Scott Petrovic.
+LGPL-2.0-only. See [modifications and authors](qt/third_party/krita_popup/NOTICE.md)
+and [license](qt/third_party/krita_popup/LICENSE). Packages contain sources/krita-popup,
+licenses/krita-popup and the corresponding kriv sources for rebuilding and relinking.
+
 ## Krita colour triangle
 
 Cyrille Berger (2008), LGPL-2.1-or-later. kriv uses a Qt 6 adaptation of

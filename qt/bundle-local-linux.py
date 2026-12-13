@@ -32,7 +32,7 @@ subprocess.run(['cmake','--install',str(build),'--prefix',str(out),'--strip'],ch
 for folder in ['lib','render']:
     shutil.copytree(template/folder,out/folder,dirs_exist_ok=True,symlinks=False,ignore=ignore_gcc)
 # Current shared libraries must match this source, not an older template.
-for name,folder in [('libkriv-planegcs.so','planegcs'),('libkriv_krita_triangle.so','krita_triangle')]:
+for name,folder in [('libkriv-planegcs.so','planegcs'),('libkriv_krita_triangle.so','krita_triangle'),('libkriv_krita_popup.so','krita_popup')]:
     shutil.copy2(build/'third_party'/folder/name,out/'lib'/name)
 for folder in ['licenses','sources']:
     shutil.copytree(template/folder,out/folder,dirs_exist_ok=True,symlinks=False)
@@ -115,7 +115,7 @@ older distributions and physical Windows are not validated by this package.
 Private apartments, HOZY catalogs and personal profiles are not included.
 Keep private input files/profiles outside this artifact. No desktop shortcut is installed.
 Source and per-component licenses are under sources/ and licenses/.
-The Krita colour triangle is LGPL and its complete adapter/source is under sources/.
+The Krita triangle and Popup Palette ring are separate LGPL libraries with source under sources/.
 Palette swatches are original kriv code. The experimental GPL Krita HUD is excluded.
 No private scene or game library is shipped. No publication performed.
 ''')

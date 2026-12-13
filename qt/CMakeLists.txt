@@ -16,6 +16,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets OpenGLWidgets OpenGL Test Svg LinguistTools)
 qt_standard_project_setup()
 add_subdirectory(third_party/krita_triangle)
+add_subdirectory(third_party/krita_popup)
 
 # Link only the B-rep, tessellation and exchange libraries used by the editor.
 find_path(KRIV_OCCT_INCLUDE Standard_Version.hxx PATH_SUFFIXES opencascade REQUIRED)
@@ -94,7 +95,7 @@ qt_add_resources(kriv-qt "interface-style" PREFIX "/interface" BASE "src" FILES 
 target_include_directories(kriv-qt SYSTEM PRIVATE "${KRIV_OCCT_INCLUDE}")
 target_include_directories(kriv-qt PRIVATE third_party/planegcs)
 set_target_properties(kriv-qt PROPERTIES INSTALL_RPATH "$ORIGIN/lib")
-target_link_libraries(kriv-qt PRIVATE OpenColorIO::OpenColorIO OpenImageIO::OpenImageIO QtNodes::QtNodes kriv-planegcs kriv_krita_triangle kriv-cadcraft ${CMAKE_DL_LIBS} Threads::Threads ${KRIV_OCCT_LIBRARIES} Qt6::Widgets Qt6::OpenGLWidgets Qt6::OpenGL Qt6::Test Qt6::Svg)
+target_link_libraries(kriv-qt PRIVATE OpenColorIO::OpenColorIO OpenImageIO::OpenImageIO QtNodes::QtNodes kriv-planegcs kriv_krita_triangle kriv_krita_popup kriv-cadcraft ${CMAKE_DL_LIBS} Threads::Threads ${KRIV_OCCT_LIBRARIES} Qt6::Widgets Qt6::OpenGLWidgets Qt6::OpenGL Qt6::Test Qt6::Svg)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_package(Qt6 6.4 REQUIRED COMPONENTS DBus)
     target_link_libraries(kriv-qt PRIVATE Qt6::DBus)

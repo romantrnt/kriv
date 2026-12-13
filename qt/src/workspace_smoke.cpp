@@ -8,6 +8,7 @@
 #include "viewport.hpp"
 #include "final_render.hpp"
 #include "KoTriangleColorSelector.h"
+#include "kis_popup_palette.h"
 #include <QAction>
 #include <QApplication>
 #include <QDir>
@@ -237,15 +238,23 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         }
         const auto beforePreset=doc.data();
         for(int i=0;i<5;++i) {
-            auto *b=popup->findChild<QToolButton *>("wall-brush-"+QString::number(i));
-            require(b && b->isVisible() && !b->icon().pixmap(40,40).isNull(),"preset shows a Krita thumbnail");
-            QTest::mouseClick(b,Qt::LeftButton);
-            require(b->isChecked(),"brush selection matches the editable controls");
+            auto *b=popup->findChild<QAction *>("wall-brush-"+QString::number(i));
+            require(b && !b->icon().pixmap(64,64).isNull(),"preset shows a Krita thumbnail");
+            auto *ring=popup->findChild<KisPopupPalette *>();
+            require(ring && ring->isVisible() && sizeControl->mapTo(popup,QPoint()).y()>=ring->height(),
+                    "Krita preset ring is separate from the numeric controls");
+            const auto path=ring->createPathFromPresetIndex(i).boundingRect();
+            const auto point=path.center().toPoint()+QPoint(ring->width()/2,ring->height()/2);
+            require(path.width()>=86 && ring->findPresetSlot(point)==i && ring->findPresetSlot(ring->rect().center())==-1,
+                    "visible large preview and upstream hit path agree");
+            if(i==2 || i==3) require(point.y()>ring->height()/2,"lower half contains selectable brushes");
+            QTest::mouseClick(ring,Qt::LeftButton,{},point);
+            require(b->isChecked() && ring->activePreset()==i,"brush selection matches the editable controls");
             if(i==3)require(sizeControl->value()==140 && strength->value()==45,"wide glaze adjusts diameter and opacity");
         }
         require(sizeControl->value()==10 && strength->value()==100 && doc.data()==beforePreset,"fine brush ready without painting the wall");
         strength->setValue(89);
-        require(!popup->findChild<QToolButton *>("wall-brush-4")->isChecked(),"manual override clears preset indicator");
+        require(!popup->findChild<QAction *>("wall-brush-4")->isChecked(),"manual override clears preset indicator");
         for(auto icon:{palette->icon(),window.findChild<QAction *>("paint-wall-side")->icon(),popup->findChild<QPushButton *>("fill-wall-side")->icon()}) {
             const auto pixels=icon.pixmap(24,24).toImage();
             bool ink=false;

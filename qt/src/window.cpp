@@ -607,6 +607,8 @@ void Window::actions() {
     brush->setCheckable(true);
     auto *palette=paint->addAction("Wall palette…",m_viewport,&Viewport::showWallPalette);
     palette->setObjectName("open-wall-palette");
+    palette->setShortcut(QKeySequence("Q"));
+    palette->setShortcutContext(Qt::WindowShortcut);
     palette->setEnabled(false);
     connect(brush,&QAction::toggled,this,[this,palette](bool enabled) {
         if (enabled && m_mode!=ViewMode::MaterialPreview && m_mode!=ViewMode::Rendered)

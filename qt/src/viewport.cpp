@@ -15,6 +15,7 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QScreen>
+#include <QTimer>
 #include <QDragEnterEvent>
 #include <QFile>
 #include <QKeyEvent>
@@ -1202,8 +1203,13 @@ void Viewport::showWallPalette() {
         connect(fill,&QPushButton::clicked,this,[this,popup] {
             QString error;
             if (!m_document.setWallFill(m_wallFace,m_paintColor,&error)) { emit notice(error); return; }
-            popup->hide();
-            setFocus();
+            popup->close();
+            QTimer::singleShot(0,this,[this] {
+                if (m_wallPainting && isVisible()) {
+                    window()->activateWindow();
+                    setFocus(Qt::ShortcutFocusReason);
+                }
+            });
         });
         form->addRow(fill);
         m_wallPalette=popup;

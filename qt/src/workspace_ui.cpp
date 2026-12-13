@@ -170,7 +170,7 @@ void Window::buildWorkspaceShell() {
     if(auto *a=findChild<QAction *>("frame-room"))nav->addAction(a);
     if(auto *a=findChild<QAction *>("frame-selection"))nav->addAction(a);
     auto *navigate=nav->addMenu(outlineIcon("hand-stop"),tr("Navigation"));
-    for(auto *id:{"tool-orbit-camera","tool-pan-camera","tool-move-object"})if(auto *a=findChild<QAction *>(id))navigate->addAction(a);
+    for(auto *id:{"tool-orbit-camera","tool-pan-camera","tool-move-object","tool-turn-object"})if(auto *a=findChild<QAction *>(id))navigate->addAction(a);
     nav->addSeparator();
     if(auto *a=findChild<QAction *>("place-camera"))nav->addAction(a);
     if(auto *a=findChild<QAction *>("eye-level"))nav->addAction(a);

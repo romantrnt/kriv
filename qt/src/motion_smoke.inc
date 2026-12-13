@@ -62,8 +62,19 @@ static void exerciseMotion(Window &w,const QDir &out){
     auto *menu=w.findChild<QMenu *>("view-commands");
     check(menu && menu->actions().contains(w.libraryDock()->toggleViewAction()),"View uses the real dock toggle");
     auto *toggle=w.libraryDock()->toggleViewAction();
-    toggle->trigger();check(w.libraryDock()->isHidden()&&!toggle->isChecked(),"one View click hides library");
-    toggle->trigger();check(!w.libraryDock()->isHidden()&&toggle->isChecked(),"same click restores library");
+    auto *mainView=w.findChild<QMenu *>("main-view-commands");
+    check(mainView && mainView->actions().contains(toggle) && !toggle->isIconVisibleInMenu() &&
+          toggle->isChecked() && !toggle->icon().isNull(),"shared panel state leaves its icon on the toolbar and check mark in View");
+    auto *viewButton=w.findChild<QToolButton *>("view-menu-button");
+    check(viewButton && viewButton->isVisible(),"View remains on the editor header");
+    const auto clickLibrary=[&]{
+        menu->popup(viewButton->mapToGlobal(QPoint(0,viewButton->height())));QTest::qWait(125);
+        const auto pos=menu->actionGeometry(toggle).center();
+        check(menu->actionAt(pos)==toggle,"library entry under pointer");
+        QTest::mouseClick(menu,Qt::LeftButton,{},pos);QTest::qWait(135);
+    };
+    clickLibrary();check(w.libraryDock()->isHidden()&&!toggle->isChecked(),"one View click hides library");
+    clickLibrary();check(!w.libraryDock()->isHidden()&&toggle->isChecked(),"same click restores library");
     QTest::qWait(230);
     query->clear();library->setCurrentRow(2);v->setFocus();QTest::qWait(120);
     frame("free");
@@ -80,8 +91,6 @@ static void exerciseMotion(Window &w,const QDir &out){
     disclosure->click();QTest::qWait(90);
     check(!x->isVisible(),"fold hides its values");disclosure->click();QTest::qWait(90);
     check(x->isVisible() && d.data()==before,"restoring fold preserves values");
-    auto *viewButton=w.findChild<QToolButton *>("view-menu-button");
-    check(viewButton && viewButton->isVisible(),"View remains on the editor header");
     menu->popup(viewButton->mapToGlobal(QPoint(0,viewButton->height())));QTest::qWait(125);
     QAction *navigation=nullptr;
     for(auto *a:menu->actions())if(a->menu()){navigation=a;break;}

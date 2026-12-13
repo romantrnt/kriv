@@ -7,6 +7,7 @@
 #include "light_graph.hpp"
 #include "user_settings.hpp"
 #include "window.hpp"
+#include <initializer_list>
 #include "ui_preferences.hpp"
 #include "asset_library.hpp"
 #include "pack_browser.hpp"
@@ -827,6 +828,30 @@ void Window::actions() {
     tools->setObjectName("toggle-viewport-tools");
     tools->setCheckable(true);
     tools->setChecked(true);
+    // Keep the panel states first in both View menus. Reorder the existing
+    // actions (including the user-assigned shortcuts) without deleting them.
+    view->setObjectName("main-view-commands");
+    const auto originalViewActions=view->actions();
+    for(auto *a:originalViewActions)view->removeAction(a);
+    const auto viewGroup=[view](std::initializer_list<QAction *> items) {
+        if(!view->isEmpty())view->addSeparator();
+        for(auto *entry:items)if(entry){
+            // Qt uses the same slot for the icon and the check mark. Preserve
+            // the icon on every toolbar but reserve this slot for real state.
+            if(entry->isCheckable())entry->setIconVisibleInMenu(false);
+            view->addAction(entry);
+        }
+    };
+    viewGroup({tools,library,outliner,properties,focus,findChild<QAction *>("show-workbench")});
+    viewGroup({materialGraph,geometryGraph,lightGraph});
+    viewGroup({m_swapView,planAction,findChild<QAction *>("return-to-3d"),placement,shading->menuAction()});
+    for(auto *a:shading->actions())if(a->isCheckable())a->setIconVisibleInMenu(false);
+    viewGroup({grid,datumVisibility,section,handles});
+    viewGroup({fit,frameSelection,moveTool,turn,findChild<QAction *>("tool-orbit-camera"),findChild<QAction *>("tool-pan-camera")});
+    viewGroup({placeCamera,eye,remember,recall,forget});
+    viewGroup({interior,soft});
+    for(auto *a:originalViewActions)
+        if(!a->isSeparator() && !view->actions().contains(a))view->addAction(a);
     auto *paint=new QMenu("&Paint",menuBar());
     menuBar()->insertMenu(help->menuAction(),paint);
     auto *brush=paint->addAction(tr("Paint wall side"));
@@ -862,13 +887,14 @@ void Window::actions() {
     })->setObjectName("controls-dialog");
     help->addAction(tr("Default gestures"),this,[this] {
         QMessageBox::information(this,tr("kriv controls"),
-            "1 opens Plan, Ctrl+1 returns to 3D. Choose viewport shading at the top right. F fits the room.\n"
-            "Plan: scroll to zoom, right or middle drag to pan. Click a dimension to edit in millimetres.\n"
-            "D draws a room. P draws a partition. Shift holds the sketch square. Enter closes a room.\n"
-            "L opens furniture. Drag furniture directly onto either canvas. N opens properties. Alt+O opens the Outliner.\n"
-            "3D: drag furniture in Planner to place it on the floor or a surface. Free placement moves in the view plane.\n"
-            "G moves selection; X/Y/Z constrain an axis; Enter confirms and Esc cancels. T opens the transform wheel. Ctrl+T opens exact input.\n"
-            "Use the left camera tools, or right/middle drag according to Preferences. Click XYZ for axis views; drag it to orbit; Iso restores perspective.");
+            QStringList{
+                tr("Plan and 3D   Alt+1 swaps views. Scroll to zoom. F fits the room. L, Alt+O and N toggle the library, scene and properties."),
+                tr("Plan   Drag with the middle or right button to pan. Click a dimension to edit it in millimetres. D draws a room, P a partition. Shift keeps edges square. Enter closes the room."),
+                tr("3D   Middle drag orbits. Shift + middle drag pans. Right-click for actions. Click an axis to align the view or drag the navigator to orbit."),
+                tr("Planner   Drag to place. Turn the wheel while dragging to rotate. Hold Ctrl for smooth movement on the same surface."),
+                tr("Free   Alt+2 changes placement mode. Drag a Move arrow or plane. G starts a move, X, Y or Z locks the axis. R rotates. Enter confirms and Esc cancels."),
+                tr("T opens the transform wheel, Ctrl+T opens exact input. Double-click while painting to open the wall palette. Change shortcuts in Help → Controls.")
+            }.join(QStringLiteral("\n\n")));
     });
 }
 QString Window::objectLabel(const QJsonObject &item) const {

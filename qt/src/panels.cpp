@@ -177,6 +177,12 @@ void Window::buildProperties() {
         const int face=surfaces->currentData().toInt();QString error;
         if(!m_document.hangSelection(std::abs(face)-1,face<0,&error))statusBar()->showMessage(error,6000);
     });
+    auto *release=new QPushButton(tr("Detach from wall"),context);release->setObjectName("unhang-item");selected->addWidget(release);
+    connect(release,&QPushButton::clicked,this,[this]{
+        auto item=m_document.selectedObject();
+        if(item.value("kind")!="import" || item.contains("behavior") || !item.value("hung").toBool())return;
+        item.remove("hung");m_document.move(item);
+    });
     auto *floor=new QPushButton(tr("Lay on floor"),context);floor->setObjectName("lay-rug");selected->addWidget(floor);
     connect(floor,&QPushButton::clicked,this,[this]{QString error;if(!m_document.layRug(&error))statusBar()->showMessage(error,6000);});
     auto *cloth=new QPushButton(tr("Add tablecloth"),context);cloth->setObjectName("add-tablecloth");selected->addWidget(cloth);
@@ -395,7 +401,7 @@ void Window::updateProperties() {
     const bool picture=kind=="picture",rug=(kind=="rug" && selected["textile"]!="tablecloth") || flatTextile(selected);
     auto *surfaces=m_propertiesTabs->findChild<QComboBox *>("hang-wall");
     const auto prev=surfaces->currentData();surfaces->clear();
-    if(picture || rug || (catalogLight(selected) && selected["behavior"].toObject()["mount"]=="wall")) {
+    if(picture || rug || (canHangImport(selected) && (m_document.plannerPlacement() || placementHint(selected)=="wall"))) {
         const int n=outline(room).size();
         for(int i=0;i<n;++i)surfaces->addItem(tr("Wall %1").arg(i+1),i+1);
         for(int i=0;i<room["partitions"].toArray().size();++i){
@@ -406,6 +412,7 @@ void Window::updateProperties() {
     }
     surfaces->setVisible(surfaces->count()>0);
     m_propertiesTabs->findChild<QPushButton *>("hang-item")->setVisible(surfaces->count()>0);
+    m_propertiesTabs->findChild<QPushButton *>("unhang-item")->setVisible(kind=="import" && !selected.contains("behavior") && selected.value("hung").toBool());
     m_propertiesTabs->findChild<QPushButton *>("lay-rug")->setVisible(rug && selected["hung"].toBool());
     m_propertiesTabs->findChild<QPushButton *>("add-tablecloth")->setVisible(kind=="table" || kind=="desk" || kind=="side_table" || kind=="import");
     m_propertiesTabs->findChild<QPushButton *>("load-frame-picture")->setVisible(picture);

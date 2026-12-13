@@ -87,6 +87,8 @@ jobs:
             jq '(.objects[] | select(.kind=="lamp" and .on==false)) as $lamp |
               .motions=[{id:$lamp.id,label:"Public lamp control",type:"light",active:false,
               position:[$lamp.x,($lamp.y + $lamp.h * 0.83),$lamp.z],energy:0}]' living-room.kriv > "$RUNNER_TEMP/light-control.kriv"
+            export KRIV_TABLE_PACK="$RUNNER_TEMP/table-pack/pack.json"
+            python "$GITHUB_WORKSPACE/tests/interaction/local_pack.py" "$RUNNER_TEMP/table-pack"
             failed=0
             scenario() {
               local name="$1" flag="$2"
@@ -125,22 +127,22 @@ jobs:
                 app=$!
                 trap 'kill "$app" 2>/dev/null || true; wait "$app" || true' EXIT
                 for i in {1..80}; do
-                    xdotool search --onlyvisible --pid "$app" --name . >/dev/null && break
+                    xdotool search --all --onlyvisible --pid "$app" --name . >/dev/null && break
                     sleep .1
                 done
                 sleep 1
-                visible(){ xdotool search --onlyvisible --pid "$app" --name '^Welcome$' >/dev/null; }
+                visible(){ xdotool search --all --onlyvisible --pid "$app" --name '^Welcome$' >/dev/null; }
                 if [ "$#" = 0 ]; then
-                    visible
+                    visible || exit 1
                     xdotool mousemove 5 5 click 1
                     sleep .4
                     if visible; then echo "::error::Outside click did not close Welcome";exit 1;fi
                 elif visible;then echo "::error::Welcome intercepted the project";exit 1;fi
-                kill -0 "$app"
+                kill -0 "$app" || exit 1
                 echo "PASS real startup $*"
             )
-            startup
-            startup living-room.kriv
+            if ! (set -e; startup); then failed=1; fi
+            if ! (set -e; startup living-room.kriv); then failed=1; fi
             KRIV_CONTROL_QA=1 scenario controls --verify-workspace
             KRIV_DECOR_QA=1 scenario textiles --verify-workspace
             KRIV_RECORD_PUBLIC_GESTURE=1 KRIV_WINDOW_LIGHT_QA=1 scenario look --verify-workspace
@@ -231,7 +233,7 @@ jobs:
           from pathlib import Path
           from PIL import Image
           import base64,io,textwrap
-          for name in ('motion/welcome','motion/free','motion/day','motion/overcast','motion/evening','motion/context','motion/failure','controls/controls','controls/failure','surface/flat','surface/flat-palette','graphite/floor-wheel','graphite/carried','graphite/landed','graphite/attach','graphite/wheel','graphite/dial','graphite/system-brushes','graphite/catalogue-sofa','graphite/catalogue-rows','graphite/packs','ru200/catalogue-rows','graphite/catalogue-drop','wallview/tight-before','wallview/tight-drag','wallview/tight-landed','wallview/walls-all','wallview/walls-section','wallview/walls-rotated','wallview/walls-focus','wallview/section-placement','wallview/section-placed-all','wallview/section-reopened','textiles/print-fit','textiles/print-crop','look/neutral','look/soft','look/arrange','look/turn','look/tools','look/quarter','look/canvas','look/settled','look/compare','look/failure','wallview/failure','textiles/failure','graphite/failure','workspace/failure','ru200/failure','kit-nodes/shading-graphite','kit-nodes/failed-window','kit-render/in-flight','kit-render/native-render-dialog','kit-render/native-cycles','kit-render/seated-legacy','kit-render/seated-window','kit-render/seated-ceiling','kit-render/seated-photo','kit-render/legacy-window','kit-render/window-light'):
+          for name in ('motion/welcome','motion/free','motion/day','motion/overcast','motion/evening','motion/context','motion/failure','controls/controls','controls/failure','surface/flat','surface/flat-palette','graphite/floor-wheel','graphite/carried','graphite/landed','graphite/attach','graphite/wheel','graphite/dial','graphite/system-brushes','graphite/catalogue-sofa','graphite/catalogue-rows','graphite/packs','graphite/middle','graphite/scrolled','graphite/lit-wall','graphite/wall-print','ru200/catalogue-rows','graphite/catalogue-drop','wallview/tight-before','wallview/tight-drag','wallview/tight-landed','wallview/walls-all','wallview/walls-section','wallview/walls-rotated','wallview/walls-focus','wallview/section-placement','wallview/section-placed-all','wallview/section-reopened','textiles/print-fit','textiles/print-crop','look/neutral','look/soft','look/arrange','look/turn','look/tools','look/quarter','look/canvas','look/settled','look/compare','look/failure','wallview/failure','textiles/failure','graphite/failure','workspace/failure','ru200/failure','kit-nodes/shading-graphite','kit-nodes/failed-window','kit-render/in-flight','kit-render/native-render-dialog','kit-render/native-cycles','kit-render/seated-legacy','kit-render/seated-window','kit-render/seated-ceiling','kit-render/seated-photo','kit-render/legacy-window','kit-render/window-light'):
               path=Path(('' if name.startswith('kit-') else 'kriv-')+name+'.png')
               if name=='kit-render/native-cycles':path=Path('kit-render/Native render frame.png')
               if not path.is_file():continue
@@ -243,7 +245,7 @@ jobs:
               for chunk in textwrap.wrap(base64.b64encode(b.getvalue()).decode(),3072):
                   print('DEMO-JPEG',name,chunk)
               print('::endgroup::')
-              if name in ('motion/welcome','motion/free','motion/day','motion/evening','look/tools','look/arrange','kit-render/seated-photo'):
+              if name in ('motion/welcome','kit-render/seated-photo'):
                   print('::group::Native PNG '+name)
                   for chunk in textwrap.wrap(base64.b64encode(path.read_bytes()).decode(),3072):
                       print('DEMO-JPEG','png/'+path.stem,chunk)

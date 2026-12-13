@@ -22,6 +22,7 @@ struct LibraryAsset {
     QJsonObject light{},behavior{};
     QString sha256{};
     int libraryGroup=-1;
+    QString cacheKey{};  // manifest path + asset ID, process-local only
 };
 struct AssetLibrary {
     QString name;

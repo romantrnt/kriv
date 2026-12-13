@@ -31,7 +31,7 @@ QJsonObject Document::wallPlacement(QJsonObject item,int wall,bool reverse,QStri
     const auto shell=room();const auto axis=wallAxis(shell,wall);
     const auto kind=item.value("kind").toString();
     const bool rug=kind=="rug" || flatTextile(item);
-    const bool fixture=catalogLight(item) && item["behavior"].toObject()["mount"]=="wall";
+    const bool fixture=canHangImport(item);
     if((!rug && !fixture && kind!="picture") || axis.isNull() || (reverse && wall<outline(shell).size()))return {};
     if(rug && !item["hung"].toBool()) {
         const auto depth=item["d"].toDouble();item["d"]=item["h"].toDouble();item["h"]=depth;

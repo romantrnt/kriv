@@ -840,7 +840,7 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                 require(wait(nonemptyPreview,3000) && supplied->isHidden(),"switching back restores built-in geometry");
 #if defined(Q_OS_LINUX)
                 if(qEnvironmentVariableIsSet("KRIV_CI_XVFB_DRAG")) {
-                    auto dropRow=[&](int index,bool threeD=false) {
+                    auto dropRow=[&](int index,bool threeD=false,bool toWall=false) {
                         chooseRow(index);
                         const auto rowRect=catalog->visualItemRect(catalog->item(index));
                         require(catalog->viewport()->rect().contains(rowRect.center()) && catalog->itemAt(rowRect.center())==catalog->item(index),
@@ -848,7 +848,7 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                         const auto from=catalog->viewport()->mapToGlobal(rowRect.center());
                         auto *view=window.viewport();
                         const auto middle=outline(doc.room()).boundingRect().center();
-                        const auto to=threeD?view->mapToGlobal(view->project({float(middle.x()),0,float(middle.y())}).toPoint())
+                        const auto to=threeD?view->mapToGlobal(toWall?view->rect().center():view->project({float(middle.x()),0,float(middle.y())}).toPoint())
                             :plan->mapToGlobal(plan->rect().center());
                         QTimer held;
                         bool captured=false;
@@ -968,6 +968,9 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                         require(verified && catalog->count()==(enable?available:16) && doc.data()==savedLight &&
                                 doc.lightState(id)==true && QFileInfo::exists(fixture.filePath("chair.glb")),
                                 "pack preview, disable and re-enable preserve placed data and files");
+                    }
+                    if(qEnvironmentVariableIsSet("KRIV_TABLE_PACK")){
+#include "catalog_motion_smoke.inc"
                     }
                 }
 #endif

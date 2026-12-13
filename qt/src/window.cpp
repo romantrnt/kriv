@@ -64,7 +64,7 @@
 
 namespace kriv {
 namespace {
-enum CatalogRole { BuiltInKind=Qt::UserRole, AssetIndex, Category, Tags, Thumbnail };
+enum CatalogRole { BuiltInKind=Qt::UserRole, AssetIndex, Category, Tags, Thumbnail, PreviewKey };
 QString catalogLabel(const QString &source) {
     static const char *labels[]={QT_TRANSLATE_NOOP("Catalog","Sofa"),QT_TRANSLATE_NOOP("Catalog","Coffee table"),QT_TRANSLATE_NOOP("Catalog","Armchair"),QT_TRANSLATE_NOOP("Catalog","Bed"),QT_TRANSLATE_NOOP("Catalog","Bookshelf"),QT_TRANSLATE_NOOP("Catalog","Floor lamp"),QT_TRANSLATE_NOOP("Catalog","Plant"),QT_TRANSLATE_NOOP("Catalog","Rug"),QT_TRANSLATE_NOOP("Catalog","Desk"),QT_TRANSLATE_NOOP("Catalog","Sideboard"),QT_TRANSLATE_NOOP("Catalog","Side table"),QT_TRANSLATE_NOOP("Catalog","Stool"),QT_TRANSLATE_NOOP("Catalog","Books"),QT_TRANSLATE_NOOP("Catalog","Vase"),QT_TRANSLATE_NOOP("Catalog","Radio"),QT_TRANSLATE_NOOP("Catalog","Picture")};
     for(const auto *label:labels)if(source==QString::fromUtf8(label))return QCoreApplication::translate("Catalog",label);
@@ -83,7 +83,7 @@ public:
         for(auto mode:{QIcon::Normal,QIcon::Selected,QIcon::Active})icon.addPixmap(image,mode);
         return icon;
     }
-    void remember(int index,const QImage &frame) {
+    void remember(const QString &index,const QImage &frame) {
         if(frame.isNull())return;
         auto image=QPixmap::fromImage(frame.scaled(156,117,Qt::KeepAspectRatio,Qt::SmoothTransformation));
         m_models.insert(index,new QIcon(colourIcon(image)));
@@ -102,7 +102,7 @@ protected:
         option->decorationSize={52,39};
         option->features|=QStyleOptionViewItem::HasDecoration;
         const auto path=index.data(Thumbnail).toString();
-        const auto *model=m_models.object(index.data(AssetIndex).toInt());
+        const auto *model=m_models.object(index.data(PreviewKey).toString());
         if (path.isEmpty()) {if(model)option->icon=*model;return;}
         auto *icon=m_cache.object(path);
         if (!icon) {
@@ -116,7 +116,7 @@ protected:
 
 private:
     mutable QCache<QString,QIcon> m_cache{160};
-    mutable QCache<int,QIcon> m_models{128};
+    mutable QCache<QString,QIcon> m_models{128};
 };
 }
 
@@ -167,6 +167,7 @@ public:
         for (auto it=m_libraries.cbegin(); it!=m_libraries.cend(); ++it,++group)
             for (auto asset : it->assets) {
                 asset.libraryGroup=group;
+                asset.cacheKey=it.key()+QChar(0)+asset.id;
                 if (asset.category!="Built-in") categories.insert(asset.category);
                 asset.tags.append(it->name);
                 assets.append(std::move(asset));
@@ -219,6 +220,7 @@ private:
             for(int index:m_families.value(key))terms<<m_assets[index].name<<m_assets[index].tags;
             item->setData(Tags,terms.join(' '));
             item->setData(Thumbnail,asset.preview);
+            item->setData(PreviewKey,asset.cacheKey);
             item->setToolTip(asset.name.toHtmlEscaped()+"\n"+asset.category.toHtmlEscaped());
         }
     }
@@ -242,7 +244,7 @@ public:
         if(!row || index<0 || index>=m_assets.size() || !row->data(AssetIndex).isValid())return;
         const auto &a=m_assets[index];
         if(family(a).isEmpty() || family(a)!=family(m_assets[row->data(AssetIndex).toInt()]))return;
-        row->setData(AssetIndex,index);row->setData(Thumbnail,a.preview);
+        row->setData(AssetIndex,index);row->setData(Thumbnail,a.preview);row->setData(PreviewKey,a.cacheKey);
         row->setText(a.name);row->setToolTip(a.name.toHtmlEscaped()+"\n"+a.category.toHtmlEscaped());
     }
     bool matchesTextile(const QJsonObject &selected) const {
@@ -276,6 +278,7 @@ public:
             object["behavior"]=asset.behavior;
             if(asset.behavior["type"]=="textile")object["catalogSize"]=QJsonArray{object.value("w"),object.value("h"),object.value("d")};
             if(catalogLight(object))object["on"]=asset.behavior["defaultOn"];
+            else object["on"]=false;
             if(flatTextile(object)){
                 object["solid"]=false;
                 if(asset.behavior["placement"]=="wall")object["hung"]=true;
@@ -561,6 +564,7 @@ void Window::actions() {
     connect(placement,&QAction::toggled,this,[this](bool planner) {
         m_viewport->cancelInteraction();
         m_document.setPlannerPlacement(planner);
+        updateProperties();
         m_plan->update();
         m_viewport->update();
         updatePlacementWarning();
@@ -875,7 +879,7 @@ void Window::buildLibrary() {
     preview->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
     preview->setFixedHeight(132);
     auto *sample=new Document(content);
-    sample->newModel();
+    sample->newModel();sample->setPlannerPlacement(false);
     auto *modelPreview=new Viewport(*sample,content);
     modelPreview->setObjectName("catalog-model-preview");
     modelPreview->setFixedHeight(132);
@@ -942,17 +946,22 @@ void Window::buildLibrary() {
         details->setText(item?(external?item->data(Category).toString():QString(item->toolTip()).replace("  (","\n(")):QString{});
         place->setVisible(external);
     };
-    // Preview and Place can change the available height at the end of the list.
-    // Keep the selected row visible after the layout has settled.
-    connect(m_catalog,&QListWidget::currentRowChanged,m_catalog,[this]{
-        QTimer::singleShot(0,m_catalog,[this]{
-            if(auto *row=m_catalog->currentItem();row && !row->isHidden())
-                m_catalog->scrollToItem(row,QAbstractItemView::EnsureVisible);
-        });
-    });
+    // A preview never owns scrolling. When the initial selection opens
+    // the detail area below the list, reveal a clipped row once on the
+    // same event. No timer may pull the list back after a wheel gesture.
     connect(search,&QLineEdit::textChanged,this,filter);
     connect(m_catalogCategory,&QComboBox::currentIndexChanged,this,filter);
-    connect(m_catalog,&QListWidget::currentItemChanged,this,showSelection);
+    connect(m_catalog,&QListWidget::currentItemChanged,this,[this,showSelection,layout](QListWidgetItem *item){
+        auto *bar=m_catalog->verticalScrollBar();
+        const int top=bar->value();
+        showSelection(item);
+        if(!item || !m_catalog->isVisible())return;
+        layout->activate();
+        if(bar->value()!=top)bar->setValue(top);
+        const auto target=m_catalog->visualItemRect(item);
+        if(target.bottom()>m_catalog->viewport()->height() && target.top()>=0)
+            m_catalog->scrollToItem(item,QAbstractItemView::EnsureVisible);
+    });
     auto measure=[this,details,sample,modelPreview,preview] {
         QString error;
         const auto *prepared=m_catalog->prepare(error);
@@ -969,11 +978,16 @@ void Window::buildLibrary() {
             }
             preview->hide();modelPreview->show();
             const QPersistentModelIndex row(m_catalog->currentIndex());
-            if(preview->pixmap().isNull())QTimer::singleShot(65,modelPreview,[this,row,modelPreview]{
+            const auto id=row.data(PreviewKey).toString();
+            if(preview->pixmap().isNull())QTimer::singleShot(65,modelPreview,[this,row,id,modelPreview]{
                 if(!row.isValid() || row!=m_catalog->currentIndex() || !modelPreview->isVisible() || !modelPreview->ready())return;
                 auto *delegate=static_cast<CatalogThumbnails *>(m_catalog->itemDelegate());
-                delegate->remember(row.data(AssetIndex).toInt(),modelPreview->grabFramebuffer());
-                m_catalog->viewport()->update(m_catalog->visualRect(row));
+                if(id.isEmpty() || row.data(PreviewKey).toString()!=id)return;
+                const auto image=modelPreview->grabFramebuffer();
+                if(!row.isValid() || row.data(PreviewKey).toString()!=id)return;
+                delegate->remember(id,image);
+                const auto dirty=m_catalog->visualRect(row).intersected(m_catalog->viewport()->rect());
+                if(!dirty.isEmpty())m_catalog->viewport()->update(dirty);
             });
         }
         details->setText(tr("%1 × %2 × %3  (W × D × H)").arg(displayLength(item.value("w").toDouble()),displayLength(item.value("d").toDouble()),displayLength(item.value("h").toDouble())).replace("  (","\n("));

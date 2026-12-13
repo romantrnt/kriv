@@ -843,6 +843,7 @@
 </context>
     <context>
         <name>kriv::Window</name>
+        <message><source>Detach from wall</source><translation>Открепить от стены</translation></message>
         <message><source>Drag the item in Planner. In Free, drag an arrow for one axis or a square for two. T opens the wheel. Ctrl+T opens exact input.</source><translation>В планировщике тяните сам предмет. В свободном режиме тяните за стрелку вдоль оси или за квадрат в плоскости. T открывает колесо, Ctrl+T — точный ввод.</translation></message>
         <message><source>Orbit with the middle mouse button by default. Change it in Preferences under Navigation.</source><translation>По умолчанию вращайте вид средней кнопкой мыши. Схему можно изменить в настройках навигации.</translation></message>
         <message><source>Drag to pan. By default Shift and the middle button also pan. Scroll to zoom.</source><translation>Тяните для сдвига вида. По умолчанию также работают Shift и средняя кнопка. Колесо меняет масштаб.</translation></message>
@@ -2276,6 +2277,7 @@ Unclassified: %1 m²</source>
     </context>
     <context>
         <name>kriv::Document</name>
+        <message><source>Drag this model onto a visible wall in 3D.</source><translation>Перетащите модель на видимую сторону стены в 3D.</translation></message>
         <message><source>Choose another variant of this textile.</source><translation>Выберите другой вариант этого текстиля.</translation></message>
         <message><source>Hang or lay the textile before switching to this variant.</source><translation>Повесьте или положите текстиль перед выбором этого варианта.</translation></message>
         <message><source>This variant is too large.</source><translation>Этот вариант слишком велик.</translation></message>

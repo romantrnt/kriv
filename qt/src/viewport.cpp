@@ -2014,8 +2014,8 @@ void Viewport::mouseDoubleClickEvent(QMouseEvent *e) {
 }
 QJsonObject Viewport::surfacePreview(QJsonObject item,QPointF screen) {
     m_supportName.clear();
-    const auto mount=item.value("behavior").toObject().value("mount").toString();
-    if((flatTextile(item) && item.value("hung").toBool()) || mount=="wall"){
+    const auto mount=placementHint(item);
+    if(mount=="wall"){
         const auto hit=pick(screen,item.value("id").toString());
         if(!hit || hit->batch->paintWall<0 || hit->batch->paintSides.value(hit->triangle)==0){
             emit notice(tr("Point at the visible face of a wall."));return {};
@@ -2098,7 +2098,7 @@ void Viewport::startMove(int axis) {
 }
 bool Viewport::wheelFurniture() const {
     const auto o=m_document.selectedObject();
-    const auto mount=o["behavior"].toObject()["mount"].toString();
+    const auto mount=placementHint(o);
     return !o.isEmpty() && !isCad(o) && !o["hung"].toBool() && mount!="wall" && mount!="ceiling";
 }
 void Viewport::startFurniturePreview(bool quarter) {
@@ -2232,7 +2232,7 @@ void Viewport::mousePressEvent(QMouseEvent *e) {
 bool Viewport::movesOnFloor(const QJsonObject &item) const {
     const auto kind=item["kind"].toString();
     if(flatTextile(item))return !item["hung"].toBool();
-    if(kind=="import" && catalogLight(item))return item["behavior"].toObject()["mount"]=="floor";
+    if(kind=="import" && catalogLight(item))return placementHint(item)=="floor";
     return kind=="chair" || kind=="armchair" || kind=="sofa" || kind=="bed" || kind=="table" ||
         kind=="desk" || kind=="shelf" || kind=="cabinet" || kind=="side_table" || kind=="stool";
 }
@@ -2451,7 +2451,7 @@ void Viewport::prepareCarry(const QMimeData &data){
 void Viewport::previewFurniture(const QMimeData *mime,QPointF screen) {
     const auto point=floorPoint(screen);
     const auto *prepared=CatalogAssetDrag::find(*mime);
-    const bool wallDrop=prepared && (prepared->item["hung"].toBool() || prepared->item["behavior"].toObject()["mount"]=="wall");
+    const bool wallDrop=prepared && placementHint(prepared->item)=="wall";
     if (point || (m_document.plannerPlacement() && wallDrop)) {
         m_grabOffset={};m_preview=catalogPreview(m_document,*mime,point.value_or(QPointF{}));
         if(m_document.plannerPlacement())m_preview=surfacePreview(m_preview,screen);

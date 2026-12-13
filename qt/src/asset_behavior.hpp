@@ -15,7 +15,22 @@ inline bool flatTextile(const QJsonObject &item){
 inline bool catalogLight(const QJsonObject &item){
     return item["kind"]=="import" && item["behavior"].toObject()["type"]=="light";
 }
+inline QString placementHint(const QJsonObject &item) {
+    const auto b=item.value("behavior").toObject();
+    if(b["type"]=="textile")return item.value("hung").toBool()?QStringLiteral("wall"):QStringLiteral("floor");
+    if(item.value("hung").toBool())return QStringLiteral("wall");
+    return b.value("mount").toString(b.value("placement").toString());
+}
+inline bool canHangImport(const QJsonObject &item) {
+    return item.value("kind")=="import" && (item.value("behavior").toObject().isEmpty() ||
+           item.value("behavior").toObject().value("type")=="decor" || placementHint(item)=="wall");
+}
 inline bool validBehavior(const QJsonObject &b){
+    if(b.contains("placement") && b.contains("mount") && b["placement"]!=b["mount"])return false;
+    if(b["type"]=="decor" || (!b.contains("type") && b["placement"]=="wall")){
+        for(const auto &key:b.keys())if(key!="type" && key!="placement")return false;
+        return b["placement"]=="wall";
+    }
     if(b["type"]=="textile"){
         const auto state=b["state"].toString(),surface=b["placement"].toString();
         const int turn=b["turn"].toInt(-1);
@@ -25,7 +40,7 @@ inline bool validBehavior(const QJsonObject &b){
              (surface=="wall" && state=="flat"));
     }
     if(b["type"]!="light" || !b["defaultOn"].isBool())return false;
-    const auto mount=b["mount"].toString(),src=b["anchorSource"].toString();
+    const auto mount=b["mount"].toString(b["placement"].toString()),src=b["anchorSource"].toString();
     if(mount!="wall" && mount!="ceiling" && mount!="floor" && mount!="surface")return false;
     if(src!="estimated" && src!="material")return false;
     const auto emitters=b["emitters"].toArray();

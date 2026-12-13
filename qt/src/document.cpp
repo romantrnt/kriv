@@ -1353,6 +1353,8 @@ bool Document::replaceTextile(const PreparedFurniture &prepared,QString *reason)
 bool Document::placeFurniture(const PreparedFurniture &prepared,std::optional<QPointF> position,QString *reason) {
     if (objects().size()>=300) return fail(reason,"The document already contains 300 objects.");
     auto furniture=prepared.item;
+    if(m_plannerPlacement && placementHint(furniture)=="wall" && !flatTextile(furniture) && !furniture.value("hung").toBool())
+        return fail(reason,tr("Drag this model onto a visible wall in 3D."));
     const auto id=QUuid::createUuid().toString(QUuid::WithoutBraces);
     furniture.insert("id",id);
     auto bounds=insideOutline(room()).boundingRect();

@@ -53,7 +53,7 @@ Use **File → Import furniture GLB** to import `woven-chair.glb` into the curre
 
 ## CAD
 
-Start with [the CAD workflow](../docs/CAD.md). In the extracted ZIP the guide is also available as `docs/CAD.md`. The Plan, scene, selection and history are shared with room objects. `cad-plate.kriv` opens on a 100 × 40 × 8 mm solid with a centred Ø10 mm bore. `cad-angle.kriv` opens on a finished concave bracket. For the complete 80-to-100 mm construction exercise, start with an empty model. Open `cad-constrained.kriv` for a six-edge profile with independently editable driving dimensions and a suppressible bore. `mixed-constrained.kriv` opens the bracket and a measured studio in one document. See [the sketch verification route](../docs/SKETCH.md).
+Start with [the CAD workflow](../docs/CAD.md). **Place in room…** moves a selected solid onto the room floor while preserving its CAD features. In the extracted ZIP the guide is also available as `docs/CAD.md`. The Plan, scene, selection and history are shared with room objects. `cad-plate.kriv` opens on a 100 × 40 × 8 mm solid with a centred Ø10 mm bore. `cad-angle.kriv` opens on a finished concave bracket. For the complete 80-to-100 mm construction exercise, start with an empty model. Open `cad-constrained.kriv` for a six-edge profile with independently editable driving dimensions and a suppressible bore. `mixed-constrained.kriv` opens the bracket and a measured studio in one document. See [the sketch verification route](../docs/SKETCH.md).
 
 ## Reused source and assets
 

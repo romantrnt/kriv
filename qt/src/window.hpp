@@ -104,7 +104,8 @@ private:
     QFormLayout *m_cadForm=nullptr;
     QLabel *m_cadStats=nullptr;
     QHash<QString,QDoubleSpinBox *> m_cadFields;
-    QPushButton *m_featureEditButton=nullptr;
+    QPushButton *m_featureEditButton=nullptr,*m_cadPlacementButton=nullptr;
+    QAction *m_cadPlacementAction=nullptr;
     QAction *m_extrudeAction=nullptr,*m_holeAction=nullptr,*m_stepExport=nullptr;
     QTabWidget *m_propertiesTabs=nullptr;
     QString m_inspectedId;

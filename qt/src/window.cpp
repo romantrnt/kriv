@@ -453,6 +453,7 @@ void Window::setViewMode(ViewMode mode) {
         m_stack->setCurrentWidget(m_plan);
         m_plan->setFocus();
     } else {
+        m_plan->cancelCadPlacement();
         m_last3D=mode;
         const int index=mode==ViewMode::Wireframe?0:mode==ViewMode::Solid?1:mode==ViewMode::MaterialPreview?2:3;
         m_modes[index]->setChecked(true);

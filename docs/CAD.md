@@ -15,6 +15,14 @@ The examples open on finished parts. `cad-plate.kriv` contains a 100 × 40 × 8 
 
 The viewport displays the evaluated B-rep as a mesh. STEP exports the analytical geometry. After importing, Plan shows the orthographic coverage of the tessellated B-rep. Selection uses the same covered area, including visible holes and concavities. Use GLB to render in Blender. The scene's lighting and the selected body's colour flow into this export. The native Blender light editor remains available with Shift+L.
 
+## Place a CAD solid in a room
+
+Draw a profile and extrude it, or select an existing CAD solid in a document with a room. In **Properties → Item → Features**, use **Place in room…**. The same command is in **Insert** or on **Shift+B**. Plan shows a preview. Click a clear position to place the body on the floor, or press Esc to cancel.
+
+Room placement moves the same editable CAD body in one Undo step. Its feature history and STEP export are still available. The Outliner lists it under Furniture. Drag it or use **Transform** to move, rotate or raise it. The finished floor, ceiling, partitions and overlapping objects constrain its placement and further feature edits. Run **Check → Door sweep** and **Check → Passage width** to see how it affects the room.
+
+Save and reopen the .kriv to keep the placement flag, pose and CAD features. Use **File → Export Blender scene** to carry the placed geometry into the GLB with the room. **Release room placement** keeps the body at its current pose and restores the free CAD transform. Undo restores room placement.
+
 ## Modeling scope
 
 A body has one closed 3–32 vertex line profile, one editable extrusion and up to twelve normal circular through cuts. The legacy width and depth controls scale an unconstrained profile. For individually driven geometry, press **K** and add horizontal, vertical, length, parallel, perpendicular, equal-length or fixed-vertex constraints. PlaneGCS reports the remaining degrees of freedom and prevents inconsistent changes. Select a driving length in Plan to edit it directly.

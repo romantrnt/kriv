@@ -21,6 +21,8 @@ public:
     void drawRoom(bool enabled);
     void drawPartition();
     void drawProfile();
+    void armCadPlacement();
+    void cancelCadPlacement();
     void showGrid(bool enabled);
     void armOpening(bool window);
     int selectedWall() const { return m_wall; }
@@ -62,7 +64,7 @@ private:
     double m_scale = 100.0;
     QPointF m_centre, m_pointer, m_last, m_press, m_moveOffset;
     bool m_fit = true, m_grid = true, m_drawing = false, m_panning = false, m_moving = false;
-    bool m_dragCatalog = false, m_partition = false, m_profileTool = false;
+    bool m_dragCatalog = false, m_partition = false, m_profileTool = false, m_placingCad = false;
     int m_wall = -1, m_openingTool = -1;
     DoorCheck m_doorCheck;
     PassageCheck m_passage;

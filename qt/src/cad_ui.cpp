@@ -88,6 +88,19 @@ void Window::addCadActions(QMenu *file,QMenu *insert) {
     m_holeAction->setObjectName("create-hole");
     m_extrudeAction->setEnabled(false);
     m_holeAction->setEnabled(false);
+    m_cadPlacementAction=insert->addAction("Place CAD body in room…",QKeySequence("Shift+B"),this,[this] {
+        const auto item=m_document.selectedObject();
+        if (item.value("roomPlaced").toBool()) {
+            if (m_document.releaseCadRoomPlacement())
+                statusBar()->showMessage("Released room placement. The CAD body stays in place.",6000);
+            return;
+        }
+        setViewMode(ViewMode::Plan);
+        m_selectAction->setChecked(true);
+        m_plan->armCadPlacement();
+    });
+    m_cadPlacementAction->setObjectName("place-cad-in-room");
+    m_cadPlacementAction->setEnabled(false);
     m_toolbar->addSeparator();
     m_toolbar->addActions({profile,m_extrudeAction,m_holeAction});
 }
@@ -320,6 +333,11 @@ QWidget *Window::buildCadProperties() {
         m_document.move(item);
     });
     layout->addWidget(paint);
+    m_cadPlacementButton=new QPushButton(box);
+    m_cadPlacementButton->setObjectName("cad-placement-button");
+    m_cadPlacementButton->setToolTip("Place this body in the room and keep its editable CAD features.");
+    layout->addWidget(m_cadPlacementButton);
+    connect(m_cadPlacementButton,&QPushButton::clicked,this,[this] { m_cadPlacementAction->trigger(); });
     box->hide();
     return box;
 }
@@ -342,6 +360,14 @@ void Window::refreshCadProperties(const QJsonObject &item) {
     if (m_holeAction) m_holeAction->setEnabled(profile && solid);
     if (m_constraintsAction) m_constraintsAction->setEnabled(profile);
     if (m_stepExport) m_stepExport->setEnabled(solid);
+    const bool placed=item.value("roomPlaced").toBool();
+    const bool canPlace=solid && !outline(m_document.room()).isEmpty();
+    if (m_cadPlacementAction) {
+        m_cadPlacementAction->setText(placed?"Release room placement":"Place CAD body in room…");
+        m_cadPlacementAction->setEnabled(canPlace);
+    }
+    m_cadPlacementButton->setText(placed?"Release room placement":"Place in room…");
+    m_cadPlacementButton->setVisible(canPlace);
     if (!body) return;
 
     auto *previous=m_features->currentItem();
@@ -382,7 +408,8 @@ void Window::refreshCadProperties(const QJsonObject &item) {
     if (shape && solid) {
         const auto size=shape->sizeMm;
         m_cadStats->setText(QString("%1 × %2 × %3 mm\n%4 mm³ · valid solid")
-            .arg(size.x(),0,'f',2).arg(size.z(),0,'f',2).arg(size.y(),0,'f',2).arg(shape->volumeMm3,0,'f',2));
+            .arg(size.x(),0,'f',2).arg(size.z(),0,'f',2).arg(size.y(),0,'f',2).arg(shape->volumeMm3,0,'f',2)
+            +(placed?"\nRoom placement · same CAD body":""));
     } else m_cadStats->setText("Closed profile");
 }
 }

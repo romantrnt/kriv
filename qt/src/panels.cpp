@@ -300,6 +300,7 @@ void Window::rebuildOutliner() {
             const auto cad=item.value("cad").toObject();
             row.insert("profile",cad.contains("profile"));
             row.insert("solid",item.value("solid"));
+            row.insert("roomPlaced",item.value("roomPlaced").toBool());
             row.insert("holes",cad.value("holes").toArray().size());
         }
         items.append(row);
@@ -311,7 +312,7 @@ void Window::rebuildOutliner() {
     qDeleteAll(m_bodyBranch->takeChildren());
     for (const auto &entry : items) {
         const auto item=entry.toObject();
-        auto *branch=isCad(item)?m_bodyBranch:m_furnitureBranch;
+        auto *branch=isCad(item) && !item.value("roomPlaced").toBool()?m_bodyBranch:m_furnitureBranch;
         auto *row=new QTreeWidgetItem(branch,{item.value("name").toString()});
         row->setData(0,Qt::UserRole,item.value("id"));
         const auto kind=item.value("kind").toString();

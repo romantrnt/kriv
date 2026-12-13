@@ -54,12 +54,16 @@ Plan::Plan(Document &document,QWidget *parent) : QWidget(parent),m_document(docu
     setFocusPolicy(Qt::StrongFocus);
     setMouseTracking(true);
     connect(&document,&Document::changed,this,[this] {
+        cancelCadPlacement();
         m_doorCheck={};
         m_passage={};
         m_roomPreview={};
         if (m_fit) fit(); else update();
     });
-    connect(&document,&Document::selectionChanged,this,qOverload<>(&Plan::update));
+    connect(&document,&Document::selectionChanged,this,[this] {
+        cancelCadPlacement();
+        update();
+    });
     connect(&document,&Document::replaced,this,[this] { m_wall=-1; fit(); });
 }
 QPointF Plan::fromWorld(QPointF value) const {
@@ -72,8 +76,9 @@ void Plan::fit() {
     m_fit=true;
     const auto shell=outline(m_document.room());
     auto bounds=shell.boundingRect();
-    for (const auto &entry : m_document.objects())
-        bounds=bounds.united(objectFootprint(entry.toObject()).boundingRect());
+    if (!m_placingCad)
+        for (const auto &entry : m_document.objects())
+            bounds=bounds.united(objectFootprint(entry.toObject()).boundingRect());
     if (bounds.width()>.0004 && bounds.height()>.0004) {
         m_centre=bounds.center();
         m_scale=std::clamp(std::min((width()-170.0)/bounds.width(),(height()-158.0)/bounds.height()),
@@ -98,7 +103,7 @@ void Plan::resizeEvent(QResizeEvent *) { if (m_fit) fit(); }
 void Plan::showGrid(bool enabled) { m_grid=enabled; update(); }
 void Plan::drawRoom(bool enabled) {
     m_drawing=enabled;
-    m_partition=m_profileTool=false;
+    m_partition=m_profileTool=m_placingCad=false;
     m_openingTool=-1;
     m_sketch.clear();
     m_snap.reset();
@@ -134,6 +139,21 @@ void Plan::drawProfile() {
     m_wall=-1;
     setCursor(Qt::CrossCursor);
     emit notice("Draw a closed profile. Shift makes an orthogonal edge. Enter closes the sketch.");
+}
+void Plan::armCadPlacement() {
+    drawRoom(false);
+    m_placingCad=true;
+    fit();
+    m_wall=-1;
+    setCursor(Qt::CrossCursor);
+    emit notice("Click a clear position to place this CAD body on the floor. Esc cancels.");
+}
+void Plan::cancelCadPlacement() {
+    if (!m_placingCad) return;
+    m_placingCad=false;
+    m_preview={};
+    unsetCursor();
+    update();
 }
 void Plan::paintGrid(QPainter &p) const {
     if (!m_grid) return;
@@ -498,6 +518,21 @@ void Plan::mousePressEvent(QMouseEvent *e) {
     }
     if (e->button()!=Qt::LeftButton) return;
     auto world=toWorld(pixel);
+    if (m_placingCad) {
+        const auto at=m_document.cadRoomPlacement(world);
+        QString reason;
+        if (!m_document.fits(at,&reason)) {
+            m_preview=at;
+            emit notice(reason);
+            update();
+            return;
+        }
+        if (m_document.move(at)) {
+            cancelCadPlacement();
+            emit notice("Placed "+at.value("name").toString()+" in the room. Its CAD features remain editable.");
+        }
+        return;
+    }
     if (m_openingTool>=0) {
         const auto room=m_document.room();
         const int wall=nearestWall(world);
@@ -558,6 +593,13 @@ void Plan::mouseMoveEvent(QMouseEvent *e) {
     const auto world=toWorld(pixel);
     m_last=pixel;
     emit coordinate(world);
+    if (m_placingCad) {
+        m_preview=m_document.cadRoomPlacement(world);
+        QString reason;
+        emit notice(m_document.fits(m_preview,&reason)?"Click to place the CAD body on the floor. Esc cancels.":reason);
+        update();
+        return;
+    }
     if (m_drawing) m_pointer=snap(world,e->modifiers());
     if (!m_drawing && e->buttons().testFlag(Qt::LeftButton) && !m_document.selection().isEmpty() && length(pixel-m_press)>5.0) {
         m_moving=true;
@@ -568,7 +610,7 @@ void Plan::mouseMoveEvent(QMouseEvent *e) {
 void Plan::mouseReleaseEvent(QMouseEvent *e) {
     if (m_panning) {
         m_panning=false;
-        setCursor(m_drawing?Qt::CrossCursor:Qt::ArrowCursor);
+        setCursor(m_drawing || m_placingCad?Qt::CrossCursor:Qt::ArrowCursor);
     }
     if (m_moving && e->button()==Qt::LeftButton) {
         QString error;
@@ -578,7 +620,7 @@ void Plan::mouseReleaseEvent(QMouseEvent *e) {
     }
 }
 void Plan::mouseDoubleClickEvent(QMouseEvent *e) {
-    if (m_drawing || m_openingTool>=0 || e->button()!=Qt::LeftButton) return;
+    if (m_drawing || m_placingCad || m_openingTool>=0 || e->button()!=Qt::LeftButton) return;
     const auto here=toWorld(e->position());
     const auto wall=nearestWall(here);
     if (wall<0) return;
@@ -602,7 +644,8 @@ void Plan::wheelEvent(QWheelEvent *e) {
 }
 void Plan::keyPressEvent(QKeyEvent *e) {
     if (e->key()==Qt::Key_Escape) {
-        if (m_drawing || m_openingTool>=0) { drawRoom(false); emit sketchCanceled(); }
+        if (m_placingCad) { cancelCadPlacement(); emit notice("CAD placement canceled."); }
+        else if (m_drawing || m_openingTool>=0) { drawRoom(false); emit sketchCanceled(); }
         else { m_document.select({}); m_wall=-1; m_preview={}; m_doorCheck={}; m_passage={}; update(); }
     } else if (e->key()==Qt::Key_Return || e->key()==Qt::Key_Enter) {
         if (m_drawing && !m_partition) finishSketch();
@@ -685,6 +728,7 @@ void Plan::finishSketch() {
     emit sketchReady(m_sketch);
 }
 void Plan::dragPreview(const QMimeData *data,QPointF position) {
+    cancelCadPlacement();
     m_dragCatalog=true;
     m_preview=m_document.candidate(QString::fromUtf8(data->data(FurnitureMime)),toWorld(position));
     QString error;

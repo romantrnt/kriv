@@ -216,6 +216,11 @@ static bool validDocument(const QJsonObject &json, QString *error) {
         for (const auto *field : {"w","d","h"})
             if (item.value(field).toDouble()<=0 || item.value(field).toDouble()>30)
                 return fail(error,"An object has invalid dimensions.");
+        if (item.contains("roomPlaced") &&
+            (!isCad(item) || !item.value("roomPlaced").isBool() ||
+             (item.value("roomPlaced").toBool() &&
+              (!item.value("solid").toBool() || outline(room).isEmpty()))))
+            return fail(error,"Room placement requires a CAD solid and a room.");
         if (isCad(item)) {
             if (version<2 || !item.value("cad").isObject())
                 return fail(error,"CAD geometry requires a version 2 or later .kriv document.");
@@ -227,6 +232,8 @@ static bool validDocument(const QJsonObject &json, QString *error) {
                     return fail(error,"Suppressed features require a version 3 .kriv document.");
             const auto geometry=evaluateCad(item.value("cad").toObject(),error);
             if (!geometry) return false;
+            if (item.value("roomPlaced").toBool() && !geometry->solid)
+                return fail(error,"A placed CAD body must remain a solid.");
             const auto size=geometry->sizeMm;
             if (std::abs(item.value("w").toDouble()-size.x()/1000)>1e-6 ||
                 std::abs(item.value("d").toDouble()-size.z()/1000)>1e-6 ||
@@ -609,7 +616,8 @@ bool Document::checkRoomEdit(const QJsonObject &next,QString *reason) const {
         const auto item=value.toObject();
         if (item.value("kind").toString()=="picture") continue;
         const auto occupied=objectFootprint(item);
-        if (previousFloor.contains(occupied) && !updatedFloor.contains(occupied))
+        if ((item.value("roomPlaced").toBool() || previousFloor.contains(occupied)) &&
+            !updatedFloor.contains(occupied))
             return fail(reason,"This edit would leave "+item.value("name").toString()+" outside the floor.");
         if (item.value("solid").toBool(true) && item.value("y").toDouble()<next.value("height").toDouble() &&
             occupied.intersected(addedWalls).toFillPolygon().size()>2)
@@ -664,17 +672,36 @@ QJsonObject Document::moved(QPointF position) const {
     item.insert("z",snapped.y());
     return item;
 }
+QJsonObject Document::cadRoomPlacement(QPointF position) const {
+    auto item=moved(position);
+    if (!isCad(item) || !item.value("solid").toBool() || outline(room()).isEmpty()) return {};
+    item.insert("roomPlaced",true);
+    item.insert("y",0);
+    return item;
+}
+bool Document::releaseCadRoomPlacement() {
+    auto item=selectedObject();
+    if (!item.value("roomPlaced").toBool()) return false;
+    item.remove("roomPlaced");
+    return move(item);
+}
 bool Document::fits(const QJsonObject &item,QString *reason) const {
     if (item.isEmpty()) return false;
     const auto shape=objectFootprint(item);
     const auto shell=room();
-    if (!isCad(item) && !outline(shell).isEmpty() && !polygonPath(insideOutline(shell)).contains(shape))
+    const bool hasRoom=!outline(shell).isEmpty();
+    const bool placed=item.value("roomPlaced").toBool();
+    if (placed && (!hasRoom || !item.value("solid").toBool()))
+        return fail(reason,"Room placement requires a CAD solid and a room.");
+    if ((!isCad(item) || placed) && hasRoom && !polygonPath(insideOutline(shell)).contains(shape))
         return fail(reason,"Outside the finished floor.");
-    if (!item.value("solid").toBool(true)) return true;
-    if (item.value("y").toDouble()<shell.value("height").toDouble() && shape.intersects(partitionWalls(shell)))
-        return fail(reason,"The item crosses a partition.");
     const auto base=item.value("y").toDouble();
     const auto top=base+item.value("h").toDouble();
+    if (placed && (base<-.000001 || top>shell.value("height").toDouble()+.000001))
+        return fail(reason,"The body must fit between the floor and the ceiling.");
+    if (!item.value("solid").toBool(true)) return true;
+    if (base<shell.value("height").toDouble() && shape.intersects(partitionWalls(shell)))
+        return fail(reason,"The item crosses a partition.");
     for (const auto &value : objects()) {
         const auto other=value.toObject();
         if (item.value("id")==other.value("id") || !other.value("solid").toBool(true)) continue;
@@ -701,11 +728,16 @@ bool Document::move(const QJsonObject &item) {
     if (!fits(item)) return false;
     auto list=objects();
     for (qsizetype index=0;index<list.size();++index) {
-        if (list[index].toObject().value("id")==item.value("id")) {
+        const auto previous=list[index].toObject();
+        if (previous.value("id")==item.value("id")) {
+            if (previous==item) return true;
             list.replace(index,item);
             auto next=data();
             next.insert("objects",list);
-            edit(next,isCad(item)?"Transform body":"Move furniture",m_selected);
+            QString label=isCad(item)?"Transform body":"Move furniture";
+            if (previous.value("roomPlaced").toBool()!=item.value("roomPlaced").toBool())
+                label=item.value("roomPlaced").toBool()?"Place CAD body in room":"Release room placement";
+            edit(next,label,m_selected);
             return true;
         }
     }

@@ -36,6 +36,11 @@ Optional `room.section` stores `enabled`, `axis` (0 for X, 1 for Z) and an `offs
 
 ## Version 2 CAD documents
 
+A CAD solid can carry the optional Boolean `roomPlaced` in documents with a room.
+When true, its existing transform and CAD features describe one placed object.
+This flag applies room placement checks and groups the object under Furniture.
+Existing objects with no flag continue to use free CAD placement.
+
 Version 2 keeps the room, scene, lighting, objects and assets in the same document. A roomless scene has an empty `room.points` array. A room can be added later. Room-only version 1 sources still open and save as version 1. Creating a CAD body upgrades the working document to version 2. Open version 2 files with this candidate or a compatible later build.
 
 A CAD object has `kind:"cad"`, the usual world placement and colour fields, and an embedded `cad` specification:

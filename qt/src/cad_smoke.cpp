@@ -14,6 +14,7 @@
 #include <QHeaderView>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QStatusBar>
 #include <QTest>
 #include <QTimer>
 #include <QTreeWidget>
@@ -292,6 +293,87 @@ int runCadSmoke(Window &window,const QString &evidence) {
     check(multi && twoImported.objectAt({.065,.020})==twoImported.selection()
           && twoImported.objectAt({.050,.020}).isEmpty() && twoImported.objectAt({.080,.020}).isEmpty(),
           "multiple through holes remain separate voids in the imported STEP projection");
+    check(window.savePath(out.filePath("two-hole.kriv")) && action("new-empty-model"),
+          "start a clean model for the in-room CAD workflow");
+    const auto clickWorld=[&](QPointF position) {
+        QTest::mouseClick(plan,Qt::LeftButton,Qt::NoModifier,plan->fromWorld(position).toPoint());
+    };
+    const bool roomDrawn=document.newRoom(QPolygonF{QPointF(-2,-1.5),QPointF(2,-1.5),QPointF(2,1.5),QPointF(-2,1.5)},&error);
+    const bool entryDoor=roomDrawn && document.setOpening({2,-1,false},
+        {{"offset",2.84},{"width",.9},{"height",2.05},{"sill",0},{"angle",0}},&error);
+    const bool drawing=entryDoor && action("draw-profile");
+    check(drawing,"start the bench profile in a room with an entry door");
+    for (const auto corner : {QPointF(.25,-.8),QPointF(1.25,-.8),QPointF(1.25,-.4),QPointF(.25,-.4)})
+        clickWorld(corner);
+    QTest::keyClick(plan,Qt::Key_Return);
+    const bool benchExtruded=performDialog("extrude-profile","extrusion-height",450);
+    const auto bench=document.selectedObject();
+    const auto benchId=document.selection();
+    const auto benchFeatures=cad();
+    const auto benchData=document.data();
+    const auto beforePlacement=document.undo.index();
+    const bool placementArmed=benchExtruded && action("place-cad-in-room") && window.viewMode()==ViewMode::Plan;
+    check(placementArmed,"native room placement command previews the existing solid in Plan");
+    if (!placementArmed) return 1;
+    QTest::keyClick(plan,Qt::Key_Escape);
+    check(document.data()==benchData && document.undo.index()==beforePlacement &&
+          document.selection()==benchId,"Escape keeps the source body and Undo unchanged");
+    check(action("place-cad-in-room"),"re-arm the bench placement");
+    clickWorld({2.2,0});
+    check(window.statusBar()->currentMessage().contains("Outside") && document.data()==benchData,
+          "the finished floor rejects an outside placement before writing history");
+    clickWorld({-.8,1.05});
+    const auto placed=document.selectedObject();
+    check(placed.value("roomPlaced").toBool() && placed.value("cad")==benchFeatures &&
+          placed.value("id")==bench.value("id") && document.objects().size()==1 &&
+          document.undo.index()==beforePlacement+1 && close(placed.value("y").toDouble(),0),
+          "clear placement keeps the original body, feature data and identity in one Undo");
+    check(action("edit-undo") && document.data()==benchData && action("edit-redo") &&
+          document.selectedObject()==placed,"Undo and Redo restore both position and room placement");
+    const auto room=document.room();
+    const auto door=roomOpenings(room).value(0);
+    const auto hit=checkDoor(room,document.objects(),door);
+    const auto narrow=checkPassage(room,document.objects(),.8);
+    check(hit.exists && hit.degrees<90 && hit.blockedBy==placed.value("name").toString(),
+          "the room door detects the placed CAD solid as an obstacle");
+    check(action("check-door-sweep") && window.statusBar()->currentMessage().contains("Door first touches") &&
+          shot("12-cad-bench-door.png"),"capture the door check against the placed body in Plan");
+
+    auto transform=[&](const char *name,const QString &value) {
+        auto *field=window.findChild<QDoubleSpinBox *>(name);
+        if (!field) return;
+        auto *line=field->findChild<QLineEdit *>();
+        line->setFocus();
+        QTest::keyClick(line,Qt::Key_A,Qt::ControlModifier);
+        QTest::keyClicks(line,value);
+        QTest::keyClick(line,Qt::Key_Return);
+    };
+    window.propertiesDock()->show();
+    transform("item-transform-z","-650");
+    transform("item-transform-x","1100");
+    transform("item-transform-angle","90");
+    const auto turned=document.selectedObject();
+    const auto open=checkDoor(room,document.objects(),door);
+    const auto clear=checkPassage(room,document.objects(),.8);
+    check(close(turned.value("x").toDouble(),1.1) && close(turned.value("z").toDouble(),-.65) &&
+          close(turned.value("angle").toDouble(),90) && open.blockedBy.isEmpty() && clear.entry &&
+          (!narrow.entry || narrow.reachable!=clear.reachable),"native transforms turn and move the bench, clearing the door and changing the passage");
+    const auto settled=document.data();
+    transform("item-transform-x","2000");
+    transform("item-transform-y","2500");
+    auto tooWide=cad();
+    tooWide.insert("width",5400);
+    check(!document.editCad(benchId,tooWide,"Widen past room",&error) && document.data()==settled,
+          "outside moves, ceiling breaches and feature edits that cross the room leave the valid placement intact");
+    const auto layoutPath=out.filePath("cad-bench-room.kriv");
+    check(window.savePath(layoutPath) && window.openPath(layoutPath) && document.data()==settled,
+          "the same room-bound CAD body, rotation and features reopen");
+    document.select(benchId);
+    check(window.viewport()->exportBlender(out.filePath("cad-bench-room.glb"),&error),
+          "export the arranged CAD body with the room through the Blender scene exporter");
+    check(action("place-cad-in-room") && !document.selectedObject().contains("roomPlaced") &&
+          document.selectedObject().value("cad")==benchFeatures && action("edit-undo") &&
+          document.data()==settled,"release room placement independently of the feature graph and Undo the release");
     qInfo().noquote()<<QString("CAD RESULT %1 passed %2 failed").arg(good).arg(bad);
     return bad?1:0;
 }

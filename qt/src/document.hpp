@@ -56,6 +56,8 @@ public:
     QString objectAt(QPointF world) const;
     QJsonObject candidate(const QString &kind, QPointF position) const;
     QJsonObject moved(QPointF position) const;
+    QJsonObject cadRoomPlacement(QPointF position) const;
+    bool releaseCadRoomPlacement();
     bool fits(const QJsonObject &item, QString *reason = nullptr) const;
     bool place(const QJsonObject &item);
     bool move(const QJsonObject &item);

@@ -93,7 +93,7 @@ public:
     }
     QSize sizeHint(const QStyleOptionViewItem &option,const QModelIndex &index) const override {
         auto size=QStyledItemDelegate::sizeHint(option,index);
-        if(index.data(AssetIndex).isValid())size.setHeight(std::max(41,size.height()));
+        size.setHeight(std::max(index.data(AssetIndex).isValid()?43:29,size.height()));
         return size;
     }
 
@@ -131,6 +131,8 @@ public:
         setDefaultDropAction(Qt::CopyAction);
         setIconSize(QSize(26,23));
         setUniformItemSizes(true);
+        setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+        setSpacing(1);
         setItemDelegate(new CatalogThumbnails(this));
         for (const auto &entry : catalog()) {
             auto *item=new QListWidgetItem(furnitureIcon(entry.kind),catalogLabel(entry.label),this);
@@ -604,7 +606,7 @@ void Window::actions() {
     connect(interior,&QAction::triggered,this,[this](bool enabled){QString error;if(m_document.setInteriorLighting(enabled,&error))setViewMode(ViewMode::Rendered);else statusBar()->showMessage(error,4500);});
     connect(&m_document,&Document::changed,this,[this,interior]{const QSignalBlocker guard(interior);interior->setChecked(m_document.room().value("renderStyle")=="interior");interior->setEnabled(!outline(m_document.room()).isEmpty());});
 
-    auto *soft=view->addAction(tr("Window light"));soft->setObjectName("window-light");soft->setCheckable(true);
+    auto *soft=view->addAction(outlineIcon("sun"),tr("Window light"));soft->setObjectName("window-light");soft->setCheckable(true);
     connect(soft,&QAction::triggered,this,[this](bool on){
         const auto p=m_document.room()["windowLook"].toObject();QString error;
         if(on)m_document.setWindowLook(p.isEmpty()?defaultWindowLook():p);
@@ -883,7 +885,11 @@ void Window::buildLibrary() {
     details->setObjectName("catalog-details");
     details->setTextFormat(Qt::PlainText);
     details->setWordWrap(true);
-    details->setMinimumHeight(details->fontMetrics().lineSpacing()*3+4);
+    details->setMinimumHeight(details->fontMetrics().lineSpacing()*2+6);
+    details->setAlignment(Qt::AlignCenter);
+    auto *caption=new QLabel(content);caption->setTextFormat(Qt::PlainText);
+    caption->setObjectName("catalog-title");caption->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+    caption->setWordWrap(true);caption->setAlignment(Qt::AlignCenter);
     auto *place=new QPushButton(outlineIcon("cube-plus"),tr("Place"),content);
     place->setObjectName("catalog-place");
     auto filter=[this,search] {
@@ -913,7 +919,8 @@ void Window::buildLibrary() {
     syncVariant();
     auto *toggleModel=new QToolButton(content);toggleModel->setObjectName("catalog-3d");
     toggleModel->setText(tr("3D preview"));toggleModel->setCheckable(true);
-    auto showSelection=[preview,details,place,sample,modelPreview,toggleModel](const QListWidgetItem *item) {
+    auto showSelection=[preview,details,place,sample,modelPreview,toggleModel,caption](const QListWidgetItem *item) {
+        caption->setVisible(item!=nullptr);caption->setText(item?item->text():QString());
         const bool external=item && item->data(AssetIndex).isValid();
         sample->newModel();
         const auto dpr=preview->devicePixelRatioF();
@@ -931,7 +938,7 @@ void Window::buildLibrary() {
         // clicked row cannot scroll away between press and release.
         preview->setVisible(external);
         details->setVisible(item!=nullptr);
-        details->setText(item?(external?item->data(Category).toString():item->toolTip()):QString{});
+        details->setText(item?(external?item->data(Category).toString():QString(item->toolTip()).replace("  (","\n(")):QString{});
         place->setVisible(external);
     };
     connect(search,&QLineEdit::textChanged,this,filter);
@@ -960,7 +967,7 @@ void Window::buildLibrary() {
                 m_catalog->viewport()->update(m_catalog->visualRect(row));
             });
         }
-        details->setText(tr("%1 × %2 × %3  (W × D × H)").arg(displayLength(item.value("w").toDouble()),displayLength(item.value("d").toDouble()),displayLength(item.value("h").toDouble())));
+        details->setText(tr("%1 × %2 × %3  (W × D × H)").arg(displayLength(item.value("w").toDouble()),displayLength(item.value("d").toDouble()),displayLength(item.value("h").toDouble())).replace("  (","\n("));
         return prepared;
     };
     connect(toggleModel,&QToolButton::clicked,this,[toggleModel,modelPreview,preview,measure](bool checked){
@@ -1023,6 +1030,7 @@ void Window::buildLibrary() {
     layout->addWidget(replaceTextile);
     layout->addWidget(preview);
     layout->addWidget(modelPreview);
+    layout->addWidget(caption);
     layout->addWidget(details);
     auto *placementRow=new QHBoxLayout;placementRow->setContentsMargins(0,0,0,0);placementRow->setSpacing(3);
     placementRow->addWidget(toggleModel);placementRow->addWidget(place,1);layout->addLayout(placementRow);

@@ -128,6 +128,37 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
             const auto copy=d.data();
             require(window.savePath(out.filePath("lighting.kriv")) && window.openPath(out.filePath("lighting.kriv")) &&
                     d.data()==copy,"lighting copy is project-local and survives reopening");
+            window.setViewMode(ViewMode::Rendered);
+            window.findChild<QAction *>("placement-policy")->setChecked(true);
+            auto *library=window.findChild<QListWidget *>("catalog-list");
+            require(library && library->isVisible(),"Planner keeps the library available");
+            QTest::mouseClick(library->viewport(),Qt::LeftButton,{},library->visualItemRect(library->item(2)).center());
+            d.select("demo-2");tabs->setCurrentIndex(1);QTest::qWait(180);
+            auto *light=window.findChild<QToolButton *>("direct-window-light");
+            auto *rotate=window.findChild<QToolButton *>("direct-tool-turn-object");
+            auto *move=window.findChild<QToolButton *>("direct-tool-move-object");
+            require(light && move && rotate && rotate->isVisible() && light->isVisible(),"selected item has inline tools");
+            auto camera=v->cameraPosition();
+            QTest::mouseClick(light,Qt::LeftButton);QTest::qWait(240);
+            require(v->interiorLighting() && v->cameraPosition()==camera && d.objects()==original["objects"].toArray(),"inline look leaves camera and all furniture intact");
+            frame("arrange.png");
+            const auto complete=d.data();
+            QTest::mouseClick(rotate,Qt::LeftButton);QTest::qWait(130);
+            require(v->interactionTool()==3,"inline Rotate arms the object ring");
+            frame("turn.png");
+            QTest::mouseClick(move,Qt::LeftButton);QTest::qWait(100);
+            QCursor::setPos(v->mapToGlobal(v->rect().center()+QPoint(72,28)));v->setFocus();
+            QTest::keyClick(v,Qt::Key_T);QTest::qWait(160);
+            auto *wheel=v->findChild<QWidget *>("transform-wheel");
+            require(wheel && wheel->isVisible(),"radial commands share the selected object");
+            QTest::keyClick(wheel,Qt::Key_Right);frame("tools.png");QTest::keyClick(wheel,Qt::Key_Escape);
+            QTest::qWait(80);
+            require(d.data()==complete && v->cameraPosition()==camera,"choosing tools and Escape do not disturb the room");
+            QTest::mouseClick(light,Qt::LeftButton);QTest::qWait(140);
+            require(!v->interiorLighting(),"repeat inline action returns to neutral");
+            frame("compare.png");
+            window.findChild<QAction *>("placement-policy")->setChecked(false);
+            require(!rotate->isVisible() && d.objects()==original["objects"].toArray(),"Free dismisses the strip without moving furniture");
             return 0;
         }
         auto click=[&](const char *id){auto *a=window.findChild<QAction *>(id);require(a,"existing action found");for(auto *b:window.findChildren<QToolButton *>())if(b->defaultAction()==a&&b->isVisible()){for(auto *p=b->parentWidget();p;p=p->parentWidget())if(auto *scroll=qobject_cast<QScrollArea *>(p))scroll->ensureWidgetVisible(b);QTest::qWait(60);require(b->visibleRegion().contains(b->rect().center()),"tool remains reachable by scrolling");QTest::mouseClick(b,Qt::LeftButton);QTest::qWait(100);return;}throw std::runtime_error("Action has no reachable visible tool button");};

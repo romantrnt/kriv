@@ -459,6 +459,7 @@ void furniture(QVector<Vertex> &mesh,const QHash<QString,QVector<Vertex>> &catal
         const bool fabric=!imported && (kind=="sofa" || kind=="chair" || kind=="bed") && std::max({rgb.x(),rgb.y(),rgb.z()})>.1f;
         const auto surface=kind=="rug"?4.0f:(lampOn && v.material==2.0f?2.0f:fabric?7.0f:5.0f);
         auto placed=vertex(p,normal,rgb,surface);
+        if(kind=="rug" && !imported){placed.u=v.x;placed.v=v.z;}
         if(!imported && (fabric || surface==2.0f)) {
             if(surface==2.0f){placed.u=std::atan2(v.z,v.x)/float(2*std::acos(-1.))+.5f;placed.v=v.y;}
             else if(std::abs(v.ny)>.6f){placed.u=v.x;placed.v=v.z;}
@@ -524,6 +525,11 @@ uniform float shadowRadius;
 uniform bool interiorLighting;
 uniform int windowCount;
 uniform vec4 windowLights[8];
+// Inward unit normal in XZ and half extents in metres.
+uniform vec4 windowFace[8];
+uniform int edgeCount;
+uniform vec4 roomEdges[32];
+uniform float halfShell;
 uniform float windowExposure;
 uniform float lampGain;
 uniform float keyGain;
@@ -574,12 +580,35 @@ void main() {
    float fade=1.0-smoothstep(.65,1.6,max(fwidth(phase.x),fwidth(phase.y)));
    base*=.89+wave*.021*fade;
  }
+ if(windowExposure>0. && vSurface==4. && !textured) {
+   // Woven selvage stays in object space, including when hanging on the wall.
+   vec2 edge=.5-abs(vTexCoord);
+   float d=min(edge.x,edge.y);
+   float aa=max(fwidth(d),.001);
+   float stripe=1.-smoothstep(.004,.004+aa,abs(d-.027));
+   stripe+=1.-smoothstep(.002,.002+aa,abs(d-.043));
+   base=mix(base,base*1.55+vec3(.08,.06,.035),min(stripe,1.)*.58);
+ }
  float lambert=max(dot(n,lightDirection),0.0);
  float key=rendered?keyGain*environmentKey:.74;
  float ambient=rendered?environmentAmbient:.67;
  vec3 fill=vec3(.68,.79,1.0)*(.14*max(dot(n,vec3(.56,.44,.69)),0.0));
  vec3 warm=rendered?keyTint:vec3(1.0,.97,.93);
- vec3 illuminated=base*(1.0-materialMetallic*.82)*(vec3(ambient)+warm*lambert*key*(.16+.84*sunlight(n))+fill);
+ float visibility=sunlight(n);
+ vec3 illuminated=base*(1.0-materialMetallic*.82)*(vec3(ambient)+warm*lambert*key*(.16+.84*visibility)+fill);
+ if(windowExposure>0.){
+   // Cool diffuse sky, amber floor bounce, grazing sheen on fabric.
+   vec3 eye=normalize(cameraPosition-vPos);
+   float wrap=clamp(n.y*.5+.5,0.,1.);
+   vec3 bounce=mix(vec3(1.16,.80,.55),vec3(.73,.85,1.07),wrap);
+   float fresnel=pow(1.-clamp(dot(n,eye),0.,1.),3.);
+   illuminated=base*(1.-materialMetallic*.82)*(bounce*ambient*.79+
+       warm*lambert*key*(.065+.52*visibility)+fill*.52);
+   if(vSurface==7.) {
+     illuminated+=mix(base,vec3(1.),.21)*fresnel*(ambient*.43+visibility*lambert*key*.21);
+     illuminated*=.95+.05*wrap;
+   }
+ }
  vec3 halfway=normalize(lightDirection+normalize(cameraPosition-vPos));
  vec3 f0=mix(vec3(.045),base,materialMetallic);
  illuminated+=warm*f0*pow(max(dot(n,halfway),0.0),mix(120.0,8.0,materialRoughness))*key*(1.0+materialMetallic*3.0);
@@ -589,12 +618,36 @@ void main() {
      vec3 difference=lampPositions[i].xyz-vPos;
      float distance2=dot(difference,difference);
      float amount=max(dot(n,normalize(difference)),0.0)*lampPositions[i].w;
-     illuminated+=base*lampTints[i]*amount*lampGain/(.80+distance2);
+     vec3 bulb=lampTints[i];
+     if(windowExposure>0.) {
+       float nearField=1./(1.+distance2*3.);
+       float gain=amount*lampGain*(.41+.25*nearField)/(.76+distance2);
+       illuminated+=base*bulb*gain;
+       vec3 h=normalize(normalize(difference)+normalize(cameraPosition-vPos));
+       illuminated+=bulb*f0*gain*pow(max(dot(n,h),0.),mix(85.,13.,materialRoughness));
+     }else illuminated+=base*bulb*amount*lampGain/(.80+distance2);
    }
    for(int i=0;i<windowCount;++i){
      vec3 delta=windowLights[i].xyz-vPos;
      float lit=max(dot(n,normalize(delta)),0.0);
-     illuminated+=base*vec3(.90,.94,1.0)*windowLights[i].w*lit*1.25/(1.9+dot(delta,delta));
+     vec2 inward=windowFace[i].xy;
+     vec2 along=vec2(-inward.y,inward.x);
+     float depth=-dot(delta.xz,inward)+.12;
+     float roomSide=smoothstep(-.025,.18,depth);
+     vec3 sky=vec3(.68,.85,1.14);
+     illuminated+=base*sky*windowLights[i].w*lit*roomSide*.90/(1.65+dot(delta,delta));
+     // Project the opening along the actual sun. The depth map still tests
+     // the sash, furniture and any intervening partitions.
+     float facing=-dot(inward,lightDirection.xz);
+     if(facing>.02 && depth>.0 && lighting!=2) {
+        float t=depth/facing;
+        vec3 hit=t*lightDirection-delta;
+        vec2 border=abs(vec2(dot(hit.xz,along),hit.y))-windowFace[i].zw;
+        float penumbra=clamp(.009+.006*shadowRadius*t,.016,.28);
+        float aperture=1.-smoothstep(-penumbra,penumbra,max(border.x,border.y));
+        float beam=aperture*lambert*visibility*key*min(1.6,windowLights[i].w*.42);
+        illuminated+=base*warm*vec3(1.48,1.14,.84)*beam;
+     }
    }
    if(vSurface==2.0) illuminated+=base*.72*lampGain;
    if(vSurface==3.0) illuminated=lighting==2?vec3(.085,.13,.23):mix(base,vec3(.81,.89,.96),.72);
@@ -609,6 +662,24 @@ void main() {
    illuminated=base*(.19+.67*wash*(.20+.80*sunlight(n))+.40*side);
  }
  if(windowExposure>0.) {
+    if(vSurface==3. && lighting!=2) {
+        float height=clamp(normalize(vPos-cameraPosition).y*.76+.72,0.,1.);
+        illuminated=mix(vec3(.98,.88,.71),vec3(.41,.66,.96),height);
+    }
+    if((vSurface==1. && vPos.y<.04) || (vSurface==0. && abs(n.y)<.1)){
+       float nearest=4.;
+       for(int i=0;i<edgeCount;++i){
+          vec2 d=vPos.xz-roomEdges[i].xy;
+          vec2 ab=roomEdges[i].zw;
+          float q=clamp(dot(d,ab)/max(dot(ab,ab),.00001),0.,1.);
+          vec2 diff=d-q*ab;
+          if(vSurface==0. && abs(dot(normalize(ab),n.xz))<.18)continue;
+          nearest=min(nearest,dot(diff,diff));
+       }
+       float gap=max(0.,sqrt(nearest)-halfShell);
+       if(vSurface==0.)gap=min(gap,max(0.,vPos.y));
+       illuminated*=1.-.30*exp(-gap*8.)-.21*exp(-gap*45.);
+    }
     // Soft occlusion for floor receivers, in metres. Final rendering gets
     // its actual indirect shadows from Cycles, never from this preview.
     if((vSurface==1.0 || vSurface==4.0) && n.y>.9 && vPos.y<.04){
@@ -623,8 +694,12 @@ void main() {
        illuminated*=1.-occlusion;
     }
     illuminated*=windowExposure;
-    vec3 peak=max(illuminated-vec3(.64),vec3(0.));
-    illuminated=min(illuminated,vec3(.64))+peak/(vec3(1.)+peak/.36);
+    // Compress luminance before individual channels to preserve lamp colour.
+    float peak=max(illuminated.r,max(illuminated.g,illuminated.b));
+    float extra=max(0.,peak-.53);
+    if(peak>.53)illuminated*=((.53+.47*extra/(.47+extra))/peak);
+    float y=dot(illuminated,vec3(.2126,.7152,.0722));
+    illuminated=mix(vec3(y),illuminated,1.045);
  }
  result=vec4(pow(clamp(illuminated,0.0,1.0),vec3(1.0/2.2)),1.0);
 }
@@ -1380,6 +1455,7 @@ void Viewport::paintGL() {
         const auto display=[](float v){return v<=.0031308f?12.92f*v:1.055f*std::pow(v,1.f/2.4f)-.055f;};
         background=QColor::fromRgbF(display(environment.backdrop.x()),display(environment.backdrop.y()),display(environment.backdrop.z()));
     }
+    if(interior && room.contains("windowLook"))background=lighting==2?QColor("#262632"):QColor("#383837");
     glClearColor(background.redF(),background.greenF(),background.blueF(),1.0f);
     glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_STENCIL_BUFFER_BIT);
     m_program.bind();
@@ -1398,7 +1474,22 @@ void Viewport::paintGL() {
     m_program.setUniformValue("environmentAmbient",float(sceneLighting?environment.ambient:.46));
     m_program.setUniformValue("interiorLighting",interior);
     const auto look=interior?room.value("windowLook").toObject():QJsonObject{};
-    const auto emitters=look.isEmpty()?QVector<QVector4D>{}:windowEmitters(room);
+    QVector<WindowOpening> apertures;
+    const auto emitters=look.isEmpty()?QVector<QVector4D>{}:windowEmitters(room,&apertures);
+    QVector4D faces[8],edges[32];
+    for(int i=0;i<apertures.size();++i){
+        const auto &op=apertures[i];
+        faces[i]={op.inward.x(),op.inward.z(),float(op.width*.5),float(op.height*.5)};
+    }
+    if(!apertures.isEmpty())m_program.setUniformValueArray("windowFace",faces,int(apertures.size()));
+    int edgeCount=0;
+    if(!look.isEmpty())for(int i=0;i<shell.size() && edgeCount<32;++i){
+        const auto a=shell[i],ab=shell[(i+1)%shell.size()]-a;
+        if(ab.manhattanLength()>.0001)edges[edgeCount++]={float(a.x()),float(a.y()),float(ab.x()),float(ab.y())};
+    }
+    m_program.setUniformValue("edgeCount",edgeCount);
+    if(edgeCount)m_program.setUniformValueArray("roomEdges",edges,edgeCount);
+    m_program.setUniformValue("halfShell",float(room["thickness"].toDouble()*.5));
     m_program.setUniformValue("windowCount",int(emitters.size()));
     if(!emitters.isEmpty())m_program.setUniformValueArray("windowLights",emitters.constData(),int(emitters.size()));
     m_program.setUniformValue("windowExposure",look.isEmpty()?0.f:float(std::exp2(look["exposure"].toDouble())));
@@ -1553,7 +1644,15 @@ void Viewport::paintSelection(QPainter &painter) {
             label+=tr("    %1°    Wheel rotates").arg(m_preview["angle"].toDouble(),0,'f',1);
         const auto box=painter.fontMetrics().boundingRect(label).adjusted(-6,-3,6,3);QRectF at(anchor+QPointF(12,-28),box.size());
         at.moveLeft(std::clamp(at.left(),2.,std::max(2.,width()-at.width()-2)));at.moveTop(std::clamp(at.top(),40.,std::max(40.,height()-at.height()-2)));
-        painter.fillRect(at,QColor(35,38,42,230));painter.setPen(QColor("#e0e5e8"));painter.drawText(at,Qt::AlignCenter,label);
+        painter.save();
+        // Keep the readout below the item, away from the grab point.
+        at.moveTop(std::clamp(anchor.y()+18.,42.,std::max(42.,height()-at.height()-74.)));
+        at.moveLeft(std::clamp(anchor.x()-at.width()*.5,8.,std::max(8.,width()-at.width()-8.)));
+        painter.setPen(QPen(m_document.canPlace(m_preview)?QColor("#c1ad8d"):QColor("#ff866b"),1));
+        painter.setBrush(QColor(32,32,32,238));painter.setRenderHint(QPainter::Antialiasing);
+        painter.drawRoundedRect(at.adjusted(-3,-2,3,2),6,6);
+        painter.setPen(QColor("#fff4e4"));painter.drawText(at,Qt::AlignCenter,label);
+        painter.restore();
     }
 
 }

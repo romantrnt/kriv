@@ -46,6 +46,7 @@ void Viewport::turnTo(QPointF pos,Qt::KeyboardModifiers mods) {
 // and Enter. Commands run via existing actions, preserving both placement modes.
 class TransformWheel final:public QWidget {
     QVector<QPair<QString,std::function<void()>>> choices;
+    QVector<QIcon> icons;
     int active=-1;
     bool axes=false;
     int sector(QPointF pos) const {
@@ -65,6 +66,7 @@ public:
         if(canvas){
             auto entry=[this,canvas](QString name,const char *id){
                 auto *action=canvas->window()->findChild<QAction *>(id);
+                icons.append(action?action->icon():QIcon());
                 choices.append({name,[action]{if(action && action->isEnabled())action->trigger();}});
             };
             if(canvas==v){
@@ -90,7 +92,8 @@ public:
                  {"Z",[v,move]{move->trigger();v->startMove(2);}},
                  {Viewport::tr("Move"),[v,move]{move->trigger();v->startMove();}}};
         auto *host=parentWidget();
-        int d=qMin(264,qMin(host->width(),host->height()));
+        if(axes) icons={turn->icon(),QIcon(),QIcon(),exact->icon(),QIcon(),move->icon()};
+        int d=qMin(304,qMin(host->width(),host->height()));
         const auto c=host->mapFromGlobal(QCursor::pos());
         setGeometry(qBound(0,c.x()-d/2,host->width()-d),qBound(0,c.y()-d/2,host->height()-d),d,d);
         show();raise();setFocus();
@@ -101,7 +104,7 @@ public:
         if(k==Qt::Key_Escape)choose(-1);
         else if(k==Qt::Key_Return||k==Qt::Key_Enter)choose(active);
         else if(k==Qt::Key_Right||k==Qt::Key_Down)active=(active+1)%6;
-        else if(k==Qt::Key_Left||k==Qt::Key_Up)active=(active+5)%6;
+        else if(k==Qt::Key_Left||k==Qt::Key_Up)active=active<0?5:(active+5)%6;
         else if(axes && k>=Qt::Key_X&&k<=Qt::Key_Z)choose(k==Qt::Key_Z?4:k-Qt::Key_X+1);
         else {QWidget::keyPressEvent(e);return;}
         update();
@@ -112,16 +115,33 @@ public:
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
         const double r=width()/2.-3;p.translate(width()/2,height()/2);
+        const bool dark=palette().color(QPalette::Window).lightness()<128;
+        const QColor ink=palette().color(QPalette::WindowText);
+        QColor base=palette().color(QPalette::Window);base.setAlpha(246);
+        const QColor accent(dark?"#edbd84":"#8b5429");
+        const bool compact=r<118.;
         for(int i=0;i<6;i++){
-            p.setPen(QPen(QColor(70,70,70),1));
-            p.setBrush(i==active?QColor("#ffd08a"):QColor(33,33,33,240));
+            const bool hot=i==active;
+            p.setPen(QPen(hot?accent:palette().color(QPalette::Mid),hot?2.:.8));
+            p.setBrush(hot?(dark?QColor("#61472c"):QColor("#ffe8cb")):base);
             p.drawPie(QRectF(-r,-r,2*r,2*r),(60-60*i)*16,60*16);
-            const auto at=QLineF::fromPolar(r*.65,90-60*i).p2();
-            p.setPen(i==active?Qt::black:Qt::white);
-            p.drawText(QRectF(at.x()-52,at.y()-12,104,24),Qt::AlignCenter,choices[i].first);
+            const auto at=QLineF::fromPolar(r*.661,90-60*i).p2();
+            const int axis=axes?(i==1?0:i==2?1:i==4?2:-1):-1;
+            const bool icon=!compact && (axis>=0 || !icons[i].isNull());
+            if(icon && axis>=0) {
+                const QColor colors[]={QColor("#de7165"),QColor("#82b96b"),QColor("#699ee6")};
+                p.setPen(QPen(colors[axis],3,Qt::SolidLine,Qt::RoundCap));
+                p.drawLine(at+QPointF(-9,-10),at+QPointF(9,-10));
+            }else if(icon)icons[i].paint(&p,QRect(int(at.x())-11,int(at.y())-23,22,22));
+            auto font=this->font();font.setWeight(hot?QFont::Bold:QFont::DemiBold);p.setFont(font);
+            p.setPen(hot?accent:ink);
+            const int width=int(r*.59);
+            p.drawText(QRectF(at.x()-width/2,at.y()+(icon?0:-12),width,24),Qt::AlignCenter,
+                p.fontMetrics().elidedText(choices[i].first,Qt::ElideRight,width));
         }
-        p.setPen(Qt::NoPen);p.setBrush(QColor("#444444"));p.drawEllipse(QPointF(),31,31);
-        p.setPen(Qt::white);p.drawText(QRectF(-31,-31,62,62),Qt::AlignCenter,"Esc");
+        p.setPen(QPen(palette().color(QPalette::Mid),1));p.setBrush(palette().color(QPalette::Base));
+        p.drawEllipse(QPointF(),31,31);p.setPen(ink);
+        p.drawText(QRectF(-31,-31,62,62),Qt::AlignCenter,"Esc");
     }
 };
 void Viewport::openTransformWheel(QAction *turn,QAction *exact,QAction *move,QWidget *canvas) {

@@ -349,11 +349,61 @@ void Window::buildWorkspaceShell() {
     });
     auto *toggle=findChild<QAction *>("toggle-viewport-tools");
     connect(toggle,&QAction::toggled,rail,&QWidget::setVisible);
+    // The strip reuses the same actions (including custom shortcuts) as the rail.
+    auto *strip=new QFrame(m_viewport);
+    strip->setObjectName("planner-actions");strip->setAutoFillBackground(true);
+    auto *actions=new QHBoxLayout(strip);actions->setContentsMargins(4,4,4,4);actions->setSpacing(2);
+    auto add=[this,strip,actions](const char *id,QString label) {
+        auto *action=findChild<QAction *>(id);
+        if(!action)return;
+        auto *button=actionButton(action,strip,true);
+        button->setObjectName("direct-"+QString::fromLatin1(id));
+        actions->addWidget(button);
+        auto refresh=[button,action,label]{
+            button->setText(label);button->setAccessibleName(label);
+            const auto key=action->shortcut().toString(QKeySequence::NativeText);
+            button->setToolTip(action->toolTip()+(key.isEmpty()?QString():"   "+key));
+        };
+        connect(action,&QAction::changed,button,refresh);refresh();
+        connect(button,&QToolButton::clicked,button,[this]{m_viewport->setFocus();});
+    };
+    add("tool-move-object",tr("Move"));add("tool-turn-object",tr("Rotate"));
+    add("duplicate-furniture",tr("Duplicate"));add("exact-transform",tr("Exact…"));
+    add("window-light",tr("Window light"));
+    connect(toggle,&QAction::toggled,this,&Window::syncPlannerActions);
+    connect(placement,&QAction::toggled,this,&Window::syncPlannerActions);
+    connect(paint,&QAction::toggled,this,&Window::syncPlannerActions);
+    connect(&m_document,&Document::selectionChanged,this,&Window::syncPlannerActions);
+    connect(&m_document,&Document::changed,this,&Window::syncPlannerActions);
     // Shortcuts belong to the canvas; plain typing belongs to native editors.
     qApp->installEventFilter(this);
     updateWorkspacePresentation();
 }
+void Window::syncPlannerActions() {
+    auto *bar=m_viewport->findChild<QFrame *>("planner-actions",Qt::FindDirectChildrenOnly);
+    if(!bar)return;
+    if(!m_document.plannerPlacement() || (m_mode!=ViewMode::Rendered && m_mode!=ViewMode::MaterialPreview) ||
+       findChild<QAction *>("paint-wall-side")->isChecked() || !findChild<QAction *>("toggle-viewport-tools")->isChecked() ||
+       m_viewport->height()<285 || m_viewport->width()<245) {bar->hide();return;}
+    const auto item=m_document.selectedObject();
+    const bool selection=!item.isEmpty();
+    const auto buttons=bar->findChildren<QToolButton *>(QString{},Qt::FindDirectChildrenOnly);
+    int total=10;
+    for(auto *b:buttons) {
+        const auto id=b->defaultAction()->objectName();
+        const bool show=id=="window-light"?b->defaultAction()->isEnabled():
+            selection && (id!="duplicate-furniture" || (!item.contains("cad") && !item.contains("parent")));
+        b->setVisible(show);
+        b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        if(show)total+=b->sizeHint().width()+2;
+    }
+    if(total<=10){bar->hide();return;}
+    if(total>m_viewport->width()-24)for(auto *b:buttons)b->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    bar->adjustSize();bar->move((m_viewport->width()-bar->width())/2,m_viewport->height()-bar->height()-16);
+    bar->show();
+}
 void Window::updateWorkspacePresentation() {
+    syncPlannerActions();
     const bool plan=m_mode==ViewMode::Plan;
     if(m_editorMode){const QSignalBlocker blocked(m_editorMode);m_editorMode->setCurrentIndex(plan?0:1);}
     if(m_workspaces){const QSignalBlocker blocked(m_workspaces);m_workspaces->setCurrentIndex(plan?0:(m_mode==ViewMode::MaterialPreview||m_mode==ViewMode::Rendered?2:1));}
@@ -379,6 +429,8 @@ void Window::updateWorkspacePresentation() {
     if(auto *a=findChild<QAction *>("paint-wall-side"))a->setEnabled(!plan);
 }
 bool Window::eventFilter(QObject *watched,QEvent *event) {
+    if(watched==m_viewport && (event->type()==QEvent::Resize || event->type()==QEvent::Show))
+        syncPlannerActions();
     if(watched==m_editorHeaderGroup&&event->type()==QEvent::Resize) {
         auto *layout=qobject_cast<QBoxLayout *>(m_editorHeaderGroup->layout());
         const auto direction=m_editorHeaderGroup->width()<846?QBoxLayout::TopToBottom:QBoxLayout::LeftToRight;

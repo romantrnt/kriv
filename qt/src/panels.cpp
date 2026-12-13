@@ -128,6 +128,8 @@ void Window::buildProperties() {
     auto *context=section(itemTab,tr("Selection"),"item-selection-section");
     auto *selected=new QVBoxLayout(context);
     m_inspectorName=new QLabel(context);
+    m_inspectorName->setObjectName("selected-name");
+    m_inspectorName->setTextFormat(Qt::PlainText);
     m_inspectorName->setWordWrap(true);
     m_inspectorName->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
     m_inspectorDetails=new QLabel(context);
@@ -302,6 +304,7 @@ void Window::buildProperties() {
         field->setRange(angle?-360:key=="y"?0:-30000,angle?360:key=="y"?6000:30000);
         field->setSingleStep(angle?5:10);
         field->setSuffix(angle?QStringLiteral("°"):QCoreApplication::translate("Units"," mm"));
+        field->setAlignment(Qt::AlignRight);
         itemForm->addRow(angle?tr("Rotation"):key=="y"?tr("Elevation"):key.toUpper(),field);
         m_transformFields.insert(key,field);
         connect(field,&QDoubleSpinBox::valueChanged,this,[this,key,angle](double value){
@@ -454,7 +457,7 @@ void Window::updateProperties() {
         m_inspectorDetails->setVisible(!isCad(selected));
         m_inspectorDetails->setText(tr("%1 × %2 × %3  (W × D × H)").arg(
             displayLength(selected.value("w").toDouble()),displayLength(selected.value("d").toDouble()),
-            displayLength(selected.value("h").toDouble())));
+            displayLength(selected.value("h").toDouble())).replace("  (","\n("));
         for (auto i=m_transformFields.constBegin();i!=m_transformFields.constEnd();++i) {
             const QSignalBlocker field(i.value());
             const auto value=selected.value(i.key()).toDouble();

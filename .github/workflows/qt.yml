@@ -156,7 +156,16 @@ jobs:
           QT_QPA_PLATFORM=offscreen "$image" --version | grep -F 0.8.0
           xvfb-run -a -s '-screen 0 1920x1080x24' bash -eu -c '
             "$1" --roundtrip-to "$RUNNER_TEMP/image-room.kriv" "$GITHUB_WORKSPACE/assets/demo.kriv"
-            cmp <(jq -S . "$RUNNER_TEMP/image-room.kriv") <(jq -S . "$GITHUB_WORKSPACE/assets/demo.kriv")
+            "$1" --roundtrip-to "$RUNNER_TEMP/reopened.kriv" "$RUNNER_TEMP/image-room.kriv"
+            cmp "$RUNNER_TEMP/image-room.kriv" "$RUNNER_TEMP/reopened.kriv"
+            # jq preserves the original spelling of 2.0, Qt emits 2. Compare JSON numbers exactly.
+            python - "$GITHUB_WORKSPACE/assets/demo.kriv" "$RUNNER_TEMP/image-room.kriv" <<PY
+          import sys, json, decimal
+          def load(path):
+              def number(x): return ("number", decimal.Decimal(x))
+              with open(path) as f: return json.load(f, parse_float=number, parse_int=number)
+          if load(sys.argv[1]) != load(sys.argv[2]): raise SystemExit("Demo data changed on save")
+          PY
             KRIV_WALL_VIEW_QA=1 timeout 120 "$1" --verify-workspace "$RUNNER_TEMP/image-planner"
           ' smoke "$image"
       - name: Store the AppImage candidate and its locked provenance
@@ -177,7 +186,7 @@ jobs:
           from pathlib import Path
           from PIL import Image
           import base64,io,textwrap
-          for name in ('controls/controls','controls/failure','surface/flat','surface/flat-palette','graphite/floor-wheel','graphite/carried','graphite/landed','graphite/attach','graphite/wheel','graphite/dial','graphite/system-brushes','graphite/catalogue-sofa','graphite/catalogue-rows','ru200/catalogue-rows','graphite/catalogue-drop','wallview/tight-before','wallview/tight-drag','wallview/tight-landed','wallview/walls-all','wallview/walls-section','wallview/walls-rotated','wallview/walls-focus','wallview/section-placement','wallview/section-placed-all','wallview/section-reopened','textiles/print-fit','textiles/print-crop','look/neutral','look/soft','look/failure','wallview/failure','textiles/failure','graphite/failure','workspace/failure','ru200/failure','kit-nodes/shading-graphite','kit-nodes/failed-window','kit-render/in-flight','kit-render/native-render-dialog','kit-render/native-cycles','kit-render/seated-legacy','kit-render/seated-window','kit-render/legacy-window','kit-render/window-light'):
+          for name in ('controls/controls','controls/failure','surface/flat','surface/flat-palette','graphite/floor-wheel','graphite/carried','graphite/landed','graphite/attach','graphite/wheel','graphite/dial','graphite/system-brushes','graphite/catalogue-sofa','graphite/catalogue-rows','ru200/catalogue-rows','graphite/catalogue-drop','wallview/tight-before','wallview/tight-drag','wallview/tight-landed','wallview/walls-all','wallview/walls-section','wallview/walls-rotated','wallview/walls-focus','wallview/section-placement','wallview/section-placed-all','wallview/section-reopened','textiles/print-fit','textiles/print-crop','look/neutral','look/soft','look/arrange','look/turn','look/tools','look/canvas','look/compare','look/failure','wallview/failure','textiles/failure','graphite/failure','workspace/failure','ru200/failure','kit-nodes/shading-graphite','kit-nodes/failed-window','kit-render/in-flight','kit-render/native-render-dialog','kit-render/native-cycles','kit-render/seated-legacy','kit-render/seated-window','kit-render/legacy-window','kit-render/window-light'):
               path=Path(('' if name.startswith('kit-') else 'kriv-')+name+'.png')
               if name=='kit-render/native-cycles':path=Path('kit-render/Native render frame.png')
               if not path.is_file():continue
@@ -217,6 +226,8 @@ jobs:
           name: kriv-qt-linux-x86_64
           path: |
             ${{ runner.temp }}/package/kriv-qt-linux-x86_64.zip
+            ${{ runner.temp }}/kriv-look
+            ${{ runner.temp }}/kriv-wallview/*.png
             ${{ runner.temp }}/kriv-navigation
             ${{ runner.temp }}/kriv-surface
             ${{ runner.temp }}/kriv-datums

@@ -73,6 +73,7 @@ private:
     void actions();
     void buildWorkspaceShell();
     void updateWorkspacePresentation();
+    void syncPlannerActions();
     void buildLibrary();
     void openFurnitureLibrary();
     void updatePlacementWarning();

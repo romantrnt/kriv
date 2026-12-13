@@ -823,6 +823,10 @@
 </context>
     <context>
         <name>kriv::Window</name>
+        <message><source>Move</source><translation>Сдвиг</translation></message>
+        <message><source>Rotate</source><translation>Поворот</translation></message>
+        <message><source>Duplicate</source><translation>Копия</translation></message>
+        <message><source>Exact…</source><translation>Точно…</translation></message>
         <message><source>Move selection in 3D</source><translation>Переместить выбранное в 3D</translation></message>
         <message><source>Textile variant</source><translation>Вариант текстиля</translation></message>
         <message><source>Replace selected textile</source><translation>Заменить выбранный текстиль</translation></message>

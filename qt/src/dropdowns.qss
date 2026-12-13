@@ -79,3 +79,13 @@ QDockWidget QPushButton:disabled, QDockWidget QLineEdit:disabled, QDockWidget QA
 QWidget#wall-palette-controls QPushButton:disabled { color: palette(placeholder-text); background: palette(window); }
 QMainWindow::separator { width: 3px; height: 3px; background: palette(mid); }
 QMainWindow::separator:hover { background: palette(placeholder-text); }
+
+QFrame#planner-actions { background: palette(window); border: 1px solid palette(mid); border-radius: 8px; }
+QFrame#planner-actions QToolButton { padding: 5px 8px; border-radius: 4px; }
+QLabel#selected-name, QLabel#catalog-title { font-weight: 600; font-size: 11pt; }
+QLabel#selected-dimensions, QLabel#catalog-details { padding-top: 2px; padding-bottom: 3px; }
+QDockWidget#library QLineEdit#catalog-search { padding-top: 4px; padding-bottom: 4px; }
+QDockWidget#properties QToolButton[inspectorSection="true"] { padding: 4px 5px; }
+QDockWidget#properties QAbstractSpinBox { padding-top: 3px; padding-bottom: 3px; }
+QDockWidget#properties QAbstractSpinBox QLineEdit { padding: 0; }
+QToolBar#editor-header QComboBox#placement-mode { font-weight: 600; }

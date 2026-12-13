@@ -76,3 +76,33 @@ QCheckBox::indicator:hover { border-color: palette(placeholder-text); }
 QCheckBox::indicator:checked { background: palette(button); image: url(:/assets/check-small.svg); }
 QCheckBox::indicator:disabled { image: none; background: palette(window); }
 QCheckBox:focus { color: palette(text); }
+
+/* Graphite uses value to separate editors. Amber follows the object outline. */
+QMenuBar, QStatusBar { background: #222222; }
+QMenuBar::item { padding: 3px 6px; }
+QMenu { background: #292929; border: 1px solid #535353; padding: 4px; }
+QMenu::separator { height: 1px; background: #464646; margin: 3px 6px; }
+QToolTip { color: #f3f3f3; background: #232323; padding: 4px; border: 1px solid #626262; }
+QToolBar#tools { background: #2c2c2c; padding: 3px 7px; }
+QToolBar#editor-header, QWidget#editor-header-group { background: #343434; }
+QDockWidget::title { background: #353535; padding: 6px 8px; font-weight: 600; }
+QDockWidget#library, QDockWidget#properties { background: #2c2c2c; }
+QTabBar#workspace-tabs::tab { padding: 5px 13px; border-bottom: 2px solid transparent; }
+QTabBar#workspace-tabs::tab:selected { color: #fff2d8; background: #383838; border-bottom: 2px solid #e6b477; }
+QTabBar#workspace-tabs::tab:hover { background: #424242; }
+QWidget#open-tools { background: #252525; }
+QWidget#open-tools QToolButton:checked { background: #514536; border-left: 2px solid #efbc7d; }
+QTreeWidget#scene-tree::item, QListWidget#catalog-list::item { border-left: 2px solid transparent; padding: 1px 4px; }
+QTreeWidget#scene-tree::item:selected, QListWidget#catalog-list::item:selected {
+  background: #4b4237; color: #fff0d9; border-left: 2px solid #edb578;
+}
+QTreeWidget#scene-tree::item:focus, QListWidget#catalog-list::item:focus { border-left-color: #ffeac7; }
+QLabel#selected-dimensions, QLabel#catalog-details { color: #cdcdcd; }
+QLabel#property-context { color: #e0e0e0; background: #242424; }
+QFrame#planner-actions QToolButton:checked { color: #fff0de; background: #574632; }
+QFrame#planner-actions QToolButton:focus, QFrame#planner-actions QToolButton:hover { border-color: #dca76a; }
+QScrollBar:vertical { border: 0; width: 10px; background: #282828; }
+QScrollBar::handle:vertical { background: #565656; border-radius: 4px; min-height: 32px; margin: 1px; }
+QScrollBar::handle:vertical:hover { background: #808080; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }

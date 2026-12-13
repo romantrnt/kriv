@@ -48,7 +48,7 @@ jobs:
             mingw-w64-ucrt-x86_64-pugixml
             mingw-w64-ucrt-x86_64-tbb
             mingw-w64-ucrt-x86_64-fmt
-      - name: Preflight pinned Cycles dependencies with UCRT64 TBB import library
+      - name: Configure pinned Cycles and build renderer before the application
         run: |
           set -euo pipefail
           root="$PWD"
@@ -60,6 +60,9 @@ jobs:
           cat > "$build/ucrt-tbb.cmake" <<EOF
           set(TBB_LIBRARY "$prefix/lib/libtbb12.dll.a" CACHE FILEPATH "UCRT64 oneTBB import library" FORCE)
           set(TBB_INCLUDE_DIR "$prefix/include" CACHE PATH "UCRT64 oneTBB headers" FORCE)
+          if(CMAKE_SOURCE_DIR MATCHES "/deps/cycles$")
+          set(CMAKE_CXX_FLAGS_INIT "-DFREE_WINDOWS -DFREE_WINDOWS64")
+          endif()
           EOF
           export CMAKE_TOOLCHAIN_FILE="$(cygpath -am "$build/ucrt-tbb.cmake")"
           echo "CMAKE_TOOLCHAIN_FILE=$CMAKE_TOOLCHAIN_FILE" >> "$GITHUB_ENV"
@@ -75,6 +78,8 @@ jobs:
           PYCODE
           # Run exactly the frozen source recipe's configure before expensive compilation.
           source "$build/cycles-configure.sh"
+          # These are the actual renderer objects, reused by the frozen build recipe.
+          cmake --build "$build/cycles" --parallel 2
       - name: Compile application and standalone CPU renderer; package and audit DLL closure
         run: |
           set -euo pipefail

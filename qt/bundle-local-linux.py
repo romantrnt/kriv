@@ -27,10 +27,11 @@ for name,folder in [('libkriv-planegcs.so','planegcs'),('libkriv_krita_triangle.
     shutil.copy2(build/'third_party'/folder/name,out/'lib'/name)
 for folder in ['licenses','sources']:
     shutil.copytree(template/folder,out/folder,dirs_exist_ok=True,symlinks=False)
-# Preserve the current LGPL/GPL sources and notices after copying the template.
+# Preserve current LGPL sources; obsolete experimental GPL HUD is not shipped.
+for folder in ['sources/krita-hud','licenses/krita-hud']:
+    if (out/folder).exists():shutil.rmtree(out/folder)
+for legacy in (out/'sources').glob('kriv-*.tar'):legacy.unlink()
 shutil.copytree(repo/'qt/third_party/krita_triangle',out/'sources/krita-triangle',dirs_exist_ok=True)
-shutil.copytree(repo/'qt/third_party/krita_hud',out/'sources/krita-hud',dirs_exist_ok=True)
-shutil.copytree(repo/'qt/third_party/krita_hud',out/'licenses/krita-hud',dirs_exist_ok=True)
 for package in ['qt6-base','qt6-svg','qt6-wayland','qt6-imageformats']:
     notices=Path('/usr/share/licenses')/package
     if notices.is_dir():shutil.copytree(notices,out/'licenses'/package,dirs_exist_ok=True)
@@ -105,7 +106,8 @@ older distributions and physical Windows are not validated by this package.
 Private apartments, HOZY catalogs and personal profiles are not included.
 Keep private input files/profiles outside this artifact. No desktop shortcut is installed.
 Source and per-component licenses are under sources/ and licenses/.
-The combined experimental binary includes a GPL Krita component; public release needs the
-source/licensing review documented in sources/krita-hud/NOTICE.md. No publication performed.
+The Krita colour triangle is LGPL and its complete adapter/source is under sources/.
+Palette swatches are original kriv code. The experimental GPL Krita HUD is excluded.
+No private scene or game library is shipped. No publication performed.
 ''')
 print(json.dumps({'artifact':str(out),'revision':revision,'binarySHA256':sha(out/'kriv-qt')},indent=2))

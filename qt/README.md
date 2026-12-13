@@ -1,3 +1,20 @@
+# kriv 0.7.0 native Linux preview
+
+The Linux archive includes Qt, OCCT and the local Cycles runtime. You do not need
+to install system Qt to run it. Extract the archive and run `./run.sh`.
+The built-in project is public. Open your own `.kriv` or a local furniture library
+from File. Render the current 3D view with F12.
+
+This package targets current Arch Linux x86_64 and requires glibc 2.44. It does not
+run on Ubuntu 24.04. An Ubuntu-compatible native build has not been verified.
+Windows artifacts, if supplied separately, are experimental until runtime-tested.
+
+The palette uses the LGPL Krita colour triangle as a replaceable shared library;
+its complete adapter/source is included. The GPL Krita HUD is not linked. Original
+swatch buttons keep the same circular selection behaviour. Other components keep
+their individual notices under `licenses/` and corresponding source information
+under `sources/`. Private projects and game catalogues are never included.
+
 # kriv · native desktop candidate
 
 ## Run on Linux x86-64

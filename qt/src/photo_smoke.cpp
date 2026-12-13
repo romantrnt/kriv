@@ -22,6 +22,8 @@
 #include <QJsonDocument>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
+#include <QFileDialog>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QProcess>
@@ -130,9 +132,16 @@ int runPhotoReview(Window &w,const QString &destination) {
     auto coordinates=[](const QString &name){const auto values=qEnvironmentVariable(name.toUtf8()).split(',');require(values.size()==2,"camera coordinates contain two metres values");bool a=false,b=false;const QPointF p(values[0].toDouble(&a),values[1].toDouble(&b));require(a&&b&&std::isfinite(p.x())&&std::isfinite(p.y()),"camera coordinates are finite");return p;};
     const auto eye=coordinates("KRIV_PHOTO_EYE"),aim=coordinates("KRIV_PHOTO_AIM");
     const auto target=qEnvironmentVariable("KRIV_PHOTO_TARGET");QString error;
+    if(!qEnvironmentVariable("KRIV_PHOTO_LAMP").isEmpty()) {auto lamp=w.document().candidate("lamp",coordinates("KRIV_PHOTO_LAMP"));lamp.insert("on",true);lamp.insert("brightness",3);require(w.document().canPlace(lamp,&error)&&w.document().place(lamp),"original native lamp staged in memory, without saving the project");w.document().select({});}
+
     require(w.document().setInteriorLighting(true,&error),"interior lighting selected in memory only");
     bool presetOk=false;const int preset=qEnvironmentVariableIntValue("KRIV_PHOTO_LIGHTING",&presetOk);if(presetOk)w.document().setLighting(std::clamp(preset,0,2));
     auto *tabs=w.findChild<QTabBar *>("workspace-tabs");require(tabs,"ordinary workspaces available");QTest::mouseClick(tabs,Qt::LeftButton,{},tabs->tabRect(2).center());
+    const auto switchId=qEnvironmentVariable("KRIV_PHOTO_SWITCH");if(!switchId.isEmpty()) {
+        QString label;bool active=false;for(const auto &v:w.document().data().value("motions").toArray()){const auto m=v.toObject();if(m.value("id")==switchId){label=m.value("label").toString();active=m.value("active").toBool();break;}}
+        require(!label.isEmpty(),"requested light binding exists");if(!active){bool switched=false;for(auto *menu:w.findChildren<QMenu *>()){if(menu->objectName()!="motion-menu")continue;QMetaObject::invokeMethod(menu,"aboutToShow",Qt::DirectConnection);for(auto *action:menu->actions())if(action->text()==label.replace("&","&&")){action->trigger();switched=true;break;}}require(switched,"existing light switched through its ordinary action");}
+    }
+
     auto menu=[&](const char *id){auto *action=w.findChild<QAction *>(id);require(action,"ordinary view action available");QToolButton *button=nullptr;for(auto *b:w.findChildren<QToolButton *>())if(b->isVisible()&&b->menu()&&b->menu()->actions().contains(action)){button=b;break;}require(button,"view action visible");bool used=false;QTimer::singleShot(60,button,[&]{auto *m=button->menu();if(m->isVisible()){used=true;QTest::mouseClick(m,Qt::LeftButton,{},m->actionGeometry(action).center());}m->close();});QTest::mouseClick(button,Qt::LeftButton);QTest::qWait(120);require(used,"actual camera menu used");};
     menu("place-camera");w.plan()->fit();QTest::qWait(100);QTest::mouseClick(w.plan(),Qt::LeftButton,{},w.plan()->fromWorld(eye).toPoint());QTest::mouseClick(w.plan(),Qt::LeftButton,{},w.plan()->fromWorld(aim).toPoint());QTest::qWait(160);require(w.viewport()->insideCamera(),"plan clicks place an interior camera");
     bool heightOk=false;const auto height=qEnvironmentVariable("KRIV_PHOTO_HEIGHT").toDouble(&heightOk);if(heightOk)w.viewport()->eyeLevel(height);
@@ -148,6 +157,25 @@ int runPhotoReview(Window &w,const QString &destination) {
     }
     require(QCryptographicHash::hash(bytes(input),QCryptographicHash::Sha256)==sourceHash,"opened project file remains byte-for-byte unchanged");
     QFile receipt(out.filePath("result.json"));require(receipt.open(QIODevice::WriteOnly),"local photo receipt writable");receipt.write(QJsonDocument(QJsonObject{{"passed",true},{"source_sha256",QString::fromLatin1(sourceHash.toHex())},{"source_unchanged",true},{"project_saved",false},{"camera_inside",true},{"renderer",w.viewport()->gpu()},{"final_backend","standalone Cycles CPU"}}).toJson());return 0;
+ }catch(const std::exception &e){qCritical().noquote()<<e.what();w.grab().save(QDir(destination).filePath("failure.png"));return 1;}
+}
+
+int runSceneLibrarySmoke(Window &w,const QString &destination) {
+ try {
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);QDir out(destination);require(out.mkpath("."),"local library evidence available");
+    const auto source=w.document().path();const auto sourceHash=QCryptographicHash::hash(bytes(source),QCryptographicHash::Sha256);const auto before=w.document().data();const auto oldAssets=before.value("assets").toObject();
+    auto *tabs=w.findChild<QTabBar *>("workspace-tabs");require(tabs,"ordinary workspaces available");QTest::mouseClick(tabs,Qt::LeftButton,{},tabs->tabRect(0).center());
+    const auto manifest=qEnvironmentVariable("KRIV_SCENE_LIBRARY");require(QFileInfo::exists(manifest),"explicit local library manifest exists");
+    auto *open=w.findChild<QAction *>("open-furniture-library");require(open,"ordinary library action exists");bool picked=false;
+    QTimer::singleShot(80,&w,[&]{if(auto *dialog=qobject_cast<QFileDialog *>(QApplication::activeModalWidget())){picked=true;dialog->selectFile(manifest);QTest::keyClick(dialog,Qt::Key_Return);}});open->trigger();QTest::qWait(200);require(picked,"ordinary manifest file picker used");
+    auto *list=w.findChild<QListWidget *>("catalog-list");auto *search=w.findChild<QLineEdit *>("catalog-search");auto *place=w.findChild<QPushButton *>("catalog-place");require(list&&search&&place,"ordinary library controls available");
+    const auto name=qEnvironmentVariable("KRIV_SCENE_ASSET_NAME");QListWidgetItem *row=nullptr;for(int i=0;i<list->count();++i){auto *item=list->item(i);if(!item->data(Qt::UserRole+1).isValid() || (!name.isEmpty()&&item->text()!=name))continue;bool existing=false;for(const auto &v:w.document().objects())existing|=v.toObject().value("name")==item->text();if(!existing){row=item;break;}}
+    require(row,"library has a model not already present in the project");search->setText(row->text());QTest::qWait(150);list->scrollToItem(row);QTest::mouseClick(list->viewport(),Qt::LeftButton,{},list->visualItemRect(row).center());QTest::qWait(400);require(place->isVisible()&&place->isEnabled(),"new external model can be placed from the ordinary library");const auto count=w.document().objects().size();QTest::mouseClick(place,Qt::LeftButton);QTest::qWait(200);
+    require(w.document().objects().size()==count+1,"library action inserts exactly one new object");const auto inserted=w.document().selectedObject();const auto id=inserted.value("id").toString(),asset=inserted.value("asset").toString();require(!id.isEmpty()&&!oldAssets.contains(asset)&&w.document().data().value("assets").toObject().contains(asset),"new library GLB is embedded rather than reusing an existing scene object");
+    auto *plan=w.plan();plan->fit();QTest::qWait(100);const QPointF from(inserted.value("x").toDouble(),inserted.value("z").toDouble());QPointF to=from;QString error;for(const auto offset:{QPointF(.15,0),QPointF(-.15,0),QPointF(0,.15),QPointF(0,-.15)})if(w.document().canPlace(w.document().moved(from+offset),&error)){to=from+offset;break;}
+    require(to!=from,"a valid Planner move exists");const auto a=plan->fromWorld(from).toPoint(),b=plan->fromWorld(to).toPoint();const auto undo=w.document().undo.index();QTest::mousePress(plan,Qt::LeftButton,{},a);QMouseEvent move(QEvent::MouseMove,b,plan->mapToGlobal(b),Qt::NoButton,Qt::LeftButton,Qt::NoModifier);QApplication::sendEvent(plan,&move);QTest::mouseRelease(plan,Qt::LeftButton,{},b);QTest::qWait(120);require(w.document().selection()==id&&w.document().selectedObject()!=inserted&&w.document().undo.index()==undo+1,"actual Planner mouse drag moves the newly inserted model as one edit");
+    const auto output=out.absoluteFilePath("inserted-moved.kriv");auto *save=w.findChild<QAction *>("file-save-as");require(save,"ordinary Save As action exists");bool saved=false;QTimer::singleShot(80,&w,[&]{if(auto *dialog=qobject_cast<QFileDialog *>(QApplication::activeModalWidget())){saved=true;dialog->selectFile(output);QTest::keyClick(dialog,Qt::Key_Return);}});save->trigger();require(saved&&QFileInfo::exists(output),"ordinary Save As writes a separate local project");
+    require(QCryptographicHash::hash(bytes(source),QCryptographicHash::Sha256)==sourceHash,"original opened project remains unchanged");w.grab().save(out.filePath("inserted-moved-window.png"));QFile receipt(out.filePath("result.json"));require(receipt.open(QIODevice::WriteOnly),"local insertion receipt writable");receipt.write(QJsonDocument(QJsonObject{{"passed",true},{"source_sha256",QString::fromLatin1(sourceHash.toHex())},{"source_unchanged",true},{"new_object",id},{"new_asset",asset},{"name",inserted.value("name")},{"objects_before",count},{"objects_after",w.document().objects().size()},{"actual_library_picker",true},{"actual_library_insert",true},{"actual_planner_drag",true},{"save_as_copy",true}}).toJson());return 0;
  }catch(const std::exception &e){qCritical().noquote()<<e.what();w.grab().save(QDir(destination).filePath("failure.png"));return 1;}
 }
 

@@ -1,0 +1,27 @@
+# Local package recipe for the validated self-contained Linux kit.
+pkgname=kriv-preview
+pkgver=0.7.0
+pkgrel=1
+pkgdesc='Native room planning, CAD and 3D workbench'
+arch=('x86_64')
+url='https://github.com/romantrnt/kriv'
+license=('MIT' 'LGPL-2.1-or-later' 'LGPL-3.0-or-later')
+depends=('glibc>=2.44' 'libglvnd')
+options=('!strip' '!debug')
+source=('kit.tar.gz')
+sha256sums=('SKIP') # Caller validates the immutable kit checksum before makepkg.
+package() {
+  install -dm755 "$pkgdir/opt/kriv-preview" "$pkgdir/usr/share/applications" "$pkgdir/usr/share/icons/hicolor/scalable/apps"
+  cp -a "$srcdir/kit/." "$pkgdir/opt/kriv-preview/"
+  install -m644 "$srcdir/kit/kriv-mark.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/kriv-preview.svg"
+  cat > "$pkgdir/usr/share/applications/kriv-preview.desktop" <<'DESKTOP'
+[Desktop Entry]
+Type=Application
+Name=kriv preview
+Comment=Room planning, CAD and 3D
+Exec=/opt/kriv-preview/run.sh %f
+Icon=kriv-preview
+Terminal=false
+Categories=Graphics;3DGraphics;Engineering;
+DESKTOP
+}

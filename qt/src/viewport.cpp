@@ -9,7 +9,7 @@
 #include "plan.hpp"
 #include "light_graph.hpp"
 #include "KoTriangleColorSelector.h"
-#include "kis_round_hud_button.h"
+#include <QAbstractButton>
 #include <QApplication>
 #include <QCursor>
 #include <QDoubleSpinBox>
@@ -1303,6 +1303,20 @@ void Viewport::setWallPainting(bool enabled) {
         emit notice("Select a wall side. Q opens the palette; drag on the selected side to paint.");
     }
 }
+// Original colour swatch: no Krita HUD implementation or artwork is used.
+class PaletteSwatch final : public QAbstractButton {
+public:
+    explicit PaletteSwatch(QWidget *parent):QAbstractButton(parent){setAttribute(Qt::WA_Hover);setFocusPolicy(Qt::StrongFocus);}
+protected:
+    bool hitButton(const QPoint &at) const override {const auto delta=QPointF(at)-QRectF(rect()).center();return delta.x()*delta.x()+delta.y()*delta.y()<=width()*height()*.25;}
+    void enterEvent(QEnterEvent *event) override {QAbstractButton::enterEvent(event);update();}
+    void leaveEvent(QEvent *event) override {QAbstractButton::leaveEvent(event);update();}
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);p.setRenderHint(QPainter::Antialiasing);p.setBrush(palette().color(QPalette::Window));
+        p.setPen(QPen(palette().color(underMouse()||hasFocus()?QPalette::Highlight:QPalette::Mid),hasFocus()?3:2));
+        p.drawEllipse(QRectF(rect()).adjusted(2,2,-2,-2));
+    }
+};
 class RadialPalette final : public QFrame {
 public:
     explicit RadialPalette(QWidget *parent):QFrame(parent,Qt::Popup) {
@@ -1369,7 +1383,7 @@ void Viewport::showWallPalette() {
         fill->setGeometry(110,306,120,28);
         const QStringList swatches={"#e2dfd6","#8b9995","#607d87","#c18d72","#b8a58b","#424548"};
         for(int i=0;i<swatches.size();++i) {
-            auto *b=new KisRoundHudButton(popup);const auto colour=swatches[i];
+            auto *b=new PaletteSwatch(popup);const auto colour=swatches[i];
             b->setAccessibleName(tr("Set brush colour %1").arg(colour));b->setToolTip(colour);
             const double angle=qDegreesToRadians(i<3?140.0+40.0*i:-40.0+40.0*(i-3));
             const int x=qRound(170+143*std::cos(angle))-12,y=qRound(177+143*std::sin(angle))-12;

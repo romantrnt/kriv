@@ -401,7 +401,7 @@ void Window::actions() {
     auto *view=menuBar()->addMenu(tr("&View"));
     auto *insert=menuBar()->addMenu(tr("&Insert"));
     auto *checks=menuBar()->addMenu(tr("&Check"));
-    auto *motions=menuBar()->addMenu("&Motion");
+    auto *motions=menuBar()->addMenu("&Motion");motions->setObjectName("motion-menu");
     motions->menuAction()->setVisible(false);
     connect(&m_document,&Document::replaced,this,[this,motions] {
         motions->menuAction()->setVisible(!m_document.data().value("motions").toArray().isEmpty());

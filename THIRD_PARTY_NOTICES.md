@@ -43,4 +43,12 @@ transform. The built-in ASWF studio config is part of that library. See
 `licenses/colour/OpenImageIO-Apache-2.0.txt`). No Blender colour configuration or
 HOZY shader, asset or binary is bundled with kriv. Runtime dependencies retain
 their own licenses. The local package dependency inventory is not a relicensing
-of the GPL/LGPL components documented above and in the package.
+of the separately licensed components documented above and in the package.
+
+## Palette swatches in 0.7.0
+
+The public native build uses an original QAbstractButton swatch implementation.
+It does not compile or link the experimental GPL Krita HUD. The LGPL Krita colour
+triangle remains a separate shared library with its complete adapter/source and
+license included. Historical HUD research files retain their original license and
+are not application code in this build.

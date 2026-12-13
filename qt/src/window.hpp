@@ -105,6 +105,7 @@ private:
     void writeStep();
     QWidget *buildCadProperties();
     void refreshCadProperties(const QJsonObject &item);
+    void newProject();
     void startSketch(bool partition);
     Document m_document;
     ViewMode m_mode=ViewMode::Plan,m_last3D=ViewMode::Solid;

@@ -767,7 +767,8 @@
             <source>Could not switch this light.</source>
             <translation>Не удалось переключить этот свет.</translation>
         </message>
-    </context>
+            <message><source>Brush presets</source><translation>Наборы кистей</translation></message>
+</context>
     <context>
         <name>kriv::Window</name>
         <message><source>Move object</source><translation>Переместить объект</translation></message>
@@ -1672,7 +1673,19 @@ Ceiling %2 m</source>
             <source>Place the camera clear of walls.</source>
             <translation>Поставьте камеру вне стен.</translation>
         </message>
-    </context>
+            <message><source>New project…</source><translation>Новый проект…</translation></message>
+        <message><source>Create new project</source><translation>Создание проекта</translation></message>
+        <message><source>Studio</source><translation>Студия</translation></message>
+        <message><source>Workshop</source><translation>Мастерская</translation></message>
+        <message><source>Empty model</source><translation>Пустая модель</translation></message>
+        <message><source>Interior dimensions</source><translation>Внутренние размеры</translation></message>
+        <message><source>Inside width</source><translation>Ширина внутри</translation></message>
+        <message><source>Inside depth</source><translation>Глубина внутри</translation></message>
+        <message><source>Ceiling height</source><translation>Высота потолка</translation></message>
+        <message><source>Finished area %L1 m²</source><translation>Чистая площадь %L1 м²</translation></message>
+        <message><source>Start with a profile (G) or draw a room (D).</source><translation>Нарисуйте профиль (G) или комнату (D).</translation></message>
+        <message><source>Create</source><translation>Создать</translation></message>
+</context>
     <context>
         <name>kriv::UiPreferences</name>
         <message>

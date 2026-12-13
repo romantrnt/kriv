@@ -70,6 +70,7 @@ public:
     bool importStep(const QByteArray &bytes,const QString &name,QString *error);
     bool canAddFirstRoom() const;
     bool newRoom(const QPolygonF &points, QString *error);
+    bool newRectangle(double insideWidth,double insideDepth,double height,double thickness,QString *error);
     QJsonObject previewLength(int edge,double insideMetres,QString *error) const;
     bool resizeWall(int edge, double insideMetres, QString *error);
     bool addPartition(QPointF a,QPointF b,QString *error);
@@ -125,6 +126,7 @@ private:
     bool editRoom(QJsonObject next, const QString &label, QString *reason);
     void edit(QJsonObject next, const QString &label, QString nextSelection);
     bool commitWallFinish(WallFace face,const QJsonObject &finish,const QString &command,QString *error);
+    bool createRoom(const QPolygonF &points,double height,double thickness,bool addToModel,QString *error);
     void apply(const QJsonObject &state, const QString &selection);
     QString m_path;
     QString m_recoverySource;

@@ -54,10 +54,10 @@ void clickTool(Window &window,QAction *action) {
     else if (action->objectName()=="swap-plan-3d") {
         const bool plan=window.viewMode()==ViewMode::Plan;
         QWidget *canvas=plan?static_cast<QWidget *>(window.plan()):static_cast<QWidget *>(window.viewport());
-        canvas->setFocus();
+        canvas->setFocus();QTest::qWait(40);
         QTest::keyClick(canvas,Qt::Key_1,plan?Qt::ControlModifier:Qt::NoModifier);
     } else if (action==window.drawAction() || action==window.partitionAction()) {
-        window.plan()->setFocus();
+        window.plan()->setFocus();QTest::qWait(40);
         QTest::keyClick(window.plan(),action==window.drawAction()?Qt::Key_D:Qt::Key_P);
     } else action->trigger(); // Current View menu dock toggles.
 }
@@ -98,6 +98,8 @@ int activateDialogButton(QMessageBox::StandardButton button) {
 int runSmoke(Window &window,const QString &evidence) {
     if (!QDir().mkpath(evidence)) return 2;
     const QDir out(evidence);
+    window.raise();window.activateWindow();
+    if(!QTest::qWaitForWindowActive(&window,1500))return 1;
     auto *plan=window.plan();
     auto *view=window.viewport();
     auto &document=window.document();

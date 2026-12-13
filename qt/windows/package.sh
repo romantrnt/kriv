@@ -18,6 +18,10 @@ cp "$build/deps/cycles/LICENSE" "$stage/licenses/windows/Cycles-Apache-2.0.txt"
 printf '%s\n' 'https://github.com/blender/cycles.git 21981b16bd43ffe5012c689155d9c470d7ab811c' > "$stage/render/SOURCE.txt"
 deploy=$(command -v windeployqt6 || command -v windeployqt)
 "$deploy" --release --no-patchqt --no-translations --no-compiler-runtime "$(cygpath -am "$stage/kriv-qt.exe")"
+printf '[Paths]\nPrefix=.\nPlugins=.\nTranslations=translations\n' > "$stage/qt.conf"
+offscreen=$(pacman -Qlq mingw-w64-ucrt-x86_64-qt6-base | grep '/platforms/qoffscreen.dll$')
+test -f "$offscreen"
+install -Dm644 "$offscreen" "$stage/platforms/qoffscreen.dll"
 export KRIV_WINDOWS_BUILD="$(cygpath -am "$build")"
 python "$root/qt/windows/runtime_deps.py" "$(cygpath -am "$stage")" "$(cygpath -am /ucrt64)"
 cp "$root/qt/windows/README-Windows.txt" "$stage/README-Windows.txt"

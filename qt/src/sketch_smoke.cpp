@@ -290,7 +290,10 @@ int runSketchSmoke(Window &window,const QString &evidence) {
             prompt->reject();
         }
     });
+    window.raise();window.activateWindow();
+    if(!check(QTest::qWaitForWindowActive(&window,1500),"active window receives D after closing the editor"))return 1;
     plan->setFocus();
+    QTest::qWait(60);
     promptCheck.start(150);
     QTest::keyClick(plan,Qt::Key_D);
     QTest::qWait(180);

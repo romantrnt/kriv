@@ -70,6 +70,7 @@ public:
     bool exportCycles(const QString &path,const QSize &size,QString *error);
     void setWallPainting(bool enabled);
     void showWallPalette();
+    QWidget *createWallPresets(QWidget *parent);
 signals:
     void notice(const QString &message);
 protected:
@@ -106,6 +107,7 @@ private:
     std::optional<QPointF> floorPoint(QPointF screen,float level=0) const;
     struct SurfaceHit { const Batch *batch; int triangle; QVector3D point; };
     std::optional<SurfaceHit> pick(QPointF screen,const QString &ignore={}) const;
+    void ensureWallPalette();
     void sampleWallStroke(QPointF screen);
     void clearGesture();
     bool directLight(const QString &id) const;

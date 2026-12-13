@@ -1,3 +1,6 @@
+#include <QDialogButtonBox>
+#include <QDialog>
+#include <QGroupBox>
 #include "ui_icons.hpp"
 #include "user_settings.hpp"
 #include "window.hpp"
@@ -364,7 +367,9 @@ void Window::actions() {
     wordmark->setObjectName("wordmark");
     m_toolbar->addWidget(wordmark);
     m_toolbar->addSeparator();
-    auto *newRoom=file->addAction(tr("&New room"),QKeySequence::New,this,[this]{startSketch(false);});
+    auto *project=file->addAction(outlineIcon("file-plus"),tr("New project…"),QKeySequence::New,this,&Window::newProject);
+    project->setObjectName("new-project");
+    auto *newRoom=file->addAction(tr("&New room"),this,[this]{startSketch(false);});
     newRoom->setObjectName("file-new");
     newRoom->setStatusTip(tr("Create a plan from wall corners"));
     file->addAction(tr("&Open…"),QKeySequence::Open,this,&Window::openDialog)->setObjectName("file-open");
@@ -892,6 +897,8 @@ void Window::closeEvent(QCloseEvent *event) {
 }
 void Window::setViewMode(ViewMode mode) {
     m_mode=mode;
+    if(mode==ViewMode::Plan || mode==ViewMode::Wireframe || mode==ViewMode::Solid)
+        if(auto *paint=findChild<QAction *>("paint-wall-side")) paint->setChecked(false);
     if (auto *palette=findChild<QAction *>("open-wall-palette"))
         palette->setEnabled(mode!=ViewMode::Plan && findChild<QAction *>("paint-wall-side")->isChecked());
     const auto isPlan=mode==ViewMode::Plan;
@@ -911,6 +918,93 @@ void Window::setViewMode(ViewMode mode) {
         m_viewport->setFocus();
     }
     updateWorkspacePresentation();
+}
+void Window::newProject() {
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Create new project"));
+    dialog.setObjectName("new-project-dialog");
+    auto *layout=new QGridLayout(&dialog);
+    auto *templates=new QListWidget(&dialog);
+    templates->setObjectName("project-templates");
+    templates->setMinimumWidth(148);
+    templates->setMaximumWidth(210);
+    templates->setSpacing(3);
+    struct Template { QString label,icon; double width,depth,height,wall; };
+    const Template options[]={
+        {tr("Room"),"polygon",4,3,2.7,.20},
+        {tr("Studio"),"sofa",6,4.5,2.8,.20},
+        {tr("Workshop"),"desk",8,6,3.2,.25},
+        {tr("Empty model"),"cube",0,0,0,0}
+    };
+    for(const auto &entry:options)new QListWidgetItem(outlineIcon(entry.icon),entry.label,templates);
+    layout->addWidget(templates,0,0,2,1);
+    auto *box=new QGroupBox(tr("Interior dimensions"),&dialog);
+    auto *form=new QFormLayout(box);
+    const double units=displayUnitScale();
+    auto field=[&](QString label,const char *id,double lo,double hi) {
+        auto *spin=new QDoubleSpinBox(box);
+        spin->setObjectName(id);
+        spin->setDecimals(units==1?4:1);
+        spin->setRange(lo*units,hi*units);
+        spin->setSingleStep(.01*units);
+        spin->setSuffix(displayUnitSuffix());
+        spin->setMinimumWidth(140);
+        form->addRow(label,spin);
+        return spin;
+    };
+    auto *width=field(tr("Inside width"),"inside-width",1,50);
+    auto *depth=field(tr("Inside depth"),"inside-depth",1,50);
+    auto *height=field(tr("Ceiling height"),"new-height",2,6);
+    auto *wall=field(tr("Wall thickness"),"new-thickness",.06,.50);
+    layout->addWidget(box,0,1);
+    auto *summary=new QLabel(&dialog);
+    summary->setObjectName("project-summary");
+    summary->setWordWrap(true);
+    layout->addWidget(summary,1,1);
+    auto refresh=[=] {
+        summary->setText(templates->currentRow()==3
+            ?tr("Start with a profile (G) or draw a room (D).")
+            :tr("Finished area %L1 m²").arg((width->value()/units)*(depth->value()/units),0,'f',2));
+    };
+    for(auto *spin:{width,depth})connect(spin,&QDoubleSpinBox::valueChanged,&dialog,refresh);
+    connect(templates,&QListWidget::currentRowChanged,&dialog,[=](int i) {
+        if(i<0 || i>=4)return;
+        box->setEnabled(i!=3);
+        if(i!=3) {
+            const auto &entry=options[i];
+            width->setValue(entry.width*units);
+            depth->setValue(entry.depth*units);
+            height->setValue(entry.height*units);
+            wall->setValue(entry.wall*units);
+        }
+        refresh();
+    });
+    templates->setCurrentRow(0);
+    auto *buttons=new QDialogButtonBox(QDialogButtonBox::Cancel,&dialog);
+    auto *create=buttons->addButton(tr("Create"),QDialogButtonBox::AcceptRole);
+    create->setObjectName("create-project");
+    create->setDefault(true);
+    connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+    connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    layout->addWidget(buttons,2,0,1,2);
+    layout->setColumnStretch(1,1);
+    width->setFocus();
+    width->selectAll();
+    if(dialog.exec()!=QDialog::Accepted || !canReplace())return;
+    QString error;
+    if(templates->currentRow()==3)m_document.newModel();
+    else if(!m_document.newRectangle(width->value()/units,depth->value()/units,
+                                     height->value()/units,wall->value()/units,&error)) {
+        QMessageBox::warning(this,tr("Create new project"),error);
+        return;
+    }
+    removeRecovery();
+    if(m_recoveryTimer && m_document.dirty())m_recoveryTimer->start();
+    setViewMode(ViewMode::Plan);
+    m_plan->drawRoom(false);
+    m_selectAction->setChecked(true);
+    m_plan->fit();
+    m_viewport->fit();
 }
 void Window::startSketch(bool partition) {
     if (!partition && !m_document.canAddFirstRoom() && !canReplace()) { m_selectAction->setChecked(true); return; }

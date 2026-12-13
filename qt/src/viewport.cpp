@@ -1,3 +1,4 @@
+#include <QGridLayout>
 #include "ui_icons.hpp"
 #include <QToolButton>
 #include "user_settings.hpp"
@@ -1441,7 +1442,7 @@ void Viewport::setWallPainting(bool enabled) {
         emit notice("Select a wall side. Q opens the palette; drag on the selected side to paint.");
     }
 }
-// Original colour swatch: no Krita HUD implementation or artwork is used.
+// Colour swatches and preset controls are native Qt widgets.
 class PaletteSwatch final : public QAbstractButton {
 public:
     explicit PaletteSwatch(QWidget *parent):QAbstractButton(parent){setAttribute(Qt::WA_Hover);setFocusPolicy(Qt::StrongFocus);}
@@ -1468,8 +1469,55 @@ protected:
     }
 };
 
-void Viewport::showWallPalette() {
-    if (!m_wallPainting || !isVisible()) return;
+class RoundBrushButton final : public QToolButton {
+public:
+    using QToolButton::QToolButton;
+protected:
+    void paintEvent(QPaintEvent *) override {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        const QRect disc=rect().adjusted(2,2,-2,-2);
+        QPainterPath mask;
+        mask.addEllipse(disc);
+        painter.setClipPath(mask);
+        painter.drawPixmap(disc,icon().pixmap(disc.size(),devicePixelRatioF()));
+        painter.setClipping(false);
+        const bool active=isChecked()||hasFocus()||underMouse();
+        painter.setPen(QPen(palette().color(active?QPalette::Highlight:QPalette::Mid),active?3:1));
+        painter.drawEllipse(disc);
+    }
+};
+
+QWidget *Viewport::createWallPresets(QWidget *parent) {
+    ensureWallPalette();
+    auto *panel=new QWidget(parent);
+    panel->setObjectName("wall-brush-presets");
+    auto *grid=new QGridLayout(panel);
+    grid->setContentsMargins(2,1,2,2);
+    grid->setSpacing(2);
+    auto *label=new QLabel(tr("Brush presets"),panel);
+    label->setProperty("sectionHeading",true);
+    grid->addWidget(label,0,0,1,3);
+    for(int i=0;i<5;++i) {
+        auto *source=m_wallPalette->findChild<QToolButton *>("wall-brush-"+QString::number(i));
+        auto *tile=new QToolButton(panel);
+        tile->setObjectName("brush-tile-"+QString::number(i));
+        tile->setAccessibleName(source->accessibleName());
+        tile->setToolTip(source->toolTip());
+        tile->setIcon(source->icon());
+        tile->setIconSize({32,32});
+        tile->setCheckable(true);
+        tile->setChecked(source->isChecked());
+        // The ring owns the preset and observes manual numeric overrides.
+        connect(tile,&QToolButton::clicked,source,&QToolButton::click);
+        connect(source,&QToolButton::toggled,tile,&QToolButton::setChecked);
+        grid->addWidget(tile,1+i/3,i%3);
+    }
+    return panel;
+}
+
+void Viewport::ensureWallPalette() {
     if (!m_wallPalette) {
         auto *popup=new RadialPalette(this);
         popup->setObjectName("wall-palette");
@@ -1512,7 +1560,7 @@ void Viewport::showWallPalette() {
         constexpr WallPreset presets[]={{28,100},{28,35},{80,100},{140,45},{10,100}};
         for(int i=0;i<5;++i) {
             const auto preset=presets[i];
-            auto *button=new QToolButton(popup);
+            auto *button=new RoundBrushButton(popup);
             button->setObjectName("wall-brush-"+QString::number(i));
             button->setIcon(QIcon(QString(":/assets/icons/krita/wall-%1.png").arg(i)));
             button->setIconSize({40,40});
@@ -1562,6 +1610,10 @@ void Viewport::showWallPalette() {
         }
         m_wallPalette=popup;
     }
+}
+void Viewport::showWallPalette() {
+    if (!m_wallPainting || !isVisible()) return;
+    ensureWallPalette();
     const auto wall=m_wallFace.wall;
     m_wallPalette->findChild<QPushButton *>("fill-wall-side")->setEnabled(wall>=0);
     m_wallPalette->findChild<QLabel *>("wall-palette-target")->setText(wall<0?tr("Select a wall side"):

@@ -26,6 +26,7 @@
 #include <QSettings>
 #include <QFormLayout>
 #include <QTabBar>
+#include <QTimer>
 #include <QTabWidget>
 #include <QTextEdit>
 #include <QToolBar>
@@ -146,33 +147,20 @@ void Window::buildWorkspaceShell() {
     for(const auto *id:{"show-grid","show-datums","section-plane"})if(auto *a=findChild<QAction *>(id))overlay->addAction(a);
     m_editorHeader->addWidget(popupButton(tr("Overlays"),overlay,m_editorHeader));
     auto *placement=findChild<QAction *>("placement-policy");
-    auto *snap=new QMenu(m_editorHeader);
-    snap->setObjectName("snapping-options");
-    auto *policyButton=popupButton(tr("Free"),snap,m_editorHeader);
-    policyButton->setObjectName("placement-mode");
-    policyButton->setToolTip(placement->toolTip());
-    auto *modes=new QActionGroup(snap);
-    auto *freeMode=snap->addAction(tr("Free"));
-    auto *plannerMode=snap->addAction(tr("Planner"));
-    for (auto *mode : {freeMode,plannerMode}) {
-        mode->setCheckable(true);
-        modes->addAction(mode);
-    }
-    auto syncPolicy=[freeMode,plannerMode,policyButton](bool planner) {
-        auto *active=planner?plannerMode:freeMode;
-        active->setChecked(true);
-        policyButton->setText(active->text());
-        policyButton->setAccessibleName(tr("Placement")+" · "+active->text());
-    };
-    connect(modes,&QActionGroup::triggered,placement,[=](QAction *action) {
-        placement->setChecked(action==plannerMode);
+    auto *policy=new QComboBox(m_editorHeader);
+    policy->setObjectName("placement-mode");
+    policy->setAccessibleName(tr("Placement"));
+    policy->setToolTip(placement->toolTip());
+    policy->addItem(tr("Free"));
+    policy->addItem(tr("Planner"));
+    policy->setCurrentIndex(placement->isChecked()?1:0);
+    connect(policy,&QComboBox::activated,placement,[placement](int index) {
+        placement->setChecked(index==1);
     });
-    connect(placement,&QAction::toggled,policyButton,syncPolicy);
-    syncPolicy(placement->isChecked());
-    snap->addSeparator();
-    if(auto *a=findChild<QAction *>("exact-transform"))snap->addAction(a);
-    if(auto *a=findChild<QAction *>("edit-datums"))snap->addAction(a);
-    m_editorHeader->addWidget(policyButton);
+    connect(placement,&QAction::toggled,policy,[policy](bool enabled) {
+        policy->setCurrentIndex(enabled?1:0);
+    });
+    m_editorHeader->addWidget(policy);
     auto *stretch=new QWidget(m_editorHeader);stretch->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);m_editorHeader->addWidget(stretch);
     m_shadingControls->setParent(m_editorHeaderGroup);
     for(auto *b:m_shadingControls->findChildren<QToolButton *>()) {
@@ -223,12 +211,20 @@ void Window::buildWorkspaceShell() {
     add(findChild<QAction *>("open-geometry-graph"));
     add(findChild<QAction *>("open-light-graph"));
     add(findChild<QAction *>("paint-wall-side"));add(findChild<QAction *>("open-wall-palette"));
+    auto *presets=m_viewport->createWallPresets(tools);
+    presets->hide();
+    toolLayout->addWidget(presets);
+    auto *paint=findChild<QAction *>("paint-wall-side");
+    connect(paint,&QAction::toggled,presets,&QWidget::setVisible);
     if(libraryLayout) {
         auto *catalogue=m_library->widget();
         auto *split=new QSplitter(Qt::Vertical,m_library);split->setObjectName("tools-library-split");
         auto *scroller=new QScrollArea(split);scroller->setObjectName("tools-scroll");
         scroller->setFrameShape(QFrame::NoFrame);scroller->setWidgetResizable(true);scroller->setMinimumHeight(90);
         tools->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);scroller->setWidget(tools);
+        connect(paint,&QAction::toggled,scroller,[scroller,presets](bool enabled) {
+            if(enabled)QTimer::singleShot(0,scroller,[scroller,presets]{scroller->ensureWidgetVisible(presets,0,3);});
+        });
         split->addWidget(scroller);split->addWidget(catalogue);split->setChildrenCollapsible(false);
         split->setStretchFactor(0,0);split->setStretchFactor(1,1);
         const auto saved=QSettings().value("workspace/toolsLibrarySplit").toList();

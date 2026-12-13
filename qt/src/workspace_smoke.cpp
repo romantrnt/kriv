@@ -102,21 +102,14 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         auto &doc=window.document();
         const auto start=doc.data();
         const auto index=doc.undo.index();
-        auto *mode=window.findChild<QToolButton *>("placement-mode");
+        auto *mode=window.findChild<QComboBox *>("placement-mode");
         require(mode && mode->isVisible() && !doc.plannerPlacement(),"Free is visible on the 3D header");
-        if(large)require(mode->text()==QString::fromUtf8("Свободно"),"translated policy is visible at 200 percent");
+        if(large)require(mode->currentText()==QString::fromUtf8("Свободно"),"translated policy is visible at 200 percent");
         auto changeMode=[&](bool planner) {
-            auto *menu=mode->menu();
-            auto *target=menu->actions().at(planner?1:0);
-            QTimer::singleShot(80,menu,[menu,target]{
-                const auto centre=menu->actionGeometry(target).center();
-                QTest::mouseMove(menu,centre,30);
-                QTest::mouseClick(menu,Qt::LeftButton,{},centre);
-                if(menu->isVisible())menu->close();
-            });
-            QTest::mouseClick(mode,Qt::LeftButton);
-            require(doc.plannerPlacement()==planner,"placement menu applies the requested policy");
-            require(target->isChecked() && mode->text()==target->text(),"header and active placement agree");
+            mode->setFocus();
+            QTest::keyClick(mode,planner?Qt::Key_Down:Qt::Key_Up);
+            require(doc.plannerPlacement()==planner && mode->currentIndex()==(planner?1:0),
+                    "placement selector and active policy agree");
             require(doc.selection()==selection && doc.data()==start && doc.undo.index()==index,
                     "selecting placement from the header preserves geometry, selection and history");
         };
@@ -200,12 +193,17 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         QTimer::singleShot(120,[&]{auto *menu=shading->menu();popupChecked=menu&&menu->isVisible()&&menu->findChild<QComboBox *>("shading-lighting");if(menu){menu->grab().save(out.filePath("shading-popup.png"));menu->close();}});
         QTest::mouseClick(shading,Qt::LeftButton);QTest::qWait(180);require(popupChecked,"real shading popover exposes lighting controller");
         auto *palette=window.findChild<QAction *>("open-wall-palette");require(palette&&!palette->isEnabled(),"radial palette unavailable outside painting");
-        click("paint-wall-side");click("open-wall-palette");
+        click("paint-wall-side");
+        auto *tile=window.findChild<QToolButton *>("brush-tile-3");
+        require(tile && tile->isVisible(),"brush presets visible when painting");
+        QTest::mouseClick(tile,Qt::LeftButton);
+        click("open-wall-palette");
         auto *popup=window.viewport()->findChild<QWidget *>("wall-palette");require(popup&&popup->isVisible(),"native circular palette opens in active wall paint");
         auto *selector=popup->findChild<KoTriangleColorSelector *>("wall-colour-triangle");require(selector,"real LGPL Krita selector is instantiated");
         auto *sizeControl=popup->findChild<QDoubleSpinBox *>("wall-brush-size");
         auto *strength=popup->findChild<QDoubleSpinBox *>("wall-brush-opacity");
         require(sizeControl && strength,"wall brush controls are present");
+        require(tile->isChecked() && sizeControl->value()==140 && strength->value()==45,"side panel and ring share a single brush");
         const auto beforePreset=doc.data();
         for(int i=0;i<5;++i) {
             auto *b=popup->findChild<QToolButton *>("wall-brush-"+QString::number(i));
@@ -260,7 +258,43 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                 && !doc.dirty() && doc.undo.index()==0 && doc.data()==saved,
                 "recall restores framing and optics without editing the reopened file");
         frame("04-recalled-view.png");
-        if(qEnvironmentVariableIsSet("KRIV_WORKSPACE_EDIT_ONLY"))return 0;
+        if(qEnvironmentVariableIsSet("KRIV_WORKSPACE_EDIT_ONLY")) {
+            bool dialogSeen=false,created=false;
+            auto openNew=[&](bool create) {
+                QTimer timer;
+                timer.setSingleShot(true);
+                QObject::connect(&timer,&QTimer::timeout,&window,[&]{
+                    auto *dialog=qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                    if(!dialog || dialog->objectName()!="new-project-dialog")return;
+                    auto *templates=dialog->findChild<QListWidget *>("project-templates");
+                    auto *w=dialog->findChild<QDoubleSpinBox *>("inside-width");
+                    auto *depth=dialog->findChild<QDoubleSpinBox *>("inside-depth");
+                    auto *button=dialog->findChild<QPushButton *>("create-project");
+                    if(!templates || !w || !depth || !button){dialog->reject();return;}
+                    templates->setCurrentRow(1);
+                    dialogSeen=w->value()==6*displayUnitScale() && depth->value()==4.5*displayUnitScale();
+                    w->setValue(3.8*displayUnitScale());
+                    depth->setValue(2.8*displayUnitScale());
+                    if(create){
+                        created=dialog->grab().save(out.filePath("new-project.png"));
+                        QTest::mouseClick(button,Qt::LeftButton);
+                    } else dialog->reject();
+                });
+                timer.start(120);
+                window.viewport()->setFocus();
+                QTest::keyClick(window.viewport(),Qt::Key_N,Qt::ControlModifier);
+            };
+            openNew(false);
+            require(dialogSeen && doc.data()==saved && !doc.dirty(),"cancel preserves the active project and saved camera");
+            openNew(true);
+            require(created && doc.path().isEmpty() && doc.dirty() && doc.objects().isEmpty()
+                    && std::abs(finishedArea(doc.room())-10.64)<1e-6 && window.viewMode()==ViewMode::Plan,
+                    "New project uses finished inside dimensions and starts a separate plan");
+            const auto rectangle=doc.data();
+            require(window.savePath(out.filePath("new-room.kriv")) && window.openPath(out.filePath("new-room.kriv"))
+                    && doc.data()==rectangle,"template and custom dimensions round-trip");
+            return 0;
+        }
         {
             click("final-render");auto *dialog=window.findChild<FinalRenderDialog *>("final-render-dialog");require(dialog&&dialog->isVisible(),"ordinary render button opens native renderer");
             if(auto *advanced=dialog->findChild<QToolButton *>("render-advanced-toggle")){QTest::mouseClick(advanced,Qt::LeftButton);QTest::qWait(40);}

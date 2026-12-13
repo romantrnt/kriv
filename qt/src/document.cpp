@@ -661,13 +661,23 @@ bool Document::canAddFirstRoom() const {
     return data().value("version").toInt()>=2 && outline(room()).isEmpty();
 }
 bool Document::newRoom(const QPolygonF &points,QString *error) {
+    return createRoom(points,2.7,.20,true,error);
+}
+bool Document::newRectangle(double width,double depth,double height,double thickness,QString *error) {
+    if (!(width>=1 && width<=50 && depth>=1 && depth<=50 &&
+          height>=2 && height<=6 && thickness>=.06 && thickness<=.50))
+        return fail(error,"The new room dimensions are out of range.");
+    const double x=(width+thickness)/2, z=(depth+thickness)/2;
+    return createRoom({{-x,-z},{x,-z},{x,z},{-x,z}},height,thickness,false,error);
+}
+bool Document::createRoom(const QPolygonF &points,double height,double thickness,bool addToModel,QString *error) {
     QJsonArray encoded;
     for (const auto &position : points) encoded.append(jsonPoint(position));
-    const QJsonObject room{{"points",encoded},{"height",2.7},{"thickness",.20},
+    const QJsonObject room{{"points",encoded},{"height",height},{"thickness",thickness},
                            {"doors",QJsonArray{}},{"windows",QJsonArray{}},{"partitions",QJsonArray{}},
                            {"wallColor","#d4c9b7"},{"floorColor","#9a7355"}};
     if (!validRoom(room,error)) return false;
-    if (canAddFirstRoom()) {
+    if (addToModel && canAddFirstRoom()) {
         auto next=data();
         auto shell=room;
         const auto light=this->room();

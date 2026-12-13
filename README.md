@@ -1,47 +1,57 @@
-<img align="right" width="72" height="72" src="assets/branding/kriv-mark.svg" alt="kriv moving box">
+<img align="right" width="64" height="64" src="assets/branding/kriv-mark.svg" alt="kriv">
 
-# kriv
+# kriv 0.7.0
 
-Draw a room from measurements, set finished wall dimensions and openings, arrange furniture, check clearances, and render the result.
+[![Qt desktop checks](https://github.com/romantrnt/kriv/actions/workflows/qt.yml/badge.svg?branch=integration%2Fdesktop-070)](https://github.com/romantrnt/kriv/actions/workflows/qt.yml?query=branch%3Aintegration%2Fdesktop-070)
+[![Headless checks](https://github.com/romantrnt/kriv/actions/workflows/check.yml/badge.svg?branch=integration%2Fdesktop-070)](https://github.com/romantrnt/kriv/actions/workflows/check.yml?query=branch%3Aintegration%2Fdesktop-070)
+[![Windows build](https://github.com/romantrnt/kriv/actions/workflows/windows-compatibility.yml/badge.svg?branch=integration%2Fdesktop-070)](https://github.com/romantrnt/kriv/actions/workflows/windows-compatibility.yml?query=branch%3Aintegration%2Fdesktop-070)
 
-[Download the Qt preview for Linux x86-64](https://github.com/romantrnt/kriv/releases/download/v0.5-qt-preview.3/kriv-0.5-qt-preview.3-linux-x86_64.zip) · [Release notes](https://github.com/romantrnt/kriv/releases/tag/v0.5-qt-preview.3) · [Installation and controls](qt/README.md) · [Room file format](docs/FORMAT.md)
+Draw in measured units, model a part and place it in a room. The plan, 3D views, editable sketches and materials share a single `.kriv` document.
 
-![Plan view with measured walls and furniture in the Qt preview](docs/qt/plan.png)
+[Releases](https://github.com/romantrnt/kriv/releases) · [0.7.0 notes / Примечания / 版本说明](docs/releases/0.7.0.md) · [Build and controls](qt/README.md) · [Format](docs/FORMAT.md) · [Русский](#русский) · [中文](#中文)
 
-## Native CAD candidate
+This branch is for integration. Check the release tag and the package's `REVISION.txt` before comparing results. The badges show branch checks. A Windows build alone does not establish desktop compatibility.
 
-The current desktop candidate adds constrained sketches, editable solids and STEP to the room editor. It also previews embedded base-colour textures and exports mapped furniture and parquet to Blender. [Material exchange](docs/MATERIALS.md) [Sketch verification route](docs/SKETCH.md) · [CAD workflow and format limits](docs/CAD.md). The download above is the published Qt room-planning preview.
+![English planning workspace with a furnished example](docs/qt/070-plan.png)
 
-## Build and run the Qt editor
+*Planning in the public example, Linux development build 31dc04e.*
 
-The Qt prerelease runs on Linux x86-64 with Qt Widgets and OpenGL 3.3 for 3D views. The downloadable build was tested with Qt 6.11.2 on X11 and Wayland. It uses a compatible system Qt runtime and the corresponding platform plugin.
+## Try it
 
-To build from source, install CMake 3.21+, Ninja, a C++20 compiler, Eigen 3.4.0 and Boost development headers, the Open CASCADE modeling and STEP development libraries, and the Qt 6 development packages for Widgets, OpenGL Widgets, SVG and Test. The native CADCraft module also needs Rust and Cargo. See the [drafting guide](docs/CADCRAFT.md). Then run:
+1. Open the built-in room, or press **Ctrl+N** to create one using inside measurements. **D** draws a custom outline. Click an edge dimension to type its length. **P** draws a partition, **O** places a door. Use **Shift+D** and **Shift+P** for door swing and passage checks.
+2. Select a piece of furniture in Plan. Choose **Modeling**. In **Free**, move with **G** and constrain with **X**, **Y** or **Z**. **T** gives exact placement in either policy. Choose **Planner** in the editor header for surface placement and fit checks. Drag a small lamp over a table and check the proposed height before releasing.
+3. Use **Materials** for a studio preview. Choose **Paint wall side**, select a wall face and press **Q** for brush size, colour, opacity and fill. Open **View → Material nodes…** or **Geometry nodes…** to edit the supported graphs below the view. **Shift+L** opens lighting nodes.
+4. Choose **View → Place camera** to set a position and direction in Plan. Use **View → Save camera view** and save the document to keep one framing and lens preset. **F12** renders a PNG locally in packages with Cycles. **Ctrl+,** opens preferences.
+
+![Lamp placement with the proposed support surface and height](docs/qt/070-placement.png)
+
+*Planner in the synthetic support test, Linux viewport build 9828b41. These development captures predate the toolbar artwork update.*
+
+## Try a CAD part
+
+Open `cad-constrained.kriv`, select the bracket and edit its 120 mm edge to 140 mm. Use **K** to inspect constraints. Undo and redo, then save a new `.kriv` before exporting STEP. The STEP solid carries geometry. Reopen the project to continue editing its constraint history. `mixed-constrained.kriv` places the two workflows in one file.
+
+[Sketches](docs/SKETCH.md) · [CAD and STEP](docs/CAD.md) · [Construction references](docs/DATUMS.md) · [Wall layers](docs/WALL_LAYERS.md) · [Material and geometry nodes](docs/OBJECT_NODES.md) · [Lighting](docs/LIGHTING_NODES.md)
+
+## Packages and builds
+
+For the Arch x86-64 review kit, install the runtime packages in [the native guide](qt/README.md) and run `./run.sh` inside the extracted folder, or use `pacman -U` on its matching package. For Windows x64, use the separate experimental build if listed. Ubuntu 24.04 is outside this binary target. The ordinary development ZIP has no standalone renderer.
 
 ```sh
-cmake -S qt -B build/qt -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build/qt --parallel 2
-./build/qt/kriv-qt
+./qt/package-linux.sh build/qt build/artifacts 2
+unzip build/artifacts/kriv-qt-linux-x86_64.zip -d build/preview
+./build/preview/run.sh --revision
+./build/preview/run.sh
 ```
 
-Extract the download to one folder and run `./run.sh` or `./run.sh living-room.kriv`. Use `./run.sh --verify ./evidence` to run the acceptance scenario and capture the native window. See [installation and controls](qt/README.md) for the current source build and published preview links.
+## Русский
 
-## From a drawing to a rendered room
+В одном файле можно начертить помещение, построить деталь по эскизу и расставить мебель. **Ctrl+N** открывает шаблоны с внутренними размерами. **D** начинает произвольный контур, **T** открывает точный ввод. В свободном режиме предметы можно двигать по осям. В планировщике перед отпусканием лампы проверьте название опоры и высоту. **Q** открывает палитру при покраске стены. Сохраните проект для дальнейшего редактирования. В сборке с Cycles **F12** выводит PNG.
 
-- Draw walls and edit the finished dimensions in the plan. Assign a reading in millimetres to the selected wall, preview the result, then apply. Adjust wall thickness, doors and windows and check the door sweep or a passage width.
-- Drag furniture from the catalog. Plan and the four viewport shading modes share the same room and selection. Use the Outliner or the scene to select objects. Use exact transforms or inspect an X or Z section when you need more detail.
-- Open the key light in Blender’s Shader Editor and apply the graph back to the room. Node values, links, positions and Multiply’s Clamp setting travel with the room file and support Undo. Save the room as `.kriv` or export the geometry, camera and lights as a Blender-compatible GLB.
+## 中文
 
-![The furnished room in kriv after applying a Blender light graph](docs/qt/rendered.png)
+在同一个 `.kriv` 项目中绘制房间、编辑参数化零件并摆放家具。按 **Ctrl+N** 选择模板并输入室内净尺寸，按 **D** 绘制轮廓。自由模式支持沿轴移动，规划模式会提示支撑面和高度。两种模式都可以按 **T** 精确输入。涂墙时按 **Q** 打开调色板。保存项目可保留草图和编辑参数。在包含 Cycles 的版本中，按 **F12** 可在本机渲染 PNG。
 
-[Native Blender lighting editor](docs/qt/blender-nodes.png) · [How the two applications connect](docs/BLENDER.md)
+## Earlier releases and licenses
 
-[Viewport and panels](docs/qt/viewport-panels.png) · [Solid 3D](docs/qt/solid.png) · [Door sweep](docs/qt/door-sweep.png) · [Qt format support and limits](qt/README.md#format-and-blender)
-
-## Earlier Godot release
-
-[Download v0.4.2-alpha for Linux x86-64](https://github.com/romantrnt/kriv/releases/download/v0.4.2-alpha/KRIV-Room-0.4.2-alpha-linux-x86_64.zip). Extract the archive and run `./run.sh` with the executable and PCK beside it. This release uses Godot. Its existing controls, platform requirements, and examples are described in [the published release guide](docs/RELEASE-0.4.2.md).
-
-## License
-
-kriv is [MIT licensed](LICENSE). The plan uses selected MIT-licensed CADCraft drafting routines. Qt is linked through the system runtime. The Blender export uses standard glTF and an independently installed Blender. [Third-party notices](THIRD_PARTY_NOTICES.md) · [CADCraft source attribution](qt/README.md#reused-source-and-assets)
+The [Godot 0.4.2 archive](docs/RELEASE-0.4.2.md) documents an earlier application. Current desktop sources live in [qt](qt/). kriv code is [MIT licensed](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md), [Tabler sources](licenses/Tabler-SOURCES.md) and [Krita artwork](licenses/krita-icons/NOTICE.md) for separate components and their terms.

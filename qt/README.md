@@ -1,26 +1,25 @@
-# kriv 0.7.0 native Linux preview
+# kriv 0.7.0 desktop
 
-The Linux archive includes Qt, OCCT and the local Cycles runtime. You do not need
-to install system Qt to run it. Extract the archive and run `./run.sh`.
-The built-in project is public. Open your own `.kriv` or a local furniture library
-from File. Render the current 3D view with F12.
+The Arch x86-64 review tarball and pacman package built by `qt/arch/package.sh` include the standalone CPU renderer. They use Arch system libraries. Install the following on a current, fully updated Arch installation with a working OpenGL driver.
 
-This package targets current Arch Linux x86_64 and requires glibc 2.44,
-libglvnd, libgcc, libstdc++ and libgomp. It does not
-run on Ubuntu 24.04. An Ubuntu-compatible native build has not been verified.
-Windows artifacts, if supplied separately, are experimental until runtime-tested.
+```sh
+sudo pacman -S --needed qt6-base qt6-svg opencascade openimageio opencolorio pugixml onetbb
+```
+
+Extract the tarball and run `./run.sh` in the extracted directory or install the matching package with `sudo pacman -U ./kriv-0.7.0-1-x86_64.pkg.tar.zst`. The menu entry is kriv. Check `ARCH-RUNTIME.txt` for build versions. The earlier local bundle made with `bundle-local-linux.py` also supplies private copies of runtime libraries and has a different dependency set. Ubuntu 24.04 is outside the binary target. Windows x64 is experimental.
+
+**Ctrl+N** opens room presets and a blank model. Width and depth are inside measurements. Change the wall thickness without changing the requested finished area. **D** still draws a custom outline directly. **G** draws a CAD profile in Plan and moves the selection in 3D. Choose the header's Planner option to see proposed support height as you drag. A saved camera is optional and travels in the project file.
 
 ### Placement and exact coordinates
 
 The editor opens in **Free**. Use the header selector to switch between Free and Planner in the same view. Free allows overlapping objects and positions outside the room. Planner applies snapping and checks room boundaries and collisions. Switching leaves geometry and undo history intact. Select an object and press **T** to set position, elevation and rotation in either mode. Lengths use the display units from Preferences. The input retains at least 0.1 mm of precision even when labels show fewer digits.
 
 The palette uses the LGPL Krita colour triangle as a replaceable shared library;
-its complete adapter/source is included. The GPL Krita HUD is not linked. Original
-swatch buttons keep the same circular selection behaviour. Other components keep
+its complete adapter/source is included. The GPL Krita HUD is not linked. Krita artwork is credited in `licenses/krita-icons`. The five thumbnails control diameter and opacity only. They share the same settings in the painting panel and the Q palette. Other components keep
 their individual notices under `licenses/` and corresponding source information
 under `sources/`. Private projects and game catalogues are never included.
 
-# kriv · native desktop candidate
+
 
 ## Run on Linux x86-64
 
@@ -38,7 +37,7 @@ Extract the ZIP, then start kriv from that directory.
 ./run.sh --revision
 ```
 
-The portable tarball and the Arch package include Qt, XCB and Wayland plugins, OCCT and the standalone renderer. The development ZIP made by `qt/package-linux.sh` instead uses system Qt, OpenColorIO, OpenImageIO and OCCT, unless an OCCT bundle is supplied. It does not include standalone Cycles. Solid and Rendered require OpenGL 3.3 core. Check `BUILD.txt` before moving a development ZIP between systems.
+The development ZIP made by `qt/package-linux.sh` uses system Qt, OpenColorIO, OpenImageIO and OCCT, unless an OCCT bundle is supplied. It does not include standalone Cycles. Solid and Rendered require OpenGL 3.3 core. Check `BUILD.txt` before moving a development ZIP between systems.
 
 A source build additionally needs Rust/Cargo (tested with 1.99.0; upstream CADCraft declares 1.95). The first build fetches pinned public CADCraft crates; Cargo.lock fixes their versions. A source build uses CMake 3.21+, Ninja, a C++20 compiler, OpenGL headers, Boost development headers, Qt 6.4+ development packages for Widgets, OpenGL Widgets, SVG and Test, OpenColorIO 2.4+ and OpenImageIO development packages, and Open CASCADE development libraries for modeling and STEP. From the source checkout, use the same packaging command as the CI workflow. It downloads a checksum-pinned Eigen 3.4.0 source archive. Set `KRIV_EIGEN_SOURCE` to its local path for an offline build.
 
@@ -65,7 +64,7 @@ Set `Exec=` in the installed desktop file to the absolute path of this archive's
 - **Plan** — `D` sketches a room and `P` sketches a partition. Enter or the first point closes a room. Click a finished dimension and press Enter to commit typed millimetres. A wall resize carries adjoining partition endpoints with it in the same Undo step and checks affected furniture before applying.
 - **Openings and checks** — `O` places a door and `Shift+O` places a window. Click a wall to position the opening. Double-click an existing opening to edit or remove it. The Check menu shows the first door-sweep obstruction and floor cells reachable from a door at a chosen clear width. Passage uses a 150 mm grid, an axis-aligned clearance footprint and a nominal 1.8 m head height.
 - **Assign a measurement** — select an exterior wall in Plan and press `M`. Enter or paste a reading in millimetres, preview the revised walls and apply. Editing the reading clears the preview. The dialog keeps the initial wall target.
-- **Views and furniture** — `1` opens the Plan. The toolbar button or `Ctrl+1` returns to the last 3D view. The round buttons at the top right of the viewport choose Wireframe, Solid, Material Preview or Rendered. Material Preview uses a fixed studio light. Rendered uses the room's lighting. Click visible furniture to select it, left-drag to move it, right-drag to orbit and middle-drag to pan. `L` opens the library and `F` fits the room. Drag from the library into Plan or 3D. Placement snaps to 100 mm and checks the floor, partitions and furniture.
+- **Views and furniture** — `1` opens the Plan. The editor selector or `Ctrl+1` returns to the last 3D view. The round buttons at the top right of the viewport choose Wireframe, Solid, Material Preview or Rendered. Material Preview uses a fixed studio light. Rendered uses the room's lighting. Click visible furniture to select it, left-drag to move it, right-drag to orbit and middle-drag to pan. `L` opens the library and `F` fits the room. Drag from the library into Plan or 3D. Planner applies snapping and checks fit against the room and furniture. Free allows overlaps.
 - **Panels** — `Shift+T` toggles the left viewport tools, `N` (also `I`) toggles the right Properties panel, and `Alt+O` opens the Outliner. Selection is shared between Plan, 3D and the tree. Room, Item and Lighting tabs contain collapsible sections. Item transforms commit through the room's Undo history.
 - **Files** — Save, Discard and Cancel guard replacing an edited room. The application writes recovery snapshots separately from the original. After an interrupted session, launch kriv normally or open the same saved file to see its recovery choices. Restore opens an unsaved copy. Later keeps the recovery copy and opens the requested file. Discard recovery removes the snapshot. Launch without a file to find an older snapshot or recover edits when the saved file has since changed.
 

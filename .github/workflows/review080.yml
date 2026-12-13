@@ -1,35 +1,32 @@
-name: Extract English viewport captures from 49179738573
+name: Request one 0.8.0 Windows native run on 2837d8e8
 on:
   push:
     branches: ['review/studio-080-19f92eea']
     paths: ['.github/workflows/review080.yml']
 permissions:
-  actions: read
   contents: read
+  actions: write
+concurrency:
+  group: kriv-080-windows-native-2837d8e8a9a83f4ebb32481c3b5d3a9e88826241
+  cancel-in-progress: false
 jobs:
-  captures:
+  request:
+    if: github.repository == 'romantrnt/kriv' && github.run_attempt == 1
     runs-on: ubuntu-24.04
-    timeout-minutes: 4
+    timeout-minutes: 2
     steps:
-      - name: Read public fixture screenshots from this build without running its binaries
+      - name: Reuse an existing run or dispatch the frozen branch once
         env:
           GH_TOKEN: ${{ github.token }}
+          EXPECTED: '2837d8e8a9a83f4ebb32481c3b5d3a9e88826241'
+          TARGET: 'feature/studio-panels-080'
+          WORKFLOW: '452265636'
         run: |
           set -euo pipefail
-          gh api 'repos/romantrnt/kriv/actions/artifacts/16703836921/zip' > evidence.zip
-          echo 'd0306ad08a74ff14a32ec5623c4f76fe9a59a5653729c754a2c2c178c6016e43  evidence.zip' | sha256sum -c -
-          python3 - <<'PY'
-          import zipfile,base64,textwrap
-          names=set('navigation day evening planner free position light-ui welcome'.split())
-          with zipfile.ZipFile("evidence.zip") as z:
-              for f in z.infolist():
-                  print("ZIPENTRY",f.filename[:105],f.file_size)
-                  if not f.filename.lower().endswith('.png'):continue
-                  key=f.filename.split('/')[-1][:-4]
-                  print("CAPTURE",f.filename,f.file_size)
-                  if key not in names or f.file_size>2500000:continue
-                  raw=z.read(f)
-                  assert raw[:4]==b'\x89PNG'
-                  for chunk in textwrap.wrap(base64.b64encode(raw).decode(),3072):
-                      print('DEMO-JPEG','png/'+key,chunk)
-          PY
+          repo="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$repo/git/ref/heads/$TARGET" --jq .object.sha)" = "$EXPECTED"
+          gh api "$repo/actions/runs/49179738568" --jq '[.head_sha,.conclusion] | join(" ")' | grep -Fx "$EXPECTED success"
+          # Only the native x64 build is requested here.
+          existing=$(gh api "$repo/actions/workflows/$WORKFLOW/runs?head_sha=$EXPECTED&per_page=20" --jq '.workflow_runs[].id')
+          if [ -n "$existing" ]; then echo "Existing run $existing";exit 0;fi
+          gh workflow run "$WORKFLOW" --repo "$GITHUB_REPOSITORY" --ref "$TARGET" -f source_sha="$EXPECTED"

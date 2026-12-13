@@ -1,32 +1,45 @@
-name: Request one 0.8.0 Windows native run on bf2e229f
+name: Measure the emitted cone and fixture colour on 4a8001c6528d1aaae06ca66fd0f4dc88576e5003
 on:
   push:
     branches: ['review/studio-080-19f92eea']
     paths: ['.github/workflows/review080.yml']
 permissions:
+  actions: read
   contents: read
-  actions: write
-concurrency:
-  group: kriv-080-windows-native-bf2e229f8e2a60a68239e12a25048408b5646b8b
-  cancel-in-progress: false
 jobs:
-  request:
-    if: github.repository == 'romantrnt/kriv' && github.run_attempt == 1
+  probe:
     runs-on: ubuntu-24.04
-    timeout-minutes: 2
+    container: archlinux:base-devel
+    timeout-minutes: 8
+    defaults:
+      run:
+        shell: bash
     steps:
-      - name: Reuse an existing run or dispatch the frozen branch once
+      - run: pacman -Syu --noconfirm --needed git qt6-base openimageio opencolorio pugixml onetbb github-cli unzip python
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: 4a8001c6528d1aaae06ca66fd0f4dc88576e5003
+      - name: Use the verified unchanged CPU runtime with the current light exporter
         env:
           GH_TOKEN: ${{ github.token }}
-          EXPECTED: 'bf2e229f8e2a60a68239e12a25048408b5646b8b'
-          TARGET: 'feature/studio-interaction-071'
-          WORKFLOW: '452265636'
         run: |
           set -euo pipefail
-          repo="repos/$GITHUB_REPOSITORY"
-          test "$(gh api "$repo/git/ref/heads/$TARGET" --jq .object.sha)" = "$EXPECTED"
-          gh api "$repo/actions/runs/49175594795" --jq '[.head_sha,.conclusion] | join(" ")' | grep -Fx "$EXPECTED success"
-          # Only the native x64 build is requested here.
-          existing=$(gh api "$repo/actions/workflows/$WORKFLOW/runs?head_sha=$EXPECTED&per_page=20" --jq '.workflow_runs[].id')
-          if [ -n "$existing" ]; then echo "Existing run $existing";exit 0;fi
-          gh workflow run "$WORKFLOW" --repo "$GITHUB_REPOSITORY" --ref "$TARGET" -f source_sha="$EXPECTED"
+          gh api repos/romantrnt/kriv/actions/artifacts/16703225297/zip > input.zip
+          echo '20000c93ef2bc27fc74a146e2fb393cf4b2e7ac8c31b531bf95b5f2c4b178fb1  input.zip' | sha256sum -c -
+          unzip -q input.zip '*arch-x86_64.tar.gz'
+          tar xzf "$(find . -name '*arch-x86_64.tar.gz' -print -quit)" kriv-0.8.0-arch-x86_64/render
+          export KRIV_CYCLES_RUNTIME="$PWD/kriv-0.8.0-arch-x86_64/render/cycles"
+          head -1 kriv-0.8.0-arch-x86_64/render/SOURCE.txt | grep -F 21981b16bd43ffe5012c689155d9c470d7ab811c
+          g++ -std=c++20 -O1 -fPIC qt/src/{cycles_scene_test,cycles_scene,light_graph}.cpp $(pkg-config --cflags --libs Qt6Gui) -o colour
+          ./colour evidence
+      - if: always()
+        run: |
+          if [ -d evidence ];then
+            tail -n 6 evidence/beam-*.log || true
+            grep 'light_type="spot"' evidence/beam-*.xml | cut -c1-280 || true
+            for i in evidence/beam-*.png;do
+              [ -s "$i" ] || continue
+              base64 -w 3000 "$i" | sed "s|^|DEMO-JPEG png/$(basename "$i" .png) |"
+            done
+          fi

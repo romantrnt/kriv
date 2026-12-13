@@ -1,6 +1,8 @@
 #include "window.hpp"
 #include "cad.hpp"
+#include <QApplication>
 #include <QComboBox>
+#include <QPainter>
 #include <QDockWidget>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
@@ -18,10 +20,33 @@
 
 namespace kriv {
 namespace {
+QIcon sceneSymbol(bool folder) {
+    QIcon result;
+    for (int density : {1,2}) {
+        QPixmap pixmap(16*density,16*density);
+        pixmap.setDevicePixelRatio(density);
+        pixmap.fill(Qt::transparent);
+        QPainter p(&pixmap);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(QPen(QApplication::palette().color(QPalette::Text).darker(119),1.15,
+                      Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+        if (folder) {
+            p.drawPolyline(QPolygonF{{1.5,12},{1.5,4},{6,4},{7.8,6},{14.5,6},{14.5,12},{1.5,12}});
+        } else {
+            p.drawPolyline(QPolygonF{{8,2.5},{13.5,5.5},{13.5,11},{8,14},{2.5,11},{2.5,5.5},{8,2.5}});
+            p.drawPolyline(QPolygonF{{2.5,5.5},{8,8.5},{13.5,5.5}});
+            p.drawLine(QPointF(8,8.5),QPointF(8,14));
+        }
+        p.end();
+        result.addPixmap(pixmap);
+    }
+    return result;
+}
 QWidget *section(QVBoxLayout *parent,const QString &title,const char *name) {
     auto *heading=new QToolButton;
     heading->setText(title);
     heading->setObjectName(name);
+    heading->setProperty("inspectorSection",true);
     heading->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     heading->setArrowType(Qt::DownArrow);
     heading->setCheckable(true);
@@ -42,8 +67,8 @@ QVBoxLayout *tab(QTabWidget *tabs,const QString &label) {
     scroll->setWidgetResizable(true);
     auto *body=new QWidget(scroll);
     auto *layout=new QVBoxLayout(body);
-    layout->setContentsMargins(5,5,5,5);
-    layout->setSpacing(5);
+    layout->setContentsMargins(9,7,9,9);
+    layout->setSpacing(7);
     scroll->setWidget(body);
     tabs->addTab(scroll,label);
     return layout;
@@ -61,6 +86,7 @@ void Window::buildProperties() {
     auto *roomTab=tab(m_propertiesTabs,"Room");
     auto *room=section(roomTab,"Dimensions","room-dimensions-section");
     auto *roomForm=new QFormLayout(room);
+    roomForm->setRowWrapPolicy(QFormLayout::WrapLongRows);
     m_roomMetrics=new QLabel(room);
     m_roomMetrics->setObjectName("finished-area-metrics");
     m_roomMetrics->setWordWrap(true);
@@ -73,10 +99,10 @@ void Window::buildProperties() {
     m_thickness->setSingleStep(10);
     m_thickness->setKeyboardTracking(false);
     roomForm->addRow("Wall thickness",m_thickness);
-    auto *planTools=section(roomTab,"Checks and measurements","room-checks-section");
+    auto *planTools=section(roomTab,"Room checks","room-checks-section");
     auto *roomTools=new QVBoxLayout(planTools);
     roomTools->setContentsMargins(4,4,4,8);
-    auto *measurement=new QPushButton("Assign measurement…",planTools);
+    auto *measurement=new QPushButton("Set a dimension…",planTools);
     auto *sweep=new QPushButton("Door sweep",planTools);
     auto *passage=new QPushButton("Passage width…",planTools);
     for (auto *button : {measurement,sweep,passage}) roomTools->addWidget(button);
@@ -242,7 +268,7 @@ void Window::updateProperties() {
 }
 
 void Window::buildOutliner() {
-    m_outliner=new QDockWidget("Outliner",this);
+    m_outliner=new QDockWidget("Scene",this);
     m_outliner->setObjectName("outliner");
     m_outliner->setAllowedAreas(Qt::RightDockWidgetArea|Qt::LeftDockWidgetArea);
     m_sceneTree=new QTreeWidget(m_outliner);
@@ -253,11 +279,11 @@ void Window::buildOutliner() {
     auto *model=new QTreeWidgetItem(m_sceneTree,{"Model"});
     m_viewsBranch=new QTreeWidgetItem(m_sceneTree,{"Views"});
     m_roomBranch=new QTreeWidgetItem(model,{"Room shell"});
-    m_roomBranch->setIcon(0,style()->standardIcon(QStyle::SP_DirIcon));
+    m_roomBranch->setIcon(0,sceneSymbol(true));
     m_furnitureBranch=new QTreeWidgetItem(model,{"Furniture"});
     m_bodyBranch=new QTreeWidgetItem(model,{"CAD bodies"});
-    m_bodyBranch->setIcon(0,QIcon(":/assets/icons/tabler/box.svg"));
-    m_furnitureBranch->setIcon(0,style()->standardIcon(QStyle::SP_DirIcon));
+    m_bodyBranch->setIcon(0,sceneSymbol(false));
+    m_furnitureBranch->setIcon(0,sceneSymbol(true));
     for (int i=0;i<4;++i) new QTreeWidgetItem(m_roomBranch);
     model->setExpanded(true);
     m_furnitureBranch->setExpanded(true);

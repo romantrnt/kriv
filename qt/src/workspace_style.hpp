@@ -61,6 +61,12 @@ QToolButton {
 }
 QToolButton:hover { background: #41403f; }
 QToolButton:checked { background: #4d4c4b; border-color: #646362; color: #fff8e9; }
+QToolButton[inspectorSection="true"] {
+  font-weight: 650; border: 0; border-bottom: 1px solid #484746;
+  border-radius: 0; padding: 6px 4px; background: transparent;
+}
+QToolButton[inspectorSection="true"]:checked { background: transparent; color: #e7e5df; }
+QToolButton[inspectorSection="true"]:hover { background: #3d3c3b; }
 QToolButton:focus, QPushButton:focus, QLineEdit:focus, QComboBox:focus {
   border-color: #bab9b8;
 }

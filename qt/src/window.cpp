@@ -574,6 +574,8 @@ void Window::actions() {
         m_library->hide();
         m_outliner->hide();
         m_properties->hide();
+        if (m_mode==ViewMode::Plan) m_plan->setFocus();
+        else m_viewport->setFocus();
     });
     auto *strip=new QWidget(m_viewportPage);
     strip->setObjectName("viewport-toolbar");
@@ -780,7 +782,7 @@ void Window::showWorkbench() {
     m_library->show();
     m_outliner->show();
     m_properties->show();
-    resizeDocks({m_library,m_properties},{204,245},Qt::Horizontal);
+    resizeDocks({m_library,m_properties},{216,284},Qt::Horizontal);
 }
 void Window::restoreWorkspace() {
     m_rememberWorkspace=true;

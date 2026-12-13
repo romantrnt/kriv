@@ -85,12 +85,35 @@ jobs:
           set -euo pipefail
           [[ $KRIV_EXPECTED_SHA =~ ^[0-9a-f]{40}$ ]]
           unset CMAKE_GENERATOR
+          # Fetch only this CI helper; application checkout and build revision stay unchanged.
+          git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          mkdir -p "$PWD/build/windows-release" "$PWD/build/windows-output"
+          git show "$GITHUB_SHA:.github/windows-ci/runtime_deps.py" > "$PWD/build/windows-release/runtime-deps-overlay.py"
+          export KRIV_WINDOWS_DEPS_OVERLAY="$(cygpath -am "$PWD/build/windows-release/runtime-deps-overlay.py")"
+          export KRIV_WINDOWS_APP_BUILD="$(cygpath -am "$PWD/build/windows-release/app")"
+          export KRIV_WINDOWS_SOURCE_ROOT="$(cygpath -am "$PWD")"
+          python() {
+            if [[ ${1:-} == */qt/windows/runtime_deps.py ]]; then
+              shift
+              /ucrt64/bin/python.exe "$KRIV_WINDOWS_DEPS_OVERLAY" "$@"
+            else
+              /ucrt64/bin/python.exe "$@"
+            fi
+          }
+          export -f python
+          printf '%s\n' 'DIAGNOSTIC ONLY: not a release asset; final source SHA will be agreed separately.' > "$PWD/build/windows-output/DIAGNOSTIC_ONLY.txt"
           ./qt/windows/build.sh "$PWD/build/windows-release" "$PWD/build/windows-output" 2
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: kriv-0.7.0-windows-x64-${{ env.KRIV_EXPECTED_SHA }}
+          name: kriv-windows-diagnostic-${{ env.KRIV_EXPECTED_SHA }}
           path: |
             build/windows-output/kriv-0.7.0-windows-x64.zip
             build/windows-output/kriv-0.7.0-windows-x64.zip.sha256
+            build/windows-output/DIAGNOSTIC_ONLY.txt
+            build/windows-output/kriv-0.7.0-windows-x64/DLLS.json
+            build/windows-output/kriv-0.7.0-windows-x64/DEPENDENCIES-msys2.txt
+            build/windows-output/kriv-0.7.0-windows-x64/BUILD.txt
+            build/windows-output/kriv-0.7.0-windows-x64/REVISION.txt
           if-no-files-found: error
           retention-days: 7

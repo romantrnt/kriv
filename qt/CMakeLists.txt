@@ -53,7 +53,7 @@ set_target_properties(kriv-cadcraft PROPERTIES IMPORTED_LOCATION "${KRIV_CADCRAF
 add_dependencies(kriv-cadcraft kriv-cadcraft-build)
 
 qt_add_executable(kriv-qt
-    src/workspace_release_smoke.cpp src/workspace_smoke.cpp src/workspace_ui.cpp src/ui_preferences.cpp src/ui_preferences.hpp src/ui_icons.cpp src/ui_icons.hpp src/ui_smoke.cpp src/ui_smoke.hpp
+    src/user_settings.cpp src/preferences_dialog.cpp src/preferences_smoke.cpp src/workspace_release_smoke.cpp src/workspace_smoke.cpp src/workspace_ui.cpp src/ui_preferences.cpp src/ui_preferences.hpp src/ui_icons.cpp src/ui_icons.hpp src/ui_smoke.cpp src/ui_smoke.hpp
     src/datums.cpp src/document_datums.cpp src/datums_ui.cpp src/datums_smoke.cpp
     src/datums.hpp src/datums_ui.hpp src/datums_smoke.hpp
     src/wall_paint.cpp src/wall_paint_smoke.cpp
@@ -117,7 +117,7 @@ file(READ ../docs/MATERIALS.md KRIV_ARCHIVE_MATERIALS)
 string(REPLACE "../tools/qa/make_material_chair.py" "../tools/make_material_chair.py" KRIV_ARCHIVE_MATERIALS "${KRIV_ARCHIVE_MATERIALS}")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/MATERIALS.md" CONTENT "${KRIV_ARCHIVE_MATERIALS}")
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/MATERIALS.md" DESTINATION docs)
-install(FILES ../docs/SKETCH.md ../docs/CAD.md ../docs/FORMAT.md ../docs/DATUMS.md ../docs/CADCRAFT.md DESTINATION docs)
+install(FILES ../docs/PREFERENCES.md ../docs/INTERFACE.md ../docs/WORKSPACE.md ../docs/SKETCH.md ../docs/CAD.md ../docs/FORMAT.md ../docs/DATUMS.md ../docs/CADCRAFT.md DESTINATION docs)
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/REVISION.txt" CONTENT "${KRIV_REVISION}\n")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/BUILD.txt" CONTENT
   "kriv ${KRIV_VERSION}\nRevision ${KRIV_REVISION}\nPlatform ${CMAKE_SYSTEM_NAME} ${CMAKE_SYSTEM_PROCESSOR}\nQt ${Qt6_VERSION}\nOCCT ${KRIV_OCCT_VERSION}\nPlaneGCS FreeCAD 1.1.1 0108fd4b4850cc46e625b60e53cea7a7bbe69f8d\nEigen 3.4.0\nBoost headers ${KRIV_BOOST_VERSION}\nCompiler ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}\n")

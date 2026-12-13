@@ -1,3 +1,4 @@
+#include "user_settings.hpp"
 #include "window.hpp"
 #include "ui_preferences.hpp"
 #include "asset_library.hpp"
@@ -107,7 +108,7 @@ public:
             auto *item=new QListWidgetItem(QIcon(":/assets/icons/"+QString(entry.kind)+".svg"),catalogLabel(entry.label),this);
             item->setData(BuiltInKind,entry.kind);
             item->setData(Category,QStringLiteral("Built-in"));
-            item->setToolTip(tr("%L1 × %L2 × %L3 m  (W × D × H)").arg(entry.width,0,'f',2).arg(entry.depth,0,'f',2).arg(entry.height,0,'f',2));
+            item->setToolTip(tr("%1 × %2 × %3  (W × D × H)").arg(displayLength(entry.width),displayLength(entry.depth),displayLength(entry.height)));
         }
         m_builtInCount=count();
     }
@@ -129,6 +130,7 @@ public:
     void detachLibrary(const QString &manifest) { m_libraries.remove(manifest); }
     QStringList libraries() const { return m_libraries.keys(); }
     int refreshLibraries(QComboBox &category) {
+        for(int i=0;i<m_builtInCount;++i){const auto &entry=catalog()[i];item(i)->setToolTip(tr("%1 × %2 × %3  (W × D × H)").arg(displayLength(entry.width),displayLength(entry.depth),displayLength(entry.height)));}
         const auto last=category.currentData().toString();
         QSet<QString> categories;
         QVector<LibraryAsset> assets;
@@ -355,7 +357,7 @@ Window::Window(QWidget *parent) : QMainWindow(parent),m_document(this) {
     connect(m_plan,&Plan::notice,this,display);
     connect(m_viewport,&Viewport::notice,this,display);
     connect(m_plan,&Plan::coordinate,this,[this](QPointF point){
-        m_coordinate->setText(QString("%1, %2 m").arg(point.x(),0,'f',2).arg(point.y(),0,'f',2));
+        m_coordinate->setText(QString("%1, %2").arg(displayLength(point.x()),displayLength(point.y())));
     });
     connect(m_plan,&Plan::sketchReady,this,[this](const QPolygonF &polygon){
         QString error;
@@ -371,6 +373,24 @@ Window::Window(QWidget *parent) : QMainWindow(parent),m_document(this) {
     connect(&m_document,&Document::replaced,this,[this] {m_graphWatching=false;});
     connect(&m_document,&Document::selectionChanged,this,[this] {updateProperties(); syncOutliner();});
     connect(&m_document.undo,&QUndoStack::cleanChanged,this,[this]{setWindowModified(m_document.dirty());});
+    connect(&UiPreferences::instance(),&UiPreferences::changed,this,&Window::applyUserPreferences);
+    applyUserPreferences();
+    const auto mode=userPreference("viewport/defaultMode").toString();
+    if(mode=="solid")setViewMode(ViewMode::Solid);else if(mode=="material")setViewMode(ViewMode::MaterialPreview);
+}
+void Window::applyUserPreferences() {
+    applyUserShortcuts(this);
+    updateProperties();setSummary();
+    if(auto *grid=findChild<QAction *>("show-grid"))grid->setChecked(userPreference("viewport/grid").toBool());
+    if(auto *axes=findChild<QAction *>("show-datums"))axes->setChecked(userPreference("viewport/datums").toBool());
+    if(m_recoveryTimer)m_recoveryTimer->setInterval(int(preferenceNumber("recovery/idleMs",250,60000)));
+    if(m_rememberWorkspace){
+        const auto wanted=QSettings().value("catalog/manifests").toStringList();
+        for(const auto &path:m_catalog->libraries())if(!wanted.contains(path))m_catalog->detachLibrary(path);
+        for(const auto &path:wanted.first(std::min<qsizetype>(32,wanted.size())))if(!m_catalog->libraries().contains(path)){QString error;auto library=loadAssetLibrary(path,error);if(library)m_catalog->attachLibrary(path,std::move(*library));}
+        m_catalog->refreshLibraries(*m_catalogCategory);
+    }
+    m_plan->update();m_viewport->update();
 }
 void Window::actions() {
     auto *file=menuBar()->addMenu(tr("&File"));
@@ -407,14 +427,15 @@ void Window::actions() {
     m_toolbar->addWidget(wordmark);
     m_toolbar->addSeparator();
     auto *newRoom=file->addAction(tr("&New room"),QKeySequence::New,this,[this]{startSketch(false);});
+    newRoom->setObjectName("file-new");
     newRoom->setStatusTip(tr("Create a plan from wall corners"));
-    file->addAction(tr("&Open…"),QKeySequence::Open,this,&Window::openDialog);
-    file->addAction(tr("&Save"),QKeySequence::Save,this,[this]{save();});
-    file->addAction(tr("Save &As…"),QKeySequence::SaveAs,this,[this]{save(true);});
+    file->addAction(tr("&Open…"),QKeySequence::Open,this,&Window::openDialog)->setObjectName("file-open");
+    file->addAction(tr("&Save"),QKeySequence::Save,this,[this]{save();})->setObjectName("file-save");
+    file->addAction(tr("Save &As…"),QKeySequence::SaveAs,this,[this]{save(true);})->setObjectName("file-save-as");
     file->addSeparator();
     auto *openLibrary=file->addAction(tr("Open furniture library…"),this,&Window::openFurnitureLibrary);
     openLibrary->setObjectName("open-furniture-library");
-    auto *forgetLibrary=file->addAction("Remove a furniture library…",this,[this]{
+    auto *forgetLibrary=file->addAction(tr("Remove a furniture library…"),this,[this]{
         QSettings settings;
         auto paths=settings.value("catalog/manifests").toStringList();
         for (const auto &path : m_catalog->libraries())
@@ -437,7 +458,7 @@ void Window::actions() {
     forgetLibrary->setObjectName("forget-furniture-library");
     file->addAction(tr("Import furniture GLB…"),this,&Window::importFurniture);
     file->addAction(tr("Export Blender scene…"),this,&Window::exportBlender);
-    auto *render=file->addAction("Render image…",QKeySequence("F12"),this,&Window::renderImage);
+    auto *render=file->addAction(tr("Render image…"),QKeySequence("F12"),this,&Window::renderImage);
     render->setObjectName("final-render");
     file->addSeparator();
     auto *example=file->addAction(tr("Open &example"),this,[this]{openPath(":/assets/demo.kriv");});
@@ -467,6 +488,7 @@ void Window::actions() {
     for (auto *action : {m_selectAction,m_drawAction,m_partitionAction}) {
         action->setCheckable(true); group->addAction(action); insert->addAction(action);
     }
+    m_selectAction->setObjectName("tool-select");m_drawAction->setObjectName("tool-room");m_partitionAction->setObjectName("tool-partition");
     m_selectAction->setChecked(true);
     m_selectAction->setShortcut(QKeySequence("V"));
     m_drawAction->setShortcut(QKeySequence("D"));
@@ -476,9 +498,9 @@ void Window::actions() {
     connect(m_partitionAction,&QAction::triggered,this,[this]{startSketch(true);});
 
     insert->addSeparator();
-    auto *datumsAction=insert->addAction("Construction axes and levels…",this,[this]{showDatumsEditor(m_document,this);});
+    auto *datumsAction=insert->addAction(tr("Construction axes and levels…"),this,[this]{showDatumsEditor(m_document,this);});
     datumsAction->setObjectName("edit-datums");
-    auto *datumVisibility=view->addAction("Construction axes");datumVisibility->setObjectName("show-datums");datumVisibility->setCheckable(true);datumVisibility->setChecked(true);
+    auto *datumVisibility=view->addAction(tr("Construction axes"));datumVisibility->setObjectName("show-datums");datumVisibility->setCheckable(true);datumVisibility->setChecked(true);
     connect(datumVisibility,&QAction::toggled,m_plan,&Plan::showConstructionAxes);
     auto *door=insert->addAction(tr("Door opening"),QKeySequence("O"),this,[this]{setViewMode(ViewMode::Plan);m_plan->armOpening(false);});
     door->setObjectName("insert-door");
@@ -634,10 +656,10 @@ void Window::actions() {
     tools->setCheckable(true);
     tools->setChecked(true);
     auto *paint=menuBar()->addMenu("&Paint");
-    auto *brush=paint->addAction("Paint wall side");
+    auto *brush=paint->addAction(tr("Paint wall side"));
     brush->setObjectName("paint-wall-side");
     brush->setCheckable(true);
-    auto *palette=paint->addAction("Wall palette…",m_viewport,&Viewport::showWallPalette);
+    auto *palette=paint->addAction(tr("Wall palette…"),m_viewport,&Viewport::showWallPalette);
     palette->setObjectName("open-wall-palette");
     palette->setShortcut(QKeySequence("Q"));
     palette->setShortcutContext(Qt::WindowShortcut);
@@ -733,10 +755,7 @@ void Window::buildLibrary() {
             return prepared;
         }
         const auto &item=prepared->item;
-        details->setText(tr("%L1 × %L2 × %L3 m  (W × D × H)")
-                         .arg(item.value("w").toDouble(),0,'f',3)
-                         .arg(item.value("d").toDouble(),0,'f',3)
-                         .arg(item.value("h").toDouble(),0,'f',3));
+        details->setText(tr("%1 × %2 × %3  (W × D × H)").arg(displayLength(item.value("w").toDouble()),displayLength(item.value("d").toDouble()),displayLength(item.value("h").toDouble())));
         return prepared;
     };
     auto *measureSelection=new QTimer(content);
@@ -921,7 +940,7 @@ void Window::setSummary() {
     const auto objects=tr("%n object(s)",nullptr,count);
     m_objectCount->setText(objects);
     m_summary->setVisible(!outline(m_document.room()).isEmpty());
-    m_summary->setText(tr("%L1 m² finished").arg(filled,0,'f',2));
+    m_summary->setText(tr("%L1 m² finished").arg(filled,0,'f',displayPrecision()));
     m_objectCount->setToolTip(QString("%1 exact drafting entities").arg(m_document.drafting().size()));
     updateProperties();
     rebuildOutliner();

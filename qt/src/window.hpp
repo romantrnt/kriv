@@ -60,6 +60,7 @@ protected:
     void closeEvent(QCloseEvent *event) override;
     bool eventFilter(QObject *,QEvent *) override;
 private:
+    void applyUserPreferences();
     bool m_rememberWorkspace=false;
     void showWorkbench();
     bool canReplace();

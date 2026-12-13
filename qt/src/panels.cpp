@@ -1,3 +1,4 @@
+#include "user_settings.hpp"
 #include "window.hpp"
 #include <QCoreApplication>
 #include "cad.hpp"
@@ -219,7 +220,7 @@ void Window::buildProperties() {
         connect(field,&QDoubleSpinBox::valueChanged,this,[this,key,angle](double value){
             auto item=m_document.selectedObject();
             if (item.isEmpty()) return;
-            item.insert(key,angle?value:value/1000);
+            item.insert(key,angle?value:value/displayUnitScale());
             QString error;
             if (m_document.canPlace(item,&error) && m_document.move(item)) return;
             updateProperties();
@@ -244,7 +245,7 @@ void Window::buildProperties() {
 
     connect(m_thickness,&QDoubleSpinBox::valueChanged,this,[this](double value){
         QString error;
-        if (!m_document.setThickness(value/1000.0,&error)) {
+        if (!m_document.setThickness(value/displayUnitScale(),&error)) {
             updateProperties();
             statusBar()->showMessage(error,5000);
         }
@@ -269,16 +270,16 @@ void Window::updateProperties() {
         else if (m_propertiesTabs->currentIndex()!=2) m_propertiesTabs->setCurrentIndex(outline(room).isEmpty()?2:0);
         m_inspectedId=id;
     }
-    m_roomMetrics->setText(tr("%L1 m² finished\nCeiling %L2 m")
-        .arg(finishedArea(room),0,'f',2).arg(room.value("height").toDouble(),0,'f',2));
+    m_roomMetrics->setText(tr("%L1 m² finished\nCeiling %2").arg(finishedArea(room),0,'f',displayPrecision()).arg(displayLength(room.value("height").toDouble())));
     if (!selected.isEmpty()) {
         m_inspectorName->setText(objectLabel(selected));
         m_inspectorDetails->setVisible(!isCad(selected));
-        m_inspectorDetails->setText(tr("%L1 × %L2 m")
-            .arg(selected.value("w").toDouble(),0,'f',2).arg(selected.value("d").toDouble(),0,'f',2));
+        m_inspectorDetails->setText(tr("%1 × %2").arg(displayLength(selected.value("w").toDouble()),displayLength(selected.value("d").toDouble())));
         for (auto i=m_transformFields.constBegin();i!=m_transformFields.constEnd();++i) {
             const QSignalBlocker field(i.value());
-            i.value()->setValue(selected.value(i.key()).toDouble()*(i.key()=="angle"?1:1000));
+            const bool angle=i.key()=="angle";const auto scale=displayUnitScale();
+            if(!angle){i.value()->setRange(i.key()=="y"?0:-30*scale,i.key()=="y"?6*scale:30*scale);i.value()->setDecimals(displayPrecision());i.value()->setSingleStep(.01*scale);i.value()->setSuffix(displayUnitSuffix());}
+            i.value()->setValue(selected.value(i.key()).toDouble()*(angle?1:scale));
         }
     }
     if (!draft.isEmpty()) {
@@ -298,7 +299,8 @@ void Window::updateProperties() {
         m_materialReset->setEnabled(!finish.isEmpty());
     }
     const QSignalBlocker thickness(m_thickness),lighting(m_lighting);
-    m_thickness->setValue(room.value("thickness").toDouble()*1000);
+    m_thickness->setRange(.06*displayUnitScale(),.5*displayUnitScale());m_thickness->setDecimals(displayPrecision());m_thickness->setSingleStep(.01*displayUnitScale());m_thickness->setSuffix(displayUnitSuffix());
+    m_thickness->setValue(room.value("thickness").toDouble()*displayUnitScale());
     m_lighting->setCurrentIndex(room.value("lighting").toInt());
 }
 

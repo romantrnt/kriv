@@ -32,6 +32,7 @@
 #include <QToolButton>
 #include <stdexcept>
 namespace kriv {
+int runPreferencesSmoke(Window &,const QString &);
 int runPublicQualityFrame(Window &,const QString &);
 int runDirectLightSmoke(Window &,const QString &);
 int runWorkspaceSmoke(Window &window,const QString &directory) {
@@ -43,6 +44,7 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         const bool large=window.devicePixelRatioF()>1.5;
         window.resize(QSize(large?1100:1440,large?720:900).boundedTo(window.screen()->availableGeometry().size()-QSize(24,80)));
         window.activateWindow();window.raise();require(QTest::qWaitForWindowActive(&window,1500),"native window active for keyboard input");QTest::qWait(300);
+        if(qEnvironmentVariableIsSet("KRIV_PREFERENCES_QA"))return runPreferencesSmoke(window,directory);
         if(qEnvironmentVariableIsSet("KRIV_PUBLIC_QUALITY_FRAME"))return runPublicQualityFrame(window,directory);
         if(qEnvironmentVariableIsSet("KRIV_PUBLIC_LIGHT_FIXTURE"))return runDirectLightSmoke(window,directory);
         auto frame=[&](const char *name){QTest::qWait(150);require(window.grab().save(out.filePath(name)),"actual Qt window captured");};

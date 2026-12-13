@@ -46,14 +46,16 @@ try:
     if not display:raise RuntimeError('Private Xwayland failed')
     env.update(DISPLAY=':'+display,QT_QPA_PLATFORM='xcb',XAUTHORITY=str(auth))
     for name in a.cases.split(','):
-        if name not in ['en','ru-200','light','quality']:raise ValueError('Unknown public case')
-        case=out/name;case.mkdir();profile=case/'profile';(profile/'config/kriv').mkdir(parents=True);(profile/'data').mkdir(parents=True)
+        if name not in ['en','ru-200','light','quality','prefs-en','prefs-ru200','prefs-defaults']:raise ValueError('Unknown public case')
+        case=out/name;case.mkdir();profile=(out/'preferences-profile') if name.startswith('prefs-') else case/'profile';(profile/'config/kriv').mkdir(parents=True,exist_ok=True);(profile/'data').mkdir(parents=True,exist_ok=True)
         language='ru' if name in ['ru-200','quality'] else 'en'
         config='[interface]\nlanguage='+language+'\ntheme=graphite\n'
         if name in ['en','ru-200']:config+='\n[catalog]\nmanifests='+str(manifest)+'\n'
-        (profile/'config/kriv/kriv.conf').write_text(config)
-        current=dict(env,XDG_CONFIG_HOME=str(profile/'config'),XDG_DATA_HOME=str(profile/'data'),QT_SCALE_FACTOR='2' if name=='ru-200' else '1')
+        if not name.startswith('prefs-') or not (profile/'config/kriv/kriv.conf').exists():(profile/'config/kriv/kriv.conf').write_text(config)
+        current=dict(env,XDG_CONFIG_HOME=str(profile/'config'),XDG_DATA_HOME=str(profile/'data'),QT_SCALE_FACTOR='2' if name in ['ru-200','prefs-ru200'] else '1')
         args=[str(binary),'--verify-workspace',str(case)]
+        if name.startswith('prefs-'):
+            current['KRIV_PREF_LIBRARY']=str(manifest);current['KRIV_PREFERENCES_QA']='1';current['KRIV_PREF_PHASE']={'prefs-en':'save','prefs-ru200':'restart','prefs-defaults':'defaults'}[name]
         if name=='light':current['KRIV_PUBLIC_LIGHT_FIXTURE']='1';args.append(str(inputs/'light.kriv'))
         if name=='quality':current['KRIV_PUBLIC_QUALITY_FRAME']='1';args.append(str(inputs/'daylight.kriv'))
         with (case/'run.log').open('w') as stream:result=subprocess.run(args,env=current,cwd=out,stdout=stream,stderr=subprocess.STDOUT,timeout=240 if name=='quality' else 100)

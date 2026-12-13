@@ -1,3 +1,4 @@
+#include "user_settings.hpp"
 #include "final_render.hpp"
 #include "viewport.hpp"
 #include <QCloseEvent>
@@ -74,7 +75,7 @@ FinalRenderDialog::FinalRenderDialog(Viewport &viewport,QWidget *parent)
     auto *outputRow=new QHBoxLayout;
     auto directory=QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
     if (directory.isEmpty() || !QDir(directory).exists()) directory=QDir::homePath();
-    m_output=new QLineEdit(QDir(directory).filePath("kriv-render.png"),this);
+    m_output=new QLineEdit(QDir(userPreference("render/outputDirectory").toString().isEmpty()?directory:userPreference("render/outputDirectory").toString()).filePath(QFileInfo(userPreference("render/fileName").toString()).fileName()),this);
     m_output->setObjectName("render-output");
     m_browse=new QPushButton(tr("Browse…"),this);
     m_browse->setAutoDefault(false);
@@ -90,13 +91,13 @@ FinalRenderDialog::FinalRenderDialog(Viewport &viewport,QWidget *parent)
         field->setValue(value);
         return field;
     };
-    m_width=spin("render-width",32,8192,1280);
-    m_height=spin("render-height",32,8192,720);
+    m_width=spin("render-width",32,8192,int(preferenceNumber("render/width",32,8192)));
+    m_height=spin("render-height",32,8192,int(preferenceNumber("render/height",32,8192)));
     m_width->setSuffix(tr(" px"));
     m_height->setSuffix(tr(" px"));
-    m_samples=spin("render-samples",1,4096,64);
+    m_samples=spin("render-samples",1,4096,int(preferenceNumber("render/samples",1,4096)));
     const int threads=std::max(1,QThread::idealThreadCount());
-    m_threads=spin("render-threads",1,threads,std::min(8,threads));
+    m_threads=spin("render-threads",1,threads,int(preferenceNumber("render/threads",1,threads)));
     form->addRow(tr("&Width"),m_width);
     form->addRow(tr("&Height"),m_height);
     form->addRow(tr("&Samples"),m_samples);

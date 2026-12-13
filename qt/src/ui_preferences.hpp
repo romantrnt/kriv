@@ -6,7 +6,7 @@
 class QApplication;
 class QWidget;
 namespace kriv {
-// Application chrome only. Document, rendering and workspace state are independent.
+// User preferences are separate from document geometry, lighting and materials.
 class UiPreferences final : public QObject {
     Q_OBJECT
 public:
@@ -19,6 +19,8 @@ public:
     void applyTheme(const QString &theme);
     bool save(const QString &theme,const QString &language);
     bool translationsLoaded() const { return m_translationsLoaded; }
+signals:
+    void changed();
 private:
     QApplication &m_application;
     QString m_systemStyle,m_theme,m_language;

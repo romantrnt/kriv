@@ -5,6 +5,7 @@
 #include <QSettings>
 #include <QStyleHints>
 #include <QTest>
+#include <QTimer>
 #include <QVBoxLayout>
 
 // This target links the actual application preferences and stylesheet only.
@@ -24,12 +25,15 @@ int main(int argc,char **argv) {
     QSettings settings;
     if(!override.isEmpty())settings.setValue("interface/theme",override);
     kriv::UiPreferences prefs(app);
+    auto exercise=[&]() -> int {
     QWidget view;
     auto *layout=new QVBoxLayout(&view);
     layout->addWidget(new QLabel("Room   3.80 m × 2.80 m",&view));
     view.show();
+    qInfo()<<"portal slot"<<prefs.metaObject()->indexOfSlot("settingChanged(QString,QString,QDBusVariant)");
     auto observe=[&](bool dark,const char *event) {
-        QTest::qWait(90);
+        for(int i=0;i<30 && (prefs.effectiveTheme()=="graphite")!=dark;++i)QTest::qWait(20);
+        QTest::qWait(80);
         const auto palette=view.palette();
         const auto bg=palette.color(QPalette::Window);
         const auto fg=palette.color(QPalette::WindowText);
@@ -66,4 +70,8 @@ int main(int argc,char **argv) {
     observe(rawDark,"no preference");
 #endif
     return 0;
+    };
+    app.setQuitOnLastWindowClosed(false);
+    QTimer::singleShot(0,&app,[&]{app.exit(exercise());});
+    return app.exec();
 }

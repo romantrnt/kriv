@@ -106,6 +106,8 @@ int main(int argc,char **argv) {
         if(!parser.isSet(verifyInterface)&&!parser.isSet(verifyWorkspace))window.enableRecovery();
     }
     window.show();
+    if(paths.isEmpty() && application.arguments().size()==1 && !window.document().dirty())
+        QTimer::singleShot(0,&window,&kriv::Window::showWelcome);
     if(parser.isSet(verifyNavigation)){const auto output=parser.value(verifyNavigation);QTimer::singleShot(180,&window,[&application,&window,output]{application.exit(kriv::runViewportSmoke(window,output));});}
     if(parser.isSet(verifyWorkspace)) {
         const auto evidence=parser.value(verifyWorkspace);

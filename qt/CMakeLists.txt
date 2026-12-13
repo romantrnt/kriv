@@ -119,7 +119,7 @@ qt_add_resources(kriv-qt "defaults" PREFIX "/" BASE ".." FILES
     ../assets/icons/krita/wall-2.png
     ../assets/icons/krita/wall-3.png
     ../assets/icons/krita/wall-4.png
-    ../assets/demo.kriv ../assets/branding/kriv-mark.svg ../assets/furniture-cm.glb
+    ../assets/demo.kriv ../assets/branding/anomalous-move.jpg ../assets/branding/kriv-mark.svg ../assets/furniture-cm.glb
     ../assets/icons/sofa.svg ../assets/icons/table.svg ../assets/icons/chair.svg ../assets/icons/bed.svg
     ../assets/icons/shelf.svg ../assets/icons/lamp.svg ../assets/icons/plant.svg ../assets/icons/rug.svg
     ../assets/icons/desk.svg ../assets/icons/cabinet.svg ../assets/icons/side_table.svg

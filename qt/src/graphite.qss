@@ -106,3 +106,12 @@ QScrollBar::handle:vertical { background: #565656; border-radius: 4px; min-heigh
 QScrollBar::handle:vertical:hover { background: #808080; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
+
+QMenu { padding: 6px; }
+QMenu::item { padding: 5px 24px 5px 9px; }
+QDockWidget#properties QDoubleSpinBox#item-transform-x,
+QDockWidget#properties QDoubleSpinBox#item-transform-z,
+QDockWidget#properties QDoubleSpinBox#item-transform-y,
+QDockWidget#properties QDoubleSpinBox#item-transform-angle { background: #424242; }
+QMainWindow::separator { background: #181818; width: 4px; height: 4px; }
+QWidget#viewport-shading { background: #262626; border-radius: 5px; }

@@ -89,3 +89,15 @@ QDockWidget#properties QToolButton[inspectorSection="true"] { padding: 4px 5px; 
 QDockWidget#properties QAbstractSpinBox { padding-top: 3px; padding-bottom: 3px; }
 QDockWidget#properties QAbstractSpinBox QLineEdit { padding: 0; }
 QToolBar#editor-header QComboBox#placement-mode { font-weight: 600; }
+
+QDoubleSpinBox#item-transform-x { border-radius: 0; border-top-left-radius: 5px; border-top-right-radius: 5px; }
+QDoubleSpinBox#item-transform-z { border-radius: 0; }
+QDoubleSpinBox#item-transform-y { border-radius: 0; border-bottom-left-radius: 5px; border-bottom-right-radius: 5px; }
+QDockWidget#properties QDoubleSpinBox:hover { border-color: palette(mid); }
+QMenu { border-radius: 5px; }
+QMenu::item { border-radius: 3px; }
+
+QDialog#welcome { background: palette(window); border: 1px solid palette(mid); }
+QDialog#welcome QToolButton { text-align: left; border-radius: 5px; padding: 5px 9px; }
+QDialog#welcome QToolButton#welcome-arrange { background: palette(highlight); color: palette(highlighted-text); }
+QDialog#welcome QToolButton:hover { background: palette(midlight); }

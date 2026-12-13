@@ -158,9 +158,16 @@ void Window::buildWorkspaceShell() {
     m_editorMode->setAccessibleName(tr("Editor"));m_editorHeader->addWidget(m_editorMode);
     connect(m_editorMode,&QComboBox::activated,this,[this](int i){setViewMode(i==0?ViewMode::Plan:m_last3D);});
     if(auto *fit=findChild<QAction *>("frame-room"))m_editorHeader->addWidget(actionButton(fit,m_editorHeader));
-    auto *nav=new QMenu(m_editorHeader);
-    for(auto *a:top)if(a->shortcut()==QKeySequence("F"))nav->addAction(a);
+    auto *nav=new QMenu(m_editorHeader);nav->setObjectName("view-commands");
+    if(auto *a=findChild<QAction *>("toggle-viewport-tools"))nav->addAction(a);
+    for(auto *dock:{m_library,m_outliner,m_properties})nav->addAction(dock->toggleViewAction());
+    if(auto *a=findChild<QAction *>("focus-canvas"))nav->addAction(a);
+    nav->addSeparator();
+    if(auto *a=findChild<QAction *>("frame-room"))nav->addAction(a);
     if(auto *a=findChild<QAction *>("frame-selection"))nav->addAction(a);
+    auto *navigate=nav->addMenu(outlineIcon("hand-stop"),tr("Navigation"));
+    for(auto *id:{"tool-orbit-camera","tool-pan-camera","tool-move-object"})if(auto *a=findChild<QAction *>(id))navigate->addAction(a);
+    nav->addSeparator();
     if(auto *a=findChild<QAction *>("place-camera"))nav->addAction(a);
     if(auto *a=findChild<QAction *>("eye-level"))nav->addAction(a);
     nav->addSeparator();

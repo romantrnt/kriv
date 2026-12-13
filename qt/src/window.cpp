@@ -1,4 +1,6 @@
 #include <QDialogButtonBox>
+#include <QCheckBox>
+#include <QPainterPath>
 #include <QDialog>
 #include <QGroupBox>
 #include "ui_icons.hpp"
@@ -44,6 +46,7 @@
 #include <QMimeData>
 #include <QPainter>
 #include <QPointer>
+#include <QScreen>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSettings>
@@ -1070,6 +1073,7 @@ void Window::openFurnitureLibrary() {
     m_library->raise();
     statusBar()->showMessage(tr("%1 added. %2 models across loaded libraries").arg(name).arg(count),5000);
 }
+#include "welcome.inc"
 bool Window::openPath(const QString &path) {
     if (!canReplace()) return false;
     QString error;
@@ -1080,6 +1084,7 @@ bool Window::openPath(const QString &path) {
     }
     removeRecovery();
     m_lastOpenMs=timer.elapsed();
+    rememberProject(path);
     m_plan->drawRoom(false);
     m_selectAction->setChecked(true);
     m_plan->fit(); m_viewport->fit();
@@ -1098,6 +1103,7 @@ bool Window::savePath(const QString &path) {
     }
     removeRecovery();
     m_lastSaveMs=timer.elapsed();
+    rememberProject(path);
     statusBar()->showMessage(tr("Saved %1").arg(QFileInfo(path).fileName()),3200);
     return true;
 }

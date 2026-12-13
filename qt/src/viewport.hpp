@@ -138,6 +138,13 @@ private:
     void commitMove();
     bool m_turning=false,m_duplicate=false;
     QPointF m_turnCenter;
+    int m_handle=-1;
+    bool m_contextPending=false;
+    bool handlesAvailable() const;
+    QVector3D handlePivot() const;
+    bool beginHandle(QPointF);
+    void dragHandle(QPointF);
+    void contextAt(QPointF);
     QPointF turnPivot() const;
     void paintDial(QPainter &);
     bool startTurn(QPointF);

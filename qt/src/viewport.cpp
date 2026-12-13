@@ -6,6 +6,7 @@
 #include "user_settings.hpp"
 #include "viewport.hpp"
 #include "view_navigation.hpp"
+#include <QMenu>
 #include <QResizeEvent>
 #include "object_graph.hpp"
 #include "cycles_scene.hpp"
@@ -601,9 +602,18 @@ void main() {
    vec3 eye=normalize(cameraPosition-vPos);
    float wrap=clamp(n.y*.5+.5,0.,1.);
    vec3 bounce=mix(vec3(1.16,.80,.55),vec3(.73,.85,1.07),wrap);
+   if(lighting==1)bounce=mix(vec3(.98,.91,.84),vec3(.91,.96,1.04),wrap)*1.19;
+   if(lighting==2)bounce=mix(vec3(.55,.31,.32),vec3(.28,.47,.93),wrap)*.68;
    float fresnel=pow(1.-clamp(dot(n,eye),0.,1.),3.);
    illuminated=base*(1.-materialMetallic*.82)*(bounce*ambient*.79+
        warm*lambert*key*(.065+.52*visibility)+fill*.52);
+   // Broad reflection on polished surfaces. Matte finishes spread the
+   // window and lamp reflection rather than reflecting a pinprick.
+   float gloss=1.-materialRoughness;
+   vec3 reflected=reflect(-eye,n);
+   float overhead=smoothstep(.18,.92,reflected.y);
+   illuminated+=mix(vec3(.04),base,materialMetallic)*ambient*overhead*gloss*
+      (lighting==1?1.65:lighting==2?.36:1.10);
    if(vSurface==7.) {
      illuminated+=mix(base,vec3(1.),.21)*fresnel*(ambient*.43+visibility*lambert*key*.21);
      illuminated*=.95+.05*wrap;
@@ -622,6 +632,8 @@ void main() {
      if(windowExposure>0.) {
        float nearField=1./(1.+distance2*3.);
        float gain=amount*lampGain*(.41+.25*nearField)/(.76+distance2);
+       if(lighting==2){bulb*=vec3(1.32,.83,.60);gain*=1.30/(1.+.32*distance2);}
+       if(lighting==1)gain*=.65;
        illuminated+=base*bulb*gain;
        vec3 h=normalize(normalize(difference)+normalize(cameraPosition-vPos));
        illuminated+=bulb*f0*gain*pow(max(dot(n,h),0.),mix(85.,13.,materialRoughness));
@@ -635,11 +647,17 @@ void main() {
      float depth=-dot(delta.xz,inward)+.12;
      float roomSide=smoothstep(-.025,.18,depth);
      vec3 sky=vec3(.68,.85,1.14);
-     illuminated+=base*sky*windowLights[i].w*lit*roomSide*.90/(1.65+dot(delta,delta));
+     if(lighting==2)sky=vec3(.24,.50,1.50);
+     float areaPower=windowLights[i].w*lit*roomSide/(1.65+dot(delta,delta));
+     illuminated+=base*sky*areaPower*(lighting==1?.68:.90);
+     vec3 reflection=reflect(normalize(vPos-cameraPosition),n);
+     float highlight=max(dot(reflection,normalize(delta)),0.);
+     illuminated+=f0*sky*areaPower*(1.-materialRoughness*.92)*
+         pow(highlight,mix(55.,3.,materialRoughness));
      // Project the opening along the actual sun. The depth map still tests
      // the sash, furniture and any intervening partitions.
      float facing=-dot(inward,lightDirection.xz);
-     if(facing>.02 && depth>.0 && lighting!=2) {
+     if(facing>.02 && depth>.0 && lighting==0) {
         float t=depth/facing;
         vec3 hit=t*lightDirection-delta;
         vec2 border=abs(vec2(dot(hit.xz,along),hit.y))-windowFace[i].zw;
@@ -1478,7 +1496,7 @@ void Viewport::paintGL() {
         const auto display=[](float v){return v<=.0031308f?12.92f*v:1.055f*std::pow(v,1.f/2.4f)-.055f;};
         background=QColor::fromRgbF(display(environment.backdrop.x()),display(environment.backdrop.y()),display(environment.backdrop.z()));
     }
-    if(interior && room.contains("windowLook"))background=lighting==2?QColor("#262632"):QColor("#383837");
+    if(interior && room.contains("windowLook"))background=lighting==2?QColor("#24242d"):lighting==1?QColor("#807f7b"):QColor("#383837");
     glClearColor(background.redF(),background.greenF(),background.blueF(),1.0f);
     glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_STENCIL_BUFFER_BIT);
     m_program.bind();
@@ -1620,8 +1638,10 @@ QPointF Viewport::project(QVector3D v) const {
     if (clip.w()<=.0001f) return QPointF(-100000,-100000);
     return {(clip.x()/clip.w()*.5+.5)*width(),(.5-clip.y()/clip.w()*.5)*height()};
 }
+#include "move_handles.inc"
 #include "turn_tool.inc"
 void Viewport::paintSelection(QPainter &painter) {
+    if(handlesAvailable())MoveHandles(*this,handlePivot()).paint(painter,m_handle);
     paintDial(painter);if(m_turning)return;
     if(m_wallMode==Section && m_showCutHandles)paintSection(painter);
     if(m_flash.isValid() && m_flash.elapsed()<1200 && m_document.plannerPlacement() && !m_moving){
@@ -1661,6 +1681,7 @@ void Viewport::paintSelection(QPainter &painter) {
         painter.setBrush(QColor("#b1ddd2"));painter.drawEllipse(anchor,3,3);
         QString label=m_supportName.isEmpty()?tr("Move"):m_supportName;
         if(m_duplicate)label=tr("Copy   ")+label;
+        if(m_handle>=3)label+=" "+QStringList{"YZ","XZ","XY"}.at(m_handle-3);
         if(m_moveAxis>=0)label+=QString(" %1").arg(QString("XYZ")[m_moveAxis]);
         label+=tr(", %1 mm").arg(qRound(base*1000));
         if(m_quarterTurn)label=tr("Turn 90°    Enter / Esc");
@@ -2127,8 +2148,38 @@ void Viewport::commitMove() {
     if(!m_document.canPlace(candidate,&error))emit notice(error);
     else if(!m_document.move(candidate))emit notice(tr("Cannot move the object and its linked parts."));
 }
+void Viewport::contextAt(QPointF where) {
+    const auto hit=pick(where);
+    const auto id=hit?hit->batch->object:QString{};
+    auto *menu=new QMenu(this);menu->setObjectName("viewport-context");
+    connect(menu,&QMenu::aboutToHide,menu,&QObject::deleteLater);
+    auto add=[this,menu](const char *key) {
+        if(auto *a=window()->findChild<QAction *>(key))menu->addAction(a);
+    };
+    if(!id.isEmpty()){
+        m_document.select(id);
+        add("frame-selection");menu->addSeparator();
+        add("grab-selection");add("tool-turn-object");add("exact-transform");
+        if(wheelFurniture())add("duplicate-furniture");
+        if(m_document.lightState(id).has_value())
+            menu->addAction(outlineIcon("bulb"),m_document.lightState(id).value()?tr("Turn light off"):tr("Turn light on"),this,[this,id]{m_document.toggleMotion(id);});
+        menu->addSeparator();add("open-material-graph");add("edit-delete");
+    }else{
+        add("frame-room");add("view-plan");add("placement-policy");
+        menu->addSeparator();add("section-plane");add("show-grid");add("window-light");
+        menu->addSeparator();add("toggle-library");add("toggle-properties");add("focus-canvas");
+    }
+    menu->popup(mapToGlobal(where.toPoint()));
+}
 void Viewport::mousePressEvent(QMouseEvent *e) {
     setFocus(Qt::MouseFocusReason);
+    if(e->button()==Qt::RightButton){
+        if(!m_grabbed.isEmpty() || m_turning || m_painting || m_dragCut || m_pressedDoor || !m_lightPress.isEmpty() || m_orbit || m_panning){
+            cancelDot();clearGesture();e->accept();return;
+        }
+        if(m_wallPainting){cancelDot();paletteAt(e->globalPosition().toPoint());e->accept();return;}
+        m_contextPending=true;
+    }
     if(m_modalMove && e->button()==Qt::LeftButton){
         if(m_surfaceMove)m_preview=surfacePreview(m_grabOriginal,e->position());
         commitMove();e->accept();return;
@@ -2140,6 +2191,7 @@ void Viewport::mousePressEvent(QMouseEvent *e) {
     const bool middle=userPreference("navigation/orbitScheme")==QStringLiteral("middle");
     m_orbit=middle?(e->button()==Qt::MiddleButton&&!(e->modifiers()&Qt::ShiftModifier)):e->button()==Qt::RightButton;
     m_panning=e->button()==Qt::MiddleButton&&(!middle||(e->modifiers()&Qt::ShiftModifier));
+    if(e->button()==Qt::LeftButton && !e->modifiers() && beginHandle(m_press))return;
     if(e->button()==Qt::LeftButton && m_interactionTool==3 && startTurn(e->position()))return;
     if(e->button()==Qt::LeftButton && (m_interactionTool==1 || m_interactionTool==2)){m_orbit=m_interactionTool==1;m_panning=m_interactionTool==2;setCursor(Qt::ClosedHandCursor);return;}
     if (m_orbit || m_panning) setCursor(Qt::ClosedHandCursor);
@@ -2201,11 +2253,16 @@ void Viewport::hoverThroughPartition(QPointF screen){
     if(id!=m_hoverSubject){m_hoverSubject=id;updateSightLines();update();}
 }
 void Viewport::mouseMoveEvent(QMouseEvent *e) {
+    if(m_contextPending){
+        if(length(e->position()-m_press)<QApplication::startDragDistance())return;
+        m_contextPending=false;
+    }
     if(m_quarterTurn){e->accept();return;}
     if(!e->buttons() && !m_modalMove && m_grabbed.isEmpty() &&
        (!m_hoverTime.isValid() || m_hoverTime.elapsed()>=35)){
         m_hoverTime.start();hoverThroughPartition(e->position());
     }
+    if(m_handle>=0){dragHandle(e->position());return;}
     if(m_turning){turnTo(e->position(),e->modifiers());return;}
     if(m_dragCut){dragSection(e->position());e->accept();return;}
     const auto location=e->position();
@@ -2258,6 +2315,15 @@ void Viewport::mouseMoveEvent(QMouseEvent *e) {
     m_last=location;
 }
 void Viewport::mouseReleaseEvent(QMouseEvent *e) {
+    if(e->button()==Qt::RightButton && m_contextPending){
+        const bool shortClick=length(e->position()-m_press)<QApplication::startDragDistance();
+        clearGesture();if(shortClick)contextAt(e->position());e->accept();return;
+    }
+    if(m_handle>=0 && e->button()==Qt::LeftButton){
+        if(length(m_press-e->position())>1){dragHandle(e->position());if(m_moving)commitMove();else clearGesture();}
+        else clearGesture();
+        return;
+    }
     if(m_turning && e->button()==Qt::LeftButton){
         if(length(e->position()-m_press)>1){turnTo(e->position(),e->modifiers());commitMove();}
         else clearGesture();
@@ -2297,6 +2363,7 @@ void Viewport::mouseReleaseEvent(QMouseEvent *e) {
     clearGesture();
 }
 void Viewport::clearGesture() {
+    m_handle=-1;m_contextPending=false;
     if(m_dragCut){m_cutYaw=m_startYaw;m_cutTilt=m_startTilt;m_cutOffset=m_dragStart;m_dragCut=0;}
     m_grabbed.clear();m_lightPress.clear();m_pressedDoor.reset();
     m_preview={};m_grabOriginal={};m_supportName.clear();m_grabOffset={};m_moveAxis=-1;m_modalMove=false;m_surfaceMove=m_quarterTurn=false;

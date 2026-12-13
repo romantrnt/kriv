@@ -459,6 +459,7 @@
     </context>
     <context>
         <name>kriv::PreferencesDialog</name>
+        <message><source>Show welcome on startup</source><translation>Приветствие при запуске</translation></message>
         <message><source>Reveal furniture behind walls in Planner (By angle)</source><translation>Показывать мебель за стенами в Планировщике (по ракурсу)</translation></message>
         <message><source>Rotate held items with the wheel in Planner</source><translation>Вращать предмет колесом при переносе в Планировщике</translation></message>
         <message><source>Rotation per notch (°), Shift for 1°</source><translation>Шаг поворота (°), с Shift — 1°</translation></message>
@@ -749,6 +750,8 @@
     </context>
     <context>
         <name>kriv::Viewport</name>
+        <message><source>Turn light off</source><translation>Выключить свет</translation></message>
+        <message><source>Turn light on</source><translation>Включить свет</translation></message>
         <message><source>Quarter turn</source><translation>Четверть оборота</translation></message>
         <message><source>Click or press Enter to turn 90°. Esc cancels.</source><translation>Щелчок или Enter подтверждает поворот на 90°. Esc отменяет.</translation></message>
         <message><source>Turn 90°    Enter / Esc</source><translation>Поворот на 90°    Enter / Esc</translation></message>
@@ -837,6 +840,17 @@
 </context>
     <context>
         <name>kriv::Window</name>
+        <message><source>Close</source><translation>Закрыть</translation></message>
+        <message><source>Anomalous Move</source><translation>Аномальный переезд</translation></message>
+        <message><source>Welcome</source><translation>Добро пожаловать</translation></message>
+        <message><source>Arrange the example</source><translation>Расставить мебель в примере</translation></message>
+        <message><source>Open file…</source><translation>Открыть файл…</translation></message>
+        <message><source>Recent projects</source><translation>Недавние проекты</translation></message>
+        <message><source>Saved projects will appear here.</source><translation>Здесь будут сохранённые проекты.</translation></message>
+        <message><source>Show at startup</source><translation>Показывать при запуске</translation></message>
+        <message><source>Rotation Y</source><translation>Поворот Y</translation></message>
+        <message><source>Height Y</source><translation>Высота Y</translation></message>
+        <message><source>Navigation</source><translation>Навигация</translation></message>
         <message><source>Move</source><translation>Сдвиг</translation></message>
         <message><source>Rotate</source><translation>Поворот</translation></message>
         <message><source>Duplicate</source><translation>Копия</translation></message>

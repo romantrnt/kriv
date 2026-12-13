@@ -42,6 +42,7 @@ public:
     ~Window() override;
     void enableRecovery();
     void restoreWorkspace();
+    void showWelcome();
     bool openPath(const QString &path);
     bool savePath(const QString &path);
     void setViewMode(ViewMode mode);

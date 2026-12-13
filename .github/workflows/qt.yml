@@ -113,6 +113,7 @@ jobs:
               printf '[interface]\nlanguage=en\ntheme=graphite\n' > "$RUNNER_TEMP/profile-$pass/kriv/kriv.conf"
             done
             KRIV_RECORD_PUBLIC_GESTURE=1 KRIV_WALL_VIEW_QA=1 scenario wallview --verify-workspace
+            KRIV_MOTION_QA=1 scenario motion --verify-workspace
             KRIV_CONTROL_QA=1 scenario controls --verify-workspace
             KRIV_DECOR_QA=1 scenario textiles --verify-workspace
             KRIV_RECORD_PUBLIC_GESTURE=1 KRIV_WINDOW_LIGHT_QA=1 scenario look --verify-workspace
@@ -127,6 +128,17 @@ jobs:
             scenario cadcraft-evidence --verify-cadcraft
             exit "$failed"
           SCENARIOS
+      - name: Retain the isolated English Planner recording
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name == 'push' && contains(github.event.head_commit.message, '[review-ui]') }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: kriv-planner-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/kriv-wallview/planner.mp4
+            ${{ runner.temp }}/kriv-look/living-room.mp4
+            ${{ runner.temp }}/kriv-look/*.png
+            ${{ runner.temp }}/kriv-motion/*.png
+          if-no-files-found: warn
       - name: Package standalone Cycles, validate extracted Arch file hashes and render
         if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name == 'push' && contains(github.event.head_commit.message, '[arch-kit]') }}
         run: |
@@ -186,7 +198,7 @@ jobs:
           from pathlib import Path
           from PIL import Image
           import base64,io,textwrap
-          for name in ('controls/controls','controls/failure','surface/flat','surface/flat-palette','graphite/floor-wheel','graphite/carried','graphite/landed','graphite/attach','graphite/wheel','graphite/dial','graphite/system-brushes','graphite/catalogue-sofa','graphite/catalogue-rows','ru200/catalogue-rows','graphite/catalogue-drop','wallview/tight-before','wallview/tight-drag','wallview/tight-landed','wallview/walls-all','wallview/walls-section','wallview/walls-rotated','wallview/walls-focus','wallview/section-placement','wallview/section-placed-all','wallview/section-reopened','textiles/print-fit','textiles/print-crop','look/neutral','look/soft','look/arrange','look/turn','look/tools','look/quarter','look/canvas','look/settled','look/compare','look/failure','wallview/failure','textiles/failure','graphite/failure','workspace/failure','ru200/failure','kit-nodes/shading-graphite','kit-nodes/failed-window','kit-render/in-flight','kit-render/native-render-dialog','kit-render/native-cycles','kit-render/seated-legacy','kit-render/seated-window','kit-render/seated-ceiling','kit-render/seated-photo','kit-render/legacy-window','kit-render/window-light'):
+          for name in ('motion/welcome','motion/free','motion/day','motion/overcast','motion/evening','motion/context','motion/failure','controls/controls','controls/failure','surface/flat','surface/flat-palette','graphite/floor-wheel','graphite/carried','graphite/landed','graphite/attach','graphite/wheel','graphite/dial','graphite/system-brushes','graphite/catalogue-sofa','graphite/catalogue-rows','ru200/catalogue-rows','graphite/catalogue-drop','wallview/tight-before','wallview/tight-drag','wallview/tight-landed','wallview/walls-all','wallview/walls-section','wallview/walls-rotated','wallview/walls-focus','wallview/section-placement','wallview/section-placed-all','wallview/section-reopened','textiles/print-fit','textiles/print-crop','look/neutral','look/soft','look/arrange','look/turn','look/tools','look/quarter','look/canvas','look/settled','look/compare','look/failure','wallview/failure','textiles/failure','graphite/failure','workspace/failure','ru200/failure','kit-nodes/shading-graphite','kit-nodes/failed-window','kit-render/in-flight','kit-render/native-render-dialog','kit-render/native-cycles','kit-render/seated-legacy','kit-render/seated-window','kit-render/seated-ceiling','kit-render/seated-photo','kit-render/legacy-window','kit-render/window-light'):
               path=Path(('' if name.startswith('kit-') else 'kriv-')+name+'.png')
               if name=='kit-render/native-cycles':path=Path('kit-render/Native render frame.png')
               if not path.is_file():continue
@@ -198,21 +210,12 @@ jobs:
               for chunk in textwrap.wrap(base64.b64encode(b.getvalue()).decode(),3072):
                   print('DEMO-JPEG',name,chunk)
               print('::endgroup::')
-              if name in ('look/tools','look/arrange','kit-render/seated-photo'):
+              if name in ('motion/welcome','motion/free','motion/day','motion/evening','look/tools','look/arrange','kit-render/seated-photo'):
                   print('::group::Native PNG '+name)
                   for chunk in textwrap.wrap(base64.b64encode(path.read_bytes()).decode(),3072):
                       print('DEMO-JPEG','png/'+path.stem,chunk)
                   print('::endgroup::')
           PY
-      - name: Retain the isolated English Planner recording
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name == 'push' && contains(github.event.head_commit.message, '[review-ui]') }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: kriv-planner-${{ github.sha }}
-          path: |
-            ${{ runner.temp }}/kriv-wallview/planner.mp4
-            ${{ runner.temp }}/kriv-look/living-room.mp4
-          if-no-files-found: warn
       - name: Retain Arch package and QA for review
         if: ${{ always() && github.event_name == 'push' && contains(github.event.head_commit.message, '[arch-kit]') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

@@ -23,6 +23,7 @@
 #include <QJsonDocument>
 #include <QLineEdit>
 #include <QLineF>
+#include <algorithm>
 #include <QLabel>
 #include <QMenu>
 #include <QComboBox>
@@ -52,6 +53,7 @@
 namespace kriv {
 #include "wall_view_smoke.inc"
 #include "decor_smoke.inc"
+#include "motion_smoke.inc"
 int runPreferencesSmoke(Window &,const QString &);
 int runPublicQualityFrame(Window &,const QString &);
 int runDirectLightSmoke(Window &,const QString &);
@@ -68,6 +70,7 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         if(qEnvironmentVariableIsSet("KRIV_PUBLIC_QUALITY_FRAME"))return runPublicQualityFrame(window,directory);
         if(qEnvironmentVariableIsSet("KRIV_PUBLIC_LIGHT_FIXTURE"))return runDirectLightSmoke(window,directory);
         auto frame=[&](const char *name){QTest::qWait(150);require(window.grab().save(out.filePath(name)),"actual Qt window captured");};
+        if(qEnvironmentVariableIsSet("KRIV_MOTION_QA")){exerciseMotion(window,out);return 0;}
         if(qEnvironmentVariableIsSet("KRIV_WALL_VIEW_QA")){exerciseWallView(window,out);return 0;}
         if(qEnvironmentVariableIsSet("KRIV_CONTROL_QA")){
             auto *updates=window.findChild<QMenu *>("updates-menu");
@@ -192,11 +195,19 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                 const auto q=v->project({.94f,.43f,.48f}).toPoint();
                 QCursor::setPos(v->mapToGlobal(p));QTest::qWait(390);
                 QTest::mousePress(v,Qt::LeftButton,{},p);
+                QVector<qint64> response;
                 for(int i=1;i<=18;++i){
                     auto at=p+(q-p)*i/18;QCursor::setPos(v->mapToGlobal(at));
                     QMouseEvent drag(QEvent::MouseMove,at,v->mapToGlobal(at),Qt::NoButton,Qt::LeftButton,Qt::NoModifier);
-                    QApplication::sendEvent(v,&drag);QTest::qWait(52);
+                    QElapsedTimer latency;latency.start();
+                    QApplication::sendEvent(v,&drag);
+                    const auto readback=v->grabFramebuffer();
+                    response.append(latency.nsecsElapsed()/1000);
+                    require(!readback.isNull(),"read back actual moving frame");
+                    QTest::qWait(45);
                 }
+                std::sort(response.begin(),response.end());
+                qInfo()<<"Planner gesture to synchronous GL readback us, 18 frames, p50/max"<<response[9]<<response.last()<<v->size();
                 QWheelEvent wheelTurn(q,v->mapToGlobal(q),{},QPoint(0,-120),Qt::LeftButton,Qt::NoModifier,Qt::ScrollUpdate,false);
                 QApplication::sendEvent(v,&wheelTurn);frame("canvas.png");QTest::qWait(500);
                 QTest::mouseRelease(v,Qt::LeftButton,{},q);QTest::qWait(730);frame("settled.png");

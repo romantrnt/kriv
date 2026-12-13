@@ -295,6 +295,7 @@ void Window::buildProperties() {
     auto *transform=section(itemTab,tr("Transform"),"item-transform-section");
     auto *itemForm=new QFormLayout(transform);
     itemForm->setRowWrapPolicy(QFormLayout::WrapLongRows);
+    itemForm->setVerticalSpacing(1);itemForm->setLabelAlignment(Qt::AlignRight|Qt::AlignVCenter);
     for (const QString key : {"x","z","y","angle"}) {
         const bool angle=key=="angle";
         auto *field=new QDoubleSpinBox(transform);
@@ -305,7 +306,8 @@ void Window::buildProperties() {
         field->setSingleStep(angle?5:10);
         field->setSuffix(angle?QStringLiteral("°"):QCoreApplication::translate("Units"," mm"));
         field->setAlignment(Qt::AlignRight);
-        itemForm->addRow(angle?tr("Rotation"):key=="y"?tr("Elevation"):key.toUpper(),field);
+        if(angle)itemForm->addItem(new QSpacerItem(1,7,QSizePolicy::Fixed,QSizePolicy::Fixed));
+        itemForm->addRow(angle?tr("Rotation Y"):key=="y"?tr("Height Y"):key.toUpper(),field);
         m_transformFields.insert(key,field);
         connect(field,&QDoubleSpinBox::valueChanged,this,[this,key,angle](double value){
             auto item=m_document.selectedObject();

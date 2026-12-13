@@ -6,7 +6,7 @@
 
 A C++/Qt desktop editor for drawing a room from measurements, arranging furniture and building constrained CAD parts in the same plan and 3D scene.
 
-[CAD candidate source](https://github.com/romantrnt/kriv/tree/release/0.6-cad-layout-candidate.4) · [Linux releases](https://github.com/romantrnt/kriv/releases) · [Controls and build](qt/README.md) · [CAD workflow](docs/CAD.md)
+[CAD candidate source](https://github.com/romantrnt/kriv/tree/release/0.6-cad-layout-candidate.4) · [Linux 0.6 RC](https://github.com/romantrnt/kriv/releases/tag/v0.6-cad-layout-candidate.4) · [Controls and build](qt/README.md) · [CAD workflow](docs/CAD.md)
 
 ![Morning Room in the accepted 0.6 CAD candidate: furniture and a chamfered CAD coffee plinth in the native rendered viewport](docs/qt/rc-0.6/morning-room-rendered.png)
 
@@ -43,7 +43,7 @@ The key-light workflow opens Blender's native Shader Editor. Supported values, l
 
 The current CAD source is **0.6-cad-layout-candidate.4**, revision `9e8336bc`. It is a release candidate, not a stable release. The exact source passed [hosted Qt/Linux package checks](https://github.com/romantrnt/kriv/actions/runs/49081470245), including launching the extracted archive and the room, CAD and sketch scenarios.
 
-Candidate package publication is being completed. [Releases](https://github.com/romantrnt/kriv/releases) lists the binaries that are actually public; the older Qt preview below does not contain the new CAD workspace.
+Download the published [Linux 0.6 RC](https://github.com/romantrnt/kriv/releases/tag/v0.6-cad-layout-candidate.4) for Arch x86-64 or Ubuntu 24.04 amd64. Both archives come with SHA-256 checksums. The earlier Qt preview below does not include the new CAD workspace.
 
 <details>
 <summary>Earlier published Qt room-planning preview</summary>

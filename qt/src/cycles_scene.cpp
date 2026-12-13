@@ -115,10 +115,13 @@ bool saveCycles(const QString &path,const QVector<Vertex> &vertices,const QVecto
                     return fail(error,"A render texture cannot be decoded.");
                 if (texture.wrapS!=texture.wrapT)
                     return fail(error,"Final rendering currently requires the same texture wrapping in U and V.");
-                const auto filename=QString::fromLatin1(QCryptographicHash::hash(texture.bytes,QCryptographicHash::Sha256).toHex())+
-                    (texture.mime=="image/png"?".png":".jpg");
+                const auto filename=QString::fromLatin1(QCryptographicHash::hash(texture.bytes,QCryptographicHash::Sha256).toHex())+".png";
                 QSaveFile image(QFileInfo(path).dir().filePath(filename));
-                if (!image.open(QIODevice::WriteOnly) || image.write(texture.bytes)!=texture.bytes.size() || !image.commit())
+                if (!image.open(QIODevice::WriteOnly))
+                    return fail(error,"Could not prepare a local render texture: "+image.errorString());
+                const bool written=texture.mime=="image/png"?image.write(texture.bytes)==texture.bytes.size():
+                    texture.pixels.save(&image,"PNG");
+                if (!written || !image.commit())
                     return fail(error,"Could not prepare a local render texture: "+image.errorString());
                 const auto extension=texture.wrapS==33071?"clamp":texture.wrapS==33648?"mirror":"periodic";
                 element(xml,"image_texture",{{"name","texture"},{"filename",filename},{"colorspace","__builtin_srgb"},

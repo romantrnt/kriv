@@ -51,6 +51,9 @@ jobs:
       - name: Build and package the Linux preview
         id: build
         run: |
+          # actions/checkout only marks the bind mount safe for its own process.
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$PWD"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           export CCACHE_DIR="$RUNNER_TEMP/kriv-ccache" CCACHE_MAXSIZE=550M
           export CMAKE_CXX_COMPILER_LAUNCHER=ccache
           ./qt/package-linux.sh build/qt "${RUNNER_TEMP}/package" 3
@@ -65,8 +68,9 @@ jobs:
         shell: bash
         run: |
           cd "${RUNNER_TEMP}/unpacked"
+          echo "Packaged revision $(cat REVISION.txt), expected $GITHUB_SHA"
           test "$(cat REVISION.txt)" = "$GITHUB_SHA"
-          xvfb-run -a -s '-screen 0 2304x1600x24' bash -eu <<'SCENARIOS'
+          xvfb-run -e /dev/stderr -a -s '-screen 0 2304x1600x24' bash -eux <<'SCENARIOS'
             test "$(./run.sh --revision)" = "$(cat REVISION.txt)"
             ./run.sh --roundtrip-to "$RUNNER_TEMP/measured-copy.kriv" measured-room.kriv
             ./run.sh --roundtrip-to "$RUNNER_TEMP/lighting-copy.kriv" light-graph-room.kriv

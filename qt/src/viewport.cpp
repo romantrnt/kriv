@@ -18,6 +18,7 @@
 #include "light_graph.hpp"
 #include "KoTriangleColorSelector.h"
 #include "kis_popup_palette.h"
+#include "radial_motion.hpp"
 #include <QAction>
 #include <QAbstractButton>
 #include <QApplication>
@@ -1286,7 +1287,7 @@ bool Viewport::exportScene(const QString &path,QString *error,const QSize &cycle
     const auto emitters=lightInstances(items,m_document.data()["motions"].toArray());
     if (cyclesSize.isValid()) {
         auto photo=m_photoCamera;photo.orthographic=m_orthographic;photo.orthoHeight=2*span*1.72*m_zoom*std::tan(qDegreesToRadians(photo.fieldOfView*.5));
-        return saveCycles(path,vertices,parts,m_surfaces,room,emitters,camera.inverted(),cyclesSize,error,photo);
+        return saveCycles(path,vertices,parts,m_surfaces,room,emitters,camera.inverted(),cyclesSize,error,photo,ceiling);
     }
     return saveGlb(path,vertices,parts,m_surfaces,room,emitters,camera.inverted(),error);
 }

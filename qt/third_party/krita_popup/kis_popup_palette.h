@@ -9,6 +9,7 @@
 #pragma once
 #include "kriv_krita_popup_export.h"
 #include <QImage>
+#include "radial_motion.hpp"
 #include <QPainterPath>
 #include <QWidget>
 
@@ -32,6 +33,8 @@ protected:
     void keyPressEvent(QKeyEvent *) override;
     void paintEvent(QPaintEvent *) override;
 private:
+    kriv::RadialMotion motion{this};
+    QPainterPath displayPath(int index) const;
     void calculatePresetLayout();
     int hoveredPreset() const { return m_hovered; }
     void setHoveredPreset(int pos);

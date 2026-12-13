@@ -9,6 +9,7 @@
 #include "window.hpp"
 #include "ui_preferences.hpp"
 #include "asset_library.hpp"
+#include "pack_browser.hpp"
 #include "cad.hpp"
 #include "final_render.hpp"
 #include "datums_ui.hpp"
@@ -47,6 +48,7 @@
 #include <QPainter>
 #include <QPointer>
 #include <QScreen>
+#include <QMouseEvent>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSettings>
@@ -71,14 +73,6 @@ QString catalogLabel(const QString &source) {
 
 
 
-QPixmap catalogImage(const QString &path,QSize limit) {
-    if (path.isEmpty()) return {};
-    QImageReader reader(path);
-    const auto size=reader.size();
-    if (!size.isValid() || size.width()>4096 || size.height()>4096) return {};
-    reader.setScaledSize(size.scaled(limit,Qt::KeepAspectRatio));
-    return QPixmap::fromImage(reader.read());
-}
 
 class CatalogThumbnails final : public QStyledItemDelegate {
 public:
@@ -404,6 +398,7 @@ Window::Window(QWidget *parent) : QMainWindow(parent),m_document(this) {
     if(mode=="solid")setViewMode(ViewMode::Solid);else if(mode=="material")setViewMode(ViewMode::MaterialPreview);
 }
 void Window::applyUserPreferences() {
+    qApp->setProperty("krivReduceMotion",userPreference("interface/reduceMotion").toBool());
     applyUserShortcuts(this);
     m_viewport->setPlannerGestures(userPreference("navigation/reveal").toBool(),
         userPreference("navigation/turnWheel").toBool(),preferenceNumber("navigation/turnDegrees",1,90));
@@ -412,7 +407,7 @@ void Window::applyUserPreferences() {
     if(auto *axes=findChild<QAction *>("show-datums"))axes->setChecked(userPreference("viewport/datums").toBool());
     if(m_recoveryTimer)m_recoveryTimer->setInterval(int(preferenceNumber("recovery/idleMs",250,60000)));
     if(m_rememberWorkspace){
-        const auto wanted=QSettings().value("catalog/manifests").toStringList();
+        const auto wanted=enabledManifests(QSettings());
         for(const auto &path:m_catalog->libraries())if(!wanted.contains(path))m_catalog->detachLibrary(path);
         for(const auto &path:wanted.first(std::min<qsizetype>(32,wanted.size())))if(!m_catalog->libraries().contains(path)){QString error;auto library=loadAssetLibrary(path,error);if(library)m_catalog->attachLibrary(path,std::move(*library));}
         m_catalog->refreshLibraries(*m_catalogCategory);
@@ -495,6 +490,7 @@ void Window::actions() {
         m_catalog->refreshLibraries(*m_catalogCategory);
         if (m_rememberWorkspace) {
             paths.removeAll(selected);
+            clearDisabledManifest(settings,selected);
             settings.setValue("catalog/manifests",paths);
         }
     });
@@ -745,7 +741,7 @@ void Window::actions() {
     const Glyph icons[]={Glyph::Move,Glyph::Orbit,Glyph::Pan};
     const char *names[]={"tool-move-object","tool-orbit-camera","tool-pan-camera"};
     for(int i=0;i<3;++i){auto *action=view->addAction(toolIcon(icons[i]),labels[i]);action->setObjectName(names[i]);action->setCheckable(true);action->setChecked(i==0);cameraTools->addAction(action);
-        action->setToolTip(i==0?tr("Drag an object. G then X, Y or Z constrains movement. T opens the transform wheel. Ctrl+T opens exact input."):i==1?tr("Drag to orbit the camera. The right or middle button also follows Preferences."):tr("Drag to pan the camera. Scroll to zoom."));
+        action->setToolTip(i==0?tr("Drag the item in Planner. In Free, drag an arrow for one axis or a square for two. T opens the wheel. Ctrl+T opens exact input."):i==1?tr("Orbit with the middle mouse button by default. Change it in Preferences under Navigation."):tr("Drag to pan. By default Shift and the middle button also pan. Scroll to zoom."));
         connect(action,&QAction::triggered,this,[this,i] {
             if(auto *brush=findChild<QAction *>("paint-wall-side"))brush->setChecked(false);
             m_viewport->setInteractionTool(i);
@@ -1066,6 +1062,7 @@ void Window::openFurnitureLibrary() {
     if (m_rememberWorkspace) {
         QSettings settings;
         auto paths=settings.value("catalog/manifests").toStringList();
+        clearDisabledManifest(settings,manifest);
         if (!paths.contains(manifest)) paths.append(manifest);
         settings.setValue("catalog/manifests",paths);
     }
@@ -1134,7 +1131,7 @@ void Window::restoreWorkspace() {
     // At high scale leave the small canvas usable while keeping named toolbar access.
     const bool wide=width()>=1120;
     QSettings settings;
-    const auto manifests=settings.value("catalog/manifests").toStringList();
+    const auto manifests=enabledManifests(settings);
     int unavailable=0;
     for (const auto &path : manifests.first(std::min<qsizetype>(32,manifests.size()))) {
         QString error;

@@ -50,6 +50,19 @@ QRect KisPopupPalette::selectorRect() const
     return r;
 }
 
+QPainterPath KisPopupPalette::displayPath(int index) const
+{
+    const QPainterPath slot=createPathFromPresetIndex(index);
+    const auto t=motion.lift(index);
+    if(t<=0.)return slot;
+    const QPointF c=slot.boundingRect().center();
+    QTransform transform;
+    transform.translate(c.x()*(1.+.021*t),c.y()*(1.+.021*t));
+    transform.scale(1.+.05*t,1.+.05*t);
+    transform.translate(-c.x(),-c.y());
+    return transform.map(slot);
+}
+
 void KisPopupPalette::paintEvent(QPaintEvent* e)
 {
     Q_UNUSED(e);
@@ -83,7 +96,7 @@ void KisPopupPalette::paintEvent(QPaintEvent* e)
     bool isTagEmpty = presetCount == 0;
     for (int pos = 0; pos < m_presetSlotCount; pos++) {
         painter.save();
-        presetPath = createPathFromPresetIndex(pos);
+        presetPath = displayPath(pos);
 
         if (pos < presetCount) {
             painter.setClipPath(presetPath);
@@ -107,14 +120,14 @@ void KisPopupPalette::paintEvent(QPaintEvent* e)
         painter.drawPath(presetPath);
     }
     if (m_active >= 0) {
-        presetPath = createPathFromPresetIndex(m_active);
+        presetPath = displayPath(m_active);
         painter.setPen(QPen(QColor(24,24,24), 8));
         painter.drawPath(presetPath);
         painter.setPen(QPen(QColor(255,184,88), 4));
         painter.drawPath(presetPath);
     }
     if (hoveredPreset() > -1 && hoveredPreset() != m_active) {
-        presetPath = createPathFromPresetIndex(hoveredPreset());
+        presetPath = displayPath(hoveredPreset());
         painter.setPen(QPen(palette().color(QPalette::Highlight), BORDER_WIDTH));
         painter.drawPath(presetPath);
     }
@@ -187,6 +200,7 @@ void KisPopupPalette::setHoveredPreset(int pos)
 {
     if (pos == hoveredPreset()) return;
     m_hovered = pos;
+    motion.highlight(pos,m_presetSlotCount);
     setToolTip(pos >= 0 ? m_names.at(pos) : QString());
     update();
 }
@@ -219,7 +233,7 @@ void KisPopupPalette::keyPressEvent(QKeyEvent *event)
     if (m_presetSlotCount && (event->key() == Qt::Key_Right || event->key() == Qt::Key_Left)) {
         int next = m_active < 0 ? 0 : (m_active + (event->key() == Qt::Key_Left ? -1 : 1)
                                        + m_presetSlotCount) % m_presetSlotCount;
-        setHoveredPreset(-1);
+        setHoveredPreset(next);
         Q_EMIT sigChangeActivePaintop(next);
         return;
     }

@@ -19,5 +19,5 @@ target_include_directories(kriv_krita_popup PUBLIC
 
 install(TARGETS kriv_krita_popup RUNTIME DESTINATION . LIBRARY DESTINATION lib)
 install(FILES LICENSE DESTINATION licenses/krita-popup)
-install(FILES kis_popup_palette.cpp kis_popup_palette.h CMakeLists.txt LICENSE NOTICE.md
+install(FILES kis_popup_palette.cpp kis_popup_palette.h radial_motion.hpp CMakeLists.txt LICENSE NOTICE.md
         DESTINATION sources/krita-popup)

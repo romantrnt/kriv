@@ -30,6 +30,7 @@
 #include <QTimer>
 #include <QPushButton>
 #include <QScreen>
+#include <QStyle>
 #include <QCursor>
 #include "asset_behavior.hpp"
 #include <QWheelEvent>
@@ -169,7 +170,52 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
             auto *wheel=v->findChild<QWidget *>("transform-wheel");
             require(wheel && wheel->isVisible(),"radial commands share the selected object");
             QTest::keyClick(wheel,Qt::Key_Right);frame("tools.png");
-            if(capture)QTest::qWait(850);
+            if(capture) {
+                QProcess hover;
+                const auto centre=wheel->mapToGlobal(wheel->rect().center());
+                auto origin=centre-QPoint(304,240);
+                origin.setX(qMax(origin.x(),0));origin.setY(qMax(origin.y(),0));
+                hover.setProcessChannelMode(QProcess::ForwardedChannels);
+                hover.start("ffmpeg",QStringList{"-loglevel","error","-y","-f","x11grab","-framerate","40",
+                    "-video_size","608x480","-i",QString("%1+%2,%3").arg(QString::fromLocal8Bit(qgetenv("DISPLAY"))).arg(origin.x()).arg(origin.y()),
+                    "-an","-c:v","libx264","-preset","ultrafast","-crf","15","-pix_fmt","yuv420p","-movflags","+faststart",
+                    out.absoluteFilePath("wheel-hover.mp4")});
+                require(hover.waitForStarted(3000),"start native hover capture");
+                QTest::qWait(420);
+                const auto idleFrame=wheel->grab().toImage();
+                QTest::keyClick(wheel,Qt::Key_Right);
+                const auto immediate=wheel->grab().toImage();
+                QTest::qWait(170);
+                const auto raised=wheel->grab().toImage();
+                require(idleFrame!=immediate,"keyboard focus updates without waiting for animation");
+                const bool animates=wheel->style()->styleHint(QStyle::SH_Widget_Animation_Duration,nullptr,wheel)>0;
+                if(animates)require(raised!=immediate,"native sector expands after focus");
+                qInfo()<<"Wheel motion available"<<animates;
+                qApp->setProperty("krivReduceMotion",true);
+                QTest::keyClick(wheel,Qt::Key_Left);
+                const auto still=wheel->grab().toImage();QTest::qWait(155);
+                require(still==wheel->grab().toImage(),"reduced motion leaves sector geometry stationary");
+                qApp->setProperty("krivReduceMotion",false);
+                // Traverse both sides of each boundary. Hold at the
+                // bisector long enough to see the short radial travel.
+                for(int step=0;step<=72;++step) {
+                    const int degrees=90-5*step;
+                    QCursor::setPos(centre+QLineF::fromPolar(96.,degrees).p2().toPoint());
+                    QTest::qWait(step%12?19:278);
+                }
+                for(int angle:{30,150,270,30,90}) {
+                    QCursor::setPos(centre+QLineF::fromPolar(96.,angle).p2().toPoint());
+                    QTest::qWait(22);
+                }
+                QTest::qWait(300);
+                QTest::keyClick(wheel,Qt::Key_Right);QTest::qWait(300);
+                QTest::keyClick(wheel,Qt::Key_Left);QTest::qWait(400);
+                hover.write("q\n");hover.waitForFinished(6000);
+                require(hover.exitStatus()==QProcess::NormalExit && hover.exitCode()==0 &&
+                        QFileInfo(out.filePath("wheel-hover.mp4")).size()>3000 &&
+                        wheel->hasFocus() && d.data()==complete,"rapid hovering and keyboard leave focus and scene intact");
+                QTest::qWait(280);
+            }
             require(wheel->height()>wheel->width(),"furniture wheel has two contextual targets");
             QTest::mouseClick(wheel,Qt::LeftButton,{},QPoint(wheel->width()/2,17));
             QTest::qWait(110);
@@ -897,6 +943,32 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                     require(doc.data()==rectangle,"import drop undo removes its embedded bytes");
                     for(int j=0;j<3;++j)doc.undo.redo();
                     require(window.savePath(out.filePath("attached.kriv")) && window.openPath(out.filePath("attached.kriv")) && doc.data()==savedLight && doc.lightState(id)==true,"GLB and attached light survive save/reopen");
+                    const int available=catalog->count();
+                    for(bool enable:{false,true}){
+                        bool verified=false;
+                        QTimer::singleShot(150,&window,[&]{
+                            auto *dialog=qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                            if(!dialog)return;
+                            auto *pages=dialog->findChild<QListWidget *>("preferences-categories");
+                            auto *packs=dialog->findChild<QListWidget *>("preferences-libraries");
+                            auto *preview=dialog->findChild<QListWidget *>("pack-preview");
+                            auto *buttons=dialog->findChild<QDialogButtonBox *>();
+                            if(!pages || !packs || !preview || !buttons || packs->count()!=1){dialog->reject();return;}
+                            pages->setCurrentRow(7);QTest::qWait(100);
+                            verified=preview->isVisible() && preview->count()==5 &&
+                                packs->currentItem() && (packs->currentItem()->checkState()==Qt::Checked)!=enable;
+                            if(!verified){dialog->reject();return;}
+                            packs->setFocus();QTest::keyClick(packs,Qt::Key_Space);QTest::qWait(70);
+                            if(enable)dialog->grab().save(out.filePath("packs.png"));
+                            if(buttons->button(QDialogButtonBox::Ok)->isEnabled())
+                                QTest::mouseClick(buttons->button(QDialogButtonBox::Ok),Qt::LeftButton);
+                            else dialog->reject();
+                        });
+                        window.findChild<QAction *>("interface-preferences-action")->trigger();
+                        require(verified && catalog->count()==(enable?available:16) && doc.data()==savedLight &&
+                                doc.lightState(id)==true && QFileInfo::exists(fixture.filePath("chair.glb")),
+                                "pack preview, disable and re-enable preserve placed data and files");
+                    }
                 }
 #endif
 

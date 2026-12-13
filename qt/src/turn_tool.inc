@@ -48,6 +48,13 @@ class TransformWheel final:public QWidget {
     QVector<QPair<QString,std::function<void()>>> choices;
     QVector<QIcon> icons;
     int active=-1;
+    RadialMotion motion{this};
+    void highlight(int index) {
+        if(active==index)return;
+        active=index;
+        motion.highlight(index,int(choices.size()));
+        update();
+    }
     bool axes=false;
     QRectF supplement(int index) const {
         return {width()*.5-73.,index==6?1.:height()-36.,146.,35.};
@@ -116,18 +123,19 @@ public:
         const auto k=e->key();
         if(k==Qt::Key_Escape)choose(-1);
         else if(k==Qt::Key_Return||k==Qt::Key_Enter)choose(active);
-        else if(k==Qt::Key_Right||k==Qt::Key_Down)active=(active+1)%int(choices.size());
-        else if(k==Qt::Key_Left||k==Qt::Key_Up)active=active<=0?int(choices.size())-1:active-1;
+        else if(k==Qt::Key_Right||k==Qt::Key_Down)highlight((active+1)%int(choices.size()));
+        else if(k==Qt::Key_Left||k==Qt::Key_Up)highlight(active<=0?int(choices.size())-1:active-1);
         else if(axes && k>=Qt::Key_X&&k<=Qt::Key_Z)choose(k==Qt::Key_X?1:k==Qt::Key_Y?5:3);
         else {QWidget::keyPressEvent(e);return;}
         update();
     }
-    void mouseMoveEvent(QMouseEvent *e) override {active=sector(e->position());update();}
+    void mouseMoveEvent(QMouseEvent *e) override {highlight(sector(e->position()));}
+    void leaveEvent(QEvent *) override {highlight(-1);}
     void mouseReleaseEvent(QMouseEvent *e) override {choose(e->button()==Qt::LeftButton?sector(e->position()):-1);}
     void mousePressEvent(QMouseEvent *e) override {e->accept();}
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
-        const double r=width()/2.-3;p.translate(width()/2,height()/2);
+        const double r=width()/2.-10;p.translate(width()/2,height()/2);
         const bool dark=palette().color(QPalette::Window).lightness()<128;
         const QColor ink=palette().color(QPalette::WindowText);
         QColor base=palette().color(QPalette::Window);base.setAlpha(246);
@@ -135,7 +143,7 @@ public:
         const bool compact=r<118.;
         p.save();p.resetTransform();
         for(int i=6;i<choices.size();++i) {
-            const auto box=supplement(i);
+            const auto box=supplement(i).adjusted(-4*motion.lift(i),0,4*motion.lift(i),0);
             p.setPen(QPen(i==active?accent:palette().color(QPalette::Mid),1));
             p.setBrush(i==active?(dark?QColor("#61472c"):QColor("#ffe8cb")):base);
             p.drawRoundedRect(box,8,8);
@@ -148,8 +156,11 @@ public:
             const bool hot=i==active;
             p.setPen(QPen(hot?accent:palette().color(QPalette::Mid),hot?2.:.8));
             p.setBrush(hot?(dark?QColor("#61472c"):QColor("#ffe8cb")):base);
-            p.drawPie(QRectF(-r,-r,2*r,2*r),(60-60*i)*16,60*16);
-            const auto at=QLineF::fromPolar(r*.661,90-60*i).p2();
+            // Grow along the bisector. The sector decision uses only
+            // the unanimated polar coordinates above, including on release.
+            const double extent=r+8.*motion.lift(i);
+            p.drawPie(QRectF(-extent,-extent,2*extent,2*extent),(60-60*i)*16,60*16);
+            const auto at=QLineF::fromPolar(r*.68+6.*motion.lift(i),90-60*i).p2();
             const int axis=axes?(i==1?0:i==5?1:i==3?2:-1):-1;
             const bool icon=!compact && (axis>=0 || !icons[i].isNull());
             if(axis>=0) {

@@ -58,6 +58,24 @@ static bool quietGrain(LinearFrame &frame) {
             if(y+2<h)copyRow(y+2);
             for(int x=0;x<w;++x){
                 const auto *c=rows.constData()+(y%5)*stride+3*x;
+                float corrected[3];
+                if(sigma>.2f && x>0 && y>0 && x+1<w && y+1<h){
+                    // Reject isolated Monte Carlo spikes before the bilateral
+                    // pass. Support from two neighbours protects lit edges.
+                    auto energy=[](const float *v){return .2126f*v[0]+.7152f*v[1]+.0722f*v[2];};
+                    float high=0,second=0;
+                    for(int j=y-1;j<=y+1;++j)for(int i=x-1;i<=x+1;++i){
+                        if(i==x && j==y)continue;
+                        const auto a=energy(rows.constData()+(j%5)*stride+3*i);
+                        second=std::max(second,std::min(high,a));high=std::max(high,a);
+                    }
+                    const auto value=energy(c);
+                    if(value>2.2f*second+.025f){
+                        const float scale=(second+.005f)/value;
+                        for(int k=0;k<3;++k)corrected[k]=c[k]*scale;
+                        c=corrected;
+                    }
+                }
                 const float level=.026f+std::max(0.f,.2126f*c[0]+.7152f*c[1]+.0722f*c[2]);
                 const float inv=1.f/(sigma*sigma*level*level*3.f);
                 float rgb[3]={},weight=0;

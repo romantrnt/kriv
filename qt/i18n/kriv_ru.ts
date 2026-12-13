@@ -459,6 +459,9 @@
     </context>
     <context>
         <name>kriv::PreferencesDialog</name>
+        <message><source>Reduce motion</source><translation>Уменьшить движение</translation></message>
+        <message><source>Check a pack to enable it. Changes apply to the catalog only. Projects keep placed models. Keep each manifest with its files.</source><translation>Отметьте набор, чтобы включить его в каталоге. Расставленные модели сохранятся в проектах. Храните манифест вместе с файлами набора.</translation></message>
+        <message><source>%1    Models %2    Categories %3</source><translation>%1    Моделей %2    Категорий %3</translation></message>
         <message><source>Show welcome on startup</source><translation>Приветствие при запуске</translation></message>
         <message><source>Reveal furniture behind walls in Planner (By angle)</source><translation>Показывать мебель за стенами в Планировщике (по ракурсу)</translation></message>
         <message><source>Rotate held items with the wheel in Planner</source><translation>Вращать предмет колесом при переносе в Планировщике</translation></message>
@@ -840,6 +843,9 @@
 </context>
     <context>
         <name>kriv::Window</name>
+        <message><source>Drag the item in Planner. In Free, drag an arrow for one axis or a square for two. T opens the wheel. Ctrl+T opens exact input.</source><translation>В планировщике тяните сам предмет. В свободном режиме тяните за стрелку вдоль оси или за квадрат в плоскости. T открывает колесо, Ctrl+T — точный ввод.</translation></message>
+        <message><source>Orbit with the middle mouse button by default. Change it in Preferences under Navigation.</source><translation>По умолчанию вращайте вид средней кнопкой мыши. Схему можно изменить в настройках навигации.</translation></message>
+        <message><source>Drag to pan. By default Shift and the middle button also pan. Scroll to zoom.</source><translation>Тяните для сдвига вида. По умолчанию также работают Shift и средняя кнопка. Колесо меняет масштаб.</translation></message>
         <message><source>Close</source><translation>Закрыть</translation></message>
         <message><source>Anomalous Move</source><translation>Аномальный переезд</translation></message>
         <message><source>Welcome</source><translation>Добро пожаловать</translation></message>

@@ -19,3 +19,8 @@ Modification and reverse engineering for debugging modifications are permitted.
 The complete library source, CMake project and license are included. The full host
 source archive under sources/ is provided for rebuilding and relinking. Replace
 the corresponding shared library in lib on Linux or beside the EXE on Windows.
+
+Kriv added a short, optional radial hover transition to the display paths.
+The original hit paths are stationary. The independent helper
+`radial_motion.hpp` is by kriv contributors and shared with the transform
+wheel. The modified Krita source remains LGPL-2.0-only.

@@ -24,11 +24,19 @@ public:
         p.drawText(rect().adjusted(16,0,-12,-14),Qt::AlignLeft|Qt::AlignBottom,Window::tr("Anomalous Move"));
     }
 };
+class WelcomePanel final:public QDialog {
+public:
+    using QDialog::QDialog;
+    void mousePressEvent(QMouseEvent *event) override {
+        if(!rect().contains(event->position().toPoint())){event->accept();reject();return;}
+        QDialog::mousePressEvent(event);
+    }
+};
 void Window::showWelcome() {
     if(!userPreference("interface/welcome").toBool() || m_document.dirty() || !m_document.path().isEmpty() ||
        QApplication::activeModalWidget() || findChild<QDialog *>("welcome"))return;
     // An ordinary opaque Qt popup: outside click and Esc both dismiss it.
-    auto *box=new QDialog(this,Qt::Popup|Qt::FramelessWindowHint);
+    auto *box=new WelcomePanel(this,Qt::Popup|Qt::FramelessWindowHint);
     box->setObjectName("welcome");box->setWindowTitle(tr("Welcome"));
     box->setAttribute(Qt::WA_DeleteOnClose);
     const auto available=screen()->availableGeometry();

@@ -2,6 +2,7 @@
 #include "ui_preferences.hpp"
 #include "user_settings.hpp"
 #include "asset_library.hpp"
+#include "pack_browser.hpp"
 #include <QAction>
 #include <QApplication>
 #include <QCoreApplication>
@@ -66,6 +67,7 @@ public:
         const int appearance=group(tr("Interface"),tr("Application preferences. The open document is not changed."));
         theme=combo(appearance,tr("Theme"),{},{{tr("System"),"system"},{tr("Light"),"light"},{tr("Graphite"),"graphite"}});theme->setObjectName("interface-theme");theme->setCurrentIndex(theme->findData(p.theme()));
         check(appearance,tr("Show welcome on startup"),"interface/welcome");
+        check(appearance,tr("Reduce motion"),"interface/reduceMotion");
         language=combo(appearance,tr("Language"),{},{{tr("System language"),"system"},{"English","en"},{QString::fromUtf8("Русский"),"ru"}});language->setObjectName("interface-language");language->setCurrentIndex(language->findData(p.language()));
         auto *notice=new QLabel(tr("Restart kriv to apply a different interface language. Advanced editing dialogs may still use English."),this);notice->setObjectName("interface-language-notice");notice->setWordWrap(true);groups[appearance].layout->addWidget(notice);
         const int navigation=group(tr("Navigation"),tr("Mouse navigation in the current and future windows. Selection and object dragging stay on the left button."));
@@ -122,11 +124,67 @@ public:
         auto *directoryRow=new QWidget(this);auto *directoryLayout=new QHBoxLayout(directoryRow);directoryLayout->setContentsMargins(0,0,0,0);auto *directory=new QLineEdit(this);directory->setObjectName("preference-render/outputDirectory");directory->setPlaceholderText(QStandardPaths::writableLocation(QStandardPaths::PicturesLocation));auto *browse=new QPushButton(tr("Browse…"),this);directoryLayout->addWidget(directory,1);directoryLayout->addWidget(browse);row(render,tr("Output folder"),directoryRow,"render/outputDirectory",[directory]{return directory->text().trimmed();},[directory](QVariant v){directory->setText(v.toString());});connect(browse,&QPushButton::clicked,this,[this,directory]{auto path=QFileDialog::getExistingDirectory(this,tr("Output folder"),directory->text());if(!path.isEmpty())directory->setText(path);});
         auto *fileName=new QLineEdit(this);row(render,tr("Default PNG name"),fileName,"render/fileName",[fileName]{return fileName->text().trimmed();},[fileName](QVariant v){fileName->setText(v.toString());});
         connect(directory,&QLineEdit::textChanged,this,[this]{validate();});connect(fileName,&QLineEdit::textChanged,this,[this]{validate();});
-        const int library=group(tr("Libraries"),tr("Registered library manifests belong to this user profile. Removing a registration does not delete files or placed furniture."));
-        libraries=new QListWidget(this);libraries->setObjectName("preferences-libraries");libraries->setMinimumHeight(140);libraries->addItems(QSettings().value("catalog/manifests").toStringList());groups[library].layout->addWidget(libraries);
-        auto *libraryButtons=new QHBoxLayout;auto *add=new QPushButton(tr("Add library…"),this);auto *remove=new QPushButton(tr("Remove registration"),this);add->setObjectName("preferences-library-add");remove->setObjectName("preferences-library-remove");libraryButtons->addWidget(add);libraryButtons->addWidget(remove);groups[library].layout->addLayout(libraryButtons);
-        connect(add,&QPushButton::clicked,this,[this]{if(libraries->count()>=32)return;const auto path=QFileDialog::getOpenFileName(this,tr("Open furniture library"),{},tr("Asset library (*.json)"));if(path.isEmpty())return;QString error;const auto valid=loadAssetLibrary(path,error);if(!valid){QMessageBox::warning(this,tr("Library unavailable"),error);return;}const auto canonical=QFileInfo(path).canonicalFilePath();if(libraries->findItems(canonical,Qt::MatchExactly).isEmpty())libraries->addItem(canonical);});
-        connect(remove,&QPushButton::clicked,this,[this]{delete libraries->takeItem(libraries->currentRow());});
+        const int library=group(tr("Libraries"),tr("Check a pack to enable it. Changes apply to the catalog only. Projects keep placed models. Keep each manifest with its files."));
+        auto *page=groups[library].layout;
+        libraries=new QListWidget(this);libraries->setObjectName("preferences-libraries");
+        libraries->setMinimumHeight(108);libraries->setTextElideMode(Qt::ElideMiddle);page->addWidget(libraries);
+        auto *libraryButtons=new QHBoxLayout;
+        auto *add=new QPushButton(outlineIcon("folders"),tr("Add library…"),this);
+        auto *remove=new QPushButton(tr("Remove registration"),this);
+        add->setObjectName("preferences-library-add");remove->setObjectName("preferences-library-remove");
+        libraryButtons->addWidget(add);libraryButtons->addWidget(remove);page->addLayout(libraryButtons);
+        auto *summary=new QLabel(this);summary->setTextFormat(Qt::PlainText);
+        summary->setObjectName("pack-summary");summary->setWordWrap(true);page->addWidget(summary);
+        auto *preview=new QListWidget(this);preview->setObjectName("pack-preview");
+        preview->setIconSize({64,48});preview->setMinimumHeight(130);preview->setSelectionMode(QAbstractItemView::NoSelection);
+        preview->setTextElideMode(Qt::ElideRight);preview->setUniformItemSizes(true);page->addWidget(preview);
+        auto inspect=[this,summary,preview,remove,add]{
+            preview->clear();summary->clear();preview->hide();
+            auto *entry=libraries->currentItem();remove->setEnabled(entry!=nullptr);
+            add->setEnabled(libraries->count()<32);
+            if(!entry)return;
+            QString error;
+            const auto pack=loadAssetLibrary(entry->text(),error);
+            if(!pack){summary->setText(tr("Library unavailable")+"\n"+error);return;}
+            QSet<QString> categories;
+            for(const auto &a:pack->assets)categories.insert(a.category);
+            summary->setText(tr("%1    Models %2    Categories %3").arg(pack->name.left(90)).arg(pack->assets.size()).arg(categories.size()));
+            const auto fallback=outlineIcon("box");
+            // Sample the first few entries only. Never decode a GLB on registration.
+            for(int i=0;i<pack->assets.size() && i<6;++i){
+                const auto &a=pack->assets[i];
+                auto icon=catalogImage(a.preview,{128,96});
+                auto *row=new QListWidgetItem(icon.isNull()?fallback:QIcon(icon),a.name+"\n"+a.category,preview);
+                row->setToolTip(a.id.toHtmlEscaped());
+            }
+            preview->setVisible(preview->count()>0);
+        };
+        const auto disabled=QSettings().value("catalog/disabled").toStringList();
+        for(const auto &path:QSettings().value("catalog/manifests").toStringList()){
+            auto *item=new QListWidgetItem(path,libraries);
+            item->setCheckState(disabled.contains(path)?Qt::Unchecked:Qt::Checked);
+            item->setToolTip(path.toHtmlEscaped());
+        }
+        connect(libraries,&QListWidget::currentRowChanged,this,inspect);
+        connect(categories,&QListWidget::currentRowChanged,this,[this,library,inspect](int idx){
+            if(idx==library && libraries->currentRow()<0){
+                if(libraries->count())libraries->setCurrentRow(0);else inspect();
+            }
+        });
+        connect(add,&QPushButton::clicked,this,[this]{
+            const auto path=QFileDialog::getOpenFileName(this,tr("Open furniture library"),{},tr("Asset library (*.json)"));
+            if(path.isEmpty())return;
+            QString error;
+            if(!loadAssetLibrary(path,error)){QMessageBox::warning(this,tr("Library unavailable"),error.toHtmlEscaped());return;}
+            const auto canonical=QFileInfo(path).canonicalFilePath();
+            auto *item=libraries->findItems(canonical,Qt::MatchExactly).value(0,nullptr);
+            if(!item)item=new QListWidgetItem(canonical,libraries);
+            item->setCheckState(Qt::Checked);item->setToolTip(canonical.toHtmlEscaped());
+            libraries->setCurrentItem(item);
+        });
+        connect(remove,&QPushButton::clicked,this,[this,inspect]{delete libraries->takeItem(libraries->currentRow());inspect();});
+        connect(libraries->model(),&QAbstractItemModel::modelReset,this,inspect);
+        remove->setEnabled(false);
         noResults=new QLabel(tr("No preferences match your search."),content);noResults->setObjectName("preferences-no-results");noResults->setWordWrap(true);pages->addWidget(noResults);pages->addStretch();
         status=new QLabel(this);status->setObjectName("preferences-status");status->setWordWrap(true);root->addWidget(status);
         auto *footer=new QHBoxLayout;auto *resetSection=new QPushButton(tr("Reset section"),this);resetSection->setObjectName("preferences-reset-section");resetSection->setToolTip(tr("Clear search to reset one section."));connect(search,&QLineEdit::textChanged,resetSection,[resetSection](const QString &text){resetSection->setEnabled(text.trimmed().isEmpty());});auto *resetAll=new QPushButton(tr("Restore defaults"),this);resetAll->setObjectName("preferences-reset-all");footer->addWidget(resetSection);footer->addWidget(resetAll);footer->addStretch();
@@ -171,7 +229,14 @@ private:
     bool save(){const auto error=problem();if(!error.isEmpty()){status->setText(error);return false;}QSettings s;for(const auto &g:groups)for(const auto &r:g.rows)if(!r.key.isEmpty())s.setValue("preferences/"+r.key,r.get());for(auto i=shortcuts.begin();i!=shortcuts.end();++i){const auto key="preferences/shortcuts/"+i.key()->objectName();const auto value=i.value()->keySequence().toString(QKeySequence::PortableText);const auto second=alternates[i.key()]->keySequence().toString(QKeySequence::PortableText);
         const auto defaults=i.key()->property("factoryShortcuts").toStringList();
         if(value==defaults.value(0) && second==defaults.value(1)){s.remove(key);s.remove(key+"-alt");}
-        else{s.setValue(key,value);s.setValue(key+"-alt",second);}}QStringList manifests;for(int i=0;i<libraries->count();++i)manifests.append(libraries->item(i)->text());s.setValue("catalog/manifests",manifests);s.sync();if(s.status()!=QSettings::NoError||!prefs.save(theme->currentData().toString(),language->currentData().toString())){status->setText(tr("Could not save preferences."));return false;}originalTheme=prefs.theme();status->setText(tr("Preferences saved. Language changes apply after restart."));return true;}
+        else{s.setValue(key,value);s.setValue(key+"-alt",second);}}
+        QStringList manifests,disabled;
+        for(int i=0;i<libraries->count();++i){
+            const auto *entry=libraries->item(i);
+            manifests.append(entry->text());
+            if(entry->checkState()!=Qt::Checked)disabled.append(entry->text());
+        }
+        s.setValue("catalog/manifests",manifests);s.setValue("catalog/disabled",disabled);s.sync();if(s.status()!=QSettings::NoError||!prefs.save(theme->currentData().toString(),language->currentData().toString())){status->setText(tr("Could not save preferences."));return false;}originalTheme=prefs.theme();status->setText(tr("Preferences saved. Language changes apply after restart."));return true;}
 };
 }
 void showGeneralPreferences(UiPreferences &preferences,QWidget *parent){PreferencesDialog dialog(preferences,parent);dialog.exec();}

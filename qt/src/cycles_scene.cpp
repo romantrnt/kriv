@@ -39,7 +39,7 @@ struct Group { QVector<int> triangles; QVector3D tint; int appearance=-1,kind=0;
 
 bool saveCycles(const QString &path,const QVector<Vertex> &vertices,const QVector<ScenePart> &parts,
                 const QVector<SurfaceMaterial> &surfaces,const QJsonObject &room,
-                const QJsonArray &objects,const QMatrix4x4 &camera,const QSize &size,QString *error,const PhotoCamera &photo) {
+                const QJsonArray &objects,const QMatrix4x4 &camera,const QSize &size,QString *error,const PhotoCamera &photo,bool enclosed) {
     const bool interior=room.value("renderStyle").toString()=="interior";
     if (size.width()<32 || size.height()<32 || size.width()>8192 || size.height()>8192)
         return fail(error,"Choose an image size between 32 and 8192 pixels per side.");
@@ -165,7 +165,18 @@ bool saveCycles(const QString &path,const QVector<Vertex> &vertices,const QVecto
                 {"emission_color",shade?xyz(base):"0 0 0"},{"emission_strength",shade?number(.4*room.value("windowLook").toObject().value("lamps").toDouble(1)):"0"}});
             if(weave){connect(xml,"weave_colour color","surface base_color");connect(xml,"weave_normal normal","surface normal");if(shade)connect(xml,"weave_colour color","surface emission_color");}
             if (textured) { connect(xml,"texture color","tint color1"); connect(xml,"tint color","surface base_color"); }
-            connect(xml,"surface BSDF","output surface");
+            if(interior && group.kind==3 && !look) {
+                // Keep the real window BSDF for the eye and reflections. With
+                // caustics disabled a refractive pane otherwise blocks direct
+                // sun samples even though the camera sees the sky through it.
+                element(xml,"light_path",{{"name","pane_ray"}});
+                element(xml,"transparent_bsdf",{{"name","clear"},{"color","0.91 0.94 0.97"}});
+                element(xml,"mix_closure",{{"name","glazing"}});
+                connect(xml,"surface BSDF","glazing closure1");
+                connect(xml,"clear BSDF","glazing closure2");
+                connect(xml,"pane_ray is_shadow_ray","glazing fac");
+                connect(xml,"glazing closure","output surface");
+            } else connect(xml,"surface BSDF","output surface");
         }
         xml.writeEndElement();
         QString points,normals,uv,counts,indices;
@@ -212,7 +223,14 @@ bool saveCycles(const QString &path,const QVector<Vertex> &vertices,const QVecto
         pane.translate(window.toVector3D());
         pane.rotate(QQuaternion::rotationTo({0,0,-1},opening.inward));
         xml.writeStartElement("transform");xml.writeAttribute("matrix",matrix(pane));
-        element(xml,"light",{{"light_type","area"},{"strength",xyz(QVector3D(1.f,.955f,.89f)*window.w()*1.16f)},
+        // The cutaway already receives the whole sky. For enclosed photos
+        // integrate more of the diffuse sky at each opening, preserving its
+        // area, direction, falloff and the user's window power. No fill
+        // lights are created in rooms without windows.
+        const auto tint=preset==2?QVector3D(.32f,.53f,1.f):
+                        preset==1?QVector3D(.86f,.94f,1.f):QVector3D(.89f,.95f,1.f);
+        const float gain=enclosed?(preset==1?8.4f:6.9f):1.16f;
+        element(xml,"light",{{"light_type","area"},{"strength",xyz(tint*window.w()*gain)},
             {"sizeu",number(.94*opening.width)},{"sizev",number(.94*opening.height)},
             {"normalize","true"},{"use_mis","true"}});
         xml.writeEndElement();

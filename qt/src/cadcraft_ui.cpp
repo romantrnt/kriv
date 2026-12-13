@@ -19,8 +19,8 @@ namespace kriv {
 void Window::addDraftingActions(QMenu *insert) {
     auto *menu=insert->addMenu("Exact drafting");
     const QString types[]={"circle","arc","spline","dimension"};
-    const QString labels[]={"Circle · centre, radius","Arc · centre, start, end",
-                            "Cubic spline · four control points","Aligned reference dimension · two points, offset"};
+    const QString labels[]={"Circle from centre and radius","Arc from centre and endpoints",
+                            "Cubic spline from four control points","Aligned dimension from two points and an offset"};
     for (int i=0;i<4;++i) {
         const auto type=types[i];
         auto *action=menu->addAction(labels[i],this,[this,type] {

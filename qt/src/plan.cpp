@@ -485,7 +485,7 @@ void Plan::paintEvent(QPaintEvent *) {
     p.restore();
     paintRulers(p);
     const auto level=m_document.workingLevelId();
-    if(!level.isEmpty())for(const auto &v:m_document.elevationLevels()){const auto l=v.toObject();if(l.value("id").toString()==level){const auto label=QString("Working level: %1 · %2 mm").arg(l.value("name").toString()).arg(l.value("elevation").toDouble()*1000,0,'f',2);p.setPen(hintInk);p.drawText(QPointF(Ruler+8,height()-10),label);break;}}
+    if(!level.isEmpty())for(const auto &v:m_document.elevationLevels()){const auto l=v.toObject();if(l.value("id").toString()==level){const auto label=QString("Working level: %1 at %2 mm").arg(l.value("name").toString()).arg(l.value("elevation").toDouble()*1000,0,'f',2);p.setPen(hintInk);p.drawText(QPointF(Ruler+8,height()-10),label);break;}}
 
 }
 QPointF Plan::snap(QPointF position,Qt::KeyboardModifiers modifiers) {

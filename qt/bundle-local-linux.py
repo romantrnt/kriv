@@ -8,7 +8,16 @@ from pathlib import Path
 def run(args, **kw):
     return subprocess.check_output([str(x) for x in args], text=True, **kw)
 def sha(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    digest=hashlib.sha256()
+    with path.open('rb') as stream:
+        for chunk in iter(lambda:stream.read(1024*1024),b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+# The GCC Runtime Library Exception covers the application. Obtain the
+# standalone shared runtimes from Arch instead of redistributing them.
+host_gcc=('libgcc_s.so*','libstdc++.so*','libgomp.so*')
+ignore_gcc=shutil.ignore_patterns(*host_gcc)
 
 ap=argparse.ArgumentParser()
 ap.add_argument('build',type=Path)
@@ -21,7 +30,7 @@ if run(['git','status','--porcelain'],cwd=repo).strip():raise SystemExit('Commit
 revision=run(['git','rev-parse','HEAD'],cwd=repo).strip()
 subprocess.run(['cmake','--install',str(build),'--prefix',str(out),'--strip'],check=True)
 for folder in ['lib','render']:
-    shutil.copytree(template/folder,out/folder,dirs_exist_ok=True,symlinks=False)
+    shutil.copytree(template/folder,out/folder,dirs_exist_ok=True,symlinks=False,ignore=ignore_gcc)
 # Current shared libraries must match this source, not an older template.
 for name,folder in [('libkriv-planegcs.so','planegcs'),('libkriv_krita_triangle.so','krita_triangle')]:
     shutil.copy2(build/'third_party'/folder/name,out/'lib'/name)
@@ -64,7 +73,7 @@ while files:
         match=re.match(r'\s*(\S+) => (/\S+) \(',line)
         if not match:continue
         name,path=match.groups()
-        if exclude.match(name):continue
+        if exclude.match(name) or ignore_gcc('',[name]):continue
         dest=out/'lib'/name
         if not dest.exists():
             shutil.copy2(path,dest);copied[name]=sha(dest);files.append(dest)
@@ -100,7 +109,7 @@ for name in copied:copied[name]=sha(out/'lib'/name)
 (out/'LOCAL-BUILD.json').write_text(json.dumps({'revision':revision,'binarySHA256':sha(out/'kriv-qt'),'cyclesSHA256':sha(out/'render/cycles'),'hostGlibc':run(['getconf','GNU_LIBC_VERSION']).strip(),'bundledLibraries':copied,'localizedSearchPaths':patched,'privateDataIncluded':False},indent=2))
 (out/'LOCAL-README.txt').write_text('''Run ./run.sh, optionally followed by a .kriv path. The built-in example is public.
 OCCT, Qt libraries/plugins/translations and standalone Cycles are local to this directory.
-No adjacent checkout or /mnt runtime is required. libc and graphics drivers are host dependencies.
+No adjacent checkout or /mnt runtime is required. glibc, libglvnd, graphics drivers, libgcc, libstdc++ and libgomp come from Arch.
 This is a local Linux x86_64 candidate built on the glibc baseline recorded in LOCAL-BUILD.json;
 older distributions and physical Windows are not validated by this package.
 Private apartments, HOZY catalogs and personal profiles are not included.
@@ -110,4 +119,18 @@ The Krita colour triangle is LGPL and its complete adapter/source is under sourc
 Palette swatches are original kriv code. The experimental GPL Krita HUD is excluded.
 No private scene or game library is shipped. No publication performed.
 ''')
+for pattern in host_gcc:
+    if any(out.rglob(pattern)):raise SystemExit('Host runtime bundled: '+pattern)
+if (out/'REVISION.txt').read_text().strip()!=revision or run([out/'run.sh','--revision'],env=dict(os.environ,QT_QPA_PLATFORM='offscreen',LD_LIBRARY_PATH='')).strip()!=revision:
+    raise SystemExit('Reconfigure the build for the current Git revision before bundling')
+index=out/'sources/DEPENDENCY-PACKAGES.json'
+packages=json.loads(index.read_text())
+for package in ('libgcc','libstdc++','libgomp'):packages.pop(package,None)
+index.write_text(json.dumps(packages,indent=2)+'\n')
+source_notes=out/'sources/README.txt'
+notes=re.sub(r'kriv: the exact [a-f0-9]{40} Git archive','kriv: the exact '+revision+' Git archive',source_notes.read_text())
+source_notes.write_text(re.sub(r'GCC runtime libraries use the GCC Runtime\s+Library Exception\.', 'The GCC runtime is supplied separately by Arch.',notes))
+manifest=out/'PAYLOAD-SHA256.json'
+checks={str(p.relative_to(out)):sha(p) for p in sorted(out.rglob('*')) if p.is_file() and p!=manifest}
+manifest.write_text(json.dumps(checks,indent=2)+'\n')
 print(json.dumps({'artifact':str(out),'revision':revision,'binarySHA256':sha(out/'kriv-qt')},indent=2))

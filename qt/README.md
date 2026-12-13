@@ -5,7 +5,8 @@ to install system Qt to run it. Extract the archive and run `./run.sh`.
 The built-in project is public. Open your own `.kriv` or a local furniture library
 from File. Render the current 3D view with F12.
 
-This package targets current Arch Linux x86_64 and requires glibc 2.44. It does not
+This package targets current Arch Linux x86_64 and requires glibc 2.44,
+libglvnd, libgcc, libstdc++ and libgomp. It does not
 run on Ubuntu 24.04. An Ubuntu-compatible native build has not been verified.
 Windows artifacts, if supplied separately, are experimental until runtime-tested.
 
@@ -33,9 +34,9 @@ Extract the ZIP, then start kriv from that directory.
 ./run.sh --revision
 ```
 
-The binary uses the system Qt runtime and XCB or Wayland platform plugin. It was built on Arch Linux with the Qt version in `BUILD.txt`. Use a compatible Qt runtime, glibc and C++ runtime. Solid and Rendered use OpenGL 3.3 core. The ZIP includes synthetic room and CAD examples, build records, Blender scripts and the applicable licenses. The review ZIP carries replaceable Open CASCADE 7.9.3 libraries under `lib/` and their source and build recipe under `sources/`. The launcher resolves the bundled libraries. Point `KRIV_OCCT_LIBRARY_DIR` at an ABI-compatible build to substitute them. The source-build ZIP produced by the Ubuntu CI recipe uses that system's Open CASCADE. The Arch-built ZIP uses the build host's Qt and system ABI. For another distribution, build a ZIP against that distribution's Qt, C++ runtime and OCCT. Check `BUILD.txt` before reusing a binary on another system.
+The portable tarball and the Arch package include Qt, XCB and Wayland plugins, OCCT and the standalone renderer. The development ZIP made by `qt/package-linux.sh` instead uses system Qt, OpenColorIO, OpenImageIO and OCCT, unless an OCCT bundle is supplied. It does not include standalone Cycles. Solid and Rendered require OpenGL 3.3 core. Check `BUILD.txt` before moving a development ZIP between systems.
 
-A source build additionally needs Rust/Cargo (tested with 1.99.0; upstream CADCraft declares 1.95). The first build fetches pinned public CADCraft crates; Cargo.lock fixes their versions. A source build uses CMake 3.21+, Ninja, a C++20 compiler, OpenGL headers, Boost development headers, Qt 6.4+ development packages for Widgets, OpenGL Widgets, SVG and Test, and Open CASCADE development libraries for modeling and STEP. From the source checkout, use the same packaging command as the CI workflow. It downloads a checksum-pinned Eigen 3.4.0 source archive. Set `KRIV_EIGEN_SOURCE` to its local path for an offline build.
+A source build additionally needs Rust/Cargo (tested with 1.99.0; upstream CADCraft declares 1.95). The first build fetches pinned public CADCraft crates; Cargo.lock fixes their versions. A source build uses CMake 3.21+, Ninja, a C++20 compiler, OpenGL headers, Boost development headers, Qt 6.4+ development packages for Widgets, OpenGL Widgets, SVG and Test, OpenColorIO 2.4+ and OpenImageIO development packages, and Open CASCADE development libraries for modeling and STEP. From the source checkout, use the same packaging command as the CI workflow. It downloads a checksum-pinned Eigen 3.4.0 source archive. Set `KRIV_EIGEN_SOURCE` to its local path for an offline build.
 
 ```sh
 ./qt/package-linux.sh build/qt dist

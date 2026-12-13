@@ -6,7 +6,7 @@ pkgdesc='Native room planning, CAD and 3D workbench'
 arch=('x86_64')
 url='https://github.com/romantrnt/kriv'
 license=('MIT' 'LGPL-2.1-or-later' 'LGPL-3.0-or-later')
-depends=('glibc>=2.44' 'libglvnd')
+depends=('glibc>=2.44' 'libglvnd' 'libgcc' 'libstdc++' 'libgomp')
 options=('!strip' '!debug')
 source=('kit.tar.gz')
 sha256sums=('SKIP') # Caller validates the immutable kit checksum before makepkg.

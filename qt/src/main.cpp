@@ -1,4 +1,5 @@
 #include "window.hpp"
+#include "update_service.hpp"
 #include "photo_smoke.hpp"
 #include "viewport_smoke.hpp"
 #include "wall_layers_smoke.hpp"
@@ -92,6 +93,7 @@ int main(int argc,char **argv) {
         return 0;
     }
     kriv::Window window;
+    kriv::installUpdateMenu(&window);
     auto paths=parser.positionalArguments();
     if (!window.openPath(paths.isEmpty()?":/assets/demo.kriv":paths.first())) return 1;
     const auto desktop=window.screen()->availableGeometry();

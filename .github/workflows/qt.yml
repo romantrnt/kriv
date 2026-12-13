@@ -37,7 +37,7 @@ jobs:
     steps:
       - name: Install Arch build and X11 dependencies
         run: |
-          pacman -Syu --noconfirm --needed git cmake ninja ccache qt6-base qt6-svg qt6-tools opencascade boost openimageio opencolorio mesa xorg-server-xvfb xorg-xauth xdotool ttf-dejavu jq zip unzip rust dbus python-dbus python-gobject
+          pacman -Syu --noconfirm --needed git cmake ninja ccache qt6-base qt6-svg qt6-tools opencascade boost openimageio opencolorio mesa xorg-server-xvfb xorg-xauth xdotool ffmpeg ttf-dejavu jq zip unzip rust dbus python-dbus python-gobject
           pacman -Q qt6-base opencascade openimageio opencolorio rust
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -54,6 +54,8 @@ jobs:
           # actions/checkout only marks the bind mount safe for its own process.
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$PWD"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python tests/packaging/test_version_gate.py
+          python packaging/read_version.py
           export CCACHE_DIR="$RUNNER_TEMP/kriv-ccache" CCACHE_MAXSIZE=550M
           export CMAKE_CXX_COMPILER_LAUNCHER=ccache
           ./qt/package-linux.sh build/qt "${RUNNER_TEMP}/package" 3
@@ -110,7 +112,7 @@ jobs:
               mkdir -p "$RUNNER_TEMP/profile-$pass/kriv"
               printf '[interface]\nlanguage=en\ntheme=graphite\n' > "$RUNNER_TEMP/profile-$pass/kriv/kriv.conf"
             done
-            KRIV_WALL_VIEW_QA=1 scenario wallview --verify-workspace
+            KRIV_RECORD_PUBLIC_GESTURE=1 KRIV_WALL_VIEW_QA=1 scenario wallview --verify-workspace
             KRIV_CONTROL_QA=1 scenario controls --verify-workspace
             KRIV_DECOR_QA=1 scenario textiles --verify-workspace
             KRIV_WINDOW_LIGHT_QA=1 scenario look --verify-workspace
@@ -131,6 +133,40 @@ jobs:
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$PWD"
           pacman -S --noconfirm --needed pugixml onetbb fmt util-linux python qt6-wayland
           qt/arch/package.sh "$RUNNER_TEMP" "$RUNNER_TEMP/package/kriv-qt-linux-x86_64.zip"
+      - name: Wrap the same Arch kit and run the 0.8.0 AppImage on Arch without FUSE
+        if: ${{ success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[arch-kit]') && contains(github.event.head_commit.message, '[appimage]') }}
+        run: |
+          set -euo pipefail
+          pacman -S --noconfirm --needed squashfs-tools curl
+          runtime_sha=617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46
+          curl -fL --retry 3 --proto '=https' --proto-redir '=https' -o "$RUNNER_TEMP/runtime-x86_64" \
+            https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
+          dist="$RUNNER_TEMP/dist"
+          (cd "$dist" && sha256sum -c SHA256SUMS)
+          archive="$dist/kriv-0.8.0-arch-x86_64.tar.gz"
+          python packaging/linux/build_appimage.py --archive "$archive" --sha256 "$(sha256sum "$archive" | cut -d' ' -f1)" \
+            --revision "$GITHUB_SHA" --version 0.8.0 --runtime "$RUNNER_TEMP/runtime-x86_64" --runtime-sha256 "$runtime_sha" \
+            --output "$RUNNER_TEMP/image" --cache "$RUNNER_TEMP/image-cache" --download
+          cd "$RUNNER_TEMP/image"
+          image=./kriv-0.8.0-linux-x86_64.AppImage
+          sha256sum -c "$image.sha256"
+          cat "$image.sha256"
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/config-image" APPIMAGE_EXTRACT_AND_RUN=1
+          test "$(QT_QPA_PLATFORM=offscreen "$image" --revision)" = "$GITHUB_SHA"
+          QT_QPA_PLATFORM=offscreen "$image" --version | grep -F 0.8.0
+          xvfb-run -a -s '-screen 0 1920x1080x24' bash -eu -c '
+            "$1" --roundtrip-to "$RUNNER_TEMP/image-room.kriv" "$GITHUB_WORKSPACE/assets/demo.kriv"
+            cmp <(jq -S . "$RUNNER_TEMP/image-room.kriv") <(jq -S . "$GITHUB_WORKSPACE/assets/demo.kriv")
+            KRIV_WALL_VIEW_QA=1 timeout 120 "$1" --verify-workspace "$RUNNER_TEMP/image-planner"
+          ' smoke "$image"
+      - name: Store the AppImage candidate and its locked provenance
+        if: ${{ success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[arch-kit]') && contains(github.event.head_commit.message, '[appimage]') }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: kriv-0.8.0-linux-x86_64-AppImage-${{ github.sha }}
+          path: ${{ runner.temp }}/image/kriv-0.8.0-linux-x86_64.AppImage*
+          if-no-files-found: error
+          compression-level: 0
       - name: Review public demo frames in the CI log
         if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name == 'push' && contains(github.event.head_commit.message, '[review-ui]') }}
         run: |
@@ -141,7 +177,7 @@ jobs:
           from pathlib import Path
           from PIL import Image
           import base64,io,textwrap
-          for name in ('controls/controls','controls/failure','surface/flat','surface/flat-palette','graphite/floor-wheel','graphite/carried','graphite/landed','graphite/attach','graphite/wheel','graphite/dial','graphite/system-brushes','graphite/catalogue-sofa','graphite/catalogue-rows','ru200/catalogue-rows','graphite/catalogue-drop','wallview/tight-before','wallview/tight-drag','wallview/walls-all','wallview/walls-section','wallview/walls-rotated','wallview/walls-focus','wallview/section-placement','wallview/section-placed-all','wallview/section-reopened','textiles/print-fit','textiles/print-crop','look/neutral','look/soft','look/failure','wallview/failure','textiles/failure','graphite/failure','workspace/failure','ru200/failure','kit-nodes/shading-graphite','kit-nodes/failed-window','kit-render/in-flight','kit-render/native-render-dialog','kit-render/native-cycles','kit-render/seated-legacy','kit-render/seated-window','kit-render/legacy-window','kit-render/window-light'):
+          for name in ('controls/controls','controls/failure','surface/flat','surface/flat-palette','graphite/floor-wheel','graphite/carried','graphite/landed','graphite/attach','graphite/wheel','graphite/dial','graphite/system-brushes','graphite/catalogue-sofa','graphite/catalogue-rows','ru200/catalogue-rows','graphite/catalogue-drop','wallview/tight-before','wallview/tight-drag','wallview/tight-landed','wallview/walls-all','wallview/walls-section','wallview/walls-rotated','wallview/walls-focus','wallview/section-placement','wallview/section-placed-all','wallview/section-reopened','textiles/print-fit','textiles/print-crop','look/neutral','look/soft','look/failure','wallview/failure','textiles/failure','graphite/failure','workspace/failure','ru200/failure','kit-nodes/shading-graphite','kit-nodes/failed-window','kit-render/in-flight','kit-render/native-render-dialog','kit-render/native-cycles','kit-render/seated-legacy','kit-render/seated-window','kit-render/legacy-window','kit-render/window-light'):
               path=Path(('' if name.startswith('kit-') else 'kriv-')+name+'.png')
               if name=='kit-render/native-cycles':path=Path('kit-render/Native render frame.png')
               if not path.is_file():continue
@@ -154,6 +190,13 @@ jobs:
                   print('DEMO-JPEG',name,chunk)
               print('::endgroup::')
           PY
+      - name: Retain the isolated English Planner recording
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name == 'push' && contains(github.event.head_commit.message, '[review-ui]') }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: kriv-planner-${{ github.sha }}
+          path: ${{ runner.temp }}/kriv-wallview/planner.mp4
+          if-no-files-found: warn
       - name: Retain Arch package and QA for review
         if: ${{ always() && github.event_name == 'push' && contains(github.event.head_commit.message, '[arch-kit]') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

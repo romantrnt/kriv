@@ -162,23 +162,52 @@ static void exerciseWallView(Window &w,const QDir &out) {
     const auto chair=d.selectedObject();const auto tight=d.data();const int at=d.undo.index();
     v->fit();v->isometricView();v->setWallMode(Viewport::AllWalls);QTest::qWait(200);
     check(!v->wallOmitted(4),"All walls still shows the partition");
+    QProcess recording;
+    const bool film=qEnvironmentVariableIsSet("KRIV_RECORD_PUBLIC_GESTURE") &&
+        qEnvironmentVariableIsSet("GITHUB_ACTIONS") && QApplication::platformName()=="xcb";
+    if(film){
+        // Record this public fixture's native window only, inside CI Xvfb.
+        recording.setProcessChannelMode(QProcess::ForwardedChannels);
+        recording.start("ffmpeg",QStringList{"-loglevel","error","-y","-f","x11grab","-framerate","12",
+            "-window_id",QString::number(qulonglong(w.winId())),"-i",QString::fromLocal8Bit(qgetenv("DISPLAY")),
+            "-vf","pad=ceil(iw/2)*2:ceil(ih/2)*2","-an","-c:v","libx264","-preset","ultrafast","-crf","19",
+            "-pix_fmt","yuv420p","-movflags","+faststart",out.absoluteFilePath("planner.mp4")});
+        recording.waitForStarted(3000);QTest::qWait(950);
+    }
     frame("tight-before.png");
     v->setWallMode(Viewport::ByAngle);QTest::qWait(170);
     check(d.plannerPlacement() && v->wallOmitted(4) && !v->wallOmitted(3),"selection clears just the obstructing partition");
     const auto seat=v->project({1.6f,float(chair["h"].toDouble()*.43),1.2f}).toPoint();
     const auto dest=seat+(v->project({1.45f,0,2.18f})-v->project({1.6f,0,1.2f})).toPoint();
+    if(film){
+        QCursor::setPos(v->mapToGlobal(seat));QTest::qWait(650);
+    }
     QTest::mousePress(v,Qt::LeftButton,{},seat);
+    if(film)for(int i=1;i<=16;++i){
+        const auto pos=seat+(dest-seat)*i/16;
+        QCursor::setPos(v->mapToGlobal(pos));
+        QMouseEvent step(QEvent::MouseMove,pos,v->mapToGlobal(pos),Qt::NoButton,Qt::LeftButton,Qt::NoModifier);
+        QApplication::sendEvent(v,&step);QTest::qWait(65);
+    }
     QMouseEvent moving(QEvent::MouseMove,dest,v->mapToGlobal(dest),Qt::NoButton,Qt::LeftButton,Qt::NoModifier);
     QApplication::sendEvent(v,&moving);
     const auto tightEye=v->cameraPosition();
     QWheelEvent turn(dest,v->mapToGlobal(dest),{},QPoint(0,120),Qt::LeftButton,Qt::NoModifier,Qt::ScrollUpdate,false);
     QApplication::sendEvent(v,&turn);QTest::qWait(130);
     frame("tight-drag.png");
+    if(film)QTest::qWait(650);
     check(v->placementPreview()["angle"].toDouble()==15 && d.data()==tight && v->cameraPosition()==tightEye,"wheel turns the chair in hand, not the camera");
     QTest::mouseRelease(v,Qt::LeftButton,{},dest);QTest::qWait(90);
     check(d.undo.index()==at+1 && d.selectedObject()["angle"].toDouble()==15 && d.selectedObject()["y"].toDouble()==0 &&
           d.selectedObject()["z"].toDouble()>1.9,"one drag turns and places on floor");
     auto blocked=d.selectedObject();blocked["x"]=2.4;
     check(!d.canPlace(blocked),"an omitted partition still collides");
+    frame("tight-landed.png");
+    if(film)QTest::qWait(700);
     d.undo.undo();check(d.data()==tight,"one Undo restores the chair and divider");
+    if(film){
+        QTest::qWait(620);d.undo.redo();QTest::qWait(740);
+        if(recording.state()==QProcess::Running){recording.write("q\n");recording.waitForFinished(5000);}
+        qInfo()<<"Planner X11 recording exit"<<recording.exitCode();
+    }
 }

@@ -1,4 +1,4 @@
-name: Windows x64 0.7 package (experimental)
+name: Windows x64 package (experimental)
 on:
   push:
     branches: [integration/desktop-070]
@@ -28,6 +28,12 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.source_sha || github.event.pull_request.head.sha || github.sha }}
+      - name: Read the checked-out native application version
+        shell: pwsh
+        run: |
+          $version = python packaging/read_version.py
+          if ($LASTEXITCODE -ne 0) { throw "Invalid application version" }
+          "KRIV_PACKAGE_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
         with:
           msystem: UCRT64
@@ -56,23 +62,23 @@ jobs:
           unset CMAKE_GENERATOR
           ./qt/windows/build.sh "$PWD/build/windows-release" "$PWD/build/windows-output" 3
           cd build/windows-output
-          sha256sum -c kriv-0.7.0-windows-x64.zip.sha256
-          cat kriv-0.7.0-windows-x64.zip.sha256
+          sha256sum -c "kriv-${KRIV_PACKAGE_VERSION}-windows-x64.zip.sha256"
+          cat "kriv-${KRIV_PACKAGE_VERSION}-windows-x64.zip.sha256"
       - name: Keep dependency inventory when the audit fails
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: windows-audit-${{ env.KRIV_EXPECTED_SHA }}
           path: |
-            build/windows-output/kriv-0.7.0-windows-x64/DLLS.json
-            build/windows-output/kriv-0.7.0-windows-x64/DEPENDENCIES-msys2.txt
+            build/windows-output/kriv-${{ env.KRIV_PACKAGE_VERSION }}-windows-x64/DLLS.json
+            build/windows-output/kriv-${{ env.KRIV_PACKAGE_VERSION }}-windows-x64/DEPENDENCIES-msys2.txt
           if-no-files-found: ignore
           retention-days: 3
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: kriv-0.7.0-windows-x64-${{ env.KRIV_EXPECTED_SHA }}
+          name: kriv-${{ env.KRIV_PACKAGE_VERSION }}-windows-x64-${{ env.KRIV_EXPECTED_SHA }}
           path: |
-            build/windows-output/kriv-0.7.0-windows-x64.zip
-            build/windows-output/kriv-0.7.0-windows-x64.zip.sha256
+            build/windows-output/kriv-${{ env.KRIV_PACKAGE_VERSION }}-windows-x64.zip
+            build/windows-output/kriv-${{ env.KRIV_PACKAGE_VERSION }}-windows-x64.zip.sha256
           if-no-files-found: error
           retention-days: 7

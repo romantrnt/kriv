@@ -1,0 +1,72 @@
+name: Windows installer candidate
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Exact SHA of the successful portable build
+        required: true
+      windows_run_id:
+        description: Successful Windows portable workflow run in this repository
+        required: true
+      version:
+        description: Application X.Y.Z matching the portable archive
+        required: true
+        default: '0.8.0'
+      previous_installer_run_id:
+        description: Existing successful installer candidate used only to test upgrades
+        required: true
+        default: '49157946821'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  installer:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    env:
+      SOURCE_SHA: ${{ inputs.source_sha }}
+      PORTABLE_RUN: ${{ inputs.windows_run_id }}
+      APP_VERSION: ${{ inputs.version }}
+      UPGRADE_RUN: ${{ inputs.previous_installer_run_id }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Download the successful portable package from the same SHA
+        shell: pwsh
+        run: |
+          $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:PORTABLE_RUN" | ConvertFrom-Json
+          if ($run.head_sha -ne $env:SOURCE_SHA -or $run.conclusion -ne "success") { throw "Source run mismatch" }
+          $artifact = "kriv-$env:APP_VERSION-windows-x64-$env:SOURCE_SHA"
+          gh run download $env:PORTABLE_RUN --repo $env:GITHUB_REPOSITORY --name $artifact --dir portable
+          if ($LASTEXITCODE -ne 0) { throw "Portable download failed" }
+          $old = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:UPGRADE_RUN" | ConvertFrom-Json
+          if ($old.conclusion -ne "success") { throw "Previous installer was not accepted" }
+          gh run download $env:UPGRADE_RUN --repo $env:GITHUB_REPOSITORY --pattern "kriv-windows-installer-candidate-*" --dir previous
+          if ($LASTEXITCODE -ne 0) { throw "Upgrade fixture download failed" }
+      - name: Build installer from the unchanged portable archive
+        shell: pwsh
+        run: |
+          $nsis = Join-Path ([Environment]::GetFolderPath("ProgramFilesX86")) "NSIS\makensis.exe"
+          if (!(Test-Path $nsis)) {
+            choco install nsis --version=3.11 -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "NSIS install failed" }
+          }
+          $archive = Get-Item "portable/kriv-$env:APP_VERSION-windows-x64.zip"
+          $sha = (Get-Content "$($archive.FullName).sha256" -Raw).Trim().Substring(0,64)
+          python packaging/windows/build_installer.py --archive $archive.FullName --sha256 $sha --revision $env:SOURCE_SHA --version $env:APP_VERSION --output dist --makensis $nsis
+          if ($LASTEXITCODE -ne 0) { throw "Installer build failed" }
+      - name: Install, launch, upgrade, uninstall and preserve projects
+        shell: pwsh
+        run: |
+          $installer = (Get-Item "dist/kriv-$env:APP_VERSION-windows-x64-setup.exe").FullName
+          $previous = @(Get-ChildItem previous -Recurse -Filter "*setup.exe")
+          if ($previous.Count -ne 1) { throw "Ambiguous upgrade fixture" }
+          ./packaging/windows/smoke_install.ps1 -Installer $installer -PreviousInstaller $previous[0].FullName -Revision $env:SOURCE_SHA -Version $env:APP_VERSION -Output dist/install-smoke.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: kriv-windows-installer-candidate-${{ env.SOURCE_SHA }}
+          path: dist
+          if-no-files-found: error
+          retention-days: 7

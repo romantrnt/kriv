@@ -1,0 +1,47 @@
+name: Update menu checks on Qt 6.4
+on:
+  push:
+    paths: ['qt/src/update_service.*', 'tests/updates/**', '.github/workflows/update-checks.yml']
+  pull_request:
+    paths: ['qt/src/update_service.*', 'tests/updates/**', '.github/workflows/update-checks.yml']
+permissions:
+  contents: read
+jobs:
+  update-checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Build the isolated update module on the declared minimum Qt
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq install qt6-base-dev cmake ninja-build
+          cmake -S tests/updates -B build/update-checks -G Ninja
+          cmake --build build/update-checks --parallel 2
+      - name: Validate selection, integrity and explicit notification preference
+        run: QT_QPA_PLATFORM=offscreen ctest --test-dir build/update-checks --output-on-failure
+
+  windows-update-checks:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-qt6-base
+      - name: Compile Windows code paths and test package selection
+        shell: msys2 {0}
+        run: |
+          cmake -S tests/updates -B build/update-checks -G Ninja
+          cmake --build build/update-checks --parallel 2
+          QT_QPA_PLATFORM=offscreen ctest --test-dir build/update-checks --output-on-failure

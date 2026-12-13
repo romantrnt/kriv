@@ -1,4 +1,4 @@
-kriv 0.7.0 for Windows x64
+kriv @VERSION@ for Windows x64
 Windows: experimental; runtime not yet verified.
 
 Extract the entire ZIP to a writable directory, preserving subdirectories.

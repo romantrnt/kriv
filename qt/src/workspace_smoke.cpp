@@ -69,6 +69,11 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         auto frame=[&](const char *name){QTest::qWait(150);require(window.grab().save(out.filePath(name)),"actual Qt window captured");};
         if(qEnvironmentVariableIsSet("KRIV_WALL_VIEW_QA")){exerciseWallView(window,out);return 0;}
         if(qEnvironmentVariableIsSet("KRIV_CONTROL_QA")){
+            auto *updates=window.findChild<QMenu *>("updates-menu");
+            auto *checkUpdates=window.findChild<QAction *>("check-for-updates");
+            auto *notify=window.findChild<QAction *>("notify-about-updates");
+            require(updates && checkUpdates && checkUpdates->isEnabled() && updates->actions().contains(checkUpdates) &&
+                notify && notify->isCheckable() && !notify->isChecked(),"Updates is accessible and startup notifications are opt-in");
             bool conflict=false,reset=false,applied=false;
             QTimer::singleShot(220,&window,[&]{
                 auto *dialog=qobject_cast<QDialog *>(QApplication::activeModalWidget());

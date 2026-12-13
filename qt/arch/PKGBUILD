@@ -1,5 +1,5 @@
 pkgname=kriv
-pkgver=0.7.0
+pkgver=@KRIV_VERSION@
 pkgrel=1
 pkgdesc='Native room planning, parametric CAD and CPU rendering'
 arch=('x86_64')

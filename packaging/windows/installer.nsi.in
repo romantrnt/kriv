@@ -1,0 +1,96 @@
+Unicode true
+!include "MUI2.nsh"
+!include "x64.nsh"
+!include "WinVer.nsh"
+Name "kriv @VERSION@"
+OutFile "@OUTPUT@"
+InstallDir "$LOCALAPPDATA\Programs\kriv"
+InstallDirRegKey HKCU "Software\kriv\Installer" "InstallLocation"
+RequestExecutionLevel user
+SetCompressor /SOLID lzma
+SetCompressorDictSize 32
+VIProductVersion "@VERSION4@"
+VIAddVersionKey /LANG=1033 "ProductName" "kriv"
+VIAddVersionKey /LANG=1033 "ProductVersion" "@VERSION@"
+VIAddVersionKey /LANG=1033 "FileVersion" "@VERSION@"
+VIAddVersionKey /LANG=1033 "FileDescription" "kriv per-user Windows x64 installer"
+VIAddVersionKey /LANG=1033 "LegalCopyright" "kriv contributors"
+!define MUI_ICON "@ICON@"
+!define MUI_UNICON "@ICON@"
+!define MUI_ABORTWARNING
+!define MUI_WELCOMEPAGE_TEXT "Install kriv for your Windows account.$\r$\n$\r$\nProjects and preferences are preserved when upgrading or uninstalling.$\r$\n$\r$\nWindows desktop/GPU compatibility remains experimental. This installer is unsigned."
+!insertmacro MUI_PAGE_WELCOME
+!insertmacro MUI_PAGE_DIRECTORY
+!insertmacro MUI_PAGE_INSTFILES
+!define MUI_FINISHPAGE_RUN "$INSTDIR\kriv-qt.exe"
+!define MUI_FINISHPAGE_RUN_NOTCHECKED
+!insertmacro MUI_PAGE_FINISH
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "English"
+!insertmacro MUI_LANGUAGE "Russian"
+!insertmacro MUI_LANGUAGE "SimpChinese"
+
+Function .onInit
+  SetShellVarContext current
+  SetRegView 64
+  ${IfNot} ${RunningX64}
+    MessageBox MB_ICONSTOP "kriv requires Windows x64."
+    Abort
+  ${EndIf}
+  ${IfNot} ${AtLeastWin10}
+    MessageBox MB_ICONSTOP "This package targets Windows 10 or later."
+    Abort
+  ${EndIf}
+FunctionEnd
+
+Function CheckDestination
+  IfFileExists "$INSTDIR\kriv-qt.exe" 0 safe
+  IfFileExists "$INSTDIR\kriv-installation.ini" safe
+  SetErrorLevel 3
+  MessageBox MB_ICONSTOP "This folder contains a portable application. Choose another folder; the portable copy will be kept." /SD IDOK
+  Abort
+  safe:
+FunctionEnd
+
+Section "kriv" Main
+  Call CheckDestination
+  SetShellVarContext current
+  SetRegView 64
+@INSTALL_FILES@
+  SetOutPath "$INSTDIR"
+  SetOverwrite on
+  File /oname=kriv.ico "@ICON@"
+  WriteINIStr "$INSTDIR\kriv-installation.ini" "kriv" "Version" "@VERSION@"
+  WriteINIStr "$INSTDIR\kriv-installation.ini" "kriv" "Revision" "@REVISION@"
+  WriteUninstaller "$INSTDIR\Uninstall.exe"
+  CreateDirectory "$SMPROGRAMS\kriv"
+  CreateShortcut "$SMPROGRAMS\kriv\kriv.lnk" "$INSTDIR\kriv-qt.exe" "" "$INSTDIR\kriv.ico"
+  CreateShortcut "$SMPROGRAMS\kriv\Uninstall kriv.lnk" "$INSTDIR\Uninstall.exe"
+  WriteRegStr HKCU "Software\kriv\Installer" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\kriv" "DisplayName" "kriv"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\kriv" "DisplayVersion" "@VERSION@"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\kriv" "Publisher" "kriv contributors"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\kriv" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\kriv" "DisplayIcon" "$INSTDIR\kriv.ico"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\kriv" "UninstallString" '$\"$INSTDIR\Uninstall.exe$\"'
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\kriv" "QuietUninstallString" '$\"$INSTDIR\Uninstall.exe$\" /S'
+  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\kriv" "NoModify" 1
+  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\kriv" "NoRepair" 1
+SectionEnd
+
+Section "Uninstall"
+  SetShellVarContext current
+  SetRegView 64
+  ; Exact packaged non-project files only. Never recursively remove directories.
+@UNINSTALL_FILES@
+  Delete "$INSTDIR\kriv.ico"
+  Delete "$INSTDIR\kriv-installation.ini"
+  Delete "$INSTDIR\Uninstall.exe"
+  Delete "$SMPROGRAMS\kriv\kriv.lnk"
+  Delete "$SMPROGRAMS\kriv\Uninstall kriv.lnk"
+  RMDir "$SMPROGRAMS\kriv"
+  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\kriv"
+  DeleteRegKey HKCU "Software\kriv\Installer"
+  RMDir "$INSTDIR"
+SectionEnd

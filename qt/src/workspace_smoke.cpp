@@ -61,6 +61,33 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         if(qEnvironmentVariableIsSet("KRIV_PUBLIC_QUALITY_FRAME"))return runPublicQualityFrame(window,directory);
         if(qEnvironmentVariableIsSet("KRIV_PUBLIC_LIGHT_FIXTURE"))return runDirectLightSmoke(window,directory);
         auto frame=[&](const char *name){QTest::qWait(150);require(window.grab().save(out.filePath(name)),"actual Qt window captured");};
+        if(qEnvironmentVariableIsSet("KRIV_WALL_VIEW_QA")){exerciseWallView(window,out);return 0;}
+        if(qEnvironmentVariableIsSet("KRIV_DECOR_QA")){exerciseDecor(window,out);return 0;}
+        if(qEnvironmentVariableIsSet("KRIV_WINDOW_LIGHT_QA")){
+            auto &d=window.document();auto *v=window.viewport();
+            const auto original=d.data();
+            auto *tabs=window.findChild<QTabWidget *>("properties-tabs");tabs->setCurrentIndex(2);
+            auto *look=window.findChild<QComboBox *>("scene-look");
+            auto *ev=window.findChild<QDoubleSpinBox *>("look-exposure");
+            require(look && look->isVisible() && ev,"lighting look is accessible in Properties");
+            window.setViewMode(ViewMode::Rendered);frame("neutral.png");
+            const auto neutral=v->grabFramebuffer();
+            QTest::keyClick(look,Qt::Key_Down);QTest::qWait(180);
+            require(d.room().contains("windowLook") && v->grabFramebuffer()!=neutral && ev->isVisible(),"window lighting changes the room view");
+            frame("soft.png");
+            ev->setValue(.7);window.findChild<QPushButton *>("look-copy")->click();
+            window.findChild<QPushButton *>("look-reset")->click();
+            require(ev->value()==.35,"reset restores the default exposure");
+            window.findChild<QPushButton *>("look-recall")->click();
+            require(ev->value()==.7 && d.objects()==original["objects"].toArray() &&
+                    d.room().value("lightGraph")==original["room"].toObject().value("lightGraph"),"saved copy restores exposure, light graph and materials remain editable");
+            QTest::keyClick(look,Qt::Key_Up);QTest::qWait(120);
+            require(!v->interiorLighting() && v->grabFramebuffer()==neutral,"returning to Neutral restores the original pixels");
+            const auto copy=d.data();
+            require(window.savePath(out.filePath("lighting.kriv")) && window.openPath(out.filePath("lighting.kriv")) &&
+                    d.data()==copy,"lighting copy is project-local and survives reopening");
+            return 0;
+        }
         auto click=[&](const char *id){auto *a=window.findChild<QAction *>(id);require(a,"existing action found");for(auto *b:window.findChildren<QToolButton *>())if(b->defaultAction()==a&&b->isVisible()){for(auto *p=b->parentWidget();p;p=p->parentWidget())if(auto *scroll=qobject_cast<QScrollArea *>(p))scroll->ensureWidgetVisible(b);QTest::qWait(60);require(b->visibleRegion().contains(b->rect().center()),"tool remains reachable by scrolling");QTest::mouseClick(b,Qt::LeftButton);QTest::qWait(100);return;}throw std::runtime_error("Action has no reachable visible tool button");};
         auto *tabs=window.findChild<QTabBar *>("workspace-tabs");require(tabs,"workspace tabs are native Qt controls");
         auto visibleIcon=[](const QIcon &icon) {
@@ -525,8 +552,7 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                     require(doc.data()==rectangle,"import drop undo removes its embedded bytes");
                 }
 #endif
-                exerciseWallView(window,out);
-                exerciseDecor(window,out);
+
             }
             return 0;
         }

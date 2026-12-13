@@ -1,4 +1,5 @@
 #include "user_settings.hpp"
+#include "light_graph.hpp"
 #include "window.hpp"
 #include "viewport.hpp"
 #include <QCoreApplication>
@@ -266,6 +267,32 @@ void Window::buildProperties() {
     m_lighting->setObjectName("light-preset");
     m_lighting->addItems({tr("Daylight"),tr("Overcast"),tr("Evening")});
     lightForm->addRow(tr("Preset"),m_lighting);
+    auto *look=new QComboBox(light);look->setObjectName("scene-look");
+    look->addItems({tr("Neutral"),tr("Window light")});lightForm->addRow(tr("Look"),look);
+    connect(look,&QComboBox::activated,this,[this](int i){
+        auto settings=m_document.room()["windowLook"].toObject();QString error;
+        if(i==1)m_document.setWindowLook(settings.isEmpty()?defaultWindowLook():settings);
+        else m_document.setInteriorLighting(false,&error);
+        setViewMode(ViewMode::Rendered);
+    });
+    auto *controls=new QWidget(light);controls->setObjectName("look-controls");
+    auto *params=new QFormLayout(controls);params->setRowWrapPolicy(QFormLayout::WrapLongRows);
+    auto param=[&](QString key,const QString &name,double low){
+        auto *v=new QDoubleSpinBox(controls);v->setObjectName("look-"+key);v->setRange(low,4);
+        v->setSingleStep(.1);v->setKeyboardTracking(false);params->addRow(name,v);
+        connect(v,&QDoubleSpinBox::valueChanged,this,[this,key](double x){
+            auto p=m_document.room()["windowLook"].toObject();p[key]=x;m_document.setWindowLook(p);
+        });
+    };
+    param("exposure",tr("Exposure (EV)"),-4);param("windows",tr("Windows"),0);param("lamps",tr("Lamps"),0);
+    auto *save=new QPushButton(tr("Save copy"),controls);save->setObjectName("look-copy");
+    auto *load=new QPushButton(tr("Use copy"),controls);load->setObjectName("look-recall");
+    auto *resetLook=new QPushButton(tr("Reset look"),controls);resetLook->setObjectName("look-reset");
+    connect(save,&QPushButton::clicked,this,[this]{m_document.setWindowLook(m_document.room()["windowLook"].toObject(),true);});
+    connect(load,&QPushButton::clicked,this,[this]{m_document.setWindowLook(m_document.room()["windowLookCopy"].toObject());});
+    connect(resetLook,&QPushButton::clicked,this,[this]{m_document.setWindowLook(defaultWindowLook());});
+    params->addRow(save,load);params->addRow(resetLook);
+    lightForm->addRow(controls);
     auto *graph=new QPushButton(tr("Edit lighting nodes…"),light);
     graph->setObjectName("open-light-graph-properties");graph->setIcon(outlineIcon("hierarchy-2"));
     lightForm->addRow(graph);
@@ -382,6 +409,19 @@ void Window::updateProperties() {
     m_thickness->setSuffix(displayUnitSuffix());
     m_thickness->setValue(room.value("thickness").toDouble()*displayUnitScale());
     m_lighting->setCurrentIndex(room.value("lighting").toInt());
+    const auto setting=room["windowLook"].toObject();
+    const bool enabled=room["renderStyle"]=="interior" && !setting.isEmpty();
+    auto *style=m_propertiesTabs->findChild<QComboBox *>("scene-look");style->setEnabled(hasRoom);
+    style->setCurrentIndex(enabled?1:room["renderStyle"]=="interior"?-1:0);
+    style->setPlaceholderText(tr("Interior lighting"));
+    m_propertiesTabs->findChild<QWidget *>("look-controls")->setVisible(enabled);
+    if(enabled){
+        m_propertiesTabs->findChild<QPushButton *>("look-recall")->setEnabled(room.contains("windowLookCopy"));
+        for(const auto key:{"exposure","windows","lamps"}){
+            auto *v=m_propertiesTabs->findChild<QDoubleSpinBox *>(QString("look-")+key);
+            const QSignalBlocker block(v);v->setValue(setting[key].toDouble());
+        }
+    }
 }
 
 void Window::buildOutliner() {
@@ -468,7 +508,7 @@ void Window::rebuildOutliner() {
     {
         const QSignalBlocker guard(m_sceneTree);
         m_viewsBranch->child(2)->setText(0,m_viewport->wallMode()==Viewport::Section?
-            tr("Section %1 at %L2 mm").arg(m_viewport->sectionAxis()?"Z":"X").arg(m_viewport->sectionOffset()*1000):tr("Section…"));
+            tr("Section %1 at %L2 mm").arg(QString("%1° / %2°").arg(m_viewport->sectionYaw(),0,'f',1).arg(m_viewport->sectionTilt(),0,'f',1)).arg(qRound(m_viewport->sectionOffset()*1000)):tr("Section…"));
         const auto titles=m_viewport->focusRooms();
         while(m_viewsBranch->childCount()>3+titles.size())delete m_viewsBranch->takeChild(3);
         for(int i=0;i<titles.size();++i) {

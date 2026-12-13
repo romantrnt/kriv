@@ -6,6 +6,7 @@
 #include "viewport.hpp"
 #include <QCloseEvent>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QToolButton>
 #include <QCoreApplication>
@@ -44,15 +45,16 @@ constexpr qsizetype logLimit=16*1024;
 
 class ImageReadTask final : public QThread {
 public:
-    ImageReadTask(std::shared_ptr<QTemporaryDir> directory,QSize size,bool linear,bool interior)
-        : m_directory(std::move(directory)),m_size(size),m_linear(linear),m_interior(interior) {}
+    ImageReadTask(std::shared_ptr<QTemporaryDir> directory,QSize size,bool linear,bool interior,double exposure)
+        : m_directory(std::move(directory)),m_size(size),m_linear(linear),m_interior(interior),m_exposure(exposure) {}
     QImage image;
     QString error;
 private:
     void run() override {
         const auto directory=std::move(m_directory);
         if(m_interior) {
-            image=readInteriorExr(directory->filePath("frame.exr"),m_size,&error);
+            LinearFrame frame;
+            if(readLinearExr(directory->filePath("frame.exr"),m_size,&frame,&error))image=displayLinearFrame(frame,true,&error,m_exposure);
             if(error.isEmpty() && (image.isNull() || !image.save(directory->filePath("display.png"),"PNG")))error="Could not prepare the interior display frame.";
             return;
         }
@@ -76,6 +78,7 @@ private:
     std::shared_ptr<QTemporaryDir> m_directory;
     QSize m_size;
     bool m_linear,m_interior;
+    double m_exposure;
 };
 }
 
@@ -100,6 +103,10 @@ FinalRenderDialog::FinalRenderDialog(Viewport &viewport,QWidget *parent)
     auto *outputLabel=new QLabel(tr("&PNG output"),this);
     outputLabel->setBuddy(m_output);
     form->addRow(outputLabel,outputRow);
+    m_style=new QComboBox(this);m_style->setObjectName("render-style");
+    m_style->addItems({tr("Scene lighting"),tr("Neutral"),tr("Window light")});
+    m_style->setToolTip(tr("This choice affects this render only."));
+    form->addRow(tr("Lighting"),m_style);
     auto spin=[this](const char *name,int minimum,int maximum,int value) {
         auto *field=new QSpinBox(this);
         field->setObjectName(name);
@@ -214,7 +221,7 @@ FinalRenderDialog::~FinalRenderDialog() {
 }
 
 void FinalRenderDialog::setControlsEnabled(bool enabled) {
-    m_advanced->setEnabled(enabled);m_advancedToggle->setEnabled(enabled);
+    m_style->setEnabled(enabled);m_advanced->setEnabled(enabled);m_advancedToggle->setEnabled(enabled);
     m_output->setEnabled(enabled);
     m_browse->setEnabled(enabled);
     for (auto *field:{m_width,m_height,m_samples,m_threads}) field->setEnabled(enabled);
@@ -288,7 +295,9 @@ void FinalRenderDialog::start() {
 #ifdef Q_OS_WIN
     if (qEnvironmentVariableIsEmpty("KRIV_CYCLES_RUNTIME")) runtime += ".exe";
 #endif
-    m_interior=m_viewport.interiorLighting();
+    const int style=m_style->currentIndex();
+    m_interior=style==2 || (style==0 && m_viewport.interiorLighting());
+    m_exposure=m_viewport.lookExposure(style==2);
     const auto encoding=qEnvironmentVariable("KRIV_CYCLES_PNG_ENCODING","linear");
     if(encoding!="linear" && encoding!="srgb"){finish(false,tr("KRIV_CYCLES_PNG_ENCODING must be linear or srgb."));return;}
     m_linearPng=encoding=="linear";
@@ -304,7 +313,7 @@ void FinalRenderDialog::start() {
     }
     QString error;
     const auto scene=m_directory->filePath("scene.xml");
-    if (!m_viewport.exportCycles(scene,m_size,&error)) {
+    if (!m_viewport.exportCycles(scene,m_size,&error,style)) {
         finish(false,error.isEmpty()?tr("Unable to export the current view for Cycles."):error);
         return;
     }
@@ -356,7 +365,7 @@ void FinalRenderDialog::readOutput(QProcess *process) {
 
 void FinalRenderDialog::readImage() {
     m_status->setText(tr("Reading rendered PNG…"));
-    auto *reader=new ImageReadTask(m_directory,m_size,m_linearPng,m_interior);
+    auto *reader=new ImageReadTask(m_directory,m_size,m_linearPng,m_interior,m_exposure);
     m_imageReader=reader;
     const auto run=m_run;
     connect(reader,&QThread::finished,this,[this,reader,run] {

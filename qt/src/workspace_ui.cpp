@@ -7,6 +7,7 @@
 #include <QActionGroup>
 #include <QApplication>
 #include <QCheckBox>
+#include <QDoubleSpinBox>
 #include <QComboBox>
 #include <QDockWidget>
 #include <QEvent>
@@ -191,10 +192,25 @@ void Window::buildWorkspaceShell() {
     auto *focus=new QComboBox(bar);focus->setObjectName("focus-room");focus->setMaximumWidth(194);
     focus->setToolTip(tr("Focus on room"));barLayout->addWidget(focus);
     connect(focus,&QComboBox::activated,this,[this](int index){m_viewport->focusRoom(index-1);});
-    auto *axis=new QComboBox(bar);axis->setObjectName("cut-axis");axis->addItems({"X","Z"});barLayout->addWidget(axis);
+    auto *axis=new QComboBox(bar);axis->setObjectName("cut-axis");axis->addItems({"X","Z","Y"});barLayout->addWidget(axis);
     connect(axis,&QComboBox::activated,m_viewport,&Viewport::resetSection);
+    auto *values=new QToolButton(bar);values->setText(tr("Exact"));values->setObjectName("cut-values");
+    values->setPopupMode(QToolButton::InstantPopup);
+    auto *popup=new QMenu(values);values->setMenu(popup);barLayout->addWidget(values);
+    auto *fields=new QWidget(popup);auto *form=new QFormLayout(fields);
+    auto precise=[&](const char *id,const QString &label,double limit,const QString &unit) {
+        auto *input=new QDoubleSpinBox(fields);input->setObjectName(id);input->setSuffix(unit);
+        input->setRange(-limit,limit);input->setDecimals(2);input->setKeyboardTracking(false);
+        form->addRow(label,input);return input;
+    };
+    auto *yaw=precise("section-yaw",tr("Rotation"),180,"°"),*tilt=precise("section-tilt",tr("Tilt"),90,"°");
+    auto *distance=precise("section-offset",tr("Offset"),1000000," mm");
+    auto *inputs=new QWidgetAction(popup);inputs->setDefaultWidget(fields);popup->addAction(inputs);
+    connect(yaw,&QDoubleSpinBox::valueChanged,this,[this](double a){m_viewport->rotateSection(a,m_viewport->sectionTilt());});
+    connect(tilt,&QDoubleSpinBox::valueChanged,this,[this](double a){m_viewport->rotateSection(m_viewport->sectionYaw(),a);});
+    connect(distance,&QDoubleSpinBox::valueChanged,this,[this](double d){m_viewport->shiftSection(d/1000);});
     auto *flip=new QToolButton(bar);flip->setText(tr("Flip"));flip->setObjectName("cut-flip");barLayout->addWidget(flip);
-    connect(flip,&QToolButton::clicked,this,[this]{m_viewport->setSectionView(m_viewport->sectionAxis(),m_viewport->sectionOffset(),!m_viewport->sectionReversed());});
+    flip->setCheckable(true);connect(flip,&QToolButton::clicked,m_viewport,&Viewport::flipSection);
     auto *reset=new QToolButton(bar);reset->setText(tr("Reset"));reset->setObjectName("cut-reset");barLayout->addWidget(reset);
     connect(reset,&QToolButton::clicked,this,[this]{m_viewport->resetSection(m_viewport->sectionAxis());});
     auto syncWallControls=[=,this]{
@@ -202,7 +218,12 @@ void Window::buildWorkspaceShell() {
         const bool cut=m_viewport->wallMode()==Viewport::Section;
         const auto rooms=m_viewport->focusRooms();
         focus->clear();focus->addItem(tr("Focus on room"));focus->addItems(rooms);focus->setCurrentIndex(m_viewport->focusIndex()+1);
-        axis->setCurrentIndex(m_viewport->sectionAxis());
+        const QSignalBlocker by(yaw),bt(tilt),bd(distance);
+        yaw->setValue(m_viewport->sectionYaw());tilt->setValue(m_viewport->sectionTilt());distance->setValue(m_viewport->sectionOffset()*1000);
+        flip->setChecked(m_viewport->sectionReversed());values->setVisible(cut);
+        axis->setPlaceholderText(tr("Axis"));
+        const auto a=m_viewport->sectionAxis();
+        axis->setCurrentIndex(yaw->value()==(a==1?90:0) && tilt->value()==(a==2?90:0)?a:-1);
         axis->setVisible(cut);flip->setVisible(cut);reset->setVisible(cut);focus->setVisible(!cut);
         bar->setVisible(cut || (!rooms.isEmpty() && m_viewport->wallMode()==Viewport::ByAngle));
         bar->adjustSize();bar->move(8,6);bar->raise();
@@ -219,6 +240,7 @@ void Window::buildWorkspaceShell() {
     if(auto *options=m_shadingControls->findChild<QToolButton *>("viewport-shading-settings")) {
         auto *menu=options->menu();menu->addSeparator();
         if(auto *a=findChild<QAction *>("interior-lighting"))menu->addAction(a);
+        if(auto *a=findChild<QAction *>("window-light"))menu->addAction(a);
         auto *panel=new QWidget(menu);auto *form=new QVBoxLayout(panel);form->setContentsMargins(10,8,10,8);
         auto *title=new QLabel(tr("Scene lighting"),panel);title->setProperty("sectionHeading",true);form->addWidget(title);
         auto *preset=new QComboBox(panel);preset->setObjectName("shading-lighting");preset->addItems({tr("Daylight"),tr("Overcast"),tr("Evening")});

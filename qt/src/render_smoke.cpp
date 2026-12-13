@@ -4,6 +4,8 @@
 #include <QAction>
 #include <QApplication>
 #include <QCryptographicHash>
+#include <QComboBox>
+#include <QDoubleSpinBox>
 #include <QDir>
 #include <QFile>
 #include <QImageReader>
@@ -91,6 +93,19 @@ int runRenderSmoke(Window &window,const QString &evidence) {
         QTest::mouseClick(start,Qt::LeftButton);
         require(until([&]{return !finished.isEmpty();}),"Retry did not finish.");
         require(finished.size()==1 && finished[0][0].toBool() && QImage(retry).size()==QSize(128,96),"Retry after cancellation failed.");
+        auto *style=dialog->findChild<QComboBox *>("render-style");
+        require(style && style->isVisible(),"No independent render look control");
+        const auto second=QDir(evidence).absoluteFilePath("window-light.png");
+        output->setText(second);width->setValue(640);height->setValue(400);samples->setValue(32);
+        style->setCurrentIndex(2);finished.clear();
+        if(QFile::exists(second))approveOverwrite();
+        QTest::mouseClick(start,Qt::LeftButton);
+        require(until([&]{return !finished.isEmpty();}),"Window light timed out");
+        require(finished[0][0].toBool() && QImage(second).size()==image.size() && QImage(second)!=image &&
+                window.document().data()==original,"Window light did not make an independent frame");
+        qInfo()<<"CYCLES A/B 640x400, 32 spp"<<QCryptographicHash::hash(before,QCryptographicHash::Sha256).toHex()
+               <<QCryptographicHash::hash(bytes(second),QCryptographicHash::Sha256).toHex();
+        style->setCurrentIndex(0);
         finished.clear();const auto missing=QDir(evidence).absoluteFilePath("missing-runtime.png");
         output->setText(missing);const auto runtime=qgetenv("KRIV_CYCLES_RUNTIME");
         qputenv("KRIV_CYCLES_RUNTIME",QDir(evidence).absoluteFilePath("no-such-renderer").toUtf8());

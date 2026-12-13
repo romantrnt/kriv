@@ -18,47 +18,117 @@ void Viewport::setManualHide(int i,bool hide) {
     update();
 }
 void Viewport::setSectionView(int axis,double coordinate,bool reverse) {
-    m_cutAxis=axis==1?1:0;m_cutOffset=coordinate;m_cutReverse=reverse;m_cutSet=true;
+    m_cutAxis=std::clamp(axis,0,2);m_cutYaw=axis==1?90:0;m_cutTilt=axis==2?90:0;
+    m_cutOffset=coordinate;m_cutReverse=reverse;m_cutSet=true;
     setWallMode(Section);
 }
-void Viewport::resetSection(int axis) {
-    const auto c=sectionBounds().center();
-    setSectionView(axis,axis?c.y():c.x());
+QVector3D Viewport::cutCentre() const {
+    if(m_batches.isEmpty())return {};
+    auto low=m_batches.first().minimum,high=m_batches.first().maximum;
+    for(const auto &batch:m_batches)for(int i=0;i<3;++i){
+        low[i]=std::min(low[i],batch.minimum[i]);high[i]=std::max(high[i],batch.maximum[i]);
+    }
+    return (low+high)*.5f;
 }
+void Viewport::resetSection(int axis) {
+    const auto c=cutCentre();
+    setSectionView(axis,axis==2?c.y():axis?c.z():c.x());
+}
+QVector3D Viewport::cutNormal() const {
+    const auto a=qDegreesToRadians(m_cutYaw),b=qDegreesToRadians(m_cutTilt);
+    return QVector3D(std::cos(a)*std::cos(b),std::sin(b),std::sin(a)*std::cos(b)).normalized();
+}
+QVector3D Viewport::cutPivot() const {
+    const auto c=cutCentre(),n=cutNormal();
+    return c+n*float(m_cutOffset-QVector3D::dotProduct(c,n));
+}
+void Viewport::rotateSection(double yaw,double tilt) {
+    const auto pivot=cutPivot();
+    m_cutYaw=yaw;m_cutTilt=tilt;m_cutOffset=QVector3D::dotProduct(pivot,cutNormal());
+    update();emit wallViewChanged();
+}
+void Viewport::flipSection(){m_cutReverse=!m_cutReverse;update();emit wallViewChanged();}
+void Viewport::shiftSection(double v){m_cutOffset=v;update();emit wallViewChanged();}
 QVector4D Viewport::editorClip() const {
     if(m_wallMode!=Section)return {0,0,0,1};
     const float s=m_cutReverse?-1.f:1.f;
-    return {m_cutAxis?0.f:s,0.f,m_cutAxis?s:0.f,float(s*m_cutOffset)};
+    return QVector4D(cutNormal()*s,float(s*m_cutOffset));
 }
 QPointF Viewport::sectionHandle() const {
-    auto c=sectionBounds().center();
-    if(m_cutAxis)c.setY(m_cutOffset);else c.setX(m_cutOffset);
-    const auto at=project(position(c,float(m_document.room()["height"].toDouble(1)*.44)));
-    return {std::clamp(at.x(),20.,double(std::max(20,width()-20))),std::clamp(at.y(),58.,double(std::max(58,height()-24)))};
+    const auto at=project(cutPivot());
+    return {std::clamp(at.x(),20.,double(std::max(20,width()-20))),std::clamp(at.y(),65.,double(std::max(65,height()-24)))};
+}
+QPointF Viewport::normalScreen() const {
+    const auto origin=cutPivot();
+    auto vector=(project(origin+cutNormal()*.01f)-project(origin))*100.;
+    if(QPointF::dotProduct(vector,vector)<36)vector={width()/std::max(.2,sceneSpan()),0};
+    return vector;
+}
+QPainterPath Viewport::sectionArc(bool tilt) const {
+    const auto at=sectionHandle();
+    QPainterPath arc;
+    // Disjoint screen-space handles remain usable in a head-on axis view.
+    if(tilt)arc.arcMoveTo(QRectF(at-QPointF(50,50),QSizeF(100,100)),122);
+    else arc.arcMoveTo(QRectF(at-QPointF(39,39),QSizeF(78,78)),23);
+    if(tilt)arc.arcTo(QRectF(at-QPointF(50,50),QSizeF(100,100)),122,116);
+    else arc.arcTo(QRectF(at-QPointF(39,39),QSizeF(78,78)),23,98);
+    return arc;
 }
 void Viewport::paintSection(QPainter &p) const {
-    const auto b=sectionBounds();
-    const float h=m_document.room()["height"].toDouble(1);
-    const auto a=m_cutAxis?QPointF(b.left(),m_cutOffset):QPointF(m_cutOffset,b.top());
-    const auto z=m_cutAxis?QPointF(b.right(),m_cutOffset):QPointF(m_cutOffset,b.bottom());
+    const auto pivot=cutPivot(),n=cutNormal();
+    const auto a=qDegreesToRadians(m_cutYaw);
+    const QVector3D across(-std::sin(a),0,std::cos(a));
+    const auto up=QVector3D::crossProduct(across,n);
+    const auto half=float(sceneSpan()*.39);
+    const auto h=std::min(half,float(std::max(.04,m_document.room()["height"].toDouble(2.7)*.55)));
     QPolygonF box;
-    for(auto v:{position(a,0),position(z,0),position(z,h),position(a,h)}) {
+    for(auto v:{pivot-across*half-up*h,pivot+across*half-up*h,pivot+across*half+up*h,pivot-across*half+up*h}){
         auto pt=project(v);if(pt.x()<-90000){box.clear();break;}box<<pt;
     }
     p.save();p.setRenderHint(QPainter::Antialiasing,true);
-    p.setPen(QPen(QColor(255,191,97),1.5,Qt::DashLine));p.setBrush(QColor(248,183,89,20));p.drawPolygon(box);
-    auto pt=sectionHandle();p.setPen(QPen(QColor("#342e26"),1.5));p.setBrush(QColor("#ffbf61"));
-    p.drawEllipse(pt,14,14);p.drawText(QRectF(pt.x()-14,pt.y()-14,28,28),Qt::AlignCenter,QStringLiteral("↔"));
-    auto label=QString("%1  %2 mm").arg(m_cutAxis?"Z":"X").arg(qRound(m_cutOffset*1000));
+    p.setPen(QPen(QColor(255,191,97),1.2));p.setBrush(QColor(248,183,89,24));p.drawPolygon(box);
+    const auto pt=sectionHandle();auto dir=normalScreen();dir*=(m_cutReverse?-1.:1.)/std::sqrt(QPointF::dotProduct(dir,dir));
+    const auto end=pt+dir*66,side=QPointF(-dir.y(),dir.x());
+    p.setPen(QPen(QColor("#342e26"),5,Qt::SolidLine,Qt::RoundCap));p.drawLine(pt,end);
+    p.setPen(QPen(QColor("#ffbf61"),3));p.drawLine(pt,end);
+    p.setBrush(QColor("#ffbf61"));p.drawPolygon(QPolygonF{end+dir*7,end-dir*6+side*5,end-dir*6-side*5});
+    p.setPen(QPen(QColor("#342e26"),1.5));p.drawEllipse(pt,8,8);
+    p.setBrush(Qt::NoBrush);
+    for(bool tilt:{false,true}){
+        const auto path=sectionArc(tilt);
+        p.setPen(QPen(QColor(32,32,33,190),6,Qt::SolidLine,Qt::RoundCap));p.drawPath(path);
+        p.setPen(QPen(tilt?QColor("#b1d5ef"):QColor("#efad92"),3,Qt::SolidLine,Qt::RoundCap));p.drawPath(path);
+        p.drawEllipse(path.pointAtPercent(.5),3,3);
+    }
+    const auto label=QString("%1°  %2°  ·  %3 mm").arg(m_cutYaw,0,'f',1).arg(m_cutTilt,0,'f',1).arg(qRound(m_cutOffset*1000));
     const int w=p.fontMetrics().horizontalAdvance(label)+14;
-    QRectF tag(pt.x()+18+w<width()?pt.x()+18:pt.x()-18-w,pt.y()-11,w,22);
+    QRectF tag(std::clamp(pt.x()-w*.5,2.,double(std::max(2,width()-w-2))),pt.y()+93<height()?pt.y()+71:pt.y()-85,w,22);
     p.setPen(Qt::NoPen);p.setBrush(QColor(35,36,38,230));p.drawRoundedRect(tag,3,3);
     p.setPen(Qt::white);p.drawText(tag,Qt::AlignCenter,label);p.restore();
 }
+bool Viewport::startSectionGesture(QPointF at) {
+    const auto anchor=sectionHandle();QPainterPathStroker stroke;stroke.setWidth(17);
+    const auto axis=normalScreen();auto to=axis*((m_cutReverse?-1.:1.)*74./std::sqrt(QPointF::dotProduct(axis,axis)));
+    QPainterPath shaft;shaft.moveTo(anchor);shaft.lineTo(anchor+to);
+    const int handle=stroke.createStroke(sectionArc(false)).contains(at)?2:
+        stroke.createStroke(sectionArc(true)).contains(at)?3:
+        (stroke.createStroke(shaft).contains(at) || QLineF(at,anchor).length()<=13)?1:0;
+    if(!handle)return false;
+    clearGesture();m_dragCut=handle;m_dragStart=m_cutOffset;m_dragOrigin=at;
+    m_startPivot=cutPivot();m_startYaw=m_cutYaw;m_startTilt=m_cutTilt;m_cutScreenAxis=axis;
+    setCursor(Qt::ClosedHandCursor);return true;
+}
 void Viewport::dragSection(QPointF pt) {
-    const auto b=sectionBounds();
-    const auto delta=QPointF::dotProduct(pt-m_dragOrigin,m_cutScreenAxis)/QPointF::dotProduct(m_cutScreenAxis,m_cutScreenAxis);
-    m_cutOffset=std::clamp(m_dragStart+delta,m_cutAxis?b.top():b.left(),m_cutAxis?b.bottom():b.right());
+    const auto shift=pt-m_dragOrigin;
+    if(m_dragCut==1) {
+        const auto delta=QPointF::dotProduct(shift,m_cutScreenAxis)/QPointF::dotProduct(m_cutScreenAxis,m_cutScreenAxis);
+        m_cutOffset=m_dragStart+delta;
+    } else {
+        auto angle=m_dragCut==2?m_startYaw+shift.x()*.5:m_startTilt-shift.y()*.5;
+        if(QApplication::keyboardModifiers()&Qt::ShiftModifier)angle=std::round(angle/15)*15;
+        if(m_dragCut==2)m_cutYaw=std::remainder(angle,360.);else m_cutTilt=std::clamp(angle,-90.,90.);
+        m_cutOffset=QVector3D::dotProduct(cutNormal(),m_startPivot);
+    }
     update();
 }
 QStringList Viewport::focusRooms() const {

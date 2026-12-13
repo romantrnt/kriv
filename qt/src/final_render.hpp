@@ -5,6 +5,7 @@
 #include <QSize>
 #include <memory>
 
+class QComboBox;
 class QCloseEvent;
 class QCheckBox;
 class QDoubleSpinBox;
@@ -53,6 +54,8 @@ private:
     QWidget *m_advanced=nullptr;
     QToolButton *m_advancedToggle=nullptr;
     QCheckBox *m_dof=nullptr;
+    QComboBox *m_style=nullptr;
+    double m_exposure=1;
     QDoubleSpinBox *m_fov=nullptr,*m_focus=nullptr,*m_aperture=nullptr;
     QPushButton *m_browse,*m_start,*m_cancel;
     QLabel *m_status,*m_preview;

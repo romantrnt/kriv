@@ -184,6 +184,8 @@ static bool validPoint(const QJsonValue &value) {
            std::abs(pair[0].toDouble()) <= 30.0 && std::abs(pair[1].toDouble()) <= 30.0;
 }
 static bool validRoom(const QJsonObject &room, QString *error) {
+    for(auto key:{"windowLook","windowLookCopy"})
+        if(room.contains(key) && !validWindowLook(room[key].toObject()))return fail(error,"Invalid room light profile.");
     if(room.contains("renderStyle") && (!room.value("renderStyle").isString() || (room.value("renderStyle")!="standard" && room.value("renderStyle")!="interior")))return fail(error,"Unknown room rendering style.");
     if(!walllayers::validate(room,error))return false;
     const auto entries = room.value("points").toArray();
@@ -1382,6 +1384,14 @@ bool Document::setInteriorLighting(bool enabled,QString *error) {
     auto properties=room();if(enabled)properties.insert("renderStyle","interior");else properties.remove("renderStyle");
     auto next=data();next.insert("room",properties);if(enabled)next.insert("version",std::max(5,next.value("version").toInt()));
     edit(next,"Change lighting style",selection());return true;
+}
+bool Document::setWindowLook(QJsonObject look,bool storeCopy) {
+    auto shell=room();if(outline(shell).isEmpty() || !validWindowLook(look))return false;
+    auto state=data();state["version"]=5;
+    if(storeCopy)shell["windowLookCopy"]=look;
+    else {shell["renderStyle"]="interior";shell["windowLook"]=look;}
+    state["room"]=shell;
+    edit(state,storeCopy?tr("Save lighting copy"):tr("Window light"),selection());return true;
 }
 void Document::setLighting(int preset) {
     auto next=data(), properties=room();

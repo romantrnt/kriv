@@ -179,27 +179,8 @@ void Window::showWalkable() {
 }
 void Window::editSection() {
     if(viewMode()==ViewMode::Plan)setViewMode(m_last3D);
-    QDialog dialog(this);
-    dialog.setWindowTitle("Section plane");
-    auto *form=new QFormLayout(&dialog);
-    auto *show=new QCheckBox("Enable section",&dialog);
-    show->setChecked(m_viewport->wallMode()==Viewport::Section);
-    form->addRow(show);
-    auto *axis=new QComboBox(&dialog);
-    axis->addItems({"X","Z"});
-    axis->setCurrentIndex(m_viewport->sectionAxis());
-    form->addRow("Cut axis",axis);
-    auto *offset=field(form,"Cut coordinate","section-offset",0,30000);
-    offset->setMinimum(-30000);
-    offset->setValue(m_viewport->sectionOffset()*1000);
-    auto *buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
-    form->addRow(buttons);
-    connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
-    connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
-    if (dialog.exec()==QDialog::Accepted) {
-        if(show->isChecked())m_viewport->setSectionView(axis->currentIndex(),offset->value()/1000,m_viewport->sectionReversed());
-        else m_viewport->setWallMode(Viewport::ByAngle);
-    }
+    m_viewport->setWallMode(Viewport::Section);
+    m_viewport->setFocus();
 }
 void Window::transformFurniture() {
     auto item=m_document.selectedObject();

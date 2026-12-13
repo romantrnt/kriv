@@ -162,7 +162,7 @@ bool saveCycles(const QString &path,const QVector<Vertex> &vertices,const QVecto
                 {"roughness",number(look?std::clamp(look->roughness,0.f,1.f):group.kind==3?.08:.8)},
                 {"metallic",number(look?std::clamp(look->metallic,0.f,1.f):0)},
                 {"transmission_weight",group.kind==3 && !look?"1":"0"},{"ior","1.45"},
-                {"emission_color",shade?xyz(base):"0 0 0"},{"emission_strength",shade?"0.4":"0"}});
+                {"emission_color",shade?xyz(base):"0 0 0"},{"emission_strength",shade?number(.4*room.value("windowLook").toObject().value("lamps").toDouble(1)):"0"}});
             if(weave){connect(xml,"weave_colour color","surface base_color");connect(xml,"weave_normal normal","surface normal");if(shade)connect(xml,"weave_colour color","surface emission_color");}
             if (textured) { connect(xml,"texture color","tint color1"); connect(xml,"tint color","surface base_color"); }
             connect(xml,"surface BSDF","output surface");
@@ -193,18 +193,27 @@ bool saveCycles(const QString &path,const QVector<Vertex> &vertices,const QVecto
     connect(xml,"emission emission","output surface"); xml.writeEndElement();
     xml.writeStartElement("state"); xml.writeAttribute("shader","light_emission");
     const auto key=evaluateLightGraph(room);
-    const double lux=environment.sunLux;
+    const auto look=interior?room["windowLook"].toObject():QJsonObject{};
+    const double lux=environment.sunLux*(look.isEmpty()?1.:.72);
     QMatrix4x4 sun;
     sun.rotate(QQuaternion::rotationTo({0,0,-1},{.48f,-.82f,.43f}));
     xml.writeStartElement("transform"); xml.writeAttribute("matrix",matrix(sun));
     element(xml,"light",{{"light_type","sun"},{"strength",xyz(key.colour*float(lux*key.gain/683))},
-        {"angle",number(environment.sunAngle)},{"use_mis","true"}});
+        {"angle",number(look.isEmpty()?environment.sunAngle:std::max(.18,environment.sunAngle))},{"use_mis","true"}});
     xml.writeEndElement();
+    // Broad, finite emitters just inside the actual windows. The renderer
+    // handles occlusion, bounce and contact shadows, including adjacent rooms.
+    for(const auto &window:windowEmitters(room)){
+        xml.writeStartElement("transform");xml.writeAttribute("translate",xyz(window.toVector3D()));
+        element(xml,"light",{{"light_type","point"},{"strength",xyz(QVector3D(.9f,.94f,1.f)*window.w()*2.6f)},
+            {"radius","0.46"},{"normalize","true"},{"use_mis","true"}});
+        xml.writeEndElement();
+    }
     for (const auto &entry : objects) {
         const auto item=entry.toObject();
         if (item.value("kind")!="lamp" || !item.value("on").toBool()) continue;
         const QVector3D location(item.value("x").toDouble(),item.value("y").toDouble()+item.value("h").toDouble()*.83,item.value("z").toDouble());
-        const auto power=float(item.value("brightness").toDouble(1)*130*4*std::acos(-1.0)/683);
+        const auto power=float(item.value("brightness").toDouble(1)*look["lamps"].toDouble(1)*130*4*std::acos(-1.0)/683);
         if (!finite(location) || !std::isfinite(power)) return fail(error,"The room contains an invalid light.");
         xml.writeStartElement("transform"); xml.writeAttribute("translate",xyz(location));
         element(xml,"light",{{"light_type","point"},{"strength",xyz(QVector3D(1,.72,.41)*std::max(0.f,power))},

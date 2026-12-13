@@ -184,6 +184,11 @@
     </context>
     <context>
         <name>kriv::FinalRenderDialog</name>
+        <message><source>Window light</source><translation>Свет из окна</translation></message>
+        <message><source>Scene lighting</source><translation>Как в сцене</translation></message>
+        <message><source>Neutral</source><translation>Нейтральный</translation></message>
+        <message><source>Lighting</source><translation>Освещение</translation></message>
+        <message><source>This choice affects this render only.</source><translation>Настройка действует только для этого кадра.</translation></message>
         <message>
             <source>Final render</source>
             <translation>Получить изображение</translation>
@@ -776,6 +781,18 @@
 </context>
     <context>
         <name>kriv::Window</name>
+        <message><source>Window light</source><translation>Свет из окна</translation></message>
+        <message><source>Look</source><translation>Профиль</translation></message>
+        <message><source>Save copy</source><translation>Сохранить копию</translation></message>
+        <message><source>Use copy</source><translation>Из копии</translation></message>
+        <message><source>Reset look</source><translation>Сбросить профиль</translation></message>
+        <message><source>Exposure (EV)</source><translation>Экспозиция (EV)</translation></message>
+        <message><source>Lamps</source><translation>Лампы</translation></message>
+        <message><source>Neutral</source><translation>Нейтральный</translation></message>
+        <message><source>Exact</source><translation>Точно</translation></message>
+        <message><source>Tilt</source><translation>Наклон</translation></message>
+        <message><source>Axis</source><translation>Ось</translation></message>
+        <message><source>Offset</source><translation>Смещение</translation></message>
         <message><source>Hang on wall</source><translation>Повесить на стену</translation></message>
         <message><source>Lay on floor</source><translation>Положить на пол</translation></message>
         <message><source>Add tablecloth</source><translation>Добавить скатерть</translation></message>
@@ -2138,6 +2155,8 @@ Unclassified: %1 m²</source>
     </context>
     <context>
         <name>kriv::Document</name>
+        <message><source>Window light</source><translation>Свет из окна</translation></message>
+        <message><source>Save lighting copy</source><translation>Сохранить копию освещения</translation></message>
         <message><source>Choose a picture frame first.</source><translation>Сначала выберите рамку.</translation></message>
         <message><source>Choose a valid PNG or JPEG up to 8 MB and 24 megapixels.</source><translation>Выберите PNG или JPEG до 8 МБ и 24 мегапикселей.</translation></message>
         <message><source>Picture is too large.</source><translation>Слишком большое изображение.</translation></message>

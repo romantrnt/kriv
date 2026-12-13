@@ -110,6 +110,7 @@ public:
     bool setSavedCamera(const QJsonObject &camera);
     bool toggleMotion(const QString &id);
     void setLighting(int preset);
+    bool setWindowLook(QJsonObject look,bool storeCopy=false);
     bool setInteriorLighting(bool enabled,QString *error=nullptr);
     bool setWallFill(WallFace face,const QColor &color,QString *error);
     bool addWallStroke(WallFace face,const QJsonObject &stroke,QString *error);

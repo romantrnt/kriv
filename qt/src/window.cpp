@@ -2,6 +2,7 @@
 #include <QDialog>
 #include <QGroupBox>
 #include "ui_icons.hpp"
+#include "light_graph.hpp"
 #include "user_settings.hpp"
 #include "window.hpp"
 #include "ui_preferences.hpp"
@@ -519,6 +520,17 @@ void Window::actions() {
     connect(interior,&QAction::triggered,this,[this](bool enabled){QString error;if(m_document.setInteriorLighting(enabled,&error))setViewMode(ViewMode::Rendered);else statusBar()->showMessage(error,4500);});
     connect(&m_document,&Document::changed,this,[this,interior]{const QSignalBlocker guard(interior);interior->setChecked(m_document.room().value("renderStyle")=="interior");interior->setEnabled(!outline(m_document.room()).isEmpty());});
 
+    auto *soft=view->addAction(tr("Window light"));soft->setObjectName("window-light");soft->setCheckable(true);
+    connect(soft,&QAction::triggered,this,[this](bool on){
+        const auto p=m_document.room()["windowLook"].toObject();QString error;
+        if(on)m_document.setWindowLook(p.isEmpty()?defaultWindowLook():p);
+        else m_document.setInteriorLighting(false,&error);
+        setViewMode(ViewMode::Rendered);
+    });
+    connect(&m_document,&Document::changed,this,[this,soft]{
+        soft->setEnabled(!outline(m_document.room()).isEmpty());
+        soft->setChecked(m_document.room()["renderStyle"]=="interior" && m_document.room().contains("windowLook"));
+    });
     auto *frameSelection=view->addAction(tr("Frame selection"),QKeySequence("."),this,[this] {
         if (m_mode==ViewMode::Plan) m_plan->frameSelection();
         else m_viewport->frameSelection();

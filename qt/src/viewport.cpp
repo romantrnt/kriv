@@ -499,6 +499,10 @@ uniform float environmentKey;
 uniform float environmentAmbient;
 uniform float shadowRadius;
 uniform bool interiorLighting;
+uniform int windowCount;
+uniform vec4 windowLights[8];
+uniform float windowExposure;
+uniform float lampGain;
 uniform float keyGain;
 uniform vec3 keyTint;
 uniform vec4 section;
@@ -558,9 +562,14 @@ void main() {
      vec3 difference=lampPositions[i].xyz-vPos;
      float distance2=dot(difference,difference);
      float amount=max(dot(n,normalize(difference)),0.0)*lampPositions[i].w;
-     illuminated+=base*vec3(1.0,.64,.29)*amount/(.80+distance2);
+     illuminated+=base*vec3(1.0,.64,.29)*amount*lampGain/(.80+distance2);
    }
-   if(vSurface==2.0) illuminated+=base*.72;
+   for(int i=0;i<windowCount;++i){
+     vec3 delta=windowLights[i].xyz-vPos;
+     float lit=max(dot(n,normalize(delta)),0.0);
+     illuminated+=base*vec3(.90,.94,1.0)*windowLights[i].w*lit*1.25/(1.9+dot(delta,delta));
+   }
+   if(vSurface==2.0) illuminated+=base*.72*lampGain;
    if(vSurface==3.0) illuminated=lighting==2?vec3(.085,.13,.23):mix(base,vec3(.81,.89,.96),.72);
  }
  if (vSurface==6.0 && cadStudioLighting) {
@@ -571,6 +580,11 @@ void main() {
    float wash=max(dot(n,overhead),0.0);
    float side=max(dot(n,lateral),0.0);
    illuminated=base*(.19+.67*wash*(.20+.80*sunlight(n))+.40*side);
+ }
+ if(windowExposure>0.) {
+    illuminated*=windowExposure;
+    vec3 peak=max(illuminated-vec3(.64),vec3(0.));
+    illuminated=min(illuminated,vec3(.64))+peak/(vec3(1.)+peak/.36);
  }
  result=vec4(pow(clamp(illuminated,0.0,1.0),vec3(1.0/2.2)),1.0);
 }
@@ -1065,11 +1079,13 @@ void Viewport::rebuild() {
 bool Viewport::exportBlender(const QString &path,QString *error) {
     return exportScene(path,error);
 }
-bool Viewport::exportCycles(const QString &path,const QSize &size,QString *error) {
-    return exportScene(path,error,size);
+bool Viewport::exportCycles(const QString &path,const QSize &size,QString *error,int style) {
+    return exportScene(path,error,size,style);
 }
-bool Viewport::exportScene(const QString &path,QString *error,const QSize &cyclesSize) {
-    const auto room=m_document.room();
+bool Viewport::exportScene(const QString &path,QString *error,const QSize &cyclesSize,int style) {
+    auto room=m_document.room();
+    if(style==1)room.remove("renderStyle");
+    if(style==2){room["renderStyle"]="interior";if(!room.contains("windowLook"))room["windowLook"]=defaultWindowLook();}
     const auto span=m_frameSpan>0?m_frameSpan:sceneSpan();
     const auto offset=QVector3D(std::sin(m_yaw)*std::cos(m_pitch),std::sin(m_pitch),std::cos(m_yaw)*std::cos(m_pitch));
     m_eye=m_insideCamera?m_insidePosition:m_target+offset*float(span*1.72*m_zoom);
@@ -1318,6 +1334,17 @@ void Viewport::paintGL() {
     m_program.setUniformValue("environmentKey",float(sceneLighting?environment.key:1.08));
     m_program.setUniformValue("environmentAmbient",float(sceneLighting?environment.ambient:.46));
     m_program.setUniformValue("interiorLighting",interior);
+    const auto look=interior?room.value("windowLook").toObject():QJsonObject{};
+    const auto emitters=look.isEmpty()?QVector<QVector4D>{}:windowEmitters(room);
+    m_program.setUniformValue("windowCount",int(emitters.size()));
+    if(!emitters.isEmpty())m_program.setUniformValueArray("windowLights",emitters.constData(),int(emitters.size()));
+    m_program.setUniformValue("windowExposure",look.isEmpty()?0.f:float(std::exp2(look["exposure"].toDouble())));
+    m_program.setUniformValue("lampGain",float(look["lamps"].toDouble(1)));
+    if(!look.isEmpty()){
+        m_program.setUniformValue("shadowRadius",2.1f);
+        m_program.setUniformValue("environmentAmbient",float(environment.ambient*.62));
+        m_program.setUniformValue("environmentKey",float(environment.key*.72));
+    }
     m_program.setUniformValue("shadowRadius",float(sceneLighting?environment.sunAngle*10:1.5));
     const auto light=sceneLighting?evaluateLightGraph(room):LightSettings{1,4700,{1,.97f,.91f}};
     m_program.setUniformValue("keyGain",float(light.gain));
@@ -1761,15 +1788,7 @@ void Viewport::commitMove() {
 }
 void Viewport::mousePressEvent(QMouseEvent *e) {
     setFocus(Qt::MouseFocusReason);
-    if(m_wallMode==Section && e->button()==Qt::LeftButton && QLineF(e->position(),sectionHandle()).length()<=16) {
-        clearGesture();m_dragCut=true;m_dragStart=m_cutOffset;m_dragOrigin=e->position();
-        auto at=sectionBounds().center();
-        if(m_cutAxis)at.setY(m_cutOffset);else at.setX(m_cutOffset);
-        const auto v=position(at,float(m_document.room()["height"].toDouble(1)*.44));
-        m_cutScreenAxis=project(v+(m_cutAxis?QVector3D(0,0,1):QVector3D(1,0,0)))-project(v);
-        if(QPointF::dotProduct(m_cutScreenAxis,m_cutScreenAxis)<36)m_cutScreenAxis={width()/std::max(.2,m_cutAxis?sectionBounds().height():sectionBounds().width()),0};
-        setCursor(Qt::ClosedHandCursor);e->accept();return;
-    }
+    if(m_wallMode==Section && e->button()==Qt::LeftButton && startSectionGesture(e->position())){e->accept();return;}
     if(m_modalMove && e->button()==Qt::LeftButton){commitMove();e->accept();return;}
     m_lightPress.clear();
     m_pressedDoor.reset();
@@ -1864,7 +1883,7 @@ void Viewport::mouseMoveEvent(QMouseEvent *e) {
     m_last=location;
 }
 void Viewport::mouseReleaseEvent(QMouseEvent *e) {
-    if(m_dragCut && e->button()==Qt::LeftButton){dragSection(e->position());m_dragCut=false;unsetCursor();emit wallViewChanged();e->accept();return;}
+    if(m_dragCut && e->button()==Qt::LeftButton){dragSection(e->position());m_dragCut=0;unsetCursor();emit wallViewChanged();e->accept();return;}
     if (e->button()==Qt::LeftButton && m_pressedDoor) {
         const auto ref=*m_pressedDoor;
         const auto hit=pick(e->position());
@@ -1896,7 +1915,7 @@ void Viewport::mouseReleaseEvent(QMouseEvent *e) {
     clearGesture();
 }
 void Viewport::clearGesture() {
-    if(m_dragCut){m_cutOffset=m_dragStart;m_dragCut=false;}
+    if(m_dragCut){m_cutYaw=m_startYaw;m_cutTilt=m_startTilt;m_cutOffset=m_dragStart;m_dragCut=0;}
     m_grabbed.clear();m_lightPress.clear();m_pressedDoor.reset();
     m_preview={};m_grabOriginal={};m_supportName.clear();m_grabOffset={};m_moveAxis=-1;m_modalMove=false;
     m_orbit=m_panning=m_moving=m_painting=m_breakStroke=false;

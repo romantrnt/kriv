@@ -59,6 +59,11 @@ public:
     void setSectionView(int axis,double coordinate,bool reverse=false);
     void resetSection(int axis);
     int sectionAxis() const {return m_cutAxis;}
+    double sectionYaw() const {return m_cutYaw;}
+    double sectionTilt() const {return m_cutTilt;}
+    void rotateSection(double yaw,double tilt);
+    void flipSection();
+    void shiftSection(double coordinate);
     double sectionOffset() const {return m_cutOffset;}
     bool sectionReversed() const {return m_cutReverse;}
     QPointF sectionHandle() const;
@@ -76,6 +81,10 @@ public:
     bool recallCameraView();
     bool setPhotoCamera(const PhotoCamera &camera);
     double focusDistance() const;
+    double lookExposure(bool overrideStyle) const {
+        const auto look=m_document.room().value("windowLook").toObject();
+        return look.isEmpty()?(overrideStyle?1.35:1.):1.+look.value("exposure").toDouble();
+    }
     bool interiorLighting() const { return m_document.room().value("renderStyle").toString()=="interior"; }
     bool ready() const { return m_ready; }
     QString documentPath() const { return m_document.path(); }
@@ -85,7 +94,7 @@ public:
     QVector3D cameraPosition() const { return m_eye; }
     QPointF project(QVector3D v) const;
     bool exportBlender(const QString &path,QString *error);
-    bool exportCycles(const QString &path,const QSize &size,QString *error);
+    bool exportCycles(const QString &path,const QSize &size,QString *error,int style=0);
     void setWallPainting(bool enabled);
     void showWallPalette();
     QWidget *createWallPresets(QWidget *parent);
@@ -107,7 +116,7 @@ protected:
     void dragLeaveEvent(QDragLeaveEvent *) override;
     void dropEvent(QDropEvent *) override;
 private:
-    bool exportScene(const QString &path,QString *error,const QSize &cyclesSize={});
+    bool exportScene(const QString &path,QString *error,const QSize &cyclesSize={},int style=0);
     void rebuild();
     void drawGrid();
     QJsonObject surfacePreview(QJsonObject item,QPointF screen);
@@ -125,6 +134,12 @@ private:
     QRectF sectionBounds() const;
     QVector4D editorClip() const;
     void dragSection(QPointF point);
+    QVector3D cutNormal() const;
+    QVector3D cutPivot() const;
+    QVector3D cutCentre() const;
+    QPointF normalScreen() const;
+    QPainterPath sectionArc(bool tilt) const;
+    bool startSectionGesture(QPointF at);
     void paintSection(QPainter &painter) const;
     struct RoomFocus {QString title; QVector<QPointF> targets;};
     QVector<RoomFocus> m_rooms;
@@ -134,7 +149,10 @@ private:
     WallMode m_wallMode=ByAngle;
     int m_cutAxis=0;
     double m_cutOffset=0,m_dragStart=0;
-    bool m_cutReverse=false,m_dragCut=false,m_cutSet=false;
+    bool m_cutReverse=false,m_cutSet=false;
+    int m_dragCut=0;
+    double m_cutYaw=0,m_cutTilt=0,m_startYaw=0,m_startTilt=0;
+    QVector3D m_startPivot;
     QPointF m_dragOrigin,m_cutScreenAxis;
     friend class ViewFeedback;
     void paintSelection(QPainter &painter);

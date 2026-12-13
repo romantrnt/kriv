@@ -1,4 +1,6 @@
 #include "light_graph.hpp"
+#include <QPolygonF>
+#include <QLineF>
 #include <QHash>
 #include <QJsonArray>
 #include <QSet>
@@ -40,6 +42,38 @@ SceneLightPreset sceneLightPreset(int index,bool interior) {
     }
 }
 
+QJsonObject defaultWindowLook(){return {{"exposure",.35},{"windows",1.0},{"lamps",1.15}};}
+bool validWindowLook(const QJsonObject &look) {
+    for(auto key:{"exposure","windows","lamps"}){
+        const auto v=look.value(key);
+        if(!v.isDouble() || v.toDouble()<(QStringView(u"exposure")==QLatin1String(key)?-4.:0.) || v.toDouble()>4.)return false;
+    }
+    return true;
+}
+QVector<QVector4D> windowEmitters(const QJsonObject &room) {
+    QVector<QVector4D> emitters;
+    const auto look=room["windowLook"].toObject();
+    if(room["renderStyle"]!="interior" || !validWindowLook(look))return emitters;
+    QPolygonF p;
+    for(auto raw:room["points"].toArray()){
+        auto a=raw.toArray();if(a.size()!=2)return {};
+        p<<QPointF(a.at(0).toDouble(),a.at(1).toDouble());
+    }
+    for(auto raw:room["windows"].toArray()){
+        const auto w=raw.toObject();const int index=w["wall"].toInt(-1);
+        if(index<0 || index>=p.size() || emitters.size()>=8)continue;
+        const QLineF line(p[index],p[(index+1)%p.size()]);if(line.length()<.001)continue;
+        const auto at=line.pointAt(w["offset"].toDouble()/line.length());
+        QPointF n(-line.dy()/line.length(),line.dx()/line.length());
+        if(!p.containsPoint(at+n*.01,Qt::OddEvenFill))n=-n;
+        const auto centre=at+n*(room["thickness"].toDouble()*.5+.12);
+        const double h=w["height"].toDouble(),y=w["sill"].toDouble()+h*.55;
+        const double area=std::clamp(h*w["width"].toDouble(),0.,8.);
+        const double power=area*look["windows"].toDouble()*(room["lighting"].toInt()==2?.08:1.);
+        if(power>0)emitters.append(QVector4D(centre.x(),y,centre.y(),power));
+    }
+    return emitters;
+}
 QJsonObject defaultLightGraph() {
     return {{"nodes",QJsonArray{node("source","source",0,0),node("gain","gain",320,0),
                               node("temperature","temperature",320,200),node("output","output",800,110)}},

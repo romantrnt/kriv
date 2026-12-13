@@ -983,7 +983,7 @@ void Viewport::paintSelection() {
         painter.setPen(QPen(tint,1.6,dashed?Qt::DashLine:Qt::SolidLine));
         painter.drawPolygon(path);
     };
-    stroke(m_preview,m_document.fits(m_preview)?QColor("#a8ceaa"):QColor("#ee866f"),true);
+    stroke(m_preview,m_document.canPlace(m_preview)?QColor("#a8ceaa"):QColor("#ee866f"),true);
 }
 std::optional<Viewport::Ray> Viewport::rayAt(QPointF screen) const {
     bool good=false;
@@ -1088,7 +1088,7 @@ void Viewport::mouseMoveEvent(QMouseEvent *e) {
 void Viewport::mouseReleaseEvent(QMouseEvent *e) {
     if (e->button()==Qt::LeftButton && m_moving) {
         QString error;
-        if (!m_document.fits(m_preview,&error)) emit notice(error);
+        if (!m_document.canPlace(m_preview,&error)) emit notice(error);
         else m_document.move(m_preview);
     }
     clearGesture();
@@ -1110,10 +1110,10 @@ void Viewport::wheelEvent(QWheelEvent *e) {
 }
 void Viewport::previewFurniture(const QMimeData *mime,QPointF screen) {
     if (const auto point=floorPoint(screen))
-        m_preview=m_document.candidate(QString::fromUtf8(mime->data(FurnitureMime)),*point);
+        m_preview=catalogPreview(m_document,*mime,*point);
     else m_preview={};
     QString error;
-    if (!m_document.fits(m_preview,&error)) emit notice(error);
+    if (!m_document.canPlace(m_preview,&error)) emit notice(error);
     else emit notice("Release to place "+m_preview.value("name").toString()+".");
     update();
 }
@@ -1127,11 +1127,12 @@ void Viewport::dragLeaveEvent(QDragLeaveEvent *) {m_preview={}; update();}
 void Viewport::dropEvent(QDropEvent *e) {
     if (e->mimeData()->hasFormat(FurnitureMime)) {
         previewFurniture(e->mimeData(),e->position());
-        if (m_document.place(m_preview)) {
+        QString error;
+        if (dropCatalog(m_document,*e->mimeData(),m_preview,&error)) {
             e->acceptProposedAction();
             setFocus(Qt::MouseFocusReason);
             emit notice("Placed "+m_preview.value("name").toString()+".");
-        }
+        } else emit notice(error);
     }
     m_preview={}; update();
 }

@@ -228,7 +228,7 @@ void Window::transformFurniture() {
         item.insert("x",x->value()/1000); item.insert("z",z->value()/1000);
         item.insert("y",y->value()/1000); item.insert("angle",turn->value());
         QString error;
-        if (!m_document.fits(item,&error)) { reason->setText(error); return; }
+        if (!m_document.canPlace(item,&error)) { reason->setText(error); return; }
         m_document.move(item);
         dialog.accept();
     });

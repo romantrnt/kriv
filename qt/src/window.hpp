@@ -27,6 +27,7 @@ class QProcess;
 class QFileSystemWatcher;
 
 namespace kriv {
+class CatalogList;
 class Plan;
 class Viewport;
 class Window final : public QMainWindow {
@@ -47,7 +48,7 @@ public:
     QAction *partitionAction() const {return m_partitionAction;}
     QDockWidget *libraryDock() const {return m_library;}
     QDockWidget *propertiesDock() const {return m_properties;}
-    QListWidget *libraryList() const {return m_catalog;}
+    QListWidget *libraryList() const;
     void setSummary();
     qint64 lastOpenMs() const {return m_lastOpenMs;}
     qint64 lastSaveMs() const {return m_lastSaveMs;}
@@ -61,6 +62,8 @@ private:
     void openDialog();
     void actions();
     void buildLibrary();
+    void openFurnitureLibrary();
+    void updatePlacementWarning();
     void buildProperties();
     void buildOutliner();
     void rebuildOutliner();
@@ -117,7 +120,9 @@ private:
     QLabel *m_materialSwatch=nullptr;
     QDoubleSpinBox *m_materialRoughness=nullptr;
     QPushButton *m_materialReset=nullptr;
-    QListWidget *m_catalog=nullptr;
+    CatalogList *m_catalog=nullptr;
+    QComboBox *m_catalogCategory=nullptr;
+    QLabel *m_placementWarning=nullptr;
     QLabel *m_summary=nullptr,*m_coordinate=nullptr;
     QLabel *m_inspectorName=nullptr,*m_inspectorDetails=nullptr;
     QDoubleSpinBox *m_thickness=nullptr;

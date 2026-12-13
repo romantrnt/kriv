@@ -168,9 +168,7 @@ void Window::buildProperties() {
             if (item.isEmpty()) return;
             item.insert(key,angle?value:value/1000);
             QString error;
-            if (item.value("y").toDouble()+item.value("h").toDouble()>m_document.room().value("height").toDouble())
-                error="The item would extend through the ceiling.";
-            else if (m_document.fits(item,&error) && m_document.move(item)) return;
+            if (m_document.canPlace(item,&error) && m_document.move(item)) return;
             updateProperties();
             if (!error.isEmpty()) statusBar()->showMessage(error,6500);
         });

@@ -7,6 +7,7 @@
 #include <QPainterPath>
 #include <QPolygonF>
 #include <QUndoStack>
+#include <optional>
 
 namespace kriv {
 struct CatalogItem { const char *kind; const char *label; double width, depth, height; const char *color; };
@@ -22,6 +23,11 @@ QLineF insideEdge(const QJsonObject &room, int edge);
 double area(const QPolygonF &polygon);
 double finishedArea(const QJsonObject &room);
 QPainterPath polygonPath(const QPolygonF &polygon);
+
+struct PreparedFurniture {
+    QByteArray bytes;
+    QJsonObject item;
+};
 
 class Document final : public QObject {
     Q_OBJECT
@@ -61,10 +67,17 @@ public:
     QJsonObject cadRoomPlacement(QPointF position) const;
     bool releaseCadRoomPlacement();
     bool fits(const QJsonObject &item, QString *reason = nullptr) const;
+    bool canPlace(const QJsonObject &item, QString *reason = nullptr) const;
+    bool plannerPlacement() const { return m_plannerPlacement; }
+    void setPlannerPlacement(bool enabled) { m_plannerPlacement=enabled; }
+    QJsonObject atPosition(QJsonObject item,QPointF position) const;
     bool place(const QJsonObject &item);
     bool move(const QJsonObject &item);
     bool setFurnitureMaterial(const QString &id,QJsonObject finish);
     bool addImported(const QByteArray &bytes,int node,double metresPerUnit,QString *reason);
+    std::optional<PreparedFurniture> prepareFurniture(const QByteArray &bytes,int node,double scale,
+                                                      const QString &name,QString *reason) const;
+    bool placeFurniture(const PreparedFurniture &prepared,std::optional<QPointF> position,QString *reason);
     void removeSelection();
     void setSection(bool enabled,int axis,double offset);
     void setLighting(int preset);
@@ -86,5 +99,6 @@ private:
     QString m_recoverySource;
     QString m_selected;
     QJsonObject m_data;
+    bool m_plannerPlacement=true;
 };
 }

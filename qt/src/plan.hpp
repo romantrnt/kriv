@@ -2,13 +2,55 @@
 #include "document.hpp"
 #include "drafting.hpp"
 #include <QHash>
+#include <QMimeData>
+#include <utility>
 #include <QWidget>
+#include <QUuid>
 
 class QDoubleSpinBox;
-class QMimeData;
 class QPainter;
 namespace kriv {
 inline constexpr auto FurnitureMime = "application/x-kriv-catalog";
+
+class CatalogAssetDrag final : public QMimeData {
+public:
+    explicit CatalogAssetDrag(PreparedFurniture value)
+        : m_prepared(std::move(value)),m_token(QUuid::createUuid().toByteArray()) {
+        setData(FurnitureMime,m_token);
+        m_active=this;
+    }
+    ~CatalogAssetDrag() override { invalidate(m_token); }
+
+    static const PreparedFurniture *find(const QMimeData &mime) {
+        if (m_active && (m_active==&mime || m_active->m_token==mime.data(FurnitureMime)))
+            return &m_active->m_prepared;
+        return nullptr;
+    }
+    static void invalidate(const QByteArray &token) {
+        if (m_active && m_active->m_token==token) m_active=nullptr;
+    }
+
+private:
+    const PreparedFurniture m_prepared;
+    const QByteArray m_token;
+    inline static const CatalogAssetDrag *m_active=nullptr;
+};
+
+inline QJsonObject catalogPreview(const Document &document,const QMimeData &mime,QPointF position) {
+    if (const auto *asset=CatalogAssetDrag::find(mime))
+        return document.atPosition(asset->item,position);
+    return document.candidate(QString::fromUtf8(mime.data(FurnitureMime)),position);
+}
+
+inline bool dropCatalog(Document &document,const QMimeData &mime,const QJsonObject &item,QString *error) {
+    if (!document.canPlace(item,error)) return false;
+    if (const auto *asset=CatalogAssetDrag::find(mime))
+        return document.placeFurniture(*asset,QPointF(item.value("x").toDouble(),
+                                                                 item.value("z").toDouble()),error);
+    if (document.place(item)) return true;
+    *error=QStringLiteral("The document already contains 300 objects.");
+    return false;
+}
 class Plan final : public QWidget {
     Q_OBJECT
 public:

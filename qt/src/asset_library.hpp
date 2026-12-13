@@ -1,0 +1,91 @@
+#pragma once
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSet>
+#include <QStringList>
+#include <QVector>
+#include <cmath>
+#include <optional>
+
+namespace kriv {
+struct LibraryAsset {
+    QString id,name,category,file,preview;
+    QStringList tags;
+    double metresPerUnit;
+    int root;
+};
+struct AssetLibrary {
+    QString name;
+    QVector<LibraryAsset> assets;
+};
+
+inline std::optional<AssetLibrary> loadAssetLibrary(const QString &path,QString &error) {
+    const auto reject=[&error](const QString &message)->std::optional<AssetLibrary> {
+        error=message;
+        return {};
+    };
+    QFile input(path);
+    if (!input.open(QIODevice::ReadOnly)) return reject(input.errorString());
+    constexpr qint64 limit=16'000'000;
+    const auto bytes=input.read(limit+1);
+    if (input.error()!=QFileDevice::NoError) return reject(input.errorString());
+    if (bytes.size()>limit || !input.atEnd()) return reject("The library manifest exceeds 16 MB.");
+    QJsonParseError parse;
+    const auto doc=QJsonDocument::fromJson(bytes,&parse).object();
+    if (parse.error!=QJsonParseError::NoError) return reject(parse.errorString());
+    if (doc.value("schema")!=QJsonValue("kriv.asset-library") ||
+        doc.value("version")!=QJsonValue(1) || !doc.value("assets").isArray())
+        return reject("Expected a kriv asset-library version 1 manifest.");
+
+    AssetLibrary result{doc.value("name").toString().trimmed(),{}};
+    if (result.name.isEmpty()) return reject("The asset library needs a name.");
+    const auto entries=doc.value("assets").toArray();
+    result.assets.reserve(entries.size());
+    const QDir base(QFileInfo(QFileInfo(path).absolutePath()).canonicalFilePath());
+    const auto resolve=[&base](const QString &relative,const QStringList &extensions) {
+        const auto segments=relative.split('/');
+        if (QDir::isAbsolutePath(relative) || relative.contains('\\') || relative.contains(':') ||
+            segments.contains("..") || segments.contains(".") || segments.contains(QString{})) return QString{};
+        const QFileInfo file(base.filePath(relative));
+        const auto canonical=file.canonicalFilePath();
+        const auto local=base.relativeFilePath(canonical);
+        if (canonical.isEmpty() || QDir::isAbsolutePath(local) || local.startsWith("../") ||
+            !file.isFile() || !extensions.contains(file.suffix(),Qt::CaseInsensitive)) return QString{};
+        return canonical;
+    };
+    QSet<QString> ids;
+    for (qsizetype i=0;i<entries.size();++i) {
+        const auto row=entries.at(i).toObject();
+        const auto id=row.value("id").toString().trimmed();
+        const auto name=row.value("name").toString().trimmed();
+        const auto category=row.value("category").toString().trimmed();
+        const auto prefix=QString("Asset %1 (%2): ").arg(i+1).arg(id);
+        const auto scale=row.value("metresPerUnit").toDouble();
+        const auto root=row.value("root").toInt(-1);
+        if (id.isEmpty() || ids.contains(id) || name.isEmpty() || category.isEmpty() ||
+            !std::isfinite(scale) || scale<.001 || scale>1000 || root<0)
+            return reject(prefix+"Expected a unique ID, name, category, valid scale and root index.");
+        const auto file=resolve(row.value("file").toString(),{"glb"});
+        if (file.isEmpty()) return reject(prefix+"Expected a GLB inside the library directory.");
+        QString preview;
+        if (row.contains("preview")) {
+            preview=resolve(row.value("preview").toString(),{"png","jpg","jpeg","webp"});
+            if (preview.isEmpty()) return reject(prefix+"Expected a preview inside the library directory.");
+        }
+        QStringList tags;
+        if (row.contains("tags") && !row.value("tags").isArray()) return reject(prefix+"Expected a tags array.");
+        for (const auto &tag : row.value("tags").toArray()) {
+            const auto value=tag.toString().trimmed();
+            if (value.isEmpty()) return reject(prefix+"Tags must be nonempty strings.");
+            tags.append(value);
+        }
+        ids.insert(id);
+        result.assets.append({id,name,category,file,preview,tags,scale,root});
+    }
+    return result;
+}
+}

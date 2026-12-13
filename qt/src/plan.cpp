@@ -216,7 +216,8 @@ void Plan::paintItem(QPainter &p,const QJsonObject &item,bool preview) {
     const auto picked=!preview && m_document.selection()==item.value("id").toString();
     const auto rug=item.value("kind").toString()=="rug";
     const auto tint=QColor(item.value("color").toString("#625d50"));
-    QColor body=preview?(m_document.fits(item)?QColor(57,133,116,76):QColor(177,69,53,72)):tint;
+    const bool fits=!preview || (m_placingCad?m_document.fits(item):m_document.canPlace(item));
+    QColor body=preview?(fits?QColor(57,133,116,76):QColor(177,69,53,72)):tint;
     if (!preview) body.setAlpha(rug?39:72);
     p.setPen(QPen(picked?activeInk:ink,picked?1.8:0.85,preview?Qt::DashLine:Qt::SolidLine));
     p.setBrush(body);
@@ -614,7 +615,7 @@ void Plan::mouseReleaseEvent(QMouseEvent *e) {
     }
     if (m_moving && e->button()==Qt::LeftButton) {
         QString error;
-        if (!m_document.fits(m_preview,&error)) emit notice(error);
+        if (!m_document.canPlace(m_preview,&error)) emit notice(error);
         else m_document.move(m_preview);
         m_preview={}; m_moving=false; update();
     }
@@ -730,9 +731,9 @@ void Plan::finishSketch() {
 void Plan::dragPreview(const QMimeData *data,QPointF position) {
     cancelCadPlacement();
     m_dragCatalog=true;
-    m_preview=m_document.candidate(QString::fromUtf8(data->data(FurnitureMime)),toWorld(position));
+    m_preview=catalogPreview(m_document,*data,toWorld(position));
     QString error;
-    if (!m_document.fits(m_preview,&error)) emit notice(error);
+    if (!m_document.canPlace(m_preview,&error)) emit notice(error);
     else emit notice("Release to place "+m_preview.value("name").toString()+".");
     update();
 }
@@ -750,11 +751,12 @@ void Plan::dragLeaveEvent(QDragLeaveEvent *) { m_dragCatalog=false; m_preview={}
 void Plan::dropEvent(QDropEvent *e) {
     if (m_dragCatalog && e->mimeData()->hasFormat(FurnitureMime)) {
         dragPreview(e->mimeData(),e->position());
-        if (m_document.place(m_preview)) {
+        QString error;
+        if (dropCatalog(m_document,*e->mimeData(),m_preview,&error)) {
             e->acceptProposedAction();
             setFocus(Qt::MouseFocusReason);
             emit notice("Placed "+m_preview.value("name").toString()+".");
-        }
+        } else emit notice(error);
     }
     m_dragCatalog=false; m_preview={}; update();
 }

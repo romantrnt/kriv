@@ -385,7 +385,7 @@ bool Document::storeCad(QJsonObject item,const QString &operation,QString *error
     item.insert("d",size.z()/1000);
     item.insert("h",std::max(.00002,double(size.y())/1000));
     item.insert("solid",geometry->solid);
-    if (!fits(item,error)) return false;
+    if (!canPlace(item,error)) return false;
     auto list=objects();
     auto id=item.value("id").toString();
     if (id.isEmpty()) {
@@ -658,6 +658,7 @@ bool Document::checkRoomEdit(const QJsonObject &next,QString *reason) const {
                 return fail(reason,"The edit would leave a door beyond its partition.");
         }
     }
+    if (!m_plannerPlacement) return true;
     const auto updatedFloor=polygonPath(insideOutline(next));
     const auto previousFloor=polygonPath(insideOutline(room()));
     const auto addedWalls=partitionWalls(next).subtracted(partitionWalls(room()));
@@ -705,28 +706,28 @@ QString Document::objectAt(QPointF world) const {
 QJsonObject Document::candidate(const QString &kind,QPointF position) const {
     for (const auto &entry : catalog()) {
         if (kind!=QLatin1String(entry.kind)) continue;
-        const auto onGrid=gridSnap(position,.1);
-        return {{"id",QString{}},{"kind",kind},{"name",entry.label},{"color",entry.color},
-                {"x",onGrid.x()},{"z",onGrid.y()},{"y",kind=="rug"?.004:0.0},
-                {"w",entry.width},{"d",entry.depth},{"h",entry.height},{"angle",0},
-                {"solid",kind!="rug"},{"on",kind=="lamp"}};
+        return atPosition({{"id",QString{}},{"kind",kind},{"name",entry.label},{"color",entry.color},
+                           {"y",kind=="rug"?.004:0.0},{"w",entry.width},{"d",entry.depth},{"h",entry.height},
+                           {"angle",0},{"solid",kind!="rug"},{"on",kind=="lamp"}},position);
     }
     return {};
 }
-QJsonObject Document::moved(QPointF position) const {
-    auto item=selectedObject();
+QJsonObject Document::atPosition(QJsonObject item,QPointF position) const {
     if (item.isEmpty()) return {};
-    const auto snapped=gridSnap(position,isCad(item)?.001:.1);
-    item.insert("x",snapped.x());
-    item.insert("z",snapped.y());
+    if (m_plannerPlacement) position=gridSnap(position,isCad(item)?.001:.1);
+    item.insert("x",position.x());
+    item.insert("z",position.y());
     return item;
 }
+QJsonObject Document::moved(QPointF position) const {
+    return atPosition(selectedObject(),position);
+}
 QJsonObject Document::cadRoomPlacement(QPointF position) const {
-    auto item=moved(position);
+    auto item=selectedObject();
     if (!isCad(item) || !item.value("solid").toBool() || outline(room()).isEmpty()) return {};
     item.insert("roomPlaced",true);
     item.insert("y",0);
-    return item;
+    return atPosition(item,gridSnap(position,.001));
 }
 bool Document::releaseCadRoomPlacement() {
     auto item=selectedObject();
@@ -748,6 +749,8 @@ bool Document::fits(const QJsonObject &item,QString *reason) const {
     const auto top=base+item.value("h").toDouble();
     if (placed && (base<-.000001 || top>shell.value("height").toDouble()+.000001))
         return fail(reason,"The body must fit between the floor and the ceiling.");
+    if (hasRoom && !isCad(item) && top>shell.value("height").toDouble()+.000001)
+        return fail(reason,"The item would extend through the ceiling.");
     if (!item.value("solid").toBool(true)) return true;
     if (base<shell.value("height").toDouble() && shape.intersects(partitionWalls(shell)))
         return fail(reason,"The item crosses a partition.");
@@ -761,8 +764,16 @@ bool Document::fits(const QJsonObject &item,QString *reason) const {
     }
     return true;
 }
+bool Document::canPlace(const QJsonObject &item,QString *reason) const {
+    if (item.isEmpty()) return fail(reason,"Choose furniture before placing it.");
+    if (m_plannerPlacement) return fits(item,reason);
+    if (item.value("roomPlaced").toBool() &&
+        (outline(room()).isEmpty() || !item.value("solid").toBool()))
+        return fail(reason,"Room placement requires a CAD solid and a room.");
+    return true;
+}
 bool Document::place(const QJsonObject &item) {
-    if (!fits(item)) return false;
+    if (objects().size()>=300 || !canPlace(item)) return false;
     auto placed=item;
     const auto id=QUuid::createUuid().toString(QUuid::WithoutBraces);
     placed.insert("id",id);
@@ -774,7 +785,7 @@ bool Document::place(const QJsonObject &item) {
     return true;
 }
 bool Document::move(const QJsonObject &item) {
-    if (!fits(item)) return false;
+    if (!canPlace(item)) return false;
     auto list=objects();
     for (qsizetype index=0;index<list.size();++index) {
         const auto previous=list[index].toObject();
@@ -816,27 +827,47 @@ bool Document::setFurnitureMaterial(const QString &id,QJsonObject finish) {
     return false;
 }
 bool Document::addImported(const QByteArray &bytes,int node,double scale,QString *reason) {
+    const auto prepared=prepareFurniture(bytes,node,scale,{},reason);
+    return prepared && placeFurniture(*prepared,{},reason);
+}
+std::optional<PreparedFurniture> Document::prepareFurniture(
+    const QByteArray &bytes,int node,double scale,const QString &name,QString *reason) const {
     const auto roots=readGlb(bytes,reason);
-    if (node<0 || node>=roots.size() || roots[node].mesh.isEmpty() || roots[node].architecture)
-        return fail(reason,"Choose a GLB mesh for furniture.");
-    if (objects().size()>=300 || !std::isfinite(scale) || scale<.001 || scale>1000)
-        return fail(reason,"This import exceeds the object limit or scale range.");
+    if (roots.isEmpty()) return {};
+    if (node<0 || node>=roots.size() || roots[node].mesh.isEmpty() || roots[node].architecture) {
+        fail(reason,"Choose a GLB mesh for furniture.");
+        return {};
+    }
+    if (!std::isfinite(scale) || scale<.001 || scale>1000) {
+        fail(reason,"The furniture scale is outside the supported range.");
+        return {};
+    }
     const auto &root=roots[node];
     const auto extents=(root.maximum-root.minimum)*scale;
-    if (extents.x()>30 || extents.y()>30 || extents.z()>30)
-        return fail(reason,"Set the source scale so the furniture is below 30 metres in each dimension.");
+    if (extents.x()>30 || extents.y()>30 || extents.z()>30) {
+        fail(reason,"Set the source scale so the furniture is below 30 metres in each dimension.");
+        return {};
+    }
     const auto asset=QString::fromLatin1(QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex());
+    return PreparedFurniture{bytes,{{"kind","import"},{"name",name.isEmpty()?root.name:name},
+                                    {"asset",asset},{"node",node},{"w",std::max(.001f,extents.x())},
+                                    {"d",std::max(.001f,extents.z())},{"h",std::max(.001f,extents.y())},
+                                    {"color","#9d8870"},{"y",0},{"angle",0},{"solid",true},{"on",false}}};
+}
+bool Document::placeFurniture(const PreparedFurniture &prepared,std::optional<QPointF> position,QString *reason) {
+    if (objects().size()>=300) return fail(reason,"The document already contains 300 objects.");
+    auto furniture=prepared.item;
     const auto id=QUuid::createUuid().toString(QUuid::WithoutBraces);
-    QJsonObject furniture{{"id",id},{"kind","import"},{"name",root.name},{"asset",asset},{"node",node},
-                          {"w",std::max(.001f,extents.x())},{"d",std::max(.001f,extents.z())},
-                          {"h",std::max(.001f,extents.y())},{"color","#9d8870"},{"y",0},{"angle",0},{"solid",true},{"on",false}};
-    const auto bounds=insideOutline(room()).boundingRect();
-    const auto centre=gridSnap(bounds.center(),.1);
+    furniture.insert("id",id);
+    auto bounds=insideOutline(room()).boundingRect();
+    if (bounds.isEmpty()) bounds=QRectF(-3,-3,6,6);
+    const auto centre=bounds.center();
     auto placeAt=[&](QPointF p) {
-        furniture.insert("x",p.x()); furniture.insert("z",p.y());
-        return fits(furniture);
+        furniture=atPosition(furniture,p);
+        return canPlace(furniture,reason);
     };
-    auto found=placeAt(centre);
+    bool found=placeAt(position.value_or(centre));
+    if (position && !found) return false;
     for (int ring=1;!found && ring<=std::ceil(std::max(bounds.width(),bounds.height())*5);++ring) {
         for (int offset=-ring;!found && offset<=ring;++offset) {
             for (const auto &point : {QPointF(ring,offset),QPointF(-ring,offset),QPointF(offset,ring),QPointF(offset,-ring)}) {
@@ -844,17 +875,18 @@ bool Document::addImported(const QByteArray &bytes,int node,double scale,QString
             }
         }
     }
-    if (!found) return fail(reason,"No clear position for this model. Try a smaller import scale.");
+    if (!found) return fail(reason,"No clear position for this model. Try a smaller scale or use Free placement.");
     auto next=data();
     auto assets=next.value("assets").toObject();
-    assets.insert(asset,QString::fromLatin1(bytes.toBase64()));
+    const auto key=furniture.value("asset").toString();
+    assets.insert(key,QString::fromLatin1(prepared.bytes.toBase64()));
     next.insert("assets",assets);
     auto items=objects();
     items.append(furniture);
     next.insert("objects",items);
-    if (QJsonDocument(next).toJson(QJsonDocument::Compact).size()>39'500'000)
+    if (QJsonDocument(next).toJson(QJsonDocument::Indented).size()>40'000'000)
         return fail(reason,"This import would exceed the 40 MB document limit.");
-    edit(next,"Import embedded furniture",id);
+    edit(next,"Place "+furniture.value("name").toString(),id);
     return true;
 }
 void Document::removeSelection() {

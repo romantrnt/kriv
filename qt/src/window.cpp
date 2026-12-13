@@ -1,9 +1,12 @@
 #include "window.hpp"
+#include "asset_library.hpp"
+#include "cad.hpp"
 #include "plan.hpp"
 #include "viewport.hpp"
 
 #include <QActionGroup>
 #include <QApplication>
+#include <QCache>
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QDockWidget>
@@ -14,6 +17,7 @@
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QHBoxLayout>
+#include <QImageReader>
 #include <QMenu>
 #include <QLabel>
 #include <QLineEdit>
@@ -23,44 +27,143 @@
 #include <QMimeData>
 #include <QPainter>
 #include <QPointer>
+#include <QPushButton>
 #include <QSignalBlocker>
 #include <QStackedWidget>
 #include <QStatusBar>
 #include <QStyle>
+#include <QStyledItemDelegate>
 #include <QToolBar>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <algorithm>
 
 namespace kriv {
 namespace {
+enum CatalogRole { BuiltInKind=Qt::UserRole, AssetIndex, Category, Tags, Thumbnail };
+
+QPixmap catalogImage(const QString &path,QSize limit) {
+    if (path.isEmpty()) return {};
+    QImageReader reader(path);
+    const auto size=reader.size();
+    if (!size.isValid() || size.width()>4096 || size.height()>4096) return {};
+    reader.setScaledSize(size.scaled(limit,Qt::KeepAspectRatio));
+    return QPixmap::fromImage(reader.read());
+}
+
+class CatalogThumbnails final : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+    void clearCache() { m_cache.clear(); }
+
+protected:
+    void initStyleOption(QStyleOptionViewItem *option,const QModelIndex &index) const override {
+        QStyledItemDelegate::initStyleOption(option,index);
+        const auto path=index.data(Thumbnail).toString();
+        if (path.isEmpty()) return;
+        auto *icon=m_cache.object(path);
+        if (!icon) {
+            const auto image=catalogImage(path,QSize(112,84));
+            icon=new QIcon(image.isNull()?QIcon(":/assets/icons/tabler/box.svg"):QIcon(image));
+            m_cache.insert(path,icon);
+        }
+        option->icon=*icon;
+    }
+
+private:
+    mutable QCache<QString,QIcon> m_cache{160};
+};
+}
+
 class CatalogList final : public QListWidget {
 public:
-    explicit CatalogList(QWidget *parent) : QListWidget(parent) {
+    CatalogList(Document &document,QWidget *parent) : QListWidget(parent),m_document(document) {
         setDragEnabled(true);
         setDragDropMode(QAbstractItemView::DragOnly);
         setDefaultDropAction(Qt::CopyAction);
         setIconSize(QSize(28,23));
         setUniformItemSizes(true);
+        setItemDelegate(new CatalogThumbnails(this));
         for (const auto &entry : catalog()) {
             auto *item=new QListWidgetItem(QIcon(":/assets/icons/"+QString(entry.kind)+".svg"),entry.label,this);
-            item->setData(Qt::UserRole,entry.kind);
+            item->setData(BuiltInKind,entry.kind);
+            item->setData(Category,QStringLiteral("Built-in"));
             item->setToolTip(QString("%1 × %2 m").arg(entry.width,0,'f',2).arg(entry.depth,0,'f',2));
         }
+        m_builtInCount=count();
     }
+
+    void setAssets(QVector<LibraryAsset> assets) {
+        setCurrentItem(nullptr);
+        m_prepared.reset();
+        m_preparedIndex=-1;
+        while (count()>m_builtInCount) delete takeItem(count()-1);
+        m_assets=std::move(assets);
+        setIconSize(QSize(52,39));
+        static_cast<CatalogThumbnails *>(itemDelegate())->clearCache();
+        const QIcon fallback(":/assets/icons/tabler/box.svg");
+        for (qsizetype i=0;i<m_assets.size();++i) {
+            const auto &asset=m_assets[i];
+            auto *item=new QListWidgetItem(fallback,asset.name,this);
+            item->setData(AssetIndex,int(i));
+            item->setData(Category,asset.category);
+            item->setData(Tags,asset.tags.join(' '));
+            item->setData(Thumbnail,asset.preview);
+            item->setToolTip(asset.name.toHtmlEscaped()+" · "+asset.category.toHtmlEscaped());
+        }
+    }
+
+    const PreparedFurniture *prepare(QString &error) {
+        const auto *item=currentItem();
+        if (!item || !item->data(AssetIndex).isValid()) return nullptr;
+        const auto index=item->data(AssetIndex).toInt();
+        if (m_prepared && m_preparedIndex==index) return &*m_prepared;
+        const auto &asset=m_assets[index];
+        QFile file(asset.file);
+        if (!file.open(QIODevice::ReadOnly)) { error=file.errorString(); return nullptr; }
+        constexpr qint64 limit=20'000'000;
+        if (file.size()>limit) { error="The selected GLB exceeds 20 MB."; return nullptr; }
+        const auto bytes=file.read(limit+1);
+        if (file.error()!=QFileDevice::NoError) { error=file.errorString(); return nullptr; }
+        auto value=m_document.prepareFurniture(bytes,asset.root,asset.metresPerUnit,asset.name,&error);
+        if (!value) return nullptr;
+        m_prepared=std::move(value);
+        m_preparedIndex=index;
+        return &*m_prepared;
+    }
+
 protected:
     void startDrag(Qt::DropActions) override {
-        auto *item=currentItem();
+        const auto *item=currentItem();
         if (!item) return;
+        QMimeData *data=nullptr;
+        if (item->data(AssetIndex).isValid()) {
+            QString error;
+            const auto *prepared=prepare(error);
+            if (!prepared) { QMessageBox::warning(this,"Furniture library",error); return; }
+            data=new CatalogAssetDrag(*prepared);
+        } else {
+            data=new QMimeData;
+            data->setData(FurnitureMime,item->data(BuiltInKind).toString().toUtf8());
+        }
         auto *drag=new QDrag(this);
-        auto *data=new QMimeData;
-        data->setData(FurnitureMime,item->data(Qt::UserRole).toString().toUtf8());
         drag->setMimeData(data);
-        drag->setPixmap(item->icon().pixmap(34,27));
+        const auto preview=catalogImage(item->data(Thumbnail).toString(),QSize(52,39));
+        drag->setPixmap(preview.isNull()?item->icon().pixmap(34,27):preview);
         drag->setHotSpot(QPoint(17,13));
+        const auto token=data->data(FurnitureMime);
         drag->exec(Qt::CopyAction);
+        CatalogAssetDrag::invalidate(token);
     }
+
+private:
+    Document &m_document;
+    QVector<LibraryAsset> m_assets;
+    int m_builtInCount=0,m_preparedIndex=-1;
+    std::optional<PreparedFurniture> m_prepared;
 };
 
+namespace {
 enum class Glyph { Pointer, Outline, Partition, Fit, Library, Properties, Plan, Cube, Wireframe, Solid, Material, Rendered, Section };
 QIcon toolIcon(Glyph glyph) {
     QIcon icon;
@@ -176,6 +279,10 @@ Window::Window(QWidget *parent) : QMainWindow(parent),m_document(this) {
     m_summary=new QLabel(this);
     m_summary->setObjectName("finished-area-summary");
     m_coordinate=new QLabel(this);
+    m_placementWarning=new QLabel(this);
+    m_placementWarning->setObjectName("placement-warning");
+    m_placementWarning->hide();
+    statusBar()->addPermanentWidget(m_placementWarning);
     m_coordinate->setMinimumWidth(122);
     m_coordinate->setAlignment(Qt::AlignRight|Qt::AlignVCenter);
     statusBar()->addPermanentWidget(m_summary);
@@ -219,6 +326,8 @@ void Window::actions() {
     file->addAction("&Save",QKeySequence::Save,this,[this]{save();});
     file->addAction("Save &As…",QKeySequence::SaveAs,this,[this]{save(true);});
     file->addSeparator();
+    auto *openLibrary=file->addAction("Open furniture library…",this,&Window::openFurnitureLibrary);
+    openLibrary->setObjectName("open-furniture-library");
     file->addAction("Import furniture GLB…",this,&Window::importFurniture);
     file->addAction("Export Blender scene…",this,&Window::exportBlender);
     file->addSeparator();
@@ -263,6 +372,22 @@ void Window::actions() {
     sweep->setObjectName("check-door-sweep");
     auto *passage=checks->addAction("Passage width…",QKeySequence("Shift+P"),this,&Window::showWalkable);
     passage->setObjectName("check-passage");
+    auto *placement=checks->addAction("Placement: Planner");
+    placement->setObjectName("placement-policy");
+    placement->setCheckable(true);
+    placement->setChecked(m_document.plannerPlacement());
+    placement->setToolTip("Planner uses snapping and checks fit. Free allows overlaps.");
+    m_toolbar->addAction(placement);
+    connect(placement,&QAction::toggled,this,[this,placement](bool planner) {
+        m_document.setPlannerPlacement(planner);
+        placement->setText(planner?"Placement: Planner":"Placement: Free");
+        m_plan->update();
+        m_viewport->update();
+        updatePlacementWarning();
+        const auto warning=m_placementWarning->toolTip();
+        statusBar()->showMessage(warning.isEmpty()
+            ? (planner?"Planner placement enabled.":"Free placement enabled.") : warning,7000);
+    });
 
     m_toolbar->addSeparator();
     auto *fit=m_toolbar->addAction(toolIcon(Glyph::Fit),"Fit room",this,[this]{m_plan->fit();m_viewport->fit();});
@@ -373,6 +498,7 @@ void Window::actions() {
             "3D: click to select, left drag moves furniture, right drag orbits, middle drag pans.");
     });
 }
+QListWidget *Window::libraryList() const { return m_catalog; }
 void Window::buildLibrary() {
     m_library=new QDockWidget("Furniture library",this);
     m_library->setObjectName("library");
@@ -380,22 +506,104 @@ void Window::buildLibrary() {
     auto *content=new QWidget(m_library);
     auto *layout=new QVBoxLayout(content);
     layout->setContentsMargins(7,7,7,7);
+    m_catalogCategory=new QComboBox(content);
+    m_catalogCategory->setObjectName("catalog-category");
+    m_catalogCategory->addItem("All categories");
+    m_catalogCategory->addItem("Built-in","Built-in");
     auto *search=new QLineEdit(content);
+    search->setObjectName("catalog-search");
     search->setPlaceholderText("Find furniture");
     search->setClearButtonEnabled(true);
-    layout->addWidget(search);
-    m_catalog=new CatalogList(content);
+    m_catalog=new CatalogList(m_document,content);
     m_catalog->setObjectName("catalog-list");
-    layout->addWidget(m_catalog);
-    connect(search,&QLineEdit::textChanged,this,[this](const QString &filter){
-        for (int i=0;i<m_catalog->count();++i) {
-            auto *item=m_catalog->item(i); item->setHidden(!item->text().contains(filter,Qt::CaseInsensitive));
+    auto *preview=new QLabel(content);
+    preview->setAlignment(Qt::AlignCenter);
+    auto *details=new QLabel(content);
+    details->setObjectName("catalog-details");
+    details->setTextFormat(Qt::PlainText);
+    details->setWordWrap(true);
+    auto *place=new QPushButton("Place",content);
+    place->setObjectName("catalog-place");
+    auto filter=[this,search] {
+        const auto words=search->text().simplified().split(' ',Qt::SkipEmptyParts);
+        const auto category=m_catalogCategory->currentData().toString();
+        for (int index=0;index<m_catalog->count();++index) {
+            auto *item=m_catalog->item(index);
+            const auto itemCategory=item->data(Category).toString();
+            const auto searchable=item->text()+' '+itemCategory+' '+item->data(Tags).toString();
+            const bool found=std::all_of(words.cbegin(),words.cend(),[&](const QString &word) {
+                return searchable.contains(word,Qt::CaseInsensitive);
+            });
+            item->setHidden(!found || (!category.isEmpty() && category!=itemCategory));
         }
+        if (m_catalog->currentItem() && m_catalog->currentItem()->isHidden()) m_catalog->setCurrentItem(nullptr);
+    };
+    auto showSelection=[preview,details,place](const QListWidgetItem *item) {
+        const bool external=item && item->data(AssetIndex).isValid();
+        const auto image=external?catalogImage(item->data(Thumbnail).toString(),QSize(184,112)):QPixmap{};
+        preview->setPixmap(image);
+        preview->setVisible(!image.isNull());
+        details->setVisible(item!=nullptr);
+        details->setText(item?(external?item->data(Category).toString():item->toolTip()):QString{});
+        place->setVisible(external);
+    };
+    connect(search,&QLineEdit::textChanged,this,filter);
+    connect(m_catalogCategory,&QComboBox::currentIndexChanged,this,filter);
+    connect(m_catalog,&QListWidget::currentItemChanged,this,showSelection);
+    auto measure=[this,details] {
+        QString error;
+        const auto *prepared=m_catalog->prepare(error);
+        if (!prepared) {
+            if (!error.isEmpty()) details->setText(error);
+            return prepared;
+        }
+        const auto &item=prepared->item;
+        details->setText(QString("%1 × %2 × %3 m  (W × D × H)")
+                         .arg(item.value("w").toDouble(),0,'f',3)
+                         .arg(item.value("d").toDouble(),0,'f',3)
+                         .arg(item.value("h").toDouble(),0,'f',3));
+        return prepared;
+    };
+    connect(m_catalog,&QListWidget::itemDoubleClicked,this,[measure] { measure(); });
+    connect(place,&QPushButton::clicked,this,[this,measure,details] {
+        const auto *prepared=measure();
+        if (!prepared) return;
+        QString error;
+        if (m_document.placeFurniture(*prepared,{},&error))
+            statusBar()->showMessage("Placed "+prepared->item.value("name").toString()+".",5000);
+        else details->setText(error);
     });
+    showSelection(nullptr);
+    layout->addWidget(m_catalogCategory);
+    layout->addWidget(search);
+    layout->addWidget(m_catalog);
+    layout->addWidget(preview);
+    layout->addWidget(details);
+    layout->addWidget(place);
     m_library->setWidget(content);
     addDockWidget(Qt::LeftDockWidgetArea,m_library);
     content->setMinimumWidth(172);
     m_library->hide();
+}
+void Window::openFurnitureLibrary() {
+    const auto path=QFileDialog::getOpenFileName(this,"Open furniture library",{},"Asset library (*.json)");
+    if (path.isEmpty()) return;
+    QString error;
+    auto library=loadAssetLibrary(path,error);
+    if (!library) { QMessageBox::warning(this,"Furniture library",error); return; }
+    QStringList categories;
+    for (const auto &asset : library->assets)
+        if (asset.category!="Built-in" && !categories.contains(asset.category)) categories.append(asset.category);
+    categories.sort(Qt::CaseInsensitive);
+    const auto count=library->assets.size();
+    m_catalog->setAssets(std::move(library->assets));
+    m_catalogCategory->clear();
+    m_catalogCategory->addItem("All categories");
+    m_catalogCategory->addItem("Built-in","Built-in");
+    for (const auto &category : categories) m_catalogCategory->addItem(category,category);
+    m_library->show();
+    m_library->raise();
+    statusBar()->showMessage(QString("%1 · %2 models").arg(library->name).arg(count),5000);
 }
 bool Window::openPath(const QString &path) {
     if (!canReplace()) return false;
@@ -478,15 +686,28 @@ void Window::setSummary() {
     const auto filled=finishedArea(m_document.room());
     setWindowTitle(m_document.name()+"[*] — kriv");
     setWindowModified(m_document.dirty());
-    if (outline(m_document.room()).isEmpty()) {
-        const auto count=m_document.objects().size();
-        m_summary->setText(count==1?"1 object":QString("%1 objects").arg(count));
-        return;
-    }
     const auto count=m_document.objects().size();
-    m_summary->setText(QString("%1 m² finished   ·   %2")
-                       .arg(filled,0,'f',2).arg(count==1?"1 object":QString("%1 objects").arg(count)));
+    const auto objects=count==1?QStringLiteral("1 object"):QString("%1 objects").arg(count);
+    m_summary->setText(outline(m_document.room()).isEmpty() ? objects :
+                       QString("%1 m² finished   ·   %2").arg(filled,0,'f',2).arg(objects));
     updateProperties();
     rebuildOutliner();
+    updatePlacementWarning();
+}
+void Window::updatePlacementWarning() {
+    QString warning;
+    if (m_document.plannerPlacement()) {
+        for (const auto &value : m_document.objects()) {
+            const auto item=value.toObject();
+            if (isCad(item) && !item.value("roomPlaced").toBool()) continue;
+            QString reason;
+            if (m_document.fits(item,&reason)) continue;
+            warning=item.value("name").toString()+": "+reason;
+            break;
+        }
+    }
+    m_placementWarning->setText(warning.isEmpty()?QString{}:QStringLiteral("Placement conflict"));
+    m_placementWarning->setToolTip(warning.toHtmlEscaped());
+    m_placementWarning->setVisible(!warning.isEmpty());
 }
 }

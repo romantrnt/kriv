@@ -18,6 +18,7 @@
 #include <QTableWidget>
 #include <QTest>
 #include <QTimer>
+#include <QToolButton>
 #include <QTreeWidget>
 #include <QWheelEvent>
 #include <functional>
@@ -289,11 +290,15 @@ int runSketchSmoke(Window &window,const QString &evidence) {
             prompt->reject();
         }
     });
-    promptCheck.start(150);
-    QTest::keyClick(plan,Qt::Key_D);
+    for (auto *button : window.findChildren<QToolButton *>()) {
+        if (button->defaultAction()!=window.drawAction() || !button->isVisible()) continue;
+        promptCheck.start(150);
+        QTest::mouseClick(button,Qt::LeftButton);
+        break;
+    }
     QTest::qWait(180);
     if (!check(window.drawAction()->isChecked() && !askedToSave && !QApplication::activeModalWidget(),
-               "D begins the first room without a Save/Discard prompt")) return 1;
+               "the Draw room tool starts the first room without a Save/Discard prompt")) return 1;
     const auto centre=plan->rect().center();
     QWheelEvent zoom(centre,plan->mapToGlobal(centre),{},QPoint(0,-2400),Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
     QApplication::sendEvent(plan,&zoom);

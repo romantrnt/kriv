@@ -9,10 +9,290 @@
                 <numerusform>%n objects</numerusform>
             </translation>
         </message>
-    <message><source>Wall layers…</source><translation>Wall layers…</translation></message>
-<message><source>
-Ceiling: %1 m</source><translation>
-Ceiling: %1 m</translation></message>
+        <message>
+            <source>Edit lighting nodes…</source>
+            <translation>Edit lighting nodes…</translation>
+        </message>
+        <message>
+            <source>Lighting nodes apply to Scene light and final rendering. Undo restores the previous graph.</source>
+            <translation>Lighting nodes apply to Scene light and final rendering. Undo restores the previous graph.</translation>
+        </message>
+        <message>
+            <source>Lighting nodes…</source>
+            <translation>Lighting nodes…</translation>
+        </message>
+            <message>
+            <source>Wall layers…</source>
+            <translation>Wall layers…</translation>
+        </message>
+        <message>
+            <source>
+Ceiling: %1 m</source>
+            <translation>
+Ceiling: %1 m</translation>
+        </message>
+        <message>
+            <source>Lighting graph active.</source>
+            <translation>Lighting graph active.</translation>
+        </message>
+</context>
+    <context>
+        <name>kriv::LightGraphEditor</name>
+        <message>
+            <source>Add</source>
+            <translation>Add</translation>
+        </message>
+        <message>
+            <source>Add gain</source>
+            <translation>Add gain</translation>
+        </message>
+        <message>
+            <source>Add source</source>
+            <translation>Add source</translation>
+        </message>
+        <message>
+            <source>Add temperature</source>
+            <translation>Add temperature</translation>
+        </message>
+        <message>
+            <source>Clamp</source>
+            <translation>Clamp</translation>
+        </message>
+        <message>
+            <source>Clamp to 1</source>
+            <translation>Clamp to 1</translation>
+        </message>
+        <message>
+            <source>Colour</source>
+            <translation>Colour</translation>
+        </message>
+        <message>
+            <source>Delete node</source>
+            <translation>Delete node</translation>
+        </message>
+        <message>
+            <source>Drag titles or matching sockets.
+Changes use document Undo.</source>
+            <translation>Drag titles or matching sockets.
+Changes use document Undo.</translation>
+        </message>
+        <message>
+            <source>Factor</source>
+            <translation>Factor</translation>
+        </message>
+        <message>
+            <source>Frame graph</source>
+            <translation>Frame graph</translation>
+        </message>
+        <message>
+            <source>Inspector</source>
+            <translation>Inspector</translation>
+        </message>
+        <message>
+            <source>Intensity</source>
+            <translation>Intensity</translation>
+        </message>
+        <message>
+            <source>Kelvin</source>
+            <translation>Kelvin</translation>
+        </message>
+        <message>
+            <source>Light output</source>
+            <translation>Light output</translation>
+        </message>
+        <message>
+            <source>Lighting nodes</source>
+            <translation>Lighting nodes</translation>
+        </message>
+        <message>
+            <source>Multiply</source>
+            <translation>Multiply</translation>
+        </message>
+        <message>
+            <source>Node</source>
+            <translation>Node</translation>
+        </message>
+        <message>
+            <source>Output intensity: %1
+Temperature: %2 K</source>
+            <translation>Output intensity: %1
+Temperature: %2 K</translation>
+        </message>
+        <message>
+            <source>Redo</source>
+            <translation>Redo</translation>
+        </message>
+        <message>
+            <source>Source</source>
+            <translation>Source</translation>
+        </message>
+        <message>
+            <source>Temperature</source>
+            <translation>Temperature</translation>
+        </message>
+        <message>
+            <source>Undo</source>
+            <translation>Undo</translation>
+        </message>
+        <message>
+            <source>Value</source>
+            <translation>Value</translation>
+        </message>
+    </context>
+    <context>
+        <name>kriv::FinalRenderDialog</name>
+        <message>
+            <source>&amp;Height</source>
+            <translation>&amp;Height</translation>
+        </message>
+        <message>
+            <source>&amp;PNG output</source>
+            <translation>&amp;PNG output</translation>
+        </message>
+        <message>
+            <source>&amp;Samples</source>
+            <translation>&amp;Samples</translation>
+        </message>
+        <message>
+            <source>&amp;Width</source>
+            <translation>&amp;Width</translation>
+        </message>
+        <message>
+            <source>Browse…</source>
+            <translation>Browse…</translation>
+        </message>
+        <message>
+            <source>CPU &amp;threads</source>
+            <translation>CPU &amp;threads</translation>
+        </message>
+        <message>
+            <source>Choose a PNG destination, then render the current view.</source>
+            <translation>Choose a PNG destination, then render the current view.</translation>
+        </message>
+        <message>
+            <source>Cycles CPU</source>
+            <translation>Cycles CPU</translation>
+        </message>
+        <message>
+            <source>Final render</source>
+            <translation>Final render</translation>
+        </message>
+        <message>
+            <source>The finished image appears here.</source>
+            <translation>The finished image appears here.</translation>
+        </message>
+        <message>
+            <source>&amp;Render</source>
+            <translation>&amp;Render</translation>
+        </message>
+        <message>
+            <source>Cancel render</source>
+            <translation>Cancel render</translation>
+        </message>
+        <message>
+            <source>Cancelling render…</source>
+            <translation>Cancelling render…</translation>
+        </message>
+        <message>
+            <source>Choose a PNG output file before rendering.</source>
+            <translation>Choose a PNG output file before rendering.</translation>
+        </message>
+        <message>
+            <source>Choose a PNG output file ending in .png.</source>
+            <translation>Choose a PNG output file ending in .png.</translation>
+        </message>
+        <message>
+            <source>Choose a PNG output file that is not a symbolic link.</source>
+            <translation>Choose a PNG output file that is not a symbolic link.</translation>
+        </message>
+        <message>
+            <source>Choose a PNG output file, not a directory.</source>
+            <translation>Choose a PNG output file, not a directory.</translation>
+        </message>
+        <message>
+            <source>Cycles runtime is missing or is not an absolute executable: </source>
+            <translation>Cycles runtime is missing or is not an absolute executable: </translation>
+        </message>
+        <message>
+            <source>No rendered image.</source>
+            <translation>No rendered image.</translation>
+        </message>
+        <message>
+            <source>PNG output</source>
+            <translation>PNG output</translation>
+        </message>
+        <message>
+            <source>Preparing scene…</source>
+            <translation>Preparing scene…</translation>
+        </message>
+        <message>
+            <source>Reading rendered PNG…</source>
+            <translation>Reading rendered PNG…</translation>
+        </message>
+        <message>
+            <source>Render cancelled.</source>
+            <translation>Render cancelled.</translation>
+        </message>
+        <message>
+            <source>Render cancelled. The existing PNG was not changed.</source>
+            <translation>Render cancelled. The existing PNG was not changed.</translation>
+        </message>
+        <message>
+            <source>Rendered image preview</source>
+            <translation>Rendered image preview</translation>
+        </message>
+        <message>
+            <source>Renderer diagnostics</source>
+            <translation>Renderer diagnostics</translation>
+        </message>
+        <message>
+            <source>Rendering on CPU…</source>
+            <translation>Rendering on CPU…</translation>
+        </message>
+        <message>
+            <source>Rendering…</source>
+            <translation>Rendering…</translation>
+        </message>
+        <message>
+            <source>Save rendered image</source>
+            <translation>Save rendered image</translation>
+        </message>
+        <message>
+            <source>Saved PNG: </source>
+            <translation>Saved PNG: </translation>
+        </message>
+        <message>
+            <source>Saving PNG…</source>
+            <translation>Saving PNG…</translation>
+        </message>
+        <message>
+            <source>The PNG output cannot replace the current document. Choose another file.</source>
+            <translation>The PNG output cannot replace the current document. Choose another file.</translation>
+        </message>
+        <message>
+            <source>Unable to create a temporary render directory: </source>
+            <translation>Unable to create a temporary render directory: </translation>
+        </message>
+        <message>
+            <source>Unable to finish saving the PNG: </source>
+            <translation>Unable to finish saving the PNG: </translation>
+        </message>
+        <message>
+            <source>Unable to read the rendered PNG: </source>
+            <translation>Unable to read the rendered PNG: </translation>
+        </message>
+        <message>
+            <source>Unable to save the PNG: </source>
+            <translation>Unable to save the PNG: </translation>
+        </message>
+            <message>
+            <source>Unable to prepare the display PNG.</source>
+            <translation>Unable to prepare the display PNG.</translation>
+        </message>
+        <message>
+            <source>KRIV_CYCLES_PNG_ENCODING must be linear or srgb.</source>
+            <translation>KRIV_CYCLES_PNG_ENCODING must be linear or srgb.</translation>
+        </message>
 </context>
     <context>
         <name>kriv::AreaZones</name>

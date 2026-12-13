@@ -1188,10 +1188,290 @@ Placed in this room</source>
             <source>Surface</source>
             <translation>Поверхность</translation>
         </message>
-    <message><source>Wall layers…</source><translation>Слои стены…</translation></message>
-<message><source>
-Ceiling: %1 m</source><translation>
-Потолок: %1 м</translation></message>
+        <message>
+            <source>Edit lighting nodes…</source>
+            <translation>Редактировать ноды освещения…</translation>
+        </message>
+        <message>
+            <source>Lighting nodes apply to Scene light and final rendering. Undo restores the previous graph.</source>
+            <translation>Ноды управляют светом сцены и финальным рендером. Отмена восстанавливает предыдущий граф.</translation>
+        </message>
+        <message>
+            <source>Lighting nodes…</source>
+            <translation>Ноды освещения…</translation>
+        </message>
+            <message>
+            <source>Wall layers…</source>
+            <translation>Слои стены…</translation>
+        </message>
+        <message>
+            <source>
+Ceiling: %1 m</source>
+            <translation>
+Потолок: %1 м</translation>
+        </message>
+        <message>
+            <source>Lighting graph active.</source>
+            <translation>Граф освещения активен.</translation>
+        </message>
+</context>
+    <context>
+        <name>kriv::LightGraphEditor</name>
+        <message>
+            <source>Add</source>
+            <translation>Добавить</translation>
+        </message>
+        <message>
+            <source>Add gain</source>
+            <translation>Умножение</translation>
+        </message>
+        <message>
+            <source>Add source</source>
+            <translation>Источник</translation>
+        </message>
+        <message>
+            <source>Add temperature</source>
+            <translation>Температура</translation>
+        </message>
+        <message>
+            <source>Clamp</source>
+            <translation>Ограничить</translation>
+        </message>
+        <message>
+            <source>Clamp to 1</source>
+            <translation>Ограничить до 1</translation>
+        </message>
+        <message>
+            <source>Colour</source>
+            <translation>Цвет</translation>
+        </message>
+        <message>
+            <source>Delete node</source>
+            <translation>Удалить ноду</translation>
+        </message>
+        <message>
+            <source>Drag titles or matching sockets.
+Changes use document Undo.</source>
+            <translation>Перетаскивайте заголовки и совместимые сокеты.
+Изменения используют общую отмену.</translation>
+        </message>
+        <message>
+            <source>Factor</source>
+            <translation>Множитель</translation>
+        </message>
+        <message>
+            <source>Frame graph</source>
+            <translation>Показать граф</translation>
+        </message>
+        <message>
+            <source>Inspector</source>
+            <translation>Параметры</translation>
+        </message>
+        <message>
+            <source>Intensity</source>
+            <translation>Интенсивность</translation>
+        </message>
+        <message>
+            <source>Kelvin</source>
+            <translation>Кельвин</translation>
+        </message>
+        <message>
+            <source>Light output</source>
+            <translation>Выход света</translation>
+        </message>
+        <message>
+            <source>Lighting nodes</source>
+            <translation>Ноды освещения</translation>
+        </message>
+        <message>
+            <source>Multiply</source>
+            <translation>Умножение</translation>
+        </message>
+        <message>
+            <source>Node</source>
+            <translation>Нода</translation>
+        </message>
+        <message>
+            <source>Output intensity: %1
+Temperature: %2 K</source>
+            <translation>Интенсивность выхода: %1
+Температура: %2 K</translation>
+        </message>
+        <message>
+            <source>Redo</source>
+            <translation>Повторить</translation>
+        </message>
+        <message>
+            <source>Source</source>
+            <translation>Источник</translation>
+        </message>
+        <message>
+            <source>Temperature</source>
+            <translation>Температура</translation>
+        </message>
+        <message>
+            <source>Undo</source>
+            <translation>Отменить</translation>
+        </message>
+        <message>
+            <source>Value</source>
+            <translation>Значение</translation>
+        </message>
+    </context>
+    <context>
+        <name>kriv::FinalRenderDialog</name>
+        <message>
+            <source>&amp;Height</source>
+            <translation>&amp;Высота</translation>
+        </message>
+        <message>
+            <source>&amp;PNG output</source>
+            <translation>&amp;Файл PNG</translation>
+        </message>
+        <message>
+            <source>&amp;Samples</source>
+            <translation>&amp;Сэмплы</translation>
+        </message>
+        <message>
+            <source>&amp;Width</source>
+            <translation>&amp;Ширина</translation>
+        </message>
+        <message>
+            <source>Browse…</source>
+            <translation>Обзор…</translation>
+        </message>
+        <message>
+            <source>CPU &amp;threads</source>
+            <translation>&amp;Потоки CPU</translation>
+        </message>
+        <message>
+            <source>Choose a PNG destination, then render the current view.</source>
+            <translation>Выберите файл PNG и запустите рендер текущего вида.</translation>
+        </message>
+        <message>
+            <source>Cycles CPU</source>
+            <translation>Cycles CPU</translation>
+        </message>
+        <message>
+            <source>Final render</source>
+            <translation>Финальный рендер</translation>
+        </message>
+        <message>
+            <source>The finished image appears here.</source>
+            <translation>Здесь появится готовое изображение.</translation>
+        </message>
+        <message>
+            <source>&amp;Render</source>
+            <translation>&amp;Рендер</translation>
+        </message>
+        <message>
+            <source>Cancel render</source>
+            <translation>Отменить рендер</translation>
+        </message>
+        <message>
+            <source>Cancelling render…</source>
+            <translation>Отмена рендера…</translation>
+        </message>
+        <message>
+            <source>Choose a PNG output file before rendering.</source>
+            <translation>Выберите файл PNG перед рендером.</translation>
+        </message>
+        <message>
+            <source>Choose a PNG output file ending in .png.</source>
+            <translation>Choose a PNG output file ending in .png.</translation>
+        </message>
+        <message>
+            <source>Choose a PNG output file that is not a symbolic link.</source>
+            <translation>Выберите файл PNG, который не является символической ссылкой.</translation>
+        </message>
+        <message>
+            <source>Choose a PNG output file, not a directory.</source>
+            <translation>Выберите файл PNG, а не папку.</translation>
+        </message>
+        <message>
+            <source>Cycles runtime is missing or is not an absolute executable: </source>
+            <translation>Cycles runtime is missing or is not an absolute executable: </translation>
+        </message>
+        <message>
+            <source>No rendered image.</source>
+            <translation>Нет готового изображения.</translation>
+        </message>
+        <message>
+            <source>PNG output</source>
+            <translation>Файл PNG</translation>
+        </message>
+        <message>
+            <source>Preparing scene…</source>
+            <translation>Подготовка сцены…</translation>
+        </message>
+        <message>
+            <source>Reading rendered PNG…</source>
+            <translation>Чтение готового PNG…</translation>
+        </message>
+        <message>
+            <source>Render cancelled.</source>
+            <translation>Рендер отменён.</translation>
+        </message>
+        <message>
+            <source>Render cancelled. The existing PNG was not changed.</source>
+            <translation>Render cancelled. The existing PNG was not changed.</translation>
+        </message>
+        <message>
+            <source>Rendered image preview</source>
+            <translation>Просмотр рендера</translation>
+        </message>
+        <message>
+            <source>Renderer diagnostics</source>
+            <translation>Диагностика рендера</translation>
+        </message>
+        <message>
+            <source>Rendering on CPU…</source>
+            <translation>Рендер на CPU…</translation>
+        </message>
+        <message>
+            <source>Rendering…</source>
+            <translation>Рендер…</translation>
+        </message>
+        <message>
+            <source>Save rendered image</source>
+            <translation>Сохранить изображение</translation>
+        </message>
+        <message>
+            <source>Saved PNG: </source>
+            <translation>Сохранён PNG: </translation>
+        </message>
+        <message>
+            <source>Saving PNG…</source>
+            <translation>Сохранение PNG…</translation>
+        </message>
+        <message>
+            <source>The PNG output cannot replace the current document. Choose another file.</source>
+            <translation>The PNG output cannot replace the current document. Choose another file.</translation>
+        </message>
+        <message>
+            <source>Unable to create a temporary render directory: </source>
+            <translation>Unable to create a temporary render directory: </translation>
+        </message>
+        <message>
+            <source>Unable to finish saving the PNG: </source>
+            <translation>Не удалось завершить сохранение PNG: </translation>
+        </message>
+        <message>
+            <source>Unable to read the rendered PNG: </source>
+            <translation>Не удалось прочитать PNG: </translation>
+        </message>
+        <message>
+            <source>Unable to save the PNG: </source>
+            <translation>Не удалось сохранить PNG: </translation>
+        </message>
+            <message>
+            <source>Unable to prepare the display PNG.</source>
+            <translation>Не удалось подготовить PNG для отображения.</translation>
+        </message>
+        <message>
+            <source>KRIV_CYCLES_PNG_ENCODING must be linear or srgb.</source>
+            <translation>Значение KRIV_CYCLES_PNG_ENCODING должно быть linear или srgb.</translation>
+        </message>
 </context>
     <context>
         <name>kriv::AreaZones</name>

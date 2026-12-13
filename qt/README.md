@@ -76,13 +76,13 @@ Qt provides the actual desktop controls and event loop. The Plan painter, OpenGL
 
 The Qt application opens and atomically saves version 1–3 `.kriv` documents. It retains untouched JSON fields and the original bytes of embedded assets. **File → Import furniture GLB** embeds one chosen static mesh root. Enter `0.010` for a source authored in centimetres. The renderer supports UV0 and embedded PNG or JPEG for base colour. See [material compatibility](../docs/MATERIALS.md) for fallback behaviour and limits.
 
-### Edit the native Blender graph
+### Edit lighting nodes
 
-1. Run `./run.sh light-graph-room.kriv` and choose **View → Lighting graph in Blender** or press **Shift+L**. kriv uses `blender` on PATH or the executable you choose on first launch. To specify it directly, run `KRIV_BLENDER=/path/to/blender ./run.sh light-graph-room.kriv`. The editor path was verified with Blender 4.5.15 LTS.
-2. In Blender's Shader Editor change **Blackbody → Temperature** and **Math → Multiply**. **Clamp** applies at the Multiply where it is enabled. Apply via **Node → Apply to kriv** or **Ctrl+Shift+Enter**, then close Blender and save in kriv.
-3. Reopen the room and open the graph again to see the saved values, links and Clamp setting. One Undo in kriv reverts the whole Apply.
+Open **Shading settings → Lighting nodes** in the 3D header (**Shift+L**) or **Properties → Lighting → Edit lighting nodes**. The dock stays beside the 3D view and switches it to Scene light. Drag node titles to move them. Edit Intensity, Temperature or Clamp directly inside the nodes; the toolbar also opens an optional inspector. Drag matching sockets to connect; drag an input cable away to disconnect. Colour sockets accept temperature nodes. Intensity sockets accept sources and gains. Cycles and incompatible types are rejected. Add source, gain or temperature nodes with the toolbar Add menu; the output node is retained.
 
-The exchange supports Value, Math/Multiply with an inline factor and optional Clamp, Blackbody, one Emission and one Light Output. Use gains between 0 and 8 and a graph output up to 12. kriv rejects unsupported graph edits before changing the room. Blender runs its own editor, sockets and node operations in a separate process.
+Each mouse gesture or committed parameter edit is a document Undo step. The toolbar and **Ctrl+Z** use the same history as the room. Save the room normally; positions, links, values and Clamp reopen from the existing `lightGraph` JSON. Other room and graph fields are preserved. This editor is native Qt/C++ using the BSD-licensed QtNodes component; it does not start Blender or Python. It edits lighting only.
+
+**File → Render image** uses the same evaluated LightGraph in standalone Cycles CPU. Supply the existing standalone runtime via `KRIV_CYCLES_RUNTIME` when running a development build. The viewport is interactive OpenGL; final lighting and tone mapping differ.
 
 ### Export a Cycles image
 
@@ -100,7 +100,7 @@ This preview accepts manual measurements in millimetres. Physical Bluetooth and 
 
 ## Verify
 
-`--verify` captures the live Qt widgets and renders, writes a synthetic measurement example and exports a furnished example to Blender GLB. It exercises Qt controls with keyboard and pointer events. It passes catalog MIME data through the real native canvas handlers and returns nonzero if an assertion fails. In addition, a separate normal-launch replay uses the compositor's input path to check the measured-room regression and furniture interaction. The Shader Editor itself is exercised separately with an installed Blender. Run `./run.sh --verify-cad ./cad-evidence` for the parametric Solid, STEP, section, reopen and mixed-scene checks.
+`--verify` captures the live Qt widgets and renders, writes a synthetic measurement example and exports a furnished example to Blender GLB. It exercises Qt controls with keyboard and pointer events. It passes catalog MIME data through the real native canvas handlers and returns nonzero if an assertion fails. In addition, a separate normal-launch replay uses the compositor's input path to check the measured-room regression and furniture interaction. `--verify-light-nodes` tests the native dock, its document history, persistence and standalone CPU rendering on a public synthetic scene. Run `./run.sh --verify-cad ./cad-evidence` for the parametric Solid, STEP, section, reopen and mixed-scene checks.
 
 
 ### Construction axes and elevation levels (local candidate)

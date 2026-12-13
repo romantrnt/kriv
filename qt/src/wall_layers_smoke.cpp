@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "wall_layers_smoke.hpp"
 #include "wall_layers.hpp"
+#include "light_graph.hpp"
 #include "area_zones.hpp"
 #include "area_zones_smoke.hpp"
 #include "final_render.hpp"
@@ -224,6 +225,17 @@ int runLayerIntegrationSmoke(Window &window,const QString &evidence){
     check(window.viewport()->grabFramebuffer()!=beforePaint && near(walllayers::total(doc.room(),0,true),.0605),"paint changes the exposed finish without changing physical thickness");
     check(window.viewport()->exportCycles(out.filePath("painted-layered-scene.xml"),{640,400},&error) && window.viewport()->exportBlender(out.filePath("painted-layered-room.glb"),&error),"layered paint remains in both export paths");
     doc.undo.undo();check(doc.undo.index()==paintIndex && doc.data()==baseline,"one Undo restores the unpainted layered assembly");
+    const auto layeredBaseline=doc.data();const auto authoredLayers=doc.room().value("wallLayers");
+    auto *nodeEntry=window.findChild<QAction *>("open-light-graph");check(nodeEntry!=nullptr,"combined workspace exposes native lighting nodes beside physical layers");if(!nodeEntry)return 1;
+    nodeEntry->trigger();QTest::qWait(80);auto *nodeDock=window.findChild<QWidget *>("native-light-graph");
+    check(nodeDock && nodeDock->isVisible() && doc.data()==layeredBaseline,"opening native nodes preserves the authored v5 layered room");
+    const int graphUndo=doc.undo.index();
+    check(doc.setLightGraph(defaultLightGraph()) && doc.room().value("wallLayers")==authoredLayers && doc.undo.index()==graphUndo+1,"committing a light graph preserves layers as one document Undo action");
+    doc.undo.undo();const bool exactUndo=doc.data()==layeredBaseline;doc.undo.redo();
+    check(exactUndo && doc.room().value("wallLayers")==authoredLayers && doc.room().value("lightGraph").toObject()==defaultLightGraph(),"Undo and Redo preserve the shared layered geometry and lighting graph");
+    const auto combined=doc.data();
+    check(window.savePath(out.filePath("layered-node-room.kriv")) && window.openPath(out.filePath("layered-node-room.kriv")) && doc.data()==combined && window.grab().save(out.filePath("11-layered-light-graph.png")),"native v5 save and reopen retains physical layers and nodes together");
+    if(nodeDock)nodeDock->hide();
     check(makeAreaFixture(doc,&error) && doc.setAreaZones(areaFixtureZones(),&error),"load explicit synthetic interior and balcony polygons");window.setViewMode(ViewMode::Plan);window.plan()->fit();window.propertiesDock()->show();if(auto *tabs=window.findChild<QTabWidget *>("properties-tabs"))tabs->setCurrentIndex(0);QTest::qWait(60);
     auto *metrics=window.findChild<QLabel *>("finished-area-metrics");const auto totals=areazones::report(doc.room());
     check(near(totals.total,33.75) && near(totals.interior,30) && near(totals.balcony,3.75) && metrics && metrics->text().contains("Interior: 30.00") && metrics->text().contains("Balcony: 3.75"),"same scene reports total, interior and balcony separately with no area correction");

@@ -7,6 +7,7 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--xvfb',required=True)
     parser.add_argument('--state',required=True)
+    parser.add_argument('--screen',default='1400x1000x24',help='Private display pixels, e.g. 3200x2200x24 for 200 percent DPI')
     parser.add_argument('command',nargs=argparse.REMAINDER)
     args=parser.parse_args()
     command=args.command[1:] if args.command[:1]==['--'] else args.command
@@ -19,7 +20,7 @@ def main():
     env.update(QT_QPA_PLATFORM='xcb',QT_XCB_GL_INTEGRATION='xcb_glx',LIBGL_ALWAYS_SOFTWARE='1',__GLX_VENDOR_LIBRARY_NAME='mesa',LP_NUM_THREADS='2',QT_FORCE_STDERR_LOGGING='1')
     read_fd,write_fd=os.pipe()
     with (state/'xvfb.log').open('wb') as logfile:
-        server=subprocess.Popen([args.xvfb,'-displayfd',str(write_fd),'-screen','0','1400x1000x24','-nolisten','tcp','-ac'],pass_fds=(write_fd,),stdout=logfile,stderr=logfile,env=env)
+        server=subprocess.Popen([args.xvfb,'-displayfd',str(write_fd),'-screen','0',args.screen,'-nolisten','tcp','-ac'],pass_fds=(write_fd,),stdout=logfile,stderr=logfile,env=env)
         os.close(write_fd)
         try:
             data=b'';deadline=time.monotonic()+15

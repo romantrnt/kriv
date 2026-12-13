@@ -33,6 +33,7 @@ class CatalogList;
 class Plan;
 class Viewport;
 class FinalRenderDialog;
+class LightGraphEditor;
 class Window final : public QMainWindow {
     Q_OBJECT
 public:
@@ -86,7 +87,6 @@ private:
     void showDoorSweep();
     void showWalkable();
     void openLightGraph();
-    void receiveLightGraph();
     void editSection();
     void transformFurniture();
     void assignMeasurement();
@@ -149,18 +149,14 @@ private:
     QTimer *m_recoveryTimer=nullptr;
     QString m_recoveryPath;
     std::unique_ptr<QLockFile> m_recoveryLock;
-    std::unique_ptr<QTemporaryDir> m_graphDirectory;
-    QProcess *m_blender=nullptr;
-    QFileSystemWatcher *m_graphWatcher=nullptr;
-    QByteArray m_lastGraphPacket,m_blenderOutput;
-    QJsonObject m_expectedGraph;
-    bool m_graphWatching=false;
+    LightGraphEditor *m_lightEditor=nullptr;
     qint64 m_lastOpenMs=0,m_lastSaveMs=0;
 };
 
 int runWorkspaceSmoke(Window &window,const QString &evidence);
 int runSmoke(Window &window,const QString &evidence);
 int runRenderSmoke(Window &window,const QString &evidence);
+int runLightGraphSmoke(Window &window,const QString &evidence);
 int runCadSmoke(Window &window,const QString &evidence);
 int runSketchSmoke(Window &window,const QString &evidence);
 int runWallPaintSmoke(Window &window,const QString &evidence);

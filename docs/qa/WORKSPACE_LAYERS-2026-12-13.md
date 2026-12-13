@@ -53,3 +53,27 @@ Reproduce core checks with CTest `area-zones`, `wall-layers`,
 fresh output paths; set `KRIV_CYCLES_RUNTIME` to the verified runtime. Run the
 interface test twice in the same private settings directory: EN saves RU,
 then the next process checks RU. `QT_SCALE_FACTOR=2` selects the high-DPI run.
+
+## Lighting graph integration
+
+The exact accepted graph `cdbcadba67ca0a88097be67c06de536b65f39b38` is merged
+as a separate step, preserving its commit ancestry and QtNodes notices. Its full
+native test passed EN/RU at both 100% and 200%, including Delete/Undo/reopen,
+connections, typed values, and three actual CPU images per variant. The PNG
+conversion remains active; measured pixel changes still verify intensity and
+colour changes in the viewport and final render.
+
+The long opening status is replaced by the localized `Lighting graph active.`.
+Area and object statistics have explicit left padding. Layout acceptance checks
+the short message, the gap before statistics, and the complete numeric text.
+Actual EN/RU 200% first-open screenshots were inspected. A 3200×2200-pixel private
+display gives the 200% test a usable logical desktop; the helper now accepts
+`--screen` rather than constraining high-DPI windows to 700×500 logical pixels.
+
+The combined native layer scenario also opens the graph in its authored layered
+v5 room. Setting the graph is one Undo action, Undo/Redo preserves all layers,
+and native save/reopen preserves both graph and physical layers exactly. It now
+passes 23 base native checks and 25 combined checks. Evidence is under
+`evidence/combined-layers/`, including `11-layered-light-graph.png` and
+`layered-node-room.kriv`. Full graph matrix receipts are in
+`evidence/nodes-{en,ru}-{1,2}/`; logs under `build/integration/`.

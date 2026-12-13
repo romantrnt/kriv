@@ -218,7 +218,8 @@ void Window::buildProperties() {
     m_lighting->setObjectName("light-preset");
     m_lighting->addItems({tr("Afternoon"),tr("Overcast"),tr("After dark")});
     lightForm->addRow(tr("Preset"),m_lighting);
-    auto *graph=new QPushButton(tr("Edit in Blender…"),light);
+    auto *graph=new QPushButton(tr("Edit lighting nodes…"),light);
+    graph->setObjectName("open-light-graph-properties");
     lightForm->addRow(graph);
     connect(graph,&QPushButton::clicked,this,&Window::openLightGraph);
     lightTab->addStretch();

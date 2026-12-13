@@ -60,6 +60,8 @@ int main(int argc,char **argv) {
     parser.addOption(testDatums);parser.addOption(verifyDatums);
     const QCommandLineOption verifyCadcraft("verify-cadcraft","Run upstream CADCraft native drafting acceptance.","directory");
     parser.addOption(verifyCadcraft);
+    const QCommandLineOption verifyLight("verify-light-nodes","Verify native lighting nodes, save/reopen and CPU final rendering.","directory");
+    parser.addOption(verifyLight);
     const QCommandLineOption roundtrip("roundtrip-to","Open and save a copy for format verification.","room");
     parser.addOption(roundtrip);
     parser.process(application);
@@ -87,7 +89,7 @@ int main(int argc,char **argv) {
     if (desktop.isValid())
         window.resize(window.size().boundedTo(desktop.size()-QSize(24,104)));
     if (!parser.isSet(verify) && !parser.isSet(verifyCad) && !parser.isSet(verifySketch)
-        && !parser.isSet(verifyRender) && !parser.isSet(verifyPaint) && !parser.isSet(verifyDatums) && !parser.isSet(verifyCadcraft) && !parser.isSet(verifyLayers) && !parser.isSet(integration)) {
+        && !parser.isSet(verifyLight) && !parser.isSet(verifyRender) && !parser.isSet(verifyPaint) && !parser.isSet(verifyDatums) && !parser.isSet(verifyCadcraft) && !parser.isSet(verifyLayers) && !parser.isSet(integration)) {
         window.restoreWorkspace();
         if(!parser.isSet(verifyInterface)&&!parser.isSet(verifyWorkspace))window.enableRecovery();
     }
@@ -99,6 +101,10 @@ int main(int argc,char **argv) {
     if(parser.isSet(verifyInterface)) {
         const auto evidence=parser.value(verifyInterface);
         QTimer::singleShot(180,&window,[&application,&window,evidence]{application.exit(kriv::runInterfaceSmoke(window,evidence));});
+    }
+    if (parser.isSet(verifyLight)) {
+        const auto evidence=parser.value(verifyLight);
+        QTimer::singleShot(180,&window,[&application,&window,evidence]{application.exit(kriv::runLightGraphSmoke(window,evidence));});
     }
     if (parser.isSet(verify)) {
         const auto evidence=parser.value(verify);

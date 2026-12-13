@@ -25,3 +25,11 @@ come from those files. The adapter uses sRGB QColor instead of Krita's
 internal colour pipeline. The LGPL component is built as a separate shared
 library. Its source, build instructions and license are installed with the
 application under `sources/krita-triangle` and `licenses/krita-triangle`.
+
+## QtNodes
+
+The native lighting editor uses QtNodes from https://github.com/paceholder/nodeeditor,
+commit a3f11b9bc41785cac65d7b1e4fdea7828a501199 (BSD-3-Clause).
+See licenses/QtNodes-BSD-3-Clause.txt. Its Lucide icon shapes use ISC;
+see licenses/QtNodes-Lucide-ISC.txt. Source provenance is recorded in
+qt/third_party/qtnodes/PROVENANCE.md. The kriv adapter is original C++ code.

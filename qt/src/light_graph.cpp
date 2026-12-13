@@ -26,8 +26,8 @@ QVector3D tint(double kelvin) {
 }
 
 QJsonObject defaultLightGraph() {
-    return {{"nodes",QJsonArray{node("source","source",0,0),node("gain","gain",200,0),
-                              node("temperature","temperature",200,160),node("output","output",410,130)}},
+    return {{"nodes",QJsonArray{node("source","source",0,0),node("gain","gain",320,0),
+                              node("temperature","temperature",320,200),node("output","output",800,110)}},
             {"links",QJsonObject{{"gain","source"},{"output","gain"},{"color","temperature"}}}};
 }
 bool validLightGraph(const QJsonObject &graph) {

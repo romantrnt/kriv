@@ -35,11 +35,11 @@ public:
     void fit();
     void frameSelection();
     bool ready() const { return m_ready; }
+    QString documentPath() const { return m_document.path(); }
     QString gpu() const { return m_gpu; }
     double cpuPaintMs() const { return m_cpuPaintMs; }
     qsizetype vertexCount() const { return m_vertices.size(); }
     QVector3D cameraPosition() const { return m_eye; }
-    QString documentPath() const { return m_document.path(); }
     QPointF project(QVector3D v) const;
     bool exportBlender(const QString &path,QString *error);
     bool exportCycles(const QString &path,const QSize &size,QString *error);

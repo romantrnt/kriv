@@ -22,15 +22,17 @@ class Portal(dbus.service.Object):
 
     @dbus.service.signal(interface, signature='ssv')
     def SettingChanged(self, namespace, key, value):
-        pass
+        print('Emitting',namespace,key,value,flush=True)
 
     @dbus.service.method('org.kriv.AppearanceFixture', in_signature='u', out_signature='')
     def Set(self, value):
+        print("Set requested", int(value), flush=True)
         self.scheme = value
         self.SettingChanged('org.freedesktop.appearance', 'color-scheme', dbus.UInt32(value))
 
 portal = Portal(name, '/org/freedesktop/portal/desktop')
 loop = GLib.MainLoop()
+bus.add_signal_receiver(lambda *values: print("Received by bus",values,flush=True),signal_name='SettingChanged',dbus_interface=interface)
 client = subprocess.Popen(sys.argv[1:])
 def poll():
     if client.poll() is None:

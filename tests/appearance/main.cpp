@@ -47,6 +47,7 @@ int main(int argc,char **argv) {
     auto change=[&](uint value) {
         QDBusInterface fixture("org.freedesktop.portal.Desktop","/org/freedesktop/portal/desktop",
                                "org.kriv.AppearanceFixture");
+        qInfo()<<"Request scheme"<<value;
         if(fixture.call("Set",value).type()!=QDBusMessage::ReplyMessage)qFatal("Fixture unavailable");
     };
     const bool pinned=override=="graphite" || override=="light";

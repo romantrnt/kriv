@@ -133,7 +133,7 @@ jobs:
           from pathlib import Path
           from PIL import Image
           import base64,io,textwrap
-          for name in ('graphite/system-brushes','graphite/02-materials','graphite/01-planning','graphite/04-recalled-view','graphite/catalogue-sofa','graphite/catalogue-import','graphite/catalogue-drop','graphite/walls-all','graphite/walls-section','graphite/walls-focus','workspace/new-project','graphite/failure','workspace/failure','ru200/failure','kit-nodes/shading-workspace','kit-nodes/shading-graphite','kit-nodes/failed-window','kit-render/native-render-dialog','kit-render/native-cycles'):
+          for name in ('graphite/system-brushes','graphite/02-materials','graphite/01-planning','graphite/04-recalled-view','graphite/catalogue-sofa','graphite/catalogue-import','graphite/catalogue-drop','graphite/walls-all','graphite/walls-section','graphite/walls-focus','graphite/print-fit','graphite/print-crop','workspace/new-project','graphite/failure','workspace/failure','ru200/failure','kit-nodes/shading-workspace','kit-nodes/shading-graphite','kit-nodes/failed-window','kit-render/native-render-dialog','kit-render/native-cycles'):
               path=Path(('' if name.startswith('kit-') else 'kriv-')+name+'.png')
               if name=='kit-render/native-cycles':path=Path('kit-render/Native render frame.png')
               if not path.is_file():continue

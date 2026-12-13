@@ -11,6 +11,7 @@
 #include "kis_popup_palette.h"
 #include <QAction>
 #include <QApplication>
+#include <QPainter>
 #include <QDir>
 #include <QDoubleSpinBox>
 #include <QElapsedTimer>
@@ -43,6 +44,7 @@
 #include <stdexcept>
 namespace kriv {
 #include "wall_view_smoke.inc"
+#include "decor_smoke.inc"
 int runPreferencesSmoke(Window &,const QString &);
 int runPublicQualityFrame(Window &,const QString &);
 int runDirectLightSmoke(Window &,const QString &);
@@ -445,6 +447,13 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
             require(window.savePath(out.filePath("new-room.kriv")) && window.openPath(out.filePath("new-room.kriv"))
                     && doc.data()==rectangle,"template and custom dimensions round-trip");
             if(systemDark && qEnvironmentVariableIsSet("GITHUB_ACTIONS")) {
+                QTimer guard;guard.setInterval(6500);
+                QObject::connect(&guard,&QTimer::timeout,&window,[&]{
+                    if(auto *dialog=qobject_cast<QDialog *>(QApplication::activeModalWidget())){
+                        qCritical()<<"Unanswered dialog"<<dialog->windowTitle();
+                        dialog->reject();
+                    }
+                });
                 QTemporaryDir fixture;
                 require(fixture.isValid(),"private CI test directory");
                 QFile source(":/assets/woven-chair.glb");
@@ -463,12 +472,15 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                     require(manifest.open(QIODevice::WriteOnly),"fixture manifest opens");
                     manifest.write(QJsonDocument(lib).toJson());manifest.close();
                     QTimer::singleShot(280,&manifest,[path=manifest.fileName()] {
-                        if(auto *d=qobject_cast<QFileDialog *>(QApplication::activeModalWidget())) {
-                            d->selectFile(path);
-                            QMetaObject::invokeMethod(d,"accept");
+                        for(auto *top:QApplication::topLevelWidgets())if(auto *d=qobject_cast<QFileDialog *>(top);d && d->isVisible()) {
+                            if(auto *edit=d->findChild<QLineEdit *>("fileNameEdit")){
+                                edit->setText(path);QTest::keyClick(edit,Qt::Key_Return);
+                            }else d->reject();
                         }
                     });
+                    guard.start();
                     window.findChild<QAction *>("open-furniture-library")->trigger();
+                    guard.stop();
                     require(catalog->count()>16,"File opens local GLB catalogue");
                     chooseRow(catalog->count()-1);
                 };
@@ -514,6 +526,7 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                 }
 #endif
                 exerciseWallView(window,out);
+                exerciseDecor(window,out);
             }
             return 0;
         }

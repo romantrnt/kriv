@@ -21,6 +21,8 @@
 #include <QCursor>
 #include <QDoubleSpinBox>
 #include <QFrame>
+#include <QBuffer>
+#include <QCryptographicHash>
 #include <QFormLayout>
 #include <QJsonDocument>
 #include <QLabel>
@@ -401,6 +403,7 @@ QHash<QString,QVector<Vertex>> readCatalog() {
     }
     return result;
 }
+#include "picture_surface.inc"
 void furniture(QVector<Vertex> &mesh,const QHash<QString,QVector<Vertex>> &catalog,const QJsonObject &item,
                const QVector<Vertex> *imported=nullptr) {
     const auto kind=item.value("kind").toString();
@@ -425,8 +428,11 @@ void furniture(QVector<Vertex> &mesh,const QHash<QString,QVector<Vertex>> &catal
     const auto lampOn=item.value("on").toBool();
     const auto tint=srgb(color);
     for (const auto &v : (imported?*imported:*asset)) {
-        const auto p=anchor+rotation.rotatedVector({v.x*size.x(),v.y*size.y(),v.z*size.z()});
-        const auto normal=rotation.rotatedVector({v.nx/size.x(),v.ny/size.y(),v.nz/size.z()}).normalized();
+        const bool upright=kind=="rug" && item["hung"].toBool();
+        const auto local=upright?QVector3D(v.x,.5f-v.z,v.y-.5f):QVector3D(v.x,v.y,v.z);
+        const auto n=upright?QVector3D(v.nx,-v.nz,v.ny):QVector3D(v.nx,v.ny,v.nz);
+        const auto p=anchor+rotation.rotatedVector(local*size);
+        const auto normal=rotation.rotatedVector({n.x()/size.x(),n.y()/size.y(),n.z()/size.z()}).normalized();
         auto rgb=overrideColor?tint:QVector3D(v.r,v.g,v.b);
         const bool fabric=!imported && (kind=="sofa" || kind=="chair" || kind=="bed") && std::max({rgb.x(),rgb.y(),rgb.z()})>.1f;
         const auto surface=kind=="rug"?4.0f:(lampOn && v.material==2.0f?2.0f:fabric?7.0f:5.0f);
@@ -532,7 +538,7 @@ void main() {
  vec3 base=rendered?objectColor:solid;
  if (rendered && textured) base*=texture(baseColorTexture,vTexCoord).rgb;
  if (rendered && vSurface==4.0) {
-   vec2 phase=vPos.xz*vec2(102.0,108.0);
+   vec2 phase=(abs(n.y)>.6?vPos.xz:vec2(dot(vPos.xz,vec2(n.z,-n.x)),vPos.y))*vec2(102.0,108.0);
    float wave=sin(phase.x)*sin(phase.y);
    float fade=1.0-smoothstep(.65,1.6,max(fwidth(phase.x),fwidth(phase.y)));
    base*=.89+wave*.021*fade;
@@ -867,6 +873,7 @@ void Viewport::rebuild() {
     m_vertices.clear();
     m_batches.clear();
     m_surfaces.clear();
+    auto oldArt=std::move(m_artwork);m_artwork.clear();
     QHash<QString,int> appearanceOffsets;
     const auto room=m_document.room();
     const auto assets=m_document.data().value("assets").toObject();
@@ -915,7 +922,9 @@ void Viewport::rebuild() {
                 const auto n=pose.mapVector(QVector3D(v.nx,v.ny,v.nz));
                 m_vertices.append({p.x(),p.y(),p.z(),n.x(),n.y(),n.z(),color.redF(),color.greenF(),color.blueF(),6});
             }
-            m_batches.append({start,int(m_vertices.size())-start,{},false,item.value("id").toString()});
+            if(item["kind"]=="picture" && item.contains("artwork"))
+            appendPicture(m_vertices,m_surfaces,item,oldArt,m_artwork);
+        m_batches.append({start,int(m_vertices.size())-start,{},false,item.value("id").toString()});
             continue;
         }
         QVector<Vertex> normalized;

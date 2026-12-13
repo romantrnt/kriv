@@ -15,6 +15,8 @@
 #include <QDockWidget>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
+#include <QFileDialog>
+#include <QFile>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
@@ -141,6 +143,32 @@ void Window::buildProperties() {
             updateProperties();
             statusBar()->showMessage(tr("Cannot switch this light."),5000);
         }
+    });
+    auto *surfaces=new QComboBox(context);surfaces->setObjectName("hang-wall");selected->addWidget(surfaces);
+    auto *hang=new QPushButton(tr("Hang on wall"),context);hang->setObjectName("hang-item");selected->addWidget(hang);
+    connect(hang,&QPushButton::clicked,this,[this,surfaces]{
+        const int face=surfaces->currentData().toInt();QString error;
+        if(!m_document.hangSelection(std::abs(face)-1,face<0,&error))statusBar()->showMessage(error,6000);
+    });
+    auto *floor=new QPushButton(tr("Lay on floor"),context);floor->setObjectName("lay-rug");selected->addWidget(floor);
+    connect(floor,&QPushButton::clicked,this,[this]{QString error;if(!m_document.layRug(&error))statusBar()->showMessage(error,6000);});
+    auto *cloth=new QPushButton(tr("Add tablecloth"),context);cloth->setObjectName("add-tablecloth");selected->addWidget(cloth);
+    cloth->setToolTip(tr("Add a separate textile on the rectangular top surface."));
+    connect(cloth,&QPushButton::clicked,this,[this]{QString error;if(!m_document.addTablecloth(&error))statusBar()->showMessage(error,6000);});
+    auto *art=new QPushButton(tr("Choose image…"),context);art->setObjectName("load-frame-picture");selected->addWidget(art);
+    auto *fit=new QComboBox(context);fit->setObjectName("picture-fit");fit->addItems({tr("Fit"),tr("Crop")});selected->addWidget(fit);
+    connect(art,&QPushButton::clicked,this,[this,fit]{
+        const auto id=m_document.selection();
+        const auto path=QFileDialog::getOpenFileName(this,tr("Choose image"),{},tr("Pictures (*.jpg *.jpeg *.png *.JPG *.JPEG *.PNG)"));
+        if(path.isEmpty() || id!=m_document.selection())return;
+        QFile file(path);QString error;
+        if(!file.open(QIODevice::ReadOnly) || file.size()<1 || file.size()>8000000){statusBar()->showMessage(tr("Choose a readable image up to 8 MB."),6000);return;}
+        const auto bytes=file.read(8000001);
+        if(bytes.isEmpty() || !m_document.attachPicture(bytes,fit->currentIndex()==1,&error))statusBar()->showMessage(error,6000);
+        else if(m_mode!=ViewMode::Rendered)setViewMode(ViewMode::MaterialPreview);
+    });
+    connect(fit,&QComboBox::activated,this,[this](int index){
+        QString error;if(!m_document.attachPicture({},index==1,&error)){updateProperties();statusBar()->showMessage(error,6000);}
     });
     m_cadPane=buildCadProperties();
     itemTab->addWidget(m_cadPane);
@@ -269,6 +297,26 @@ void Window::updateProperties() {
     const auto room=m_document.room();
     const auto selected=m_document.selectedObject();
     refreshCadProperties(selected);
+    const auto kind=selected["kind"].toString();
+    const bool picture=kind=="picture",rug=kind=="rug" && selected["textile"]!="tablecloth";
+    auto *surfaces=m_propertiesTabs->findChild<QComboBox *>("hang-wall");
+    const auto prev=surfaces->currentData();surfaces->clear();
+    if(picture || rug) {
+        const int n=outline(room).size();
+        for(int i=0;i<n;++i)surfaces->addItem(tr("Wall %1").arg(i+1),i+1);
+        for(int i=0;i<room["partitions"].toArray().size();++i){
+            surfaces->addItem(tr("Partition %1").arg(i+1)+" · A",n+i+1);
+            surfaces->addItem(tr("Partition %1").arg(i+1)+" · B",-(n+i+1));
+        }
+        if(prev.isValid())surfaces->setCurrentIndex(std::max(0,surfaces->findData(prev)));
+    }
+    surfaces->setVisible(surfaces->count()>0);
+    m_propertiesTabs->findChild<QPushButton *>("hang-item")->setVisible(surfaces->count()>0);
+    m_propertiesTabs->findChild<QPushButton *>("lay-rug")->setVisible(rug && selected["hung"].toBool());
+    m_propertiesTabs->findChild<QPushButton *>("add-tablecloth")->setVisible(kind=="table" || kind=="desk" || kind=="side_table" || kind=="import");
+    m_propertiesTabs->findChild<QPushButton *>("load-frame-picture")->setVisible(picture);
+    auto *fit=m_propertiesTabs->findChild<QComboBox *>("picture-fit");
+    fit->setVisible(picture && selected.contains("artwork"));fit->setCurrentIndex(selected["artwork"].toObject()["crop"].toBool()?1:0);
     const auto lightState=m_document.lightState(selected.value("id").toString());
     m_lightSwitch->setVisible(lightState.has_value());
     m_lightSwitch->setChecked(lightState.value_or(false));

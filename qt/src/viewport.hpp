@@ -183,7 +183,7 @@ private:
     ViewNavigation *m_navigation=nullptr;
     QWidget *m_feedback=nullptr;
     QJsonObject m_preview;
-    QHash<QByteArray,SurfaceMaterial> m_wallMaterials;
+    QHash<QByteArray,SurfaceMaterial> m_wallMaterials,m_artwork;
     WallFace m_wallFace;
     QJsonArray m_stroke;
     QPainterPath m_strokePreview;

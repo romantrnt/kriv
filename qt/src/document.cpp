@@ -17,6 +17,9 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QSaveFile>
+#include <QImageReader>
+#include <QBuffer>
+#include <QPainter>
 #include <QSet>
 #include <QUuid>
 #include <QtMath>
@@ -264,6 +267,19 @@ bool Document::setSavedCamera(const QJsonObject &camera) {
     return true;
 }
 
+static QImage readArtwork(const QByteArray &data,bool embedded=false) {
+    if(data.isEmpty() || data.size()>8'000'000)return {};
+    QBuffer bytes;bytes.setData(data);bytes.open(QIODevice::ReadOnly);
+    const auto format=QImageReader::imageFormat(&bytes);
+    if(format!="png" && (embedded || format!="jpeg"))return {};
+    QImageReader reader(&bytes,format);reader.setAutoTransform(true);
+    const auto size=reader.size();
+    if(!size.isValid() || size.isEmpty() || size.width()>8192 || size.height()>8192 ||
+       qint64(size.width())*size.height()>(embedded?1536*1536:24'000'000))return {};
+    if(!embedded && std::max(size.width(),size.height())>1536)
+        reader.setScaledSize(size.scaled(1536,1536,Qt::KeepAspectRatio));
+    return reader.read();
+}
 static bool validDocument(const QJsonObject &json, QString *error) {
     const int version=json.value("version").toInt();
     if ((version<1 || version>5) || json.value("units").toString()!="m" ||
@@ -291,6 +307,12 @@ static bool validDocument(const QJsonObject &json, QString *error) {
         if (id.isEmpty() || seen.contains(id) || !item.value("kind").isString())
             return fail(error,"Object identities in the document are invalid.");
         seen.insert(id);
+        if(item.contains("artwork")) {
+            const auto art=item["artwork"].toObject();
+            if(version<5 || item["kind"]!="picture" || !art["crop"].isBool()
+                || readArtwork(QByteArray::fromBase64(art["png"].toString().toLatin1(),QByteArray::AbortOnBase64DecodingErrors),true).isNull())
+                return fail(error,"Invalid embedded picture.");
+        }
         for(const auto &domain:{QString("material"),QString("geometry")}) {
             const auto key=domain+"Graph";
             if(item.contains(key) && (version<5 || !validateObjectGraph(item[key].toObject(),domain,error) || (domain=="material"?!hasFurnitureMaterial(item):item["kind"]!="procedural")))return fail(error,"Invalid or unsupported object graph.");
@@ -1176,6 +1198,7 @@ static bool carryMotions(bool planner,QJsonObject &next,const QJsonObject &befor
     return true;
 }
 
+#include "document_decor.inc"
 bool Document::move(const QJsonObject &item) {
     if (!canPlace(item)) return false;
     auto list=objects();

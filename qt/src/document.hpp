@@ -94,6 +94,10 @@ public:
     QJsonObject atPosition(QJsonObject item,QPointF position) const;
     bool place(const QJsonObject &item);
     bool move(const QJsonObject &item);
+    bool attachPicture(const QByteArray &source,bool crop,QString *error);
+    bool hangSelection(int wall,bool reverse,QString *error);
+    bool layRug(QString *error);
+    bool addTablecloth(QString *error);
     bool setFurnitureMaterial(const QString &id,QJsonObject finish);
     bool addImported(const QByteArray &bytes,int node,double metresPerUnit,QString *reason);
     std::optional<PreparedFurniture> prepareFurniture(const QByteArray &bytes,int node,double scale,

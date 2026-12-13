@@ -776,6 +776,16 @@
 </context>
     <context>
         <name>kriv::Window</name>
+        <message><source>Hang on wall</source><translation>Повесить на стену</translation></message>
+        <message><source>Lay on floor</source><translation>Положить на пол</translation></message>
+        <message><source>Add tablecloth</source><translation>Добавить скатерть</translation></message>
+        <message><source>Add a separate textile on the rectangular top surface.</source><translation>Добавить отдельную ткань по размеру прямоугольной столешницы.</translation></message>
+        <message><source>Choose image…</source><translation>Выбрать изображение…</translation></message>
+        <message><source>Fit</source><translation>Вписать</translation></message>
+        <message><source>Crop</source><translation>Обрезать</translation></message>
+        <message><source>Choose image</source><translation>Выбрать изображение</translation></message>
+        <message><source>Choose a readable image up to 8 MB.</source><translation>Выберите доступное изображение до 8 МБ.</translation></message>
+        <message><source>Pictures (*.jpg *.jpeg *.png *.JPG *.JPEG *.PNG)</source><translation>Изображения (*.jpg *.jpeg *.png *.JPG *.JPEG *.PNG)</translation></message>
         <message><source>By angle</source><translation>По ракурсу</translation></message>
         <message><source>All walls</source><translation>Все стены</translation></message>
         <message><source>Section</source><translation>Разрез</translation></message>
@@ -2128,6 +2138,18 @@ Unclassified: %1 m²</source>
     </context>
     <context>
         <name>kriv::Document</name>
+        <message><source>Choose a picture frame first.</source><translation>Сначала выберите рамку.</translation></message>
+        <message><source>Choose a valid PNG or JPEG up to 8 MB and 24 megapixels.</source><translation>Выберите PNG или JPEG до 8 МБ и 24 мегапикселей.</translation></message>
+        <message><source>Picture is too large.</source><translation>Слишком большое изображение.</translation></message>
+        <message><source>Change picture</source><translation>Изменить изображение</translation></message>
+        <message><source>The document exceeds 40 MB.</source><translation>Документ превышает 40 МБ.</translation></message>
+        <message><source>The item is too large for this wall.</source><translation>Предмет слишком большой для этой стены.</translation></message>
+        <message><source>No clear span here. Choose another wall.</source><translation>Свободного участка нет. Выберите другую стену.</translation></message>
+        <message><source>The rug no longer fits at its original position.</source><translation>Ковёр больше не помещается на прежнем месте.</translation></message>
+        <message><source>Tablecloth</source><translation>Скатерть</translation></message>
+        <message><source>A solid tabletop is required.</source><translation>Нужна сплошная столешница.</translation></message>
+        <message><source>This surface is already covered.</source><translation>Эта поверхность уже накрыта.</translation></message>
+        <message><source>The tablecloth cannot be placed here.</source><translation>Здесь не удалось разместить скатерть.</translation></message>
         <message><source>Could not move the linked door.</source><translation>Не удалось переместить связанную дверь.</translation></message>
         <message><source>Door blocked by %1 at %2°.</source><translation>Двери мешает %1 при угле %2°.</translation></message>
         <message><source>This door is no longer available.</source><translation>Эта дверь больше недоступна.</translation></message>

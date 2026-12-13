@@ -113,6 +113,13 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
             require(doc.selection()==selection && doc.data()==start && doc.undo.index()==index,
                     "selecting placement from the header preserves geometry, selection and history");
         };
+        auto focusViewport=[&] {
+            // Xvfb has no WM to return activation after a native popup/modal.
+            window.raise();window.activateWindow();
+            require(QTest::qWaitForWindowActive(&window,1500),"shortcut window active");
+            window.viewport()->setFocus();
+            require(wait([&]{return window.viewport()->hasFocus();},1000),"viewport owns shortcut focus");
+        };
         auto editHeight=[&](bool allowed) {
             bool opened=false,accepted=false;
             QTimer timer;
@@ -131,8 +138,8 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                 }
                 if (d->isVisible()) d->reject();
             });
-            window.viewport()->setFocus();
-            timer.start(100);
+            focusViewport();
+            timer.start(250);
             QTest::keyClick(window.viewport(),Qt::Key_T);
             require(opened && accepted==allowed,"T opens exact input in the current units and respects the placement policy");
         };
@@ -193,7 +200,9 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         QTimer::singleShot(120,[&]{auto *menu=shading->menu();popupChecked=menu&&menu->isVisible()&&menu->findChild<QComboBox *>("shading-lighting");if(menu){menu->grab().save(out.filePath("shading-popup.png"));menu->close();}});
         QTest::mouseClick(shading,Qt::LeftButton);QTest::qWait(180);require(popupChecked,"real shading popover exposes lighting controller");
         auto *palette=window.findChild<QAction *>("open-wall-palette");require(palette&&!palette->isEnabled(),"radial palette unavailable outside painting");
+        click("tool-orbit-camera");
         click("paint-wall-side");
+        require(window.findChild<QAction *>("tool-move-object")->isChecked(),"painting takes the pointer back from Orbit");
         auto *tile=window.findChild<QToolButton *>("brush-tile-3");
         require(tile && tile->isVisible(),"brush presets visible when painting");
         QTest::mouseClick(tile,Qt::LeftButton);
@@ -280,12 +289,13 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                         QTest::mouseClick(button,Qt::LeftButton);
                     } else dialog->reject();
                 });
-                timer.start(120);
-                window.viewport()->setFocus();
+                focusViewport();
+                timer.start(250);
                 QTest::keyClick(window.viewport(),Qt::Key_N,Qt::ControlModifier);
             };
             openNew(false);
-            require(dialogSeen && doc.data()==saved && !doc.dirty(),"cancel preserves the active project and saved camera");
+            require(dialogSeen,"Ctrl+N opens the template dialog and Studio sets exact inside dimensions");
+            require(doc.data()==saved && !doc.dirty(),"cancel preserves the active project and saved camera");
             openNew(true);
             require(created && doc.path().isEmpty() && doc.dirty() && doc.objects().isEmpty()
                     && std::abs(finishedArea(doc.room())-10.64)<1e-6 && window.viewMode()==ViewMode::Plan,

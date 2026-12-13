@@ -299,7 +299,11 @@ void Window::updateProperties() {
         m_materialReset->setEnabled(!finish.isEmpty() && !selected.contains("materialGraph"));
     }
     const QSignalBlocker thickness(m_thickness),lighting(m_lighting);
-    m_thickness->setRange(.06*displayUnitScale(),.5*displayUnitScale());m_thickness->setDecimals(displayPrecision());m_thickness->setSingleStep(.01*displayUnitScale());m_thickness->setSuffix(displayUnitSuffix());
+    const auto unitScale=displayUnitScale();
+    m_thickness->setDecimals(std::max(displayPrecision(),unitScale>1?1:4));
+    m_thickness->setRange(.06*unitScale,.5*unitScale);
+    m_thickness->setSingleStep(.01*unitScale);
+    m_thickness->setSuffix(displayUnitSuffix());
     m_thickness->setValue(room.value("thickness").toDouble()*displayUnitScale());
     m_lighting->setCurrentIndex(room.value("lighting").toInt());
 }

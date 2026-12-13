@@ -71,7 +71,16 @@ cd "$work/package-root/opt/kriv"
 export XDG_CONFIG_HOME="$work/kit-profile"
 xvfb-run -a -s '-screen 0 1920x1080x24' bash -euc '
   test "$(./run.sh --revision)" = "$(cat REVISION.txt)"
-  timeout 240 ./run.sh --verify-render "$1/kit-render"
-  timeout 240 ./run.sh --verify-workspace "$1/kit-workspace"
-  timeout 300 ./run.sh --verify-object-nodes "$1/kit-nodes"
+  failed=0
+  smoke() {
+    XDG_CONFIG_HOME="$2/kit-profile-$1" timeout 300 ./run.sh "--verify-$3" "$2/kit-$1" || {
+      echo "::error::Extracted Arch package failed $1"
+      failed=1
+    }
+  }
+  smoke render "$1" render
+  smoke workspace "$1" workspace
+  smoke nodes "$1" object-nodes
+  smoke layers "$1" wall-layers
+  exit "$failed"
 ' smoke "$work"

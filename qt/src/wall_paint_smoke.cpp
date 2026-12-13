@@ -15,6 +15,8 @@ int runWallPaintSmoke(Window &window,const QString &evidence) {
     const QDir output(evidence);
     const auto fail=[](const QString &reason) { qCritical().noquote()<<reason; return 1; };
     if (!QDir().mkpath(evidence)) return fail("Could not create the paint evidence directory.");
+    window.raise();window.activateWindow();
+    if(!QTest::qWaitForWindowActive(&window,1500))return fail("No focused window for painting.");
     auto &doc=window.document();
     QString error;
     doc.newModel();

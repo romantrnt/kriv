@@ -103,12 +103,20 @@ jobs:
             KRIV_PUBLIC_LIGHT_FIXTURE=1 scenario lamp --verify-workspace living-room.kriv
             KRIV_PUBLIC_LIGHT_FIXTURE=1 scenario binding --verify-workspace "$RUNNER_TEMP/light-control.kriv"
             scenario navigation --verify-navigation
+            scenario surface --verify-wall-paint
+            scenario datums --verify-datums
             scenario evidence --verify
             scenario cad-evidence --verify-cad
             scenario sketch-evidence --verify-sketch
             scenario cadcraft-evidence --verify-cadcraft
             exit "$failed"
           SCENARIOS
+      - name: Package standalone Cycles, validate extracted Arch file hashes and render
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name == 'push' && contains(github.event.head_commit.message, '[arch-kit]') }}
+        run: |
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$PWD"
+          pacman -S --noconfirm --needed pugixml onetbb fmt util-linux
+          qt/arch/package.sh "$RUNNER_TEMP" "$RUNNER_TEMP/package/kriv-qt-linux-x86_64.zip"
       - name: Review public demo frames in the CI log
         if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name == 'push' && contains(github.event.head_commit.message, '[review-ui]') }}
         run: |
@@ -119,8 +127,8 @@ jobs:
           from pathlib import Path
           from PIL import Image
           import base64,io,textwrap
-          for name in ('workspace/01-planning','navigation/lamp-support-preview','workspace/radial-palette','workspace/new-project','ru200/02-materials','workspace/failure','ru200/failure'):
-              path=Path('kriv-'+name+'.png')
+          for name in ('workspace/02-materials','workspace/radial-palette','workspace/new-project','ru200/02-materials','workspace/failure','ru200/failure','kit-nodes/shading-workspace','kit-nodes/failed-window'):
+              path=Path(('' if name.startswith('kit-') else 'kriv-')+name+'.png')
               if not path.is_file():continue
               with Image.open(path) as frame:
                   frame.thumbnail((1200,800))
@@ -131,12 +139,6 @@ jobs:
                   print('DEMO-JPEG',name,chunk)
               print('::endgroup::')
           PY
-      - name: Package standalone Cycles, validate extracted Arch file hashes and render
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name == 'push' && contains(github.event.head_commit.message, '[arch-kit]') }}
-        run: |
-          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$PWD"
-          pacman -S --noconfirm --needed pugixml onetbb fmt util-linux
-          qt/arch/package.sh "$RUNNER_TEMP" "$RUNNER_TEMP/package/kriv-qt-linux-x86_64.zip"
       - name: Retain Arch package and QA for review
         if: ${{ always() && github.event_name == 'push' && contains(github.event.head_commit.message, '[arch-kit]') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -147,6 +149,7 @@ jobs:
             ${{ runner.temp }}/kit-render
             ${{ runner.temp }}/kit-workspace
             ${{ runner.temp }}/kit-nodes
+            ${{ runner.temp }}/kit-layers
           if-no-files-found: warn
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -155,6 +158,8 @@ jobs:
           path: |
             ${{ runner.temp }}/package/kriv-qt-linux-x86_64.zip
             ${{ runner.temp }}/kriv-navigation
+            ${{ runner.temp }}/kriv-surface
+            ${{ runner.temp }}/kriv-datums
             ${{ runner.temp }}/kriv-workspace
             ${{ runner.temp }}/kriv-ru200
             ${{ runner.temp }}/kriv-lamp

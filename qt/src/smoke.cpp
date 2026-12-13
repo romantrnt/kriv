@@ -300,7 +300,7 @@ int runSmoke(Window &window,const QString &evidence) {
         auto *line=thickness->findChild<QLineEdit *>();
         line->setFocus();
         QTest::keyClick(line,Qt::Key_A,Qt::ControlModifier);
-        QTest::keyClicks(line,"300");
+        QTest::keyClicks(line,thickness->locale().toString(.30*displayUnitScale(),'f',thickness->decimals()));
         QTest::keyClick(line,Qt::Key_Return);
     }
     check(outline(document.room())==axes && std::abs(finishedArea(document.room())-9.99)<.0001,
@@ -385,9 +385,15 @@ int runSmoke(Window &window,const QString &evidence) {
     if (example) example->trigger();
     check(dialogUsed && document.data()==expected && fileObject(saved)==previous,
           "Cancel opening a different document preserves the change and saved snapshot");
+    window.raise();window.activateWindow();
+    check(QTest::qWaitForWindowActive(&window,1500),"D has focus after cancelling replacement");
     dialogUsed=0;
-    QTimer::singleShot(120,&window,[&]{dialogUsed=activateDialogButton(QMessageBox::Cancel);});
+    QTimer cancelDraw;
+    cancelDraw.setSingleShot(true);
+    QObject::connect(&cancelDraw,&QTimer::timeout,&window,[&]{dialogUsed=activateDialogButton(QMessageBox::Cancel);});
+    cancelDraw.start(250);
     clickTool(window,window.drawAction());
+    cancelDraw.stop();
     check(dialogUsed && document.data()==expected && document.dirty(),
           "Cancel starting a new room preserves the old document");
     dialogUsed=0;
@@ -544,11 +550,16 @@ int runSmoke(Window &window,const QString &evidence) {
         const auto cameraBefore=view->cameraPosition();
         const auto state=document.data();
         QTest::mousePress(view,Qt::LeftButton,{},back);
-        const auto end=back+(view->project(armCenter+QVector3D(.65f,0,.35f))-view->project(armCenter)).toPoint();
+        // Planner resolves the actual surface under the cursor. Aim at bare floor,
+        // not a screen delta measured at the height of the chair back.
+        const auto end=view->project({1.f,0,.35f}).toPoint();
         QMouseEvent move(QEvent::MouseMove,end,view->mapToGlobal(end),Qt::NoButton,Qt::LeftButton,Qt::NoModifier);
         QApplication::sendEvent(view,&move);
+        const auto preview=view->placementPreview();
+        check(!preview.isEmpty() && document.canPlace(preview,&glbError) && preview.value("y").toDouble()==0,
+              "Planner previews a clear floor drop from the chair back");
         QTest::mouseRelease(view,Qt::LeftButton,{},end);
-        check(document.data()!=state && view->cameraPosition()==cameraBefore && document.fits(document.selectedObject()),
+        check(document.selectedObject()==preview && document.data()!=state && view->cameraPosition()==cameraBefore && document.fits(document.selectedObject()),
               "left drag moves the chair with snap and collision while the camera stays put");
         check(frame("13-picked-and-moved"),"capture chair selected after moving in Rendered");
         document.undo.undo();

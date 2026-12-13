@@ -12,9 +12,9 @@ Draw in measured units, model a part and place it in a room. The plan, 3D views,
 
 This branch is for integration. Check the release tag and the package's `REVISION.txt` before comparing results. The badges show branch checks. A Windows build alone does not establish desktop compatibility.
 
-![English planning workspace with a furnished example](docs/qt/070-plan.png)
+![English plan with the scene tree, furniture library and drawing tools](docs/qt/070-planning.jpg)
 
-*Planning in the public example, Linux development build 31dc04e.*
+*Planning, public living room example. Linux development build e76be9fa.*
 
 ## Try it
 
@@ -23,9 +23,13 @@ This branch is for integration. Check the release tag and the package's `REVISIO
 3. Use **Materials** for a studio preview. Choose **Paint wall side**, select a wall face and press **Q** for brush size, colour, opacity and fill. Open **View → Material nodes…** or **Geometry nodes…** to edit the supported graphs below the view. **Shift+L** opens lighting nodes.
 4. Choose **View → Place camera** to set a position and direction in Plan. Use **View → Save camera view** and save the document to keep one framing and lens preset. **F12** renders a PNG locally in packages with Cycles. **Ctrl+,** opens preferences.
 
-![Lamp placement with the proposed support surface and height](docs/qt/070-placement.png)
+![Recalled camera view, 3D grid, axis navigator and properties](docs/qt/070-viewport.jpg)
 
-*Planner in the synthetic support test, Linux viewport build 9828b41. These development captures predate the toolbar artwork update.*
+*The same room after editing, saving, reopening and recalling the camera. Linux development build e76be9fa.*
+
+![Native wall palette and five brush thumbnails](docs/qt/070-palette.jpg)
+
+*The Wall palette in e76be9fa. Select a wall side to enable Fill. The five shortcuts change diameter and opacity.*
 
 ## Try a CAD part
 

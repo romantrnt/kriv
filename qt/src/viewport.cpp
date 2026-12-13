@@ -603,8 +603,16 @@ Viewport::Viewport(Document &document,QWidget *parent)
     setMouseTracking(true);
     m_feedback=new ViewFeedback(this);
     m_navigation=new ViewNavigation(this);
-    connect(&document,&Document::changed,this,[this] { rebuild(); update(); });
-    connect(&document,&Document::selectionChanged,this,qOverload<>(&Viewport::update));
+    connect(&document,&Document::changed,this,[this] {
+        // A pending move holds a snapshot. Never replay it over Undo or a new edit.
+        if(!m_grabbed.isEmpty())clearGesture();
+        rebuild();
+        update();
+    });
+    connect(&document,&Document::selectionChanged,this,[this] {
+        if(!m_grabbed.isEmpty() && m_grabbed!=m_document.selection())clearGesture();
+        update();
+    });
     connect(&document,&Document::replaced,this,[this] {
         clearGesture();
         m_wallFace={};
@@ -1691,7 +1699,12 @@ void Viewport::startMove(int axis) {
     m_preview=m_grabOriginal;setFocus();setCursor(Qt::SizeAllCursor);update();
 }
 void Viewport::commitMove() {
-    QString error;if(!m_preview.isEmpty()){if(!m_document.canPlace(m_preview,&error))emit notice(error);else if(!m_document.move(m_preview))emit notice(tr("Cannot move the object and its linked parts."));}clearGesture();
+    const auto candidate=m_preview;
+    clearGesture();
+    if(candidate.isEmpty())return;
+    QString error;
+    if(!m_document.canPlace(candidate,&error))emit notice(error);
+    else if(!m_document.move(candidate))emit notice(tr("Cannot move the object and its linked parts."));
 }
 void Viewport::mousePressEvent(QMouseEvent *e) {
     setFocus(Qt::MouseFocusReason);

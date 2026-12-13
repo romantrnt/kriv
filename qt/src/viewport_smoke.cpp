@@ -87,6 +87,25 @@ int runViewportSmoke(Window &window,const QString &destination) {
         QCursor::setPos(v->mapToGlobal(start));QTest::keyClick(v,Qt::Key_G);QTest::keyClick(v,Qt::Key_Y);QTest::mouseMove(v,start+QPoint(0,-50),80);wait();
         auto axis=v->placementPreview();check(!axis.isEmpty()&&axis["x"]==moved["x"]&&axis["z"]==moved["z"]&&std::abs(axis["y"].toDouble()-.75)>.01,"G then Y moves only vertical axis");
         QTest::keyClick(v,Qt::Key_Return);check(d.undo.index()==undoBefore+2,"axis movement commits as one action");d.undo.undo();check(d.data()==supported,"axis Undo restores supported lamp");
+        auto previewAxis=[&] {
+            QCursor::setPos(v->mapToGlobal(start));
+            QTest::keyClick(v,Qt::Key_G);QTest::keyClick(v,Qt::Key_Y);
+            QTest::mouseMove(v,start+QPoint(0,30),80);wait();
+            check(!v->placementPreview().isEmpty(),"move preview active before context change");
+        };
+        previewAxis();
+        policy->trigger();
+        QTest::keyClick(v,Qt::Key_Return);
+        check(d.plannerPlacement()&&d.data()==supported && v->placementPreview().isEmpty() && d.undo.index()==undoBefore+1,
+              "switch to Planner discards the pending Free move without committing it");
+        policy->trigger();
+        previewAxis();
+        d.undo.undo();
+        QTest::keyClick(v,Qt::Key_Return);
+        check(d.data()==before && v->placementPreview().isEmpty() && d.undo.canRedo(),
+              "Undo during G cancels the stale preview and retains Redo");
+        d.undo.redo();
+        d.select(lampId);
         policy->trigger();check(d.plannerPlacement()&&d.data()==supported,"return to Planner preserves scene");
         auto *transform=window.findChild<QAction *>("exact-transform");check(transform&&transform->isEnabled()&&transform->shortcut()==QKeySequence("T"),"exact Transform remains available");
         check(d.save(out.filePath("supported-room.kriv"),&error),"save supported furniture");Document reopened;check(reopened.load(out.filePath("supported-room.kriv"),&error)&&reopened.data()==d.data(),"reopen preserves exact placement");

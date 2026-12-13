@@ -42,6 +42,7 @@ public:
     void axisView(int axis,int sign);
     void isometricView();
     void orbitBy(QPointF delta);
+    void cancelInteraction() { clearGesture(); }
     void setInteractionTool(int tool) {clearGesture();m_interactionTool=tool;setFocus();}
     void startMove(int axis=-1);
     bool orthographic() const {return m_orthographic;}

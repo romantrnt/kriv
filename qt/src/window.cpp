@@ -463,6 +463,7 @@ void Window::actions() {
     placement->setToolTip(tr("Planner uses snapping and checks fit. Free allows overlaps."));
     m_toolbar->addAction(placement);
     connect(placement,&QAction::toggled,this,[this](bool planner) {
+        m_viewport->cancelInteraction();
         m_document.setPlannerPlacement(planner);
         m_plan->update();
         m_viewport->update();
@@ -629,7 +630,10 @@ void Window::actions() {
     const char *names[]={"tool-move-object","tool-orbit-camera","tool-pan-camera"};
     for(int i=0;i<3;++i){auto *action=view->addAction(toolIcon(icons[i]),labels[i]);action->setObjectName(names[i]);action->setCheckable(true);action->setChecked(i==0);cameraTools->addAction(action);
         action->setToolTip(i==0?tr("Drag an object. G then X, Y or Z constrains movement. T opens exact transform."):i==1?tr("Drag to orbit the camera. The right or middle button also follows Preferences."):tr("Drag to pan the camera. Scroll to zoom."));
-        connect(action,&QAction::triggered,this,[this,i]{m_viewport->setInteractionTool(i);});
+        connect(action,&QAction::triggered,this,[this,i] {
+            if(auto *brush=findChild<QAction *>("paint-wall-side"))brush->setChecked(false);
+            m_viewport->setInteractionTool(i);
+        });
         auto *button=new QToolButton(strip);button->setDefaultAction(action);button->setIconSize({19,19});button->setFixedSize(29,28);left->addWidget(button);}
     auto *transform=findChild<QAction *>("exact-transform");
     section->setIcon(toolIcon(Glyph::Section));
@@ -660,6 +664,11 @@ void Window::actions() {
     connect(brush,&QAction::toggled,this,[this,palette](bool enabled) {
         if (enabled && m_mode!=ViewMode::MaterialPreview && m_mode!=ViewMode::Rendered)
             setViewMode(ViewMode::MaterialPreview);
+        if(enabled) {
+            // Paint must own the left button even if Orbit/Pan was previously active.
+            findChild<QAction *>("tool-move-object")->setChecked(true);
+            m_viewport->setInteractionTool(0);
+        }
         m_viewport->setWallPainting(enabled);
         palette->setEnabled(enabled && m_mode!=ViewMode::Plan);
     });
@@ -896,6 +905,7 @@ void Window::closeEvent(QCloseEvent *event) {
     event->accept();
 }
 void Window::setViewMode(ViewMode mode) {
+    if(mode!=m_mode && m_viewport)m_viewport->cancelInteraction();
     m_mode=mode;
     if(mode==ViewMode::Plan || mode==ViewMode::Wireframe || mode==ViewMode::Solid)
         if(auto *paint=findChild<QAction *>("paint-wall-side")) paint->setChecked(false);

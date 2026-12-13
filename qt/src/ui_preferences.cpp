@@ -19,6 +19,7 @@
 #if defined(Q_OS_LINUX)
 #include <QDBusConnection>
 #include <QDBusMessage>
+#include <QDBusVariant>
 #include <QDBusServiceWatcher>
 #endif
 #include <QTimer>
@@ -98,8 +99,9 @@ UiPreferences::UiPreferences(QApplication &application):QObject(&application),m_
     const auto service=QStringLiteral("org.freedesktop.portal.Desktop");
     auto bus=QDBusConnection::sessionBus();
     if(bus.isConnected()) {
-        bus.connect(service,"/org/freedesktop/portal/desktop","org.freedesktop.portal.Settings",
-                    "SettingChanged",this,SLOT(settingChanged(QString,QString,QDBusVariant)));
+        if(!bus.connect(service,"/org/freedesktop/portal/desktop","org.freedesktop.portal.Settings",
+                    "SettingChanged",this,SLOT(portalChange(QDBusMessage))))
+            qWarning("Could not subscribe to desktop appearance changes");
         auto *watch=new QDBusServiceWatcher(service,bus,QDBusServiceWatcher::WatchForOwnerChange,this);
         connect(watch,&QDBusServiceWatcher::serviceOwnerChanged,this,[this](const QString &,const QString &,const QString &owner) {
             m_portalScheme=0;
@@ -125,11 +127,15 @@ void UiPreferences::readPortal() {
     request<<QStringLiteral("org.freedesktop.appearance")<<QStringLiteral("color-scheme");
     const auto reply=QDBusConnection::sessionBus().call(request,QDBus::Block,250);
     if(reply.type()==QDBusMessage::ReplyMessage && !reply.arguments().isEmpty())
-        settingChanged("org.freedesktop.appearance","color-scheme",QDBusVariant(reply.arguments().first()));
+        updateScheme(reply.arguments().first());
 }
-void UiPreferences::settingChanged(const QString &group,const QString &key,const QDBusVariant &value) {
-    if(group!="org.freedesktop.appearance" || key!="color-scheme")return;
-    auto unwrapped=value.variant();
+void UiPreferences::portalChange(const QDBusMessage &message) {
+    const auto args=message.arguments();
+    if(args.size()!=3 || args.at(0).toString()!="org.freedesktop.appearance" ||
+       args.at(1).toString()!="color-scheme")return;
+    updateScheme(args.at(2));
+}
+void UiPreferences::updateScheme(QVariant unwrapped) {
     // Read can return a nested variant, SettingChanged a single variant.
     while(unwrapped.userType()==qMetaTypeId<QDBusVariant>())
         unwrapped=unwrapped.value<QDBusVariant>().variant();

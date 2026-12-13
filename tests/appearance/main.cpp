@@ -30,7 +30,7 @@ int main(int argc,char **argv) {
     auto *layout=new QVBoxLayout(&view);
     layout->addWidget(new QLabel("Room   3.80 m × 2.80 m",&view));
     view.show();
-    qInfo()<<"portal slot"<<prefs.metaObject()->indexOfSlot("settingChanged(QString,QString,QDBusVariant)");
+    qInfo()<<"portal slot"<<prefs.metaObject()->indexOfSlot("portalChange(QDBusMessage)");
     auto observe=[&](bool dark,const char *event) {
         for(int i=0;i<30 && (prefs.effectiveTheme()=="graphite")!=dark;++i)QTest::qWait(20);
         QTest::qWait(80);

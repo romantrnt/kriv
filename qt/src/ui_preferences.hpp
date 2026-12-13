@@ -4,7 +4,7 @@
 #include <QString>
 #include <QTranslator>
 #if defined(Q_OS_LINUX)
-#include <QDBusVariant>
+#include <QDBusMessage>
 #endif
 class QApplication;
 class QWidget;
@@ -30,7 +30,8 @@ private:
     bool eventFilter(QObject *object,QEvent *event) override;
 #if defined(Q_OS_LINUX)
     void readPortal();
-    Q_SLOT void settingChanged(const QString &group,const QString &key,const QDBusVariant &value);
+    Q_SLOT void portalChange(const QDBusMessage &message);
+    void updateScheme(QVariant value);
     int m_portalScheme=0;
 #endif
     QApplication &m_application;

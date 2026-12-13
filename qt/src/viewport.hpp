@@ -48,10 +48,15 @@ public:
     int interactionTool() const {return m_interactionTool;}
     void startMove(int axis=-1);
     void startDuplicate();
-    void openTransformWheel(QAction *,QAction *,QAction *);
+    void openTransformWheel(QAction *,QAction *,QAction *,QWidget *canvas=nullptr);
     bool orthographic() const {return m_orthographic;}
     QVector3D viewDirection() const {return (m_eye-m_target).normalized();}
     QMatrix4x4 cameraView() const;
+    void setPlannerGestures(bool reveal,bool rotate,double step){
+        m_seeThrough=reveal;m_wheelRotate=rotate;m_wheelDegrees=step;
+        m_hoverSubject.clear();m_dropTarget.reset();update();
+    }
+    bool holdingItem() const { return !m_grabbed.isEmpty(); }
     QJsonObject placementPreview() const {return m_preview;}
     void fit();
     void frameSelection();
@@ -160,7 +165,8 @@ private:
     QSet<int> m_manualWalls,m_obstacles;
     std::optional<QPointF> m_dropTarget;
     QString m_hoverSubject;
-    int m_dragWheel=0;
+    bool m_wheelRotate=true,m_seeThrough=true;
+    double m_wheelDegrees=15;
     QElapsedTimer m_hoverTime,m_flash;
     QPointF m_flashAt;
     bool m_flashOn=false;
@@ -201,6 +207,15 @@ private:
     QVector<Batch> m_batches;
     QVector<SurfaceMaterial> m_surfaces;
     QHash<qint64,GLuint> m_textures;
+    // A separate transient mesh never participates in picking, saving or export.
+    QVector<Vertex> m_carriedMesh;
+    QVector<SurfaceMaterial> m_carriedSurfaces;
+    QVector<MaterialRun> m_carriedRuns;
+    bool m_carriedDirty=false;
+    void prepareCarry(const QMimeData &data);
+    void releaseCarry();
+    QOpenGLBuffer m_carriedBuffer;
+    QOpenGLVertexArrayObject m_carriedArray;
     QOpenGLBuffer m_buffer,m_gridBuffer;
     QOpenGLVertexArrayObject m_array,m_gridArray;
     QOpenGLShaderProgram m_program,m_depth,m_gridProgram;

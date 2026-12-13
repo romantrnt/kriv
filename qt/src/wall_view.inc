@@ -190,7 +190,7 @@ void Viewport::updateSightLines() {
     if(m_wallMode!=ByAngle || m_wallPainting)return;
     QVector<QPointF> targets;
     if(m_focusRoom>=0)targets=m_rooms[m_focusRoom].targets;
-    if(m_document.plannerPlacement() && !m_insideCamera){
+    if(m_seeThrough && m_document.plannerPlacement() && !m_insideCamera){
         if(m_dropTarget)targets.append(*m_dropTarget);
         else if(m_focusRoom<0){
             const auto id=m_hoverSubject.isEmpty()?m_document.selection():m_hoverSubject;

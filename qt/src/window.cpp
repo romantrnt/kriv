@@ -398,6 +398,8 @@ Window::Window(QWidget *parent) : QMainWindow(parent),m_document(this) {
 }
 void Window::applyUserPreferences() {
     applyUserShortcuts(this);
+    m_viewport->setPlannerGestures(userPreference("navigation/reveal").toBool(),
+        userPreference("navigation/turnWheel").toBool(),preferenceNumber("navigation/turnDegrees",1,90));
     updateProperties();setSummary();
     if(auto *grid=findChild<QAction *>("show-grid"))grid->setChecked(userPreference("viewport/grid").toBool());
     if(auto *axes=findChild<QAction *>("show-datums"))axes->setChecked(userPreference("viewport/datums").toBool());
@@ -754,8 +756,23 @@ void Window::actions() {
         m_viewport->setInteractionTool(3);
         statusBar()->showMessage(tr("Select an object and drag its ring. Shift snaps, Esc cancels."),5000);
     });
+    auto *grab=edit->addAction(outlineIcon("arrows-move"),tr("Move selection in 3D"),QKeySequence("G"),this,[this,moveTool]{
+        if(m_document.selectedObject().isEmpty())return;
+        if(m_mode==ViewMode::Plan)setViewMode(m_last3D);
+        moveTool->trigger();m_viewport->startMove();
+    });
+    grab->setObjectName("grab-selection");grab->setShortcutContext(Qt::WidgetShortcut);
+    m_viewport->addAction(grab);
+    auto syncGrab=[this,grab]{grab->setEnabled(!m_document.selectedObject().isEmpty());};
+    connect(&m_document,&Document::selectionChanged,this,syncGrab);syncGrab();
     auto *wheel=edit->addAction(outlineIcon("transform"),tr("Transform wheel"),QKeySequence("T"),this,[this,turn,transformAction,moveTool]{
-        if(m_document.selectedObject().isEmpty()){statusBar()->showMessage(tr("Select an object to set its exact transform."),4500);return;}
+        if(auto *palette=findChild<QAction *>("open-wall-palette");palette && palette->isEnabled()){
+            palette->trigger();return;
+        }
+        if(m_document.selectedObject().isEmpty()){
+            QWidget *canvas=m_mode==ViewMode::Plan?static_cast<QWidget *>(m_plan):static_cast<QWidget *>(m_viewport);
+            m_viewport->openTransformWheel(turn,transformAction,moveTool,canvas);return;
+        }
         if(m_mode==ViewMode::Plan)setViewMode(m_last3D);
         m_viewport->openTransformWheel(turn,transformAction,moveTool);
     });

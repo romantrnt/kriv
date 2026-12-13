@@ -406,6 +406,20 @@ QHash<QString,QVector<Vertex>> readCatalog() {
     return result;
 }
 #include "picture_surface.inc"
+QVector<Vertex> normalizedMesh(const GlbRoot &part,int surfaceOffset){
+    QVector<Vertex> normalized;
+    auto size=part.maximum-part.minimum;
+    for (int axis=0;axis<3;++axis) size[axis]=std::max(size[axis],.001f);
+    const auto centre=(part.maximum+part.minimum)*.5f;
+    normalized.reserve(part.mesh.size());
+    for (const auto &v : part.mesh) {
+        const auto n=QVector3D(v.nx*size.x(),v.ny*size.y(),v.nz*size.z()).normalized();
+        normalized.append({(v.x-centre.x())/size.x(),(v.y-part.minimum.y())/size.y(),
+                           (v.z-centre.z())/size.z(),n.x(),n.y(),n.z(),v.r,v.g,v.b,v.material,v.u,v.v,
+                           v.appearance<0?-1:surfaceOffset+v.appearance});
+    }
+    return normalized;
+}
 void furniture(QVector<Vertex> &mesh,const QHash<QString,QVector<Vertex>> &catalog,const QJsonObject &item,
                const QVector<Vertex> *imported=nullptr) {
     const auto kind=item.value("kind").toString();
@@ -683,6 +697,7 @@ Viewport::~Viewport() {
     if (m_shadowFramebuffer) glDeleteFramebuffers(1,&m_shadowFramebuffer);
     m_array.destroy();
     m_buffer.destroy();
+    m_carriedArray.destroy();m_carriedBuffer.destroy();
     m_gridArray.destroy();m_gridBuffer.destroy();
     doneCurrent();
 }
@@ -867,21 +882,26 @@ void Viewport::initializeGL() {
         emit notice("Could not initialize the 3D shaders.");
         return;
     }
-    m_array.create();
-    m_buffer.create();
-    m_array.bind();
-    m_buffer.bind();
-    m_buffer.setUsagePattern(QOpenGLBuffer::DynamicDraw);
-    const int stride=sizeof(Vertex);
-    for (int i=0;i<4;++i) {
-        glEnableVertexAttribArray(i);
-        glVertexAttribPointer(i,i==3?1:3,GL_FLOAT,GL_FALSE,stride,
-            reinterpret_cast<void *>(quintptr(i*3*sizeof(float))));
-    }
-    glEnableVertexAttribArray(4);
-    glVertexAttribPointer(4,2,GL_FLOAT,GL_FALSE,stride,reinterpret_cast<void *>(offsetof(Vertex,u)));
-    m_array.release();
-    m_buffer.release();
+    auto initializeMesh=[this](QOpenGLVertexArrayObject &array,QOpenGLBuffer &buffer){
+        array.create();
+        buffer.create();
+        array.bind();
+        buffer.bind();
+        buffer.setUsagePattern(QOpenGLBuffer::DynamicDraw);
+        const int stride=sizeof(Vertex);
+        for (int i=0;i<4;++i) {
+            glEnableVertexAttribArray(i);
+            glVertexAttribPointer(i,i==3?1:3,GL_FLOAT,GL_FALSE,stride,
+                reinterpret_cast<void *>(quintptr(i*3*sizeof(float))));
+        }
+        glEnableVertexAttribArray(4);
+        glVertexAttribPointer(4,2,GL_FLOAT,GL_FALSE,stride,reinterpret_cast<void *>(offsetof(Vertex,u)));
+        array.release();
+        buffer.release();
+    };
+    initializeMesh(m_array,m_buffer);
+    initializeMesh(m_carriedArray,m_carriedBuffer);
+    m_carriedDirty=true;
     m_textures.clear();
     initializeShadow();
     m_gridProgram.addShaderFromSourceCode(QOpenGLShader::Vertex,R"(#version 330 core
@@ -985,16 +1005,7 @@ void Viewport::rebuild() {
                     m_surfaces.append(part.materials);
                 }
                 const auto surfaceOffset=appearanceOffsets.value(key);
-                auto size=part.maximum-part.minimum;
-                for (int axis=0;axis<3;++axis) size[axis]=std::max(size[axis],.001f);
-                const auto centre=(part.maximum+part.minimum)*.5f;
-                normalized.reserve(part.mesh.size());
-                for (const auto &v : part.mesh) {
-                    const auto n=QVector3D(v.nx*size.x(),v.ny*size.y(),v.nz*size.z()).normalized();
-                    normalized.append({(v.x-centre.x())/size.x(),(v.y-part.minimum.y())/size.y(),
-                                       (v.z-centre.z())/size.z(),n.x(),n.y(),n.z(),v.r,v.g,v.b,v.material,v.u,v.v,
-                                       v.appearance<0?-1:surfaceOffset+v.appearance});
-                }
+                normalized=normalizedMesh(part,surfaceOffset);
             }
         }
         if(item["kind"]!="procedural")furniture(m_vertices,m_catalog,item,normalized.isEmpty()?nullptr:&normalized);
@@ -1183,6 +1194,8 @@ void Viewport::pruneTextures() {
     QSet<qint64> retained;
     for (const auto &material : m_surfaces)
         if (!material.texture.pixels.isNull()) retained.insert(material.texture.pixels.cacheKey());
+    for (const auto &material : m_carriedSurfaces)
+        if (!material.texture.pixels.isNull()) retained.insert(material.texture.pixels.cacheKey());
     for (auto current=m_textures.begin();current!=m_textures.end();) {
         if (retained.contains(current.key())) ++current;
         else {
@@ -1212,6 +1225,20 @@ GLuint Viewport::textureFor(const SurfaceTexture &texture) {
 }
 void Viewport::drawScene(bool shadow,const QString &marked) {
     auto &program=shadow?m_depth:m_program;
+    auto materials=[&](const QVector<MaterialRun> &runs,const QVector<SurfaceMaterial> &surfaces){
+        const bool shaded=m_shading==ViewMode::MaterialPreview || m_shading==ViewMode::Rendered;
+        glActiveTexture(GL_TEXTURE1);
+        for (const auto &run : runs) {
+            const auto *look=run.surface>=0 && run.surface<surfaces.size()?&surfaces[run.surface]:nullptr;
+            const auto texture=look && shaded?textureFor(look->texture):0;
+            glBindTexture(GL_TEXTURE_2D,texture);
+            program.setUniformValue("textured",texture!=0);
+            program.setUniformValue("materialColor",look?look->baseColor:QVector3D(1,1,1));
+            program.setUniformValue("materialRoughness",look?look->roughness:.8f);
+            program.setUniformValue("materialMetallic",shaded && look?look->metallic:0.f);
+            glDrawArrays(GL_TRIANGLES,run.first,run.count);
+        }
+    };
     QVector3D offset;
     if (m_moving && !m_preview.isEmpty()) {
         const auto origin=m_document.selectedObject();
@@ -1227,7 +1254,8 @@ void Viewport::drawScene(bool shadow,const QString &marked) {
         QMatrix4x4 turn;
         if(m_moving && batch.object==m_grabbed && !m_preview.isEmpty() && pass==0 &&
            m_preview["angle"]!=m_document.selectedObject()["angle"]){
-            QVector3D pivot(float(m_preview["x"].toDouble()),0,float(m_preview["z"].toDouble()));
+            const auto original=m_document.selectedObject();
+            QVector3D pivot(float(original["x"].toDouble()),0,float(original["z"].toDouble()));
             turn.translate(pivot);turn.rotate(m_preview["angle"].toDouble()-m_document.selectedObject()["angle"].toDouble(),0,1,0);turn.translate(-pivot);
         }
         program.setUniformValue("turnModel",turn);
@@ -1237,18 +1265,17 @@ void Viewport::drawScene(bool shadow,const QString &marked) {
             glDrawArrays(GL_TRIANGLES,batch.first,batch.count);
             continue;
         }
-        const bool shaded=m_shading==ViewMode::MaterialPreview || m_shading==ViewMode::Rendered;
-        glActiveTexture(GL_TEXTURE1);
-        for (const auto &run : batch.runs) {
-            const auto *look=run.surface>=0?&m_surfaces[run.surface]:nullptr;
-            const auto texture=look && shaded?textureFor(look->texture):0;
-            glBindTexture(GL_TEXTURE_2D,texture);
-            program.setUniformValue("textured",texture!=0);
-            program.setUniformValue("materialColor",look?look->baseColor:QVector3D(1,1,1));
-            program.setUniformValue("materialRoughness",look?look->roughness:.8f);
-            program.setUniformValue("materialMetallic",shaded && look?look->metallic:0.f);
-            glDrawArrays(GL_TRIANGLES,run.first,run.count);
-        }
+        materials(batch.runs,m_surfaces);
+    }
+    if(!m_carriedMesh.isEmpty() && !m_preview.isEmpty()){
+        m_carriedArray.bind();
+        QMatrix4x4 turn;turn.rotate(float(m_preview.value("angle").toDouble()),0,1,0);
+        program.setUniformValue("turnModel",turn);
+        program.setUniformValue("modelOffset",QVector3D(float(m_preview.value("x").toDouble()),
+            float(m_preview.value("y").toDouble()),float(m_preview.value("z").toDouble())));
+        if(shadow)glDrawArrays(GL_TRIANGLES,0,int(m_carriedMesh.size()));
+        else materials(m_carriedRuns,m_carriedSurfaces);
+        m_array.bind();
     }
 }
 void Viewport::drawSelectionOutline(const QString &marked) {
@@ -1316,6 +1343,12 @@ void Viewport::paintGL() {
     glDisable(GL_CULL_FACE);
     glDisable(GL_BLEND);
     m_array.bind();
+    if(!m_uploaded || m_carriedDirty)pruneTextures();
+    if(m_carriedDirty){
+        m_carriedBuffer.bind();
+        m_carriedBuffer.allocate(m_carriedMesh.constData(),int(m_carriedMesh.size()*sizeof(Vertex)));
+        m_carriedBuffer.release();m_carriedDirty=false;
+    }
     if (!m_uploaded) {
         m_buffer.bind();
         m_buffer.allocate(m_vertices.constData(),int(m_vertices.size()*sizeof(Vertex)));
@@ -1399,7 +1432,14 @@ void Viewport::paintGL() {
     QVector4D lamps[8];QVector3D tints[8];
     for(auto &t:tints)t={1.f,.64f,.29f};
     int index=0;
-    if (sceneLighting) for (const auto &raw : lightInstances(m_document.objects(),m_document.data()["motions"].toArray())) {
+    auto litObjects=m_document.objects();
+    if(sceneLighting && !m_preview.isEmpty()){
+        if(!m_carriedMesh.isEmpty() || m_duplicate)litObjects.append(m_preview);
+        else if(m_moving)for(int i=0;i<litObjects.size();++i){
+            if(litObjects.at(i).toObject()["id"]==m_grabbed){litObjects.replace(i,m_preview);break;}
+        }
+    }
+    if (sceneLighting) for (const auto &raw : lightInstances(litObjects,m_document.data()["motions"].toArray())) {
         const auto item=raw.toObject();
         if (index>=8) break;
         if (isLuminaire(item) && item.value("on").toBool()) {
@@ -1416,7 +1456,7 @@ void Viewport::paintGL() {
     glBindTexture(GL_TEXTURE_2D,m_shadowTexture);
     m_program.setUniformValue("shadowDepth",0);
     m_program.setUniformValue("baseColorTexture",1);
-    const auto marked=(m_moving||m_catalogueOnly)?QString{}:m_document.selection();
+    const auto marked=(m_moving||m_catalogueOnly||!m_carriedMesh.isEmpty())?QString{}:m_document.selection();
     if (!marked.isEmpty()) {
         glEnable(GL_STENCIL_TEST);
         glStencilMask(0xff);
@@ -1509,7 +1549,7 @@ void Viewport::paintSelection(QPainter &painter) {
         if(m_duplicate)label=tr("Copy   ")+label;
         if(m_moveAxis>=0)label+=QString(" %1").arg(QString("XYZ")[m_moveAxis]);
         label+=tr(", %1 mm").arg(qRound(base*1000));
-        if(m_document.plannerPlacement() && !m_grabbed.isEmpty() && m_moveAxis<0 && !isCad(m_preview))
+        if(m_document.plannerPlacement() && !m_grabbed.isEmpty() && m_moveAxis<0 && !isCad(m_preview) && !m_preview.value("hung").toBool() && m_wheelRotate)
             label+=tr("    %1°    Wheel rotates").arg(m_preview["angle"].toDouble(),0,'f',1);
         const auto box=painter.fontMetrics().boundingRect(label).adjusted(-6,-3,6,3);QRectF at(anchor+QPointF(12,-28),box.size());
         at.moveLeft(std::clamp(at.left(),2.,std::max(2.,width()-at.width()-2)));at.moveTop(std::clamp(at.top(),40.,std::max(40.,height()-at.height()-2)));
@@ -1857,12 +1897,20 @@ QJsonObject Viewport::surfacePreview(QJsonObject item,QPointF screen) {
     targetFloor(screen);
     if(movesOnFloor(item) && m_wallMode==ByAngle){
         if(auto p=floorPoint(screen)){
-            auto offset=m_grabOffset;
-            if(!m_grabbed.isEmpty() && !m_modalMove){
-                if(auto press=floorPoint(m_press))offset=QPointF(item["x"].toDouble(),item["z"].toDouble())-*press;
-            }
+            // Keep the picked 3D point under the pointer, even on a high back.
+            // Projecting the press onto the floor exaggerates travel in perspective.
+            auto at=*p;
             item["y"]=0;m_supportName=tr("Floor");
-            item=m_document.atPosition(item,*p+offset);
+            if(!m_grabbed.isEmpty() && !m_modalMove){
+                if(auto grip=floorPoint(screen,m_grabPoint.y()))at=*grip;
+            }
+            item=m_document.atPosition(item,at+m_grabOffset);
+            if(length(at-*p)>.12 && !m_document.canPlace(item)){
+                // If the grip would overshoot the shell, try the footprint
+                // actually indicated by the pointer, with the same collision rules.
+                const auto floor=m_document.atPosition(item,*p+m_grabOffset);
+                if(m_document.canPlace(floor))item=floor;
+            }
             m_dropTarget=QPointF(item["x"].toDouble(),item["z"].toDouble());
             updateSightLines();
             return item;
@@ -1870,6 +1918,16 @@ QJsonObject Viewport::surfacePreview(QJsonObject item,QPointF screen) {
         return {};
     }
     const auto hit=pick(screen,item.value("id").toString());
+    // Plain imports carry no semantic label. Keep a floor-level grab anchored
+    // to the floor without losing the option of dragging onto a real tabletop.
+    if(m_wallMode==ByAngle && item.value("kind")=="import" && !item.contains("behavior")
+        && !item.value("hung").toBool() && !m_grabbed.isEmpty() && !m_modalMove &&
+        item.value("y").toDouble()<.01 && (!hit || hit->batch->object.isEmpty())){
+        if(const auto grip=floorPoint(screen,m_grabPoint.y())){
+            m_supportName=tr("Floor");item["y"]=0;
+            return m_document.atPosition(item,*grip+m_grabOffset);
+        }
+    }
     if(!hit){emit notice(tr("Point at the floor or a horizontal surface."));return {};}
     const auto &v=m_vertices[hit->triangle];
     if(v.ny<.97f || (hit->batch->object.isEmpty() && std::abs(hit->point.y())>.002f)){emit notice(tr("Point at the floor or a horizontal surface."));return {};}
@@ -1979,7 +2037,7 @@ bool Viewport::movesOnFloor(const QJsonObject &item) const {
     if(flatTextile(item))return !item["hung"].toBool();
     if(kind=="import" && catalogLight(item))return item["behavior"].toObject()["mount"]=="floor";
     return kind=="chair" || kind=="armchair" || kind=="sofa" || kind=="bed" || kind=="table" ||
-        kind=="desk" || kind=="shelf" || kind=="stool";
+        kind=="desk" || kind=="shelf" || kind=="cabinet" || kind=="side_table" || kind=="stool";
 }
 void Viewport::targetFloor(QPointF screen){
     if(!m_document.plannerPlacement() || m_wallMode!=ByAngle)return;
@@ -1987,7 +2045,7 @@ void Viewport::targetFloor(QPointF screen){
     updateSightLines();
 }
 void Viewport::hoverThroughPartition(QPointF screen){
-    if(m_wallMode!=ByAngle || !m_document.plannerPlacement() || m_wallPainting ||
+    if(!m_seeThrough || m_wallMode!=ByAngle || !m_document.plannerPlacement() || m_wallPainting ||
        m_insideCamera || m_focusRoom>=0 || m_interactionTool!=0 || m_catalogueOnly)return;
     // Probe only behind a wall. A visible door or another object still wins.
     const auto front=pick(screen);
@@ -2097,7 +2155,7 @@ void Viewport::clearGesture() {
     if(m_dragCut){m_cutYaw=m_startYaw;m_cutTilt=m_startTilt;m_cutOffset=m_dragStart;m_dragCut=0;}
     m_grabbed.clear();m_lightPress.clear();m_pressedDoor.reset();
     m_preview={};m_grabOriginal={};m_supportName.clear();m_grabOffset={};m_moveAxis=-1;m_modalMove=false;
-    m_dragWheel=0;m_dropTarget.reset();m_hoverSubject.clear();
+    m_dropTarget.reset();m_hoverSubject.clear();
     m_duplicate=m_turning=m_orbit=m_panning=m_moving=m_painting=m_breakStroke=false;
     m_stroke={};
     m_strokePreview={};
@@ -2111,20 +2169,28 @@ void Viewport::keyPressEvent(QKeyEvent *e) {
         if(idle && m_interactionTool!=0)
             if(auto *move=window()->findChild<QAction *>("tool-move-object"))move->trigger();
     }
-    else if(e->key()==Qt::Key_G && e->modifiers()==Qt::NoModifier)startMove();
+    else if(m_wallPainting && e->key()==Qt::Key_Q && e->modifiers()==Qt::NoModifier){
+        auto *palette=window()->findChild<QAction *>("open-wall-palette");
+        if(palette && palette->isEnabled() && palette->shortcuts().contains(QKeySequence("Q")))palette->trigger();
+        else QOpenGLWidget::keyPressEvent(e);
+    }
+    else if(e->key()==Qt::Key_G && e->modifiers()==Qt::NoModifier){
+        if(auto *grab=window()->findChild<QAction *>("grab-selection");grab && grab->shortcuts().contains(QKeySequence("G")))grab->trigger();
+        else QOpenGLWidget::keyPressEvent(e);
+    }
     else if(!m_grabbed.isEmpty() && (e->key()==Qt::Key_X || e->key()==Qt::Key_Y || e->key()==Qt::Key_Z)){m_moveAxis=e->key()-Qt::Key_X;update();}
     else if(m_modalMove && (e->key()==Qt::Key_Return || e->key()==Qt::Key_Enter))commitMove();
     else QOpenGLWidget::keyPressEvent(e);
 }
 void Viewport::wheelEvent(QWheelEvent *e) {
-    if(m_document.plannerPlacement() && !m_grabbed.isEmpty() && !m_turning &&
+    if(m_wheelRotate && m_document.plannerPlacement() && !m_grabbed.isEmpty() && !m_turning && !m_grabOriginal.value("hung").toBool() &&
        !isCad(m_grabOriginal) && m_moveAxis<0 && !m_orbit && !m_panning){
         const int delta=e->angleDelta().y();
         if(delta!=0){
-            const double step=(e->modifiers()&Qt::ShiftModifier)?1.:15.;
+            const double step=(e->modifiers()&Qt::ShiftModifier)?1.:m_wheelDegrees;
             double a=m_grabOriginal["angle"].toDouble()+delta/120.*step;
             a=std::fmod(std::fmod(a,360.)+360.,360.);
-            m_grabOriginal["angle"]=a;m_dragWheel=1;
+            m_grabOriginal["angle"]=a;
             if(m_preview.isEmpty())m_preview=m_grabOriginal;
             m_preview["angle"]=a;m_moving=true;
             if(!m_document.canPlace(m_preview))emit notice(tr("Rotation blocked here. Try another angle."));
@@ -2143,6 +2209,31 @@ void Viewport::wheelEvent(QWheelEvent *e) {
     m_zoom=std::clamp(m_zoom*std::pow(.9987,e->angleDelta().y()*preferenceNumber("navigation/zoomSensitivity",.1,4)*(userPreference("navigation/invertZoom").toBool()?-1:1)),.48,4.0);
     update();
 }
+void Viewport::releaseCarry(){
+    m_carriedMesh={};m_carriedRuns={};m_carriedSurfaces={};m_carriedDirty=true;
+}
+void Viewport::prepareCarry(const QMimeData &data){
+    releaseCarry();
+    if(!m_document.plannerPlacement())return;
+    if(const auto *source=CatalogAssetDrag::find(data)){
+        const auto roots=readGlb(source->bytes);
+        const auto index=source->item.value("node").toInt(-1);
+        if(index<0 || index>=roots.size() || roots[index].mesh.isEmpty())return;
+        const auto &part=roots[index];const auto local=normalizedMesh(part,0);
+        m_carriedSurfaces=part.materials;
+        auto item=source->item;item["angle"]=0;item["x"]=0;item["y"]=0;item["z"]=0;
+        furniture(m_carriedMesh,m_catalog,item,&local);
+    } else {
+        auto item=m_document.candidate(QString::fromUtf8(data.data(FurnitureMime)),{});
+        if(item.isEmpty())return;
+        item["y"]=0;furniture(m_carriedMesh,m_catalog,item);
+    }
+    for(int i=0;i+2<m_carriedMesh.size();i+=3){
+        const int slot=m_carriedMesh.at(i).appearance;
+        if(m_carriedRuns.isEmpty() || m_carriedRuns.last().surface!=slot)m_carriedRuns.append({i,3,slot});
+        else m_carriedRuns.last().count+=3;
+    }
+}
 void Viewport::previewFurniture(const QMimeData *mime,QPointF screen) {
     const auto point=floorPoint(screen);
     const auto *prepared=CatalogAssetDrag::find(*mime);
@@ -2159,12 +2250,12 @@ void Viewport::previewFurniture(const QMimeData *mime,QPointF screen) {
     update();
 }
 void Viewport::dragEnterEvent(QDragEnterEvent *e) {
-    if (e->mimeData()->hasFormat(FurnitureMime)) {previewFurniture(e->mimeData(),e->position()); e->acceptProposedAction();}
+    if (e->mimeData()->hasFormat(FurnitureMime)) {prepareCarry(*e->mimeData());previewFurniture(e->mimeData(),e->position()); e->acceptProposedAction();}
 }
 void Viewport::dragMoveEvent(QDragMoveEvent *e) {
     if (e->mimeData()->hasFormat(FurnitureMime)) {previewFurniture(e->mimeData(),e->position()); e->acceptProposedAction();}
 }
-void Viewport::dragLeaveEvent(QDragLeaveEvent *) {m_dropTarget.reset();m_preview={};update();}
+void Viewport::dragLeaveEvent(QDragLeaveEvent *) {releaseCarry();m_dropTarget.reset();m_preview={};update();}
 void Viewport::dropEvent(QDropEvent *e) {
     if (e->mimeData()->hasFormat(FurnitureMime)) {
         previewFurniture(e->mimeData(),e->position());
@@ -2175,6 +2266,6 @@ void Viewport::dropEvent(QDropEvent *e) {
             emit notice("Placed "+m_preview.value("name").toString()+".");
         } else emit notice(error);
     }
-    m_dropTarget.reset();m_preview={};update();
+    releaseCarry();m_dropTarget.reset();m_preview={};update();
 }
 }

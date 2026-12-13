@@ -452,6 +452,9 @@
     </context>
     <context>
         <name>kriv::PreferencesDialog</name>
+        <message><source>Reveal furniture behind walls in Planner (By angle)</source><translation>Показывать мебель за стенами в Планировщике (по ракурсу)</translation></message>
+        <message><source>Rotate held items with the wheel in Planner</source><translation>Вращать предмет колесом при переносе в Планировщике</translation></message>
+        <message><source>Rotation per notch (°), Shift for 1°</source><translation>Шаг поворота (°), с Shift — 1°</translation></message>
         <message><source>Controls</source><translation>Управление</translation></message>
         <message><source>Search by command or key. Record a primary or alternative shortcut, clear it or restore a single command. Esc cancels gestures. X, Y and Z constrain a move.</source><translation>Ищите команду по имени или клавишам. Назначьте основное и запасное сочетания, очистите или сбросьте одну команду. Esc отменяет действие. X, Y и Z задают ось перемещения.</translation></message>
         <message><source>Alternative for %1</source><translation>Дополнительные клавиши для %1</translation></message>
@@ -739,6 +742,18 @@
     </context>
     <context>
         <name>kriv::Viewport</name>
+        <message><source>Planner</source><translation>Планировщик</translation></message>
+        <message><source>Free</source><translation>Свободно</translation></message>
+        <message><source>Room</source><translation>Комната</translation></message>
+        <message><source>Partition</source><translation>Перегородка</translation></message>
+        <message><source>Door</source><translation>Дверь</translation></message>
+        <message><source>Profile</source><translation>Профиль</translation></message>
+        <message><source>Select</source><translation>Выбрать</translation></message>
+        <message><source>3D view</source><translation>Вид 3D</translation></message>
+        <message><source>Plan</source><translation>План</translation></message>
+        <message><source>Section</source><translation>Разрез</translation></message>
+        <message><source>Focus</source><translation>Фокус</translation></message>
+        <message><source>Grid</source><translation>Сетка</translation></message>
         <message><source>Point at the visible face of a wall.</source><translation>Укажите видимую сторону стены.</translation></message>
         <message><source>Ceiling</source><translation>Потолок</translation></message>
         <message><source>Wall %1</source><translation>Стена %1</translation></message>
@@ -808,6 +823,7 @@
 </context>
     <context>
         <name>kriv::Window</name>
+        <message><source>Move selection in 3D</source><translation>Переместить выбранное в 3D</translation></message>
         <message><source>Textile variant</source><translation>Вариант текстиля</translation></message>
         <message><source>Replace selected textile</source><translation>Заменить выбранный текстиль</translation></message>
         <message><source>This catalogue uses estimated light positions.</source><translation>Положение источников света в этом каталоге оценочное.</translation></message>

@@ -444,8 +444,9 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                     const auto point=view->project({float(at.x()),float(doc.room()["height"].toDouble()*.8),float(at.y())}).toPoint();
                     if(!view->rect().contains(point))continue;
                     QTest::mouseClick(view,Qt::LeftButton,{},point);
-                    view->setFocus();
+                    focusViewport();
                     QCursor::setPos(view->mapToGlobal(view->rect().center()));
+                    require(palette->isEnabled() && palette->shortcuts().contains(QKeySequence("Q")),"Q is bound while the paint tool is active");
                     QTest::keyClick(view,Qt::Key_Q);
                     QTest::qWait(65);
                     auto *wheel=view->findChild<QWidget *>("wall-palette");
@@ -581,6 +582,16 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
             const auto rectangle=doc.data();
             require(window.savePath(out.filePath("new-room.kriv")) && window.openPath(out.filePath("new-room.kriv"))
                     && doc.data()==rectangle,"template and custom dimensions round-trip");
+            if(systemDark){
+                window.raise();window.activateWindow();require(QTest::qWaitForWindowActive(&window,1500),"plan active after dialog");
+                plan->setFocus();QCursor::setPos(plan->mapToGlobal(plan->rect().center()));
+                QTest::keyClick(plan,Qt::Key_T);QTest::qWait(110);
+                auto *ring=plan->findChild<QWidget *>("transform-wheel");
+                require(ring && ring->isVisible(),"T on an empty plan offers drawing tools");
+                frame("floor-wheel.png");
+                QTest::keyClick(ring,Qt::Key_T);QTest::qWait(60);
+                require(!plan->findChild<QWidget *>("transform-wheel") && doc.data()==rectangle && !doc.dirty(),"T toggles the plan wheel without starting a tool");
+            }
             if((systemDark || large) && qEnvironmentVariableIsSet("GITHUB_ACTIONS")) {
                 QTimer guard;guard.setInterval(6500);
                 QObject::connect(&guard,&QTimer::timeout,&window,[&]{
@@ -675,20 +686,35 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                 require(wait(nonemptyPreview,3000) && supplied->isHidden(),"switching back restores built-in geometry");
 #if defined(Q_OS_LINUX)
                 if(qEnvironmentVariableIsSet("KRIV_CI_XVFB_DRAG")) {
-                    auto dropRow=[&](int index) {
+                    auto dropRow=[&](int index,bool threeD=false) {
                         chooseRow(index);
                         const auto from=catalog->viewport()->mapToGlobal(catalog->visualItemRect(catalog->item(index)).center());
-                        const auto to=plan->mapToGlobal(plan->rect().center());
+                        auto *view=window.viewport();
+                        const auto middle=outline(doc.room()).boundingRect().center();
+                        const auto to=threeD?view->mapToGlobal(view->project({float(middle.x()),0,float(middle.y())}).toPoint())
+                            :plan->mapToGlobal(plan->rect().center());
+                        QTimer held;
+                        bool captured=false;
+                        if(threeD){
+                            QObject::connect(&held,&QTimer::timeout,&window,[&]{
+                                if(captured || view->placementPreview().value("kind")!="import" ||
+                                   (QCursor::pos()-to).manhattanLength()>4)return;
+                                captured=doc.data()==rectangle && !doc.dirty() && window.grab().save(out.filePath("carried.png"));
+                            });
+                            held.start(100);
+                        }
                         auto xy=[](QPoint p){return QStringList{QString::number(p.x()),QString::number(p.y())};};
                         QStringList events;
                         events<<"mousemove"<<xy(from)<<"sleep"<<"0.1"<<"mousedown"<<"1"<<"sleep"<<"0.1"
                               <<"mousemove"<<xy(from+QPoint(18,0))<<"sleep"<<"0.25"
                               <<"mousemove"<<xy(to-QPoint(40,0))<<"sleep"<<"0.25"<<"mousemove"<<xy(to)
-                              <<"sleep"<<"0.3"<<"mouseup"<<"1";
+                              <<"sleep"<<(threeD?"1.0":"0.3")<<"mouseup"<<"1";
                         QProcess pointer;
                         pointer.start("/usr/bin/xdotool",events);
                         require(wait([&]{return pointer.state()==QProcess::NotRunning;},5000) && pointer.exitCode()==0,
                                 "isolated X11 native drag gesture completed");
+                        held.stop();
+                        if(threeD)require(captured,"import displayed on the 3D floor before committing");
                         QTest::qWait(220);
                     };
                     dropRow(0);
@@ -696,6 +722,15 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                     frame("catalogue-drop.png");
                     doc.undo.undo();
                     require(doc.data()==rectangle,"built-in drop undoes as one edit");
+                    window.findChild<QAction *>("placement-policy")->setChecked(true);
+                    window.setViewMode(ViewMode::MaterialPreview);window.viewport()->fit();window.viewport()->isometricView();QTest::qWait(250);
+                    dropRow(catalog->count()-1,true);
+                    require(doc.objects().size()==1 && doc.selectedObject()["catalogId"]=="chair-alt" &&
+                        doc.selectedObject()["y"].toDouble()==0 && window.viewport()->placementPreview().isEmpty(),"native GLB drop matches the carried item");
+                    frame("landed.png");
+                    doc.undo.undo();require(doc.data()==rectangle && !doc.dirty(),"single Undo restores empty room after native 3D drop");
+                    window.findChild<QAction *>("placement-policy")->setChecked(false);
+                    window.setViewMode(ViewMode::Plan);QTest::qWait(180);
                     dropRow(catalog->count()-3);
                     const auto lamp=doc.selectedObject();const auto localId=doc.selection();
                     require(lamp["catalogId"]=="anchor-test" && catalogLight(lamp) && doc.lightState(localId)==false,"manifest behavior reaches a placed instance");

@@ -120,6 +120,32 @@ int runRenderSmoke(Window &window,const QString &evidence) {
             require(until([&]{return !finished.isEmpty();}) && finished[0][0].toBool() && QImage(prior).size()==image.size() && QImage(prior)!=QImage(second),"legacy and new lighting compared at fixed camera and samples");
             window.document().undo.undo();
             require(window.document().data()==original,"lighting A/B left original document intact");
+            // A seated viewpoint makes window fill, human scale and lamp balance
+            // easier to assess than the cutaway. Keep film, lens and pose fixed.
+            auto *view=window.viewport();
+            require(view->placeCamera({1.72,1.82},{-1.75,-.38},1.02) &&
+                    view->setPhotoCamera({43.,3.2,5.6}),"could not compose the living room");
+            QTest::qWait(120);
+            const auto camera=view->cameraView();
+            auto inside=[&](QString name){
+                const auto path=QDir(evidence).absoluteFilePath(name+".png");
+                output->setText(path);finished.clear();
+                if(QFile::exists(path))approveOverwrite();
+                QTest::mouseClick(start,Qt::LeftButton);
+                require(until([&]{return !finished.isEmpty();}) && finished[0][0].toBool() &&
+                    QImage(path).size()==image.size() && view->cameraView()==camera,"inside comparison failed");
+                return bytes(path);
+            };
+            samples->setValue(64);
+            const auto roomB=inside("seated-window");
+            require(window.document().setWindowLook({{"exposure",.35},{"windows",1.},{"lamps",1.15}}),"seated original profile");
+            const auto roomA=inside("seated-legacy");
+            window.document().undo.undo();
+            require(roomB!=roomA && window.document().data()==original,"seated pair must use independent lights, identical scene");
+            qInfo()<<"Seated Cycles 640x400 64 spp, 43 degrees, f/5.6, 3.2 m"
+                   <<QCryptographicHash::hash(roomA,QCryptographicHash::Sha256).toHex()
+                   <<QCryptographicHash::hash(roomB,QCryptographicHash::Sha256).toHex();
+            view->fit();
         }
         style->setCurrentIndex(0);
         finished.clear();const auto missing=QDir(evidence).absoluteFilePath("missing-runtime.png");

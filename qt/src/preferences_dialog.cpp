@@ -73,6 +73,9 @@ public:
         check(navigation,tr("Invert horizontal orbit"),"navigation/invertX");check(navigation,tr("Invert vertical orbit"),"navigation/invertY");
         number(navigation,tr("Zoom sensitivity"),"navigation/zoomSensitivity",.1,4,2,.1);check(navigation,tr("Invert wheel zoom"),"navigation/invertZoom");
         combo(navigation,tr("Plan zoom anchor"),"navigation/planZoomAnchor",{{tr("Pointer"),"cursor"},{tr("View centre"),"centre"}});
+        check(navigation,tr("Reveal furniture behind walls in Planner (By angle)"),"navigation/reveal");
+        check(navigation,tr("Rotate held items with the wheel in Planner"),"navigation/turnWheel");
+        number(navigation,tr("Rotation per notch (°), Shift for 1°"),"navigation/turnDegrees",1,90,0,1);
         const int keys=group(tr("Controls"),tr("Search by command or key. Record a primary or alternative shortcut, clear it or restore a single command. Esc cancels gestures. X, Y and Z constrain a move."));
         if(parent)for(auto *a:parent->findChildren<QAction *>())if(!a->objectName().isEmpty()&&!a->isSeparator()&&!a->menu()&&!a->text().isEmpty()) {
             if(!a->property("factoryShortcut").isValid())a->setProperty("factoryShortcut",a->shortcut().toString(QKeySequence::PortableText));
@@ -151,7 +154,15 @@ private:
             values.append({i.key(),primary});values.append({i.key(),alternate});
         }
         if(parentWidget())for(auto *a:parentWidget()->findChildren<QAction *>())if(!shortcuts.contains(a)&&!a->shortcut().isEmpty())for(const auto &sequence:a->shortcuts())values.append({a,sequence});
-        for(int i=0;i<values.size();++i)for(int j=i+1;j<values.size();++j)if(values[i].first!=values[j].first&&!values[i].second.isEmpty()&&!values[j].second.isEmpty()&&(values[i].second.matches(values[j].second)!=QKeySequence::NoMatch||values[j].second.matches(values[i].second)!=QKeySequence::NoMatch))return tr("Shortcut conflict: %1 / %2").arg(QString(values[i].first->text()).remove('&'),QString(values[j].first->text()).remove('&'));
+        for(int i=0;i<values.size();++i)for(int j=i+1;j<values.size();++j){
+            const auto &[a,first]=values.at(i);const auto &[b,second]=values.at(j);
+            if(a==b || first.isEmpty() || second.isEmpty())continue;
+            if(first.matches(second)==QKeySequence::NoMatch && second.matches(first)==QKeySequence::NoMatch)continue;
+            if(first==QKeySequence("G") && first==second &&
+               ((a->objectName()=="grab-selection" && b->objectName()=="draw-profile") ||
+                (b->objectName()=="grab-selection" && a->objectName()=="draw-profile")))continue;
+            return tr("Shortcut conflict: %1 / %2").arg(QString(a->text()).remove('&'),QString(b->text()).remove('&'));
+        }
         for(const auto &g:groups)for(const auto &r:g.rows){if(r.key=="render/fileName"){const auto name=r.get().toString();if(name.isEmpty()||QFileInfo(name).fileName()!=name||!name.endsWith(".png",Qt::CaseInsensitive))return tr("Use a PNG file name without folders.");}if(r.key=="render/outputDirectory"){const auto path=r.get().toString();if(!path.isEmpty()&&(!QFileInfo(path).isDir()||!QFileInfo(path).isWritable()))return tr("Choose an existing writable output folder.");}}
         return {};
     }

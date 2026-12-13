@@ -13,6 +13,7 @@
 namespace kriv {
 const QMap<QString,QVariant> &preferenceDefaults() {
     static const QMap<QString,QVariant> values{
+        {"navigation/reveal",true},{"navigation/turnWheel",true},{"navigation/turnDegrees",15},
         {"navigation/orbitScheme","right"},{"navigation/orbitSensitivity",1.0},
         {"navigation/invertX",false},{"navigation/invertY",false},
         {"navigation/zoomSensitivity",1.0},{"navigation/invertZoom",false},{"navigation/planZoomAnchor","cursor"},

@@ -47,28 +47,52 @@ void Viewport::turnTo(QPointF pos,Qt::KeyboardModifiers mods) {
 class TransformWheel final:public QWidget {
     QVector<QPair<QString,std::function<void()>>> choices;
     int active=-1;
+    bool axes=false;
     int sector(QPointF pos) const {
         const QLineF ray(QPointF(width()/2,height()/2),pos);
         if(ray.length()<31 || ray.length()>width()/2-2)return -1;
         return int(std::fmod(120.-ray.angle()+360.,360.)/60.)%6;
     }
     void choose(int i){
-        hide();
-        if(i>=0)choices[i].second();
-        deleteLater();
+        auto action=i>=0?choices[i].second:std::function<void()>{};
+        hide();deleteLater();
+        if(action)action();
     }
 public:
-    TransformWheel(Viewport *v,QAction *turn,QAction *exact,QAction *move):QWidget(v){
+    TransformWheel(Viewport *v,QAction *turn,QAction *exact,QAction *move,QWidget *canvas):QWidget(canvas?canvas:v){
         setObjectName("transform-wheel");setMouseTracking(true);setFocusPolicy(Qt::StrongFocus);
-        choices={{Viewport::tr("Rotate"),[turn]{if(!turn->isChecked())turn->trigger();}},
+        axes=!canvas;
+        if(canvas){
+            auto entry=[this,canvas](QString name,const char *id){
+                auto *action=canvas->window()->findChild<QAction *>(id);
+                choices.append({name,[action]{if(action && action->isEnabled())action->trigger();}});
+            };
+            if(canvas==v){
+                auto *placement=window()->findChild<QAction *>("placement-policy");
+                entry(placement && placement->isChecked()?Viewport::tr("Free"):Viewport::tr("Planner"),"placement-policy");
+                entry(Viewport::tr("Section"),"section-plane");
+                entry(Viewport::tr("Focus"),"focus-canvas");
+                entry(Viewport::tr("Plan"),"view-plan");
+                entry(Viewport::tr("Fit"),"frame-room");
+                entry(Viewport::tr("Grid"),"show-grid");
+            }else{
+                entry(Viewport::tr("Room"),"tool-room");
+                entry(Viewport::tr("Partition"),"tool-partition");
+                entry(Viewport::tr("Door"),"insert-door");
+                entry(Viewport::tr("3D view"),"return-to-3d");
+                entry(Viewport::tr("Profile"),"draw-profile");
+                entry(Viewport::tr("Select"),"tool-select");
+            }
+        }else choices={{Viewport::tr("Rotate"),[turn]{if(!turn->isChecked())turn->trigger();}},
                  {"X",[v,move]{move->trigger();v->startMove(0);}},
                  {"Y",[v,move]{move->trigger();v->startMove(1);}},
                  {Viewport::tr("Exact…"),[exact]{exact->trigger();}},
                  {"Z",[v,move]{move->trigger();v->startMove(2);}},
                  {Viewport::tr("Move"),[v,move]{move->trigger();v->startMove();}}};
-        int d=qMin(264,qMin(v->width(),v->height()));
-        const auto c=v->mapFromGlobal(QCursor::pos());
-        setGeometry(qBound(0,c.x()-d/2,v->width()-d),qBound(0,c.y()-d/2,v->height()-d),d,d);
+        auto *host=parentWidget();
+        int d=qMin(264,qMin(host->width(),host->height()));
+        const auto c=host->mapFromGlobal(QCursor::pos());
+        setGeometry(qBound(0,c.x()-d/2,host->width()-d),qBound(0,c.y()-d/2,host->height()-d),d,d);
         show();raise();setFocus();
     }
     void focusOutEvent(QFocusEvent *) override {hide();deleteLater();}
@@ -78,7 +102,7 @@ public:
         else if(k==Qt::Key_Return||k==Qt::Key_Enter)choose(active);
         else if(k==Qt::Key_Right||k==Qt::Key_Down)active=(active+1)%6;
         else if(k==Qt::Key_Left||k==Qt::Key_Up)active=(active+5)%6;
-        else if(k>=Qt::Key_X&&k<=Qt::Key_Z)choose(k==Qt::Key_Z?4:k-Qt::Key_X+1);
+        else if(axes && k>=Qt::Key_X&&k<=Qt::Key_Z)choose(k==Qt::Key_Z?4:k-Qt::Key_X+1);
         else {QWidget::keyPressEvent(e);return;}
         update();
     }
@@ -100,7 +124,10 @@ public:
         p.setPen(Qt::white);p.drawText(QRectF(-31,-31,62,62),Qt::AlignCenter,"Esc");
     }
 };
-void Viewport::openTransformWheel(QAction *turn,QAction *exact,QAction *move) {
-    if(auto *w=findChild<QWidget *>("transform-wheel");w && w->isVisible()){w->close();return;}
-    clearGesture();new TransformWheel(this,turn,exact,move);
+void Viewport::openTransformWheel(QAction *turn,QAction *exact,QAction *move,QWidget *canvas) {
+    auto *host=canvas?canvas:this;
+    for(auto *w:host->findChildren<QWidget *>("transform-wheel"))if(w->isVisible()){
+        w->close();w->deleteLater();host->setFocus();return;
+    }
+    clearGesture();new TransformWheel(this,turn,exact,move,canvas);
 }

@@ -4,6 +4,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QComboBox>
+#include <QCheckBox>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -64,7 +65,12 @@ int runDirectLightSmoke(Window &w,const QString &directory) {
         policy->trigger();
         expect(w.document().plannerPlacement() && w.document().data()==source,"Planner enables interactions without editing the project");
         for(const auto &value:source.value("motions").toArray()){const auto m=value.toObject();if(m.value("type")=="light"){id=m.value("id").toString();break;}}
-        expect(!id.isEmpty(),"public fixture contains a real existing light binding");QJsonObject lamp;
+        const bool bound=!id.isEmpty();
+        if(!bound)for(const auto &value:w.document().objects()) {
+            const auto item=value.toObject();
+            if(item.value("kind")=="lamp" && !item.value("on").toBool()){id=item.value("id").toString();break;}
+        }
+        expect(!id.isEmpty(),"public project contains a lamp or light control");QJsonObject lamp;
         for(const auto &value:w.document().objects())if(value.toObject().value("id")==id)lamp=value.toObject();
         expect(!lamp.isEmpty(),"light binding owns a rendered object");
         auto *tabs=w.findChild<QTabBar *>("workspace-tabs");QTest::mouseClick(tabs,Qt::LeftButton,{},tabs->tabRect(2).center());
@@ -73,7 +79,7 @@ int runDirectLightSmoke(Window &w,const QString &directory) {
         QString other;for(const auto &v:w.document().objects())if(v.toObject().value("id")!=id){other=v.toObject().value("id").toString();break;}
         selectRow(w,other);const auto camera=w.viewport()->cameraPosition();const auto selection=w.document().selection();
         const auto p=w.viewport()->project(QVector3D(lamp.value("x").toDouble(),lamp.value("y").toDouble()+lamp.value("h").toDouble()*.84,lamp.value("z").toDouble())).toPoint();
-        auto active=[&]{for(const auto &v:w.document().data().value("motions").toArray()){const auto m=v.toObject();if(m.value("id")==id)return m.value("active").toBool();}return false;};
+        auto active=[&]{if(!bound)return w.document().lightState(id).value_or(false);for(const auto &v:w.document().data().value("motions").toArray()){const auto m=v.toObject();if(m.value("id")==id)return m.value("active").toBool();}return false;};
         expect(!active(),"light starts off");const auto before=w.viewport()->grabFramebuffer();w.grab().save(out.filePath("light-off.png"));
         QTest::mouseClick(w.viewport(),Qt::LeftButton,{},p);QTest::qWait(150);
         expect(active(),"single physical object click turns the light on");
@@ -87,7 +93,19 @@ int runDirectLightSmoke(Window &w,const QString &directory) {
         QTest::mouseClick(w.viewport(),Qt::LeftButton,Qt::AltModifier,p);expect(w.document().selection()==id&&!active(),"Alt-click selects the control for editing without toggling");
         policy->trigger();selectRow(w,other);
         QTest::mouseClick(w.viewport(),Qt::LeftButton,{},p);expect(w.document().selection()==id&&!active(),"free placement retains ordinary selection rather than interaction");policy->trigger();
-        expect(w.savePath(out.filePath("public-light-copy.kriv")),"light state saves to a separate public copy");
+        auto *control=w.findChild<QCheckBox *>("item-light-switch");
+        expect(control && control->isVisible() && !control->isChecked(),"selected light exposes its actual switch");
+        const auto unlit=w.document().data();
+        QTest::mouseClick(control,Qt::LeftButton,{},QPoint(8,control->height()/2));
+        expect(active() && control->isChecked(),"property switch and lamp agree");
+        const auto lit=w.document().data();
+        expect(lit.value("motions")==source.value("motions") || bound,"plain lamp does not create bindings");
+        w.document().undo.undo();
+        expect(w.document().data()==unlit && !control->isChecked(),"one Undo restores lamp and checkbox");
+        w.document().undo.redo();
+        const auto copy=out.filePath("public-light-copy.kriv");
+        expect(w.document().data()==lit && w.savePath(copy) && w.openPath(copy) && w.document().data()==lit,
+               "light state survives Redo, save and reopen");
         QFile f(out.filePath("light.json"));if(f.open(QIODevice::WriteOnly))f.write(QJsonDocument(QJsonObject{{"passed",true},{"changedPixels",changed},{"scope","public synthetic lamp fixture; private hall switch NOT tested"}}).toJson());return 0;
     } catch(const std::exception &e){qCritical().noquote()<<e.what();w.grab().save(out.filePath("failure.png"));return 1;}
 }

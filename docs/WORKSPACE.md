@@ -4,7 +4,7 @@ This branch starts at `94db2e6`. It keeps the kriv document, CADCraft controller
 
 ## Editor structure
 
-The native workspace bar selects Planning, Modeling or Materials in the same document. The editor header owns view navigation, actual plan overlay actions, placement policy and shading modes. Its lighting popup uses the same document lighting controller as Properties. Grid and construction-axis controls are enabled for Plan only. Planner snapping/fit checks and free placement remain distinct existing modes.
+The native workspace bar selects Planning, Modeling or Materials in the same document. The editor header owns view navigation, actual plan overlay actions, placement policy and shading modes. Its lighting popup uses the same document lighting controller as Properties. Grid and construction-axis controls are enabled for Plan only. The header shows the active placement policy. Free is the initial choice. Switch to Planner to snap and check fit. Press T in either policy for exact transforms in the chosen unit.
 
 Labelled tools have their own scroll region above a resizable furniture library. Scene search and branch filters operate on the existing tree without deleting objects. Properties use an editor-local context rail. Printable canvas shortcuts yield to native text, number and search fields. The wall-paint palette opens only during active wall painting, and its native controls change the actual colour, diameter and opacity.
 
@@ -40,7 +40,7 @@ The vertical Properties rail uses explicit square icon cells rather than an expa
 
 Default built-in object labels are translated for display, with raw document names retained. The legacy Table label is translated only for the matching shipped seed ID/kind/name. Scene search accepts both displayed and raw names. Area values use the same locale-aware two-decimal format in Properties and the status bar. The main PNG dialog, progress and user-facing failures use embedded Qt translations; renderer diagnostics remain technical output.
 
-In 3D planner placement, a single click on an object with an existing light motion binding toggles that binding without changing selection or camera. Alt-click selects it for editing; dragging and free placement retain ordinary editing. This does not create or repair light links. The focused public lamp fixture verifies on/off and pixels from one camera. It does not establish the private hall switch/lamp mapping.
+In 3D planner placement, a single click on a catalogue lamp or an object with an existing light motion binding toggles that binding without changing selection or camera. Alt-click selects it for editing; dragging and free placement retain ordinary editing. The Item panel also exposes Light on in either policy. Operating a catalogue lamp changes its existing on/off field in one undo step and creates no motion binding. The focused public lamp fixture verifies on/off and pixels from one camera. It does not establish the private hall switch/lamp mapping.
 
 `qt/tools/qa-workspace.py` uses only public examples, a disposable profile and its own authenticated display. It also provides a separate 1280×800, 128-sample CPU frame of the same public geometry/materials, with document lighting configured from the existing light-graph example and no image postprocessing. The quality image must be visually reviewed separately from its completion result.
 

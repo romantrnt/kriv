@@ -98,6 +98,7 @@ public:
     void removeSelection();
     void setSection(bool enabled,int axis,double offset);
     bool bindMotionParent(const QString &id,const QString &parentId);
+    std::optional<bool> lightState(const QString &id) const;
     bool toggleMotion(const QString &id);
     void setLighting(int preset);
     bool setInteriorLighting(bool enabled,QString *error=nullptr);

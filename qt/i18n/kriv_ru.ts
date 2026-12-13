@@ -763,6 +763,9 @@
     </context>
     <context>
         <name>kriv::Window</name>
+        <message><source>Light on</source><translation>Свет включён</translation></message>
+        <message><source>Cannot switch this light.</source><translation>Не удалось переключить свет.</translation></message>
+        <message><source>In Planner, click a light to switch it. Alt-click selects it.</source><translation>В планировщике щелчок переключает свет. Alt + щелчок выделяет светильник.</translation></message>
         <message><source>Free</source><translation>Свободно</translation></message>
         <message><source>Planner</source><translation>Планировщик</translation></message>
         <message><source>Select an object to set its exact transform.</source><translation>Выберите объект для точного преобразования.</translation></message>
@@ -2069,6 +2072,7 @@ Unclassified: %1 m²</source>
     </context>
     <context>
         <name>kriv::Document</name>
+        <message><source>Switch lamp</source><translation>Переключить светильник</translation></message>
         <message>
             <source>Add node object</source>
             <translation>Добавить нодовый объект</translation>

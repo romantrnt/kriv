@@ -53,18 +53,38 @@ jobs:
         run: |
           cd "${RUNNER_TEMP}/unpacked"
           test "$(cat REVISION.txt)" = "$GITHUB_SHA"
-          xvfb-run -a -s '-screen 0 1360x920x24' bash -eu -c '
+          xvfb-run -a -s '-screen 0 2304x1600x24' bash -eu <<'SCENARIOS'
             test "$(./run.sh --revision)" = "$(cat REVISION.txt)"
             ./run.sh --roundtrip-to "$RUNNER_TEMP/measured-copy.kriv" measured-room.kriv
             ./run.sh --roundtrip-to "$RUNNER_TEMP/lighting-copy.kriv" light-graph-room.kriv
             cmp <(jq -S . "$RUNNER_TEMP/measured-copy.kriv") <(jq -S . measured-room.kriv)
             cmp <(jq -S . "$RUNNER_TEMP/lighting-copy.kriv") <(jq -S . light-graph-room.kriv)
-            KRIV_WORKSPACE_EDIT_ONLY=1 ./run.sh --verify-workspace "$RUNNER_TEMP/kriv-workspace"
-            ./run.sh --verify "$RUNNER_TEMP/kriv-evidence"
-            ./run.sh --verify-cad "$RUNNER_TEMP/kriv-cad-evidence"
-            ./run.sh --verify-sketch "$RUNNER_TEMP/kriv-sketch-evidence"
-            ./run.sh --verify-cadcraft "$RUNNER_TEMP/kriv-cadcraft-evidence"
-          '
+            jq '(.objects[] | select(.kind=="lamp" and .on==false)) as $lamp |
+              .motions=[{id:$lamp.id,label:"Public lamp control",type:"light",active:false,
+              position:[$lamp.x,($lamp.y + $lamp.h * 0.83),$lamp.z],energy:0}]' living-room.kriv > "$RUNNER_TEMP/light-control.kriv"
+            failed=0
+            scenario() {
+              local name="$1" flag="$2"
+              shift 2
+              echo "::group::$name"
+              XDG_CONFIG_HOME="$RUNNER_TEMP/profile-$name" timeout 180 ./run.sh "$flag" "$RUNNER_TEMP/kriv-$name" "$@" || {
+                echo "::error::Failed desktop scenario $name"
+                failed=1
+              }
+              echo "::endgroup::"
+            }
+            KRIV_WORKSPACE_EDIT_ONLY=1 scenario workspace --verify-workspace
+            mkdir -p "$RUNNER_TEMP/profile-ru200/kriv"
+            printf '[interface]\nlanguage=ru\n' > "$RUNNER_TEMP/profile-ru200/kriv/kriv.conf"
+            KRIV_WORKSPACE_EDIT_ONLY=1 QT_SCALE_FACTOR=2 scenario ru200 --verify-workspace
+            KRIV_PUBLIC_LIGHT_FIXTURE=1 scenario lamp --verify-workspace living-room.kriv
+            KRIV_PUBLIC_LIGHT_FIXTURE=1 scenario binding --verify-workspace "$RUNNER_TEMP/light-control.kriv"
+            scenario evidence --verify
+            scenario cad-evidence --verify-cad
+            scenario sketch-evidence --verify-sketch
+            scenario cadcraft-evidence --verify-cadcraft
+            exit "$failed"
+          SCENARIOS
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -72,6 +92,9 @@ jobs:
           path: |
             ${{ runner.temp }}/package/kriv-qt-linux-x86_64.zip
             ${{ runner.temp }}/kriv-workspace
+            ${{ runner.temp }}/kriv-ru200
+            ${{ runner.temp }}/kriv-lamp
+            ${{ runner.temp }}/kriv-binding
             ${{ runner.temp }}/kriv-evidence
             ${{ runner.temp }}/kriv-cad-evidence
             ${{ runner.temp }}/kriv-sketch-evidence

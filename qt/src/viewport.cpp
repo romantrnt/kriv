@@ -1429,19 +1429,14 @@ void Viewport::sampleWallStroke(QPointF screen) {
     update();
 }
 bool Viewport::directLight(const QString &id) const {
-    if(id.isEmpty()||!m_document.plannerPlacement())return false;
-    for(const auto &value:m_document.data().value("motions").toArray()) {
-        const auto binding=value.toObject();
-        if(binding.value("id")==id&&binding.value("type")=="light")return true;
-    }
-    return false;
+    return m_document.plannerPlacement() && m_document.lightState(id).has_value();
 }
 void Viewport::mouseDoubleClickEvent(QMouseEvent *e) {
     if (!m_wallPainting && e->button()==Qt::LeftButton) {
         const auto hit=pick(e->position());
         const QString target=hit?hit->batch->object:QString{};
         if(directLight(target)) {mousePressEvent(e);e->accept();return;}
-        if (m_document.toggleMotion(target)) {
+        if (!m_document.lightState(target).has_value() && m_document.toggleMotion(target)) {
             clearGesture();
             e->accept();
             return;

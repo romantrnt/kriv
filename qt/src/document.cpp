@@ -402,19 +402,47 @@ void Document::apply(const QJsonObject &state,const QString &selection) {
 void Document::edit(QJsonObject next,const QString &label,QString selection) {
     if (next!=m_data) undo.push(new Edit(*this,std::move(next),label,std::move(selection)));
 }
+// Explicit bindings own their state. Catalogue lamps only need their existing
+// "on" field, so operating one never upgrades or rewrites the project format.
+std::optional<bool> Document::lightState(const QString &id) const {
+    if (id.isEmpty()) return {};
+    for (const auto &raw:m_data.value("motions").toArray()) {
+        const auto motion=raw.toObject();
+        if (motion.value("id")!=id) continue;
+        if (motion.value("type")=="light") return motion.value("active").toBool();
+        return {};
+    }
+    for (const auto &raw:objects()) {
+        const auto item=raw.toObject();
+        if (item.value("id")==id && item.value("kind")=="lamp") return item.value("on").toBool();
+    }
+    return {};
+}
+
 // Embedded poses are data only. Each change, including interlocks, is one undo step.
 bool Document::toggleMotion(const QString &id) {
     auto bindings=m_data.value("motions").toArray();
-    if (id.isEmpty() || bindings.isEmpty() || bindings.size()>128) return false;
+    if (id.isEmpty() || bindings.size()>128) return false;
     QHash<QString,int> lookup;
     for (int i=0;i<bindings.size();++i) {
         const auto key=bindings.at(i).toObject().value("id").toString();
         if (key.isEmpty() || lookup.contains(key)) return false;
         lookup.insert(key,i);
     }
-    if (!lookup.contains(id)) return false;
     auto next=m_data;
     auto items=objects();
+    if (!lookup.contains(id)) {
+        for (qsizetype i=0;i<items.size();++i) {
+            auto lamp=items.at(i).toObject();
+            if (lamp.value("id")!=id || lamp.value("kind")!="lamp") continue;
+            lamp.insert("on",!lamp.value("on").toBool());
+            items.replace(i,lamp);
+            next.insert("objects",items);
+            edit(next,tr("Switch lamp"),m_selected);
+            return true;
+        }
+        return false;
+    }
     auto shell=room();
     const auto requested=bindings.at(lookup.value(id)).toObject();
     const bool open=!requested.value("active").toBool();

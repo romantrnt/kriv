@@ -8,6 +8,7 @@
 #include <QAction>
 #include "ui_icons.hpp"
 #include <QComboBox>
+#include <QCheckBox>
 #include <QPainter>
 #include <QIconEngine>
 #include <QDockWidget>
@@ -147,6 +148,17 @@ void Window::buildProperties() {
     m_inspectorDetails->setWordWrap(true);
     selected->addWidget(m_inspectorName);
     selected->addWidget(m_inspectorDetails);
+    m_lightSwitch=new QCheckBox(tr("Light on"),context);
+    m_lightSwitch->setObjectName("item-light-switch");
+    m_lightSwitch->setToolTip(tr("In Planner, click a light to switch it. Alt-click selects it."));
+    selected->addWidget(m_lightSwitch);
+    connect(m_lightSwitch,&QCheckBox::clicked,this,[this] {
+        const auto id=m_document.selection();
+        if (!m_document.lightState(id).has_value() || !m_document.toggleMotion(id)) {
+            updateProperties();
+            statusBar()->showMessage(tr("Cannot switch this light."),5000);
+        }
+    });
     m_cadPane=buildCadProperties();
     itemTab->addWidget(m_cadPane);
     m_materialPane=new QWidget;
@@ -263,6 +275,9 @@ void Window::updateProperties() {
     const auto room=m_document.room();
     const auto selected=m_document.selectedObject();
     refreshCadProperties(selected);
+    const auto lightState=m_document.lightState(selected.value("id").toString());
+    m_lightSwitch->setVisible(lightState.has_value());
+    m_lightSwitch->setChecked(lightState.value_or(false));
     const auto draft=m_document.selectedDrafting();
     const auto id=draft.isEmpty()?selected.value("id").toString():draft.value("id").toString();
     for (auto it=m_transformFields.begin();it!=m_transformFields.end();++it) it.value()->setEnabled(!selected.isEmpty() && (selected["kind"]!="procedural" || (it.key()!="w" && it.key()!="d" && it.key()!="h")));

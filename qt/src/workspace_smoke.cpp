@@ -91,6 +91,7 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         const auto index=doc.undo.index();
         auto *mode=window.findChild<QToolButton *>("placement-mode");
         require(mode && mode->isVisible() && !doc.plannerPlacement(),"Free is visible on the 3D header");
+        if(large)require(mode->text()==QString::fromUtf8("Свободно"),"translated policy is visible at 200 percent");
         auto changeMode=[&](bool planner) {
             auto *menu=mode->menu();
             auto *target=menu->actions().at(planner?1:0);

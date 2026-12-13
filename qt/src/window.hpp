@@ -10,6 +10,7 @@
 
 class QAction;
 class QComboBox;
+class QCheckBox;
 class QDockWidget;
 class QDoubleSpinBox;
 class QFormLayout;
@@ -136,6 +137,7 @@ private:
     QJsonArray m_outlinerItems;
     QLabel *m_roomMetrics=nullptr;
     QHash<QString,QDoubleSpinBox *> m_transformFields;
+    QCheckBox *m_lightSwitch=nullptr;
     QWidget *m_materialPane=nullptr;
     QLineEdit *m_materialTint=nullptr;
     QLabel *m_materialSwatch=nullptr;

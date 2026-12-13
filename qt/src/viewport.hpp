@@ -48,6 +48,8 @@ public:
     int interactionTool() const {return m_interactionTool;}
     void startMove(int axis=-1);
     void startDuplicate();
+    bool wheelFurniture() const;
+    void startFurniturePreview(bool quarter);
     void openTransformWheel(QAction *,QAction *,QAction *,QWidget *canvas=nullptr);
     bool orthographic() const {return m_orthographic;}
     QVector3D viewDirection() const {return (m_eye-m_target).normalized();}
@@ -57,6 +59,7 @@ public:
         m_hoverSubject.clear();m_dropTarget.reset();update();
     }
     bool holdingItem() const { return !m_grabbed.isEmpty(); }
+    int moveAxis() const { return m_moveAxis; }
     QJsonObject placementPreview() const {return m_preview;}
     void fit();
     void frameSelection();
@@ -105,7 +108,7 @@ public:
     QVector3D cameraPosition() const { return m_eye; }
     QPointF project(QVector3D v) const;
     bool exportBlender(const QString &path,QString *error);
-    bool exportCycles(const QString &path,const QSize &size,QString *error,int style=0);
+    bool exportCycles(const QString &path,const QSize &size,QString *error,int style=0,bool ceiling=false);
     void setWallPainting(bool enabled);
     void showWallPalette();
     void openWallCanvas();
@@ -128,7 +131,7 @@ protected:
     void dragLeaveEvent(QDragLeaveEvent *) override;
     void dropEvent(QDropEvent *) override;
 private:
-    bool exportScene(const QString &path,QString *error,const QSize &cyclesSize={},int style=0);
+    bool exportScene(const QString &path,QString *error,const QSize &cyclesSize={},int style=0,bool ceiling=false);
     void rebuild();
     void drawGrid();
     QJsonObject surfacePreview(QJsonObject item,QPointF screen);
@@ -234,7 +237,7 @@ private:
     QString m_grabbed,m_lightPress;
     std::optional<OpeningRef> m_pressedDoor;
     float m_support=0;
-    bool m_moving=false,m_modalMove=false;
+    bool m_moving=false,m_modalMove=false,m_quarterTurn=false,m_surfaceMove=false;
     bool m_showGrid=true,m_orthographic=false,m_catalogueOnly=false;
     int m_moveAxis=-1,m_interactionTool=0;
     QJsonObject m_grabOriginal;

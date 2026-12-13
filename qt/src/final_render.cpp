@@ -43,10 +43,46 @@ namespace kriv {
 namespace {
 constexpr qsizetype logLimit=16*1024;
 
+// Two small edge-aware passes on linear light. A rolling five-row
+// source buffer bounds memory independent of the height of the photo.
+static bool quietGrain(LinearFrame &frame) {
+    const int w=frame.size.width(),h=frame.size.height(),stride=3*w;
+    if(w<5 || h<5)return true;
+    QVector<float> rows(5*stride);
+    auto *pixels=frame.rgb.data();
+    for(float sigma:{.22f,.13f}){
+        auto copyRow=[&](int y){std::copy_n(pixels+y*stride,stride,rows.data()+(y%5)*stride);};
+        copyRow(0);copyRow(1);
+        for(int y=0;y<h;++y){
+            if(QThread::currentThread()->isInterruptionRequested())return false;
+            if(y+2<h)copyRow(y+2);
+            for(int x=0;x<w;++x){
+                const auto *c=rows.constData()+(y%5)*stride+3*x;
+                const float level=.026f+std::max(0.f,.2126f*c[0]+.7152f*c[1]+.0722f*c[2]);
+                const float inv=1.f/(sigma*sigma*level*level*3.f);
+                float rgb[3]={},weight=0;
+                for(int j=std::max(0,y-2);j<=std::min(h-1,y+2);++j){
+                    const float *row=rows.constData()+(j%5)*stride;
+                    for(int i=std::max(0,x-2);i<=std::min(w-1,x+2);++i){
+                        const auto *v=row+i*3;
+                        const float dr=c[0]-v[0],dg=c[1]-v[1],db=c[2]-v[2];
+                        const float dist=(dr*dr+dg*dg+db*db)*inv;
+                        const float scale=1.f/(1.f+dist);
+                        const float a=scale*scale/(1.f+.36f*((x-i)*(x-i)+(y-j)*(y-j)));
+                        for(int k=0;k<3;++k)rgb[k]+=a*v[k];
+                        weight+=a;
+                    }
+                }
+                for(int k=0;k<3;++k)pixels[y*stride+3*x+k]=rgb[k]/weight;
+            }
+        }
+    }
+    return true;
+}
 class ImageReadTask final : public QThread {
 public:
-    ImageReadTask(std::shared_ptr<QTemporaryDir> directory,QSize size,bool linear,bool interior,double exposure)
-        : m_directory(std::move(directory)),m_size(size),m_linear(linear),m_interior(interior),m_exposure(exposure) {}
+    ImageReadTask(std::shared_ptr<QTemporaryDir> directory,QSize size,bool linear,bool interior,double exposure,bool smooth)
+        : m_directory(std::move(directory)),m_size(size),m_linear(linear),m_interior(interior),m_exposure(exposure),m_smooth(smooth) {}
     QImage image;
     QString error;
 private:
@@ -54,7 +90,10 @@ private:
         const auto directory=std::move(m_directory);
         if(m_interior) {
             LinearFrame frame;
-            if(readLinearExr(directory->filePath("frame.exr"),m_size,&frame,&error))image=displayLinearFrame(frame,true,&error,m_exposure);
+            if(readLinearExr(directory->filePath("frame.exr"),m_size,&frame,&error)){
+                if(m_smooth && !quietGrain(frame))return;
+                image=displayLinearFrame(frame,true,&error,m_exposure);
+            }
             if(error.isEmpty() && (image.isNull() || !image.save(directory->filePath("display.png"),"PNG")))error="Could not prepare the interior display frame.";
             return;
         }
@@ -79,6 +118,7 @@ private:
     QSize m_size;
     bool m_linear,m_interior;
     double m_exposure;
+    bool m_smooth;
 };
 }
 
@@ -128,6 +168,19 @@ FinalRenderDialog::FinalRenderDialog(Viewport &viewport,QWidget *parent)
     m_advanced=new QWidget(this);m_advanced->setObjectName("render-advanced-panel");auto *details=new QFormLayout(m_advanced);details->setContentsMargins(0,0,0,0);details->setRowWrapPolicy(QFormLayout::WrapLongRows);
     details->addRow(backend);details->addRow(tr("&Width"),m_width);details->addRow(tr("&Height"),m_height);details->addRow(tr("&Samples"),m_samples);details->addRow(tr("CPU &threads"),m_threads);
     auto number=[this](const char *name,double low,double high,double value,int decimals){auto *field=new QDoubleSpinBox(m_advanced);field->setObjectName(name);field->setRange(low,high);field->setDecimals(decimals);field->setValue(value);field->setKeyboardTracking(false);return field;};
+    m_compensation=number("photo-compensation",-3.,3.,0.,2);m_compensation->setSuffix(" EV");
+    details->addRow(tr("Exposure trim"),m_compensation);
+    m_smooth=new QCheckBox(tr("Reduce grain"),m_advanced);m_smooth->setObjectName("photo-smooth");
+    m_smooth->setToolTip(tr("Apply an edge-aware filter to the final linear image. Fine texture may soften."));
+    m_ceiling=new QCheckBox(tr("Interior ceiling"),m_advanced);m_ceiling->setObjectName("photo-ceiling");
+    m_ceiling->setToolTip(tr("Only for cameras inside a room. This adds a ceiling to the current render only."));
+    details->addRow(m_ceiling,m_smooth);
+    auto photoLook=[this]{
+        const bool linear=m_style->currentIndex()==2 || (m_style->currentIndex()==0 && m_viewport.interiorLighting());
+        m_compensation->setEnabled(linear);m_smooth->setEnabled(linear);
+        m_compensation->setToolTip(linear?tr("Adjust this photo without changing the project."):tr("Select Window light to use exposure trim and grain reduction."));
+    };
+    connect(m_style,&QComboBox::currentIndexChanged,this,photoLook);photoLook();
     const auto photo=m_viewport.photoCamera();
     m_fov=number("photo-fov",15,100,photo.fieldOfView,1);m_fov->setSuffix(tr(" °"));details->addRow(tr("Field of view"),m_fov);
     auto *eyeRow=new QHBoxLayout;auto *height=number("photo-eye-height",200,10000,1250,0);height->setSuffix(tr(" mm"));auto *eye=new QPushButton(tr("Eye level"),m_advanced);eye->setObjectName("photo-eye-level");eyeRow->addWidget(height);eyeRow->addWidget(eye);details->addRow(tr("Eye height"),eyeRow);connect(eye,&QPushButton::clicked,this,[this,height]{m_viewport.eyeLevel(height->value()/1000);});
@@ -298,7 +351,7 @@ void FinalRenderDialog::start() {
 #endif
     const int style=m_style->currentIndex();
     m_interior=style==2 || (style==0 && m_viewport.interiorLighting());
-    m_exposure=m_viewport.lookExposure(style==2);
+    m_exposure=m_viewport.lookExposure(style==2)+(m_interior?m_compensation->value():0.);
     const auto encoding=qEnvironmentVariable("KRIV_CYCLES_PNG_ENCODING","linear");
     if(encoding!="linear" && encoding!="srgb"){finish(false,tr("KRIV_CYCLES_PNG_ENCODING must be linear or srgb."));return;}
     m_linearPng=encoding=="linear";
@@ -314,7 +367,7 @@ void FinalRenderDialog::start() {
     }
     QString error;
     const auto scene=m_directory->filePath("scene.xml");
-    if (!m_viewport.exportCycles(scene,m_size,&error,style)) {
+    if (!m_viewport.exportCycles(scene,m_size,&error,style,m_ceiling->isChecked())) {
         finish(false,error.isEmpty()?tr("Unable to export the current view for Cycles."):error);
         return;
     }
@@ -393,7 +446,7 @@ void FinalRenderDialog::readOutput(QProcess *process) {
 
 void FinalRenderDialog::readImage() {
     m_status->setText(tr("Reading rendered PNG…"));
-    auto *reader=new ImageReadTask(m_directory,m_size,m_linearPng,m_interior,m_exposure);
+    auto *reader=new ImageReadTask(m_directory,m_size,m_linearPng,m_interior,m_exposure,m_smooth->isChecked());
     m_imageReader=reader;
     const auto run=m_run;
     connect(reader,&QThread::finished,this,[this,reader,run] {
@@ -459,7 +512,7 @@ void FinalRenderDialog::cancel() {
     m_cancelled=true;
     m_cancel->setEnabled(false);
     m_status->setText(tr("Cancelling render…"));
-    if (m_imageReader) return;
+    if (m_imageReader) {m_imageReader->requestInterruption();return;}
     if (!m_process || m_process->state()==QProcess::NotRunning) {
         finish(false,tr("Render cancelled."));
         return;

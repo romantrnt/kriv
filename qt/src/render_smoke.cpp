@@ -6,6 +6,7 @@
 #include <QCryptographicHash>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QCheckBox>
 #include <QDir>
 #include <QFile>
 #include <QImageReader>
@@ -123,8 +124,17 @@ int runRenderSmoke(Window &window,const QString &evidence) {
             // A seated viewpoint makes window fill, human scale and lamp balance
             // easier to assess than the cutaway. Keep film, lens and pose fixed.
             auto *view=window.viewport();
-            require(view->placeCamera({1.72,1.82},{-1.75,-.38},1.02) &&
-                    view->setPhotoCamera({43.,3.2,5.6}),"could not compose the living room");
+            require(view->placeCamera({1.72,1.82},{-1.75,-.38},1.02),"could not compose the living room");
+            // F12 takes its lens from the dialog at Start, including when
+            // the viewport has been reframed after the dialog opened.
+            auto *fov=dialog->findChild<QDoubleSpinBox *>("photo-fov");
+            auto *dof=dialog->findChild<QCheckBox *>("photo-dof");
+            auto *roof=dialog->findChild<QCheckBox *>("photo-ceiling");
+            auto *grain=dialog->findChild<QCheckBox *>("photo-smooth");
+            auto *trim=dialog->findChild<QDoubleSpinBox *>("photo-compensation");
+            require(fov && dof && roof && grain && trim && trim->isEnabled(),"missing F12 photo controls");
+            fov->setValue(44);dof->setChecked(false);
+            dialog->findChild<QDoubleSpinBox *>("photo-focus")->setValue(3000);
             QTest::qWait(120);
             const auto camera=view->cameraView();
             auto inside=[&](QString name){
@@ -133,7 +143,8 @@ int runRenderSmoke(Window &window,const QString &evidence) {
                 if(QFile::exists(path))approveOverwrite();
                 QTest::mouseClick(start,Qt::LeftButton);
                 require(until([&]{return !finished.isEmpty();}) && finished[0][0].toBool() &&
-                    QImage(path).size()==image.size() && view->cameraView()==camera,"inside comparison failed");
+                    QImage(path).size()==image.size() && view->cameraView()==camera &&
+                    view->photoCamera().fieldOfView==44. && view->photoCamera().fStop==0.,"inside comparison failed");
                 return bytes(path);
             };
             samples->setValue(64);
@@ -142,10 +153,20 @@ int runRenderSmoke(Window &window,const QString &evidence) {
             const auto roomA=inside("seated-legacy");
             window.document().undo.undo();
             require(roomB!=roomA && window.document().data()==original,"seated pair must use independent lights, identical scene");
-            qInfo()<<"Seated Cycles 640x400 64 spp, 43 degrees, f/5.6, 3.2 m"
+            qInfo()<<"Seated Cycles 640x400 64 spp, 44 degrees, pinhole"
                    <<QCryptographicHash::hash(roomA,QCryptographicHash::Sha256).toHex()
                    <<QCryptographicHash::hash(roomB,QCryptographicHash::Sha256).toHex();
+            roof->setChecked(true);
+            const auto ceiling=inside("seated-ceiling");
+            grain->setChecked(true);trim->setValue(.55);
+            const auto finishedRoom=inside("seated-photo");
+            require(roomB!=ceiling && ceiling!=finishedRoom && window.document().data()==original,
+                    "ceiling or finishing failed, or mutated the project");
+            roof->setChecked(false);grain->setChecked(false);trim->setValue(0);
             view->fit();
+            QString invalid;
+            require(!view->exportCycles(QDir(evidence).filePath("invalid-ceiling.xml"),{640,400},&invalid,2,true)
+                && !invalid.isEmpty(),"ceiling should not cover an overhead camera");
         }
         style->setCurrentIndex(0);
         finished.clear();const auto missing=QDir(evidence).absoluteFilePath("missing-runtime.png");

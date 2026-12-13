@@ -53,7 +53,8 @@ private:
     QSpinBox *m_width,*m_height,*m_samples,*m_threads;
     QWidget *m_advanced=nullptr;
     QToolButton *m_advancedToggle=nullptr;
-    QCheckBox *m_dof=nullptr;
+    QCheckBox *m_dof=nullptr,*m_ceiling=nullptr,*m_smooth=nullptr;
+    QDoubleSpinBox *m_compensation=nullptr;
     QComboBox *m_style=nullptr;
     double m_exposure=1;
     QDoubleSpinBox *m_fov=nullptr,*m_focus=nullptr,*m_aperture=nullptr;

@@ -185,6 +185,13 @@
     </context>
     <context>
         <name>kriv::FinalRenderDialog</name>
+        <message><source>Exposure trim</source><translation>Экспокоррекция</translation></message>
+        <message><source>Reduce grain</source><translation>Убрать шум</translation></message>
+        <message><source>Interior ceiling</source><translation>Потолок в кадре</translation></message>
+        <message><source>Apply an edge-aware filter to the final linear image. Fine texture may soften.</source><translation>Уменьшить шум с сохранением границ до тональной коррекции. Мелкая фактура может стать мягче.</translation></message>
+        <message><source>Only for cameras inside a room. This adds a ceiling to the current render only.</source><translation>Камера должна находиться в комнате. Потолок появится только в этом кадре.</translation></message>
+        <message><source>Adjust this photo without changing the project.</source><translation>Изменить экспозицию кадра без правки проекта.</translation></message>
+        <message><source>Select Window light to use exposure trim and grain reduction.</source><translation>Выберите «Свет из окна» для коррекции экспозиции и шума.</translation></message>
         <message><source>Cycles CPU   Sample %1 / %2</source><translation>Cycles CPU   Сэмпл %1 из %2</translation></message>
         <message><source>Window light</source><translation>Свет из окна</translation></message>
         <message><source>Scene lighting</source><translation>Как в сцене</translation></message>
@@ -742,6 +749,13 @@
     </context>
     <context>
         <name>kriv::Viewport</name>
+        <message><source>Quarter turn</source><translation>Четверть оборота</translation></message>
+        <message><source>Click or press Enter to turn 90°. Esc cancels.</source><translation>Щелчок или Enter подтверждает поворот на 90°. Esc отменяет.</translation></message>
+        <message><source>Turn 90°    Enter / Esc</source><translation>Поворот на 90°    Enter / Esc</translation></message>
+        <message><source>Turn 90°</source><translation>Поворот 90°</translation></message>
+        <message><source>On surface</source><translation>На поверхность</translation></message>
+        <message><source>Place the camera inside the room below the ceiling first.</source><translation>Сначала поместите камеру в комнату ниже потолка.</translation></message>
+        <message><source>The room outline cannot form a ceiling.</source><translation>Не удалось построить потолок по контуру комнаты.</translation></message>
         <message><source>Planner</source><translation>Планировщик</translation></message>
         <message><source>Free</source><translation>Свободно</translation></message>
         <message><source>Room</source><translation>Комната</translation></message>

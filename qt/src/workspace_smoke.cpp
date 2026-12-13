@@ -22,6 +22,7 @@
 #include <QProcess>
 #include <QJsonDocument>
 #include <QLineEdit>
+#include <QLineF>
 #include <QLabel>
 #include <QMenu>
 #include <QComboBox>
@@ -139,21 +140,81 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
             auto *move=window.findChild<QToolButton *>("direct-tool-move-object");
             require(light && move && rotate && rotate->isVisible() && light->isVisible(),"selected item has inline tools");
             auto camera=v->cameraPosition();
+            QProcess film;
+            const bool capture=qEnvironmentVariableIsSet("KRIV_RECORD_PUBLIC_GESTURE") &&
+                qEnvironmentVariableIsSet("GITHUB_ACTIONS") && QApplication::platformName()=="xcb";
+            auto point=[&](QWidget *b,int pause){if(capture){QCursor::setPos(b->mapToGlobal(b->rect().center()));QTest::qWait(pause);}};
+            if(capture){
+                film.setProcessChannelMode(QProcess::ForwardedChannels);
+                film.start("ffmpeg",QStringList{"-loglevel","error","-y","-f","x11grab","-framerate","15",
+                    "-window_id",QString::number(qulonglong(window.winId())),"-i",QString::fromLocal8Bit(qgetenv("DISPLAY")),
+                    "-vf","pad=ceil(iw/2)*2:ceil(ih/2)*2","-an","-c:v","libx264","-preset","ultrafast","-crf","18",
+                    "-pix_fmt","yuv420p","-movflags","+faststart",out.absoluteFilePath("living-room.mp4")});
+                film.waitForStarted(3000);point(light,900);
+            }
             QTest::mouseClick(light,Qt::LeftButton);QTest::qWait(240);
             require(v->interiorLighting() && v->cameraPosition()==camera && d.objects()==original["objects"].toArray(),"inline look leaves camera and all furniture intact");
             frame("arrange.png");
             const auto complete=d.data();
+            point(rotate,620);
             QTest::mouseClick(rotate,Qt::LeftButton);QTest::qWait(130);
             require(v->interactionTool()==3,"inline Rotate arms the object ring");
-            frame("turn.png");
+            frame("turn.png");point(move,760);
             QTest::mouseClick(move,Qt::LeftButton);QTest::qWait(100);
             QCursor::setPos(v->mapToGlobal(v->rect().center()+QPoint(72,28)));v->setFocus();
             QTest::keyClick(v,Qt::Key_T);QTest::qWait(160);
             auto *wheel=v->findChild<QWidget *>("transform-wheel");
             require(wheel && wheel->isVisible(),"radial commands share the selected object");
-            QTest::keyClick(wheel,Qt::Key_Right);frame("tools.png");QTest::keyClick(wheel,Qt::Key_Escape);
-            QTest::qWait(80);
+            QTest::keyClick(wheel,Qt::Key_Right);frame("tools.png");
+            if(capture)QTest::qWait(850);
+            require(wheel->height()>wheel->width(),"furniture wheel has two contextual targets");
+            QTest::mouseClick(wheel,Qt::LeftButton,{},QPoint(wheel->width()/2,17));
+            QTest::qWait(110);
+            require(v->placementPreview()["angle"].toDouble()==65. && d.data()==complete,"90 degree preview is reversible");
+            frame("quarter.png");if(capture)QTest::qWait(480);
+            QTest::keyClick(v,Qt::Key_Escape);QTest::qWait(80);
+            auto reopen=[&]{
+                v->setFocus();QTest::keyClick(v,Qt::Key_T);QTest::qWait(80);
+                auto *radial=v->findChild<QWidget *>("transform-wheel");
+                require(radial && radial->isVisible(),"T reopens the current wheel");
+                return radial;
+            };
+            auto *onTop=reopen();
+            QTest::mouseClick(onTop,Qt::LeftButton,{},QPoint(onTop->width()/2,onTop->height()-17));
+            const auto freeSpot=v->project({.98f,0,1.25f}).toPoint();
+            QTest::mouseMove(v,freeSpot,70);QTest::qWait(150);
+            require(!v->placementPreview().isEmpty() && v->placementPreview()["x"].toDouble()>.5 &&
+                v->placementPreview()["y"].toDouble()==0 && d.data()==complete,"surface preview follows a visible floor");
+            QTest::keyClick(v,Qt::Key_Escape);QTest::qWait(100);
             require(d.data()==complete && v->cameraPosition()==camera,"choosing tools and Escape do not disturb the room");
+            if(capture){
+                const auto p=v->project({-.15f,.43f,-.75f}).toPoint();
+                const auto q=v->project({.94f,.43f,.48f}).toPoint();
+                QCursor::setPos(v->mapToGlobal(p));QTest::qWait(390);
+                QTest::mousePress(v,Qt::LeftButton,{},p);
+                for(int i=1;i<=18;++i){
+                    auto at=p+(q-p)*i/18;QCursor::setPos(v->mapToGlobal(at));
+                    QMouseEvent drag(QEvent::MouseMove,at,v->mapToGlobal(at),Qt::NoButton,Qt::LeftButton,Qt::NoModifier);
+                    QApplication::sendEvent(v,&drag);QTest::qWait(52);
+                }
+                QWheelEvent wheelTurn(q,v->mapToGlobal(q),{},QPoint(0,-120),Qt::LeftButton,Qt::NoModifier,Qt::ScrollUpdate,false);
+                QApplication::sendEvent(v,&wheelTurn);frame("canvas.png");QTest::qWait(500);
+                QTest::mouseRelease(v,Qt::LeftButton,{},q);QTest::qWait(730);frame("settled.png");
+                require(d.selection()=="demo-2" && d.selectedObject()["x"].toDouble()>.35 && d.selectedObject()["y"].toDouble()==0 &&
+                        d.selectedObject()["angle"].toDouble()!=-25 && v->cameraPosition()==camera,"real move and turn among 22 furnishings");
+                d.undo.undo();QTest::qWait(570);require(d.data()==complete,"Undo restores the furnished scene");
+                if(film.state()==QProcess::Running){film.write("q\n");film.waitForFinished(5000);}
+                qInfo()<<"Living room recording exit"<<film.exitCode();
+            }
+            for(int axis=0;axis<3;++axis) {
+                auto *radial=reopen();
+                const double heading=axis==0?30.:axis==1?150.:270.;
+                QTest::mouseClick(radial,Qt::LeftButton,{},radial->rect().center()+QLineF::fromPolar(95.,heading).p2().toPoint());
+                QTest::qWait(80);
+                require(v->holdingItem() && v->moveAxis()==axis,"triangle sector locks the matching world axis");
+                QTest::keyClick(v,Qt::Key_Escape);QTest::qWait(70);
+                require(d.data()==complete,"axis cancel leaves all 22 objects unchanged");
+            }
             QTest::mouseClick(light,Qt::LeftButton);QTest::qWait(140);
             require(!v->interiorLighting(),"repeat inline action returns to neutral");
             frame("compare.png");
@@ -724,7 +785,10 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                 if(qEnvironmentVariableIsSet("KRIV_CI_XVFB_DRAG")) {
                     auto dropRow=[&](int index,bool threeD=false) {
                         chooseRow(index);
-                        const auto from=catalog->viewport()->mapToGlobal(catalog->visualItemRect(catalog->item(index)).center());
+                        const auto rowRect=catalog->visualItemRect(catalog->item(index));
+                        require(catalog->viewport()->rect().contains(rowRect.center()) && catalog->itemAt(rowRect.center())==catalog->item(index),
+                              "source thumbnail is visible and belongs to the intended row");
+                        const auto from=catalog->viewport()->mapToGlobal(rowRect.center());
                         auto *view=window.viewport();
                         const auto middle=outline(doc.room()).boundingRect().center();
                         const auto to=threeD?view->mapToGlobal(view->project({float(middle.x()),0,float(middle.y())}).toPoint())
@@ -743,8 +807,9 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                         QStringList events;
                         events<<"mousemove"<<xy(from)<<"sleep"<<"0.1"<<"mousedown"<<"1"<<"sleep"<<"0.1"
                               <<"mousemove"<<xy(from+QPoint(18,0))<<"sleep"<<"0.25"
-                              <<"mousemove"<<xy(to-QPoint(40,0))<<"sleep"<<"0.25"<<"mousemove"<<xy(to)
-                              <<"sleep"<<(threeD?"1.0":"0.3")<<"mouseup"<<"1";
+                              <<"mousemove"<<xy(to-QPoint(40,0))<<"sleep"<<"0.25"<<"mousemove"<<xy(to-QPoint(5,0))
+                              <<"sleep"<<"0.25"<<"mousemove"<<xy(to)
+                              <<"sleep"<<(threeD?"1.4":"0.3")<<"mouseup"<<"1";
                         QProcess pointer;
                         pointer.start("/usr/bin/xdotool",events);
                         require(wait([&]{return pointer.state()==QProcess::NotRunning;},5000) && pointer.exitCode()==0,

@@ -1194,10 +1194,10 @@ void Viewport::rebuild() {
 bool Viewport::exportBlender(const QString &path,QString *error) {
     return exportScene(path,error);
 }
-bool Viewport::exportCycles(const QString &path,const QSize &size,QString *error,int style) {
-    return exportScene(path,error,size,style);
+bool Viewport::exportCycles(const QString &path,const QSize &size,QString *error,int style,bool ceiling) {
+    return exportScene(path,error,size,style,ceiling);
 }
-bool Viewport::exportScene(const QString &path,QString *error,const QSize &cyclesSize,int style) {
+bool Viewport::exportScene(const QString &path,QString *error,const QSize &cyclesSize,int style,bool ceiling) {
     auto room=m_document.room();
     if(style==1)room.remove("renderStyle");
     if(style==2){room["renderStyle"]="interior";if(!room.contains("windowLook"))room["windowLook"]=defaultWindowLook();}
@@ -1241,7 +1241,30 @@ bool Viewport::exportScene(const QString &path,QString *error,const QSize &cycle
         std::copy(m_vertices.cbegin()+from,m_vertices.cbegin()+end,std::back_inserter(exportVertices));
         parts.append({start,int(exportVertices.size()-start),name,architecture});
     }
-    const auto &vertices=caps.isEmpty()?m_vertices:exportVertices;
+    // A ceiling for an indoor photo belongs to this ray scene only. In
+    // particular it must never be pickable or included in the GLB.
+    if(cyclesSize.isValid() && ceiling) {
+        const auto polygon=outline(room);
+        const float height=float(room["height"].toDouble());
+        if(!m_insideCamera || m_eye.y()>=height-.035f || m_eye.y()<0.f ||
+           !polygon.containsPoint({m_eye.x(),m_eye.z()},Qt::OddEvenFill)) {
+            if(error)*error=tr("Place the camera inside the room below the ceiling first.");
+            return false;
+        }
+        if(caps.isEmpty())exportVertices=m_vertices;
+        const int start=int(exportVertices.size());
+        QPainterPath area;area.addPolygon(polygon);area.closeSubpath();
+        tessellateFootprint(area,[&](QPointF a,QPointF b,QPointF c){
+            for(const auto &p:{a,b,c})
+                exportVertices.append(vertex(position(p,height),{0,-1,0},{.82f,.80f,.76f},0.f));
+        });
+        if(exportVertices.size()==start){
+            if(error)*error=tr("The room outline cannot form a ceiling.");
+            return false;
+        }
+        parts.append({start,int(exportVertices.size()-start),"Photo ceiling",true});
+    }
+    const auto &vertices=exportVertices.isEmpty()?m_vertices:exportVertices;
     const auto emitters=lightInstances(items,m_document.data()["motions"].toArray());
     if (cyclesSize.isValid()) {
         auto photo=m_photoCamera;photo.orthographic=m_orthographic;photo.orthoHeight=2*span*1.72*m_zoom*std::tan(qDegreesToRadians(photo.fieldOfView*.5));
@@ -1640,7 +1663,8 @@ void Viewport::paintSelection(QPainter &painter) {
         if(m_duplicate)label=tr("Copy   ")+label;
         if(m_moveAxis>=0)label+=QString(" %1").arg(QString("XYZ")[m_moveAxis]);
         label+=tr(", %1 mm").arg(qRound(base*1000));
-        if(m_document.plannerPlacement() && !m_grabbed.isEmpty() && m_moveAxis<0 && !isCad(m_preview) && !m_preview.value("hung").toBool() && m_wheelRotate)
+        if(m_quarterTurn)label=tr("Turn 90°    Enter / Esc");
+        else if(!m_surfaceMove && m_document.plannerPlacement() && !m_grabbed.isEmpty() && m_moveAxis<0 && !isCad(m_preview) && !m_preview.value("hung").toBool() && m_wheelRotate)
             label+=tr("    %1°    Wheel rotates").arg(m_preview["angle"].toDouble(),0,'f',1);
         const auto box=painter.fontMetrics().boundingRect(label).adjusted(-6,-3,6,3);QRectF at(anchor+QPointF(12,-28),box.size());
         at.moveLeft(std::clamp(at.left(),2.,std::max(2.,width()-at.width()-2)));at.moveTop(std::clamp(at.top(),40.,std::max(40.,height()-at.height()-2)));
@@ -1994,7 +2018,7 @@ QJsonObject Viewport::surfacePreview(QJsonObject item,QPointF screen) {
         return {};
     }
     targetFloor(screen);
-    if(movesOnFloor(item) && m_wallMode==ByAngle){
+    if(!m_surfaceMove && movesOnFloor(item) && m_wallMode==ByAngle){
         if(auto p=floorPoint(screen)){
             // Keep the picked 3D point under the pointer, even on a high back.
             // Projecting the press onto the floor exaggerates travel in perspective.
@@ -2050,6 +2074,24 @@ void Viewport::startMove(int axis) {
     }
     m_preview=m_grabOriginal;setFocus();setCursor(Qt::SizeAllCursor);update();
 }
+bool Viewport::wheelFurniture() const {
+    const auto o=m_document.selectedObject();
+    const auto mount=o["behavior"].toObject()["mount"].toString();
+    return !o.isEmpty() && !isCad(o) && !o["hung"].toBool() && mount!="wall" && mount!="ceiling";
+}
+void Viewport::startFurniturePreview(bool quarter) {
+    if(!wheelFurniture())return;
+    startMove();m_quarterTurn=quarter;m_surfaceMove=!quarter;
+    if(quarter) {
+        m_moving=true;
+        m_preview["angle"]=std::remainder(m_grabOriginal["angle"].toDouble()+90.,360.);
+        m_supportName=tr("Quarter turn");
+        emit notice(tr("Click or press Enter to turn 90°. Esc cancels."));
+    }else{
+        m_preview={};emit notice(tr("Point at the floor or a horizontal surface."));
+    }
+    update();
+}
 void Viewport::startDuplicate() {
     const auto item=m_document.selectedObject();
     bool linked=false;
@@ -2087,8 +2129,11 @@ void Viewport::commitMove() {
 }
 void Viewport::mousePressEvent(QMouseEvent *e) {
     setFocus(Qt::MouseFocusReason);
+    if(m_modalMove && e->button()==Qt::LeftButton){
+        if(m_surfaceMove)m_preview=surfacePreview(m_grabOriginal,e->position());
+        commitMove();e->accept();return;
+    }
     if(m_wallMode==Section && m_showCutHandles && e->button()==Qt::LeftButton && startSectionGesture(e->position())){e->accept();return;}
-    if(m_modalMove && e->button()==Qt::LeftButton){commitMove();e->accept();return;}
     m_lightPress.clear();
     m_pressedDoor.reset();
     m_press=m_last=e->position();
@@ -2156,6 +2201,7 @@ void Viewport::hoverThroughPartition(QPointF screen){
     if(id!=m_hoverSubject){m_hoverSubject=id;updateSightLines();update();}
 }
 void Viewport::mouseMoveEvent(QMouseEvent *e) {
+    if(m_quarterTurn){e->accept();return;}
     if(!e->buttons() && !m_modalMove && m_grabbed.isEmpty() &&
        (!m_hoverTime.isValid() || m_hoverTime.elapsed()>=35)){
         m_hoverTime.start();hoverThroughPartition(e->position());
@@ -2198,7 +2244,7 @@ void Viewport::mouseMoveEvent(QMouseEvent *e) {
             const QVector3D origin(float(m_preview["x"].toDouble()),float(m_preview["y"].toDouble()),float(m_preview["z"].toDouble()));
             const auto screenAxis=project(origin+axis)-project(origin);const auto denominator=QPointF::dotProduct(screenAxis,screenAxis);
             if(denominator>1){const double amount=QPointF::dotProduct(location-m_press,screenAxis)/denominator;const char *keys[]={"x","y","z"};m_preview[keys[m_moveAxis]]=m_grabOriginal[keys[m_moveAxis]].toDouble()+amount;}
-        } else if(m_document.plannerPlacement()) {
+        } else if(m_document.plannerPlacement() || m_surfaceMove) {
             if(isCad(m_grabOriginal)&&!m_grabOriginal.value("roomPlaced").toBool()) {
                 if(const auto point=floorPoint(location,m_grabOriginal["y"].toDouble()))m_preview=m_document.atPosition(m_grabOriginal,*point+m_grabOffset);
             } else m_preview=surfacePreview(m_grabOriginal,location);
@@ -2253,7 +2299,7 @@ void Viewport::mouseReleaseEvent(QMouseEvent *e) {
 void Viewport::clearGesture() {
     if(m_dragCut){m_cutYaw=m_startYaw;m_cutTilt=m_startTilt;m_cutOffset=m_dragStart;m_dragCut=0;}
     m_grabbed.clear();m_lightPress.clear();m_pressedDoor.reset();
-    m_preview={};m_grabOriginal={};m_supportName.clear();m_grabOffset={};m_moveAxis=-1;m_modalMove=false;
+    m_preview={};m_grabOriginal={};m_supportName.clear();m_grabOffset={};m_moveAxis=-1;m_modalMove=false;m_surfaceMove=m_quarterTurn=false;
     m_dropTarget.reset();m_hoverSubject.clear();
     m_duplicate=m_turning=m_orbit=m_panning=m_moving=m_painting=m_breakStroke=false;
     m_stroke={};
@@ -2277,11 +2323,12 @@ void Viewport::keyPressEvent(QKeyEvent *e) {
         if(auto *grab=window()->findChild<QAction *>("grab-selection");grab && grab->shortcuts().contains(QKeySequence("G")))grab->trigger();
         else QOpenGLWidget::keyPressEvent(e);
     }
-    else if(!m_grabbed.isEmpty() && (e->key()==Qt::Key_X || e->key()==Qt::Key_Y || e->key()==Qt::Key_Z)){m_moveAxis=e->key()-Qt::Key_X;update();}
+    else if(!m_quarterTurn && !m_surfaceMove && !m_grabbed.isEmpty() && (e->key()==Qt::Key_X || e->key()==Qt::Key_Y || e->key()==Qt::Key_Z)){m_moveAxis=e->key()-Qt::Key_X;update();}
     else if(m_modalMove && (e->key()==Qt::Key_Return || e->key()==Qt::Key_Enter))commitMove();
     else QOpenGLWidget::keyPressEvent(e);
 }
 void Viewport::wheelEvent(QWheelEvent *e) {
+    if(m_quarterTurn || m_surfaceMove){e->accept();return;}
     if(m_wheelRotate && m_document.plannerPlacement() && !m_grabbed.isEmpty() && !m_turning && !m_grabOriginal.value("hung").toBool() &&
        !isCad(m_grabOriginal) && m_moveAxis<0 && !m_orbit && !m_panning){
         const int delta=e->angleDelta().y();

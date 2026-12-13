@@ -93,7 +93,8 @@ public:
     }
     QSize sizeHint(const QStyleOptionViewItem &option,const QModelIndex &index) const override {
         auto size=QStyledItemDelegate::sizeHint(option,index);
-        size.setHeight(std::max(index.data(AssetIndex).isValid()?43:29,size.height()));
+        if(index.data(AssetIndex).isValid())size.setHeight(std::max(41,size.height()));
+        else size.setHeight(std::max(28,size.height()));
         return size;
     }
 
@@ -131,8 +132,9 @@ public:
         setDefaultDropAction(Qt::CopyAction);
         setIconSize(QSize(26,23));
         setUniformItemSizes(true);
-        setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
-        setSpacing(1);
+        // Keep a complete last row under the cursor during native drag.
+        setVerticalScrollMode(QAbstractItemView::ScrollPerItem);
+        setAutoScroll(false);
         setItemDelegate(new CatalogThumbnails(this));
         for (const auto &entry : catalog()) {
             auto *item=new QListWidgetItem(furnitureIcon(entry.kind),catalogLabel(entry.label),this);
@@ -941,6 +943,14 @@ void Window::buildLibrary() {
         details->setText(item?(external?item->data(Category).toString():QString(item->toolTip()).replace("  (","\n(")):QString{});
         place->setVisible(external);
     };
+    // Preview and Place can change the available height at the end of the list.
+    // Keep the selected row visible after the layout has settled.
+    connect(m_catalog,&QListWidget::currentRowChanged,m_catalog,[this]{
+        QTimer::singleShot(0,m_catalog,[this]{
+            if(auto *row=m_catalog->currentItem();row && !row->isHidden())
+                m_catalog->scrollToItem(row,QAbstractItemView::EnsureVisible);
+        });
+    });
     connect(search,&QLineEdit::textChanged,this,filter);
     connect(m_catalogCategory,&QComboBox::currentIndexChanged,this,filter);
     connect(m_catalog,&QListWidget::currentItemChanged,this,showSelection);

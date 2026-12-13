@@ -1,6 +1,7 @@
 #include <QMouseEvent>
 #include <functional>
 #include "window.hpp"
+#include "ui_preferences.hpp"
 #include "viewport.hpp"
 #include "light_graph_editor.hpp"
 #include "object_graph_editor.hpp"
@@ -119,6 +120,14 @@ int runObjectGraphSmoke(Window &window,const QString &destination) {
   need(grid->isChecked() && delta(restored,gridOff)>.08 && doc.data()==stateBeforeGrid && doc.undo.index()==historyBeforeGrid,
        "Node grid must be visible without editing the project");
   window.grab().save(out.filePath("shading-workspace.png"));
+  auto &prefs=UiPreferences::instance();
+  const auto previousTheme=prefs.theme();
+  prefs.applyTheme("graphite");
+  material->frameGraph();
+  QTest::qWait(250);
+  need(window.grab().save(out.filePath("shading-graphite.png")),"Graphite Shading capture failed");
+  need(doc.data()==stateBeforeGrid && doc.undo.index()==historyBeforeGrid,"Theme changed the graph");
+  prefs.applyTheme(previousTheme);
   need(window.savePath(out.filePath("final-node-scene.kriv")),"Final node scene save failed");
   QFile report(out.filePath("object-node-acceptance.json"));need(report.open(QIODevice::WriteOnly),"Receipt failed");report.write(QJsonDocument(QJsonObject{{"revision",KRIV_REVISION},{"qt_platform",QGuiApplication::platformName()},{"display",qEnvironmentVariable("DISPLAY")},{"dpr",window.devicePixelRatioF()},{"native_ui_menu",true},{"wide_narrow_layout",true},{"compact_context_header",true},{"scene_properties_right",true},{"object_switch_node_pick_undo",true},{"local_context_menu",true},{"created_object_projection_in_view",true},{"create_real_mesh",true},{"geometry_drag_undo_redo",true},{"typed_sockets_and_reconnect",true},{"delete_preserves_scene",true},{"texture_dialog_and_embedding",true},{"roundtrip_exact",true},{"catalogue_assign_restore_undo",true},{"value_add_delete_undo_reconnect",true},{"glb_mesh_material_texture",true},{"texture_viewport_delta",delta(beforeTexture,textured)},{"material_viewport_delta",delta(textured,matteView)},{"material_final_delta",delta(base,matte)},{"geometry_final_delta",delta(matte,small)}}).toJson());
   qInfo("PASS native object nodes: actual UI, cube/transform, material/texture, socket typing, Undo/Redo, save/reopen, GLB and CPU final renders.");return 0;

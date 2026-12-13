@@ -20,6 +20,7 @@
 #include <QMenuBar>
 #include <QPlainTextEdit>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSignalBlocker>
 #include <QStackedWidget>
 #include <QSplitter>
@@ -123,6 +124,16 @@ void Window::buildWorkspaceShell() {
     m_workspaces->addTab(tr("Planning"));m_workspaces->addTab(tr("Modeling"));m_workspaces->addTab(tr("Materials"));
     m_toolbar->addWidget(m_workspaces);
     auto *space=new QWidget(m_toolbar);space->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);m_toolbar->addWidget(space);
+    // The panel switches stay reachable when their docks are hidden.
+    for(auto *dock:{m_library,m_outliner,m_properties}) {
+        auto *toggle=dock->toggleViewAction();
+        auto *switcher=actionButton(toggle,m_toolbar);
+        switcher->setObjectName("switch-"+dock->objectName());
+        switcher->setAccessibleName(dock->windowTitle());
+        switcher->setToolTip(dock->windowTitle()+"  "+toggle->shortcut().toString(QKeySequence::NativeText));
+        m_toolbar->addWidget(switcher);
+    }
+    m_toolbar->addSeparator();
     if(auto *render=findChild<QAction *>("final-render"))m_toolbar->addAction(render);
     m_toolbar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     connect(m_workspaces,&QTabBar::currentChanged,this,[this](int i) {
@@ -136,6 +147,7 @@ void Window::buildWorkspaceShell() {
     m_editorHeaderGroup=new QWidget(canvas);m_editorHeaderGroup->setObjectName("editor-header-group");
     auto *headerLayout=new QBoxLayout(QBoxLayout::LeftToRight,m_editorHeaderGroup);headerLayout->setContentsMargins(0,0,0,0);headerLayout->setSpacing(0);
     m_editorHeader=new QToolBar(m_editorHeaderGroup);m_editorHeader->setObjectName("editor-header");m_editorHeader->setMovable(false);
+    m_editorHeader->addWidget(actionButton(findChild<QAction *>("toggle-viewport-tools"),m_editorHeader));
     m_editorMode=new QComboBox(m_editorHeader);m_editorMode->setObjectName("editor-kind");
     m_editorMode->addItem(tr("Plan"));m_editorMode->addItem(tr("3D View"));
     m_editorMode->setAccessibleName(tr("Editor"));m_editorHeader->addWidget(m_editorMode);
@@ -188,8 +200,13 @@ void Window::buildWorkspaceShell() {
     }
     layout->addWidget(m_editorHeaderGroup);
     takeCentralWidget();
-    m_stack->setParent(canvas);layout->addWidget(m_stack,1);setCentralWidget(canvas);
-    if(auto *strip=findChild<QWidget *>("viewport-toolbar"))strip->show();
+    auto *editor=new QHBoxLayout;
+    editor->setContentsMargins(0,0,0,0);
+    editor->setSpacing(0);
+    layout->addLayout(editor,1);
+    m_stack->setParent(canvas);
+    editor->addWidget(m_stack,1);
+    setCentralWidget(canvas);
 
     // Properties use an editor-local vertical context rail, as in the reference.
     auto *inspector=new QWidget(m_properties);auto *inspectorLayout=new QVBoxLayout(inspector);
@@ -202,47 +219,59 @@ void Window::buildWorkspaceShell() {
     context->setText(contexts.value(m_propertiesTabs->currentIndex()));
     connect(m_propertiesTabs,&QTabWidget::currentChanged,context,[context,contexts](int i){context->setText(contexts.value(i));});
     inspectorLayout->addWidget(m_propertiesTabs,1);m_properties->setWidget(inspector);
-    // Open, labelled tools precede the library in the same left region.
+    // The catalogue can close, float or move without taking the editor tools with it.
     m_library->setWindowTitle(tr("Library"));
-    auto *libraryLayout=qobject_cast<QVBoxLayout *>(m_library->widget()->layout());
-    auto *tools=new QWidget(m_library);tools->setObjectName("open-tools");
-    auto *toolLayout=new QVBoxLayout(tools);toolLayout->setContentsMargins(0,0,0,6);toolLayout->setSpacing(1);
-    auto heading=[&](const QString &text){auto *label=new QLabel(text,tools);label->setWordWrap(true);label->setProperty("sectionHeading",true);toolLayout->addWidget(label);};
-    auto add=[&](QAction *a){if(!a)return;auto *b=actionButton(a,tools,true);if(a->objectName()=="exact-transform")b->setText(tr("Transform…"));if(a->objectName()=="create-hole")b->setText(tr("Hole…"));if(a->objectName()=="draw-cadcraft-circle")b->setText(tr("Circle"));if(a->objectName()=="draw-cadcraft-arc")b->setText(tr("Arc"));b->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);toolLayout->addWidget(b);};
-    heading(tr("Room and objects"));
-    add(m_selectAction);add(m_drawAction);add(m_partitionAction);add(findChild<QAction *>("exact-transform"));
-    heading(tr("CAD"));
-    for(const auto *id:{"draw-cadcraft-circle","draw-cadcraft-arc","draw-profile","extrude-profile","create-hole"})add(findChild<QAction *>(id));
-    heading(tr("Surface"));
-    add(findChild<QAction *>("open-material-graph"));
-    add(findChild<QAction *>("open-geometry-graph"));
-    add(findChild<QAction *>("open-light-graph"));
-    add(findChild<QAction *>("paint-wall-side"));add(findChild<QAction *>("open-wall-palette"));
+    auto *rail=new QScrollArea(canvas);
+    rail->setObjectName("viewport-toolbar");
+    rail->setFrameShape(QFrame::NoFrame);
+    rail->setWidgetResizable(true);
+    rail->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    rail->setFixedWidth(44);
+    auto *tools=new QWidget;
+    tools->setObjectName("open-tools");
+    auto *column=new QVBoxLayout(tools);
+    column->setContentsMargins(1,4,1,4);
+    column->setSpacing(3);
+    auto group=[&](const char *name, std::initializer_list<const char *> commands) {
+        auto *box=new QWidget(tools);
+        box->setObjectName(name);
+        auto *row=new QVBoxLayout(box);
+        row->setSpacing(1);
+        row->setContentsMargins(0,0,0,0);
+        for(auto *id:commands) {
+            auto *a=findChild<QAction *>(id);
+            if(!a)continue;
+            auto *b=actionButton(a,box);
+            b->setObjectName("quick-"+QString::fromLatin1(id));
+            b->setAccessibleName(a->text());
+            b->setFixedSize(29,28);
+            b->setIconSize({19,19});
+            const auto key=a->shortcut().toString(QKeySequence::NativeText);
+            b->setToolTip(a->toolTip()+(key.isEmpty()?QString():"  "+key));
+            row->addWidget(b,0,Qt::AlignHCenter);
+        }
+        column->addWidget(box);
+        return box;
+    };
+    group("plan-commands",{"tool-select","tool-room","tool-partition","insert-door","assign-measurement","edit-wall-layers"});
+    group("plan-cad",{"draw-profile","draw-cadcraft-circle","draw-cadcraft-arc","draw-cadcraft-spline","draw-cadcraft-dimension","edit-sketch-constraints"});
+    group("spatial-commands",{"tool-move-object","tool-orbit-camera","tool-pan-camera","frame-selection","section-plane"});
+    group("shared-transform",{"exact-transform"});
+    group("solid-commands",{"extrude-profile","create-hole","place-cad-in-room"});
+    group("surface-commands",{"open-material-graph","open-geometry-graph","open-light-graph","paint-wall-side","open-wall-palette"});
     auto *presets=m_viewport->createWallPresets(tools);
     presets->hide();
-    toolLayout->addWidget(presets);
+    column->addWidget(presets);
+    column->addStretch();
+    rail->setWidget(tools);
+    editor->insertWidget(0,rail);
     auto *paint=findChild<QAction *>("paint-wall-side");
     connect(paint,&QAction::toggled,presets,&QWidget::setVisible);
-    if(libraryLayout) {
-        auto *catalogue=m_library->widget();
-        auto *split=new QSplitter(Qt::Vertical,m_library);split->setObjectName("tools-library-split");
-        auto *scroller=new QScrollArea(split);scroller->setObjectName("tools-scroll");
-        scroller->setFrameShape(QFrame::NoFrame);scroller->setWidgetResizable(true);scroller->setMinimumHeight(90);
-        tools->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);scroller->setWidget(tools);
-        connect(paint,&QAction::toggled,scroller,[scroller,presets](bool enabled) {
-            if(enabled)QTimer::singleShot(0,scroller,[scroller,presets]{scroller->ensureWidgetVisible(presets,0,3);});
-        });
-        split->addWidget(scroller);split->addWidget(catalogue);split->setChildrenCollapsible(false);
-        split->setStretchFactor(0,0);split->setStretchFactor(1,1);
-        const auto saved=QSettings().value("workspace/toolsLibrarySplit").toList();
-        split->setSizes(saved.size()==2&&saved[0].toInt()>0&&saved[1].toInt()>0?QList<int>{saved[0].toInt(),saved[1].toInt()}:QList<int>{220,440});
-        connect(split,&QSplitter::splitterMoved,this,[this,split]{if(m_rememberWorkspace){QVariantList sizes;for(int n:split->sizes())sizes.append(n);QSettings().setValue("workspace/toolsLibrarySplit",sizes);}});
-        m_library->setWidget(split);
-    }
-    if(auto *toggle=findChild<QAction *>("toggle-viewport-tools")) {
-        toggle->disconnect(this);connect(toggle,&QAction::toggled,tools,&QWidget::setVisible);
-        if(auto *strip=findChild<QWidget *>("viewport-toolbar"))connect(toggle,&QAction::toggled,strip,&QWidget::setVisible);
-    }
+    connect(paint,&QAction::toggled,rail,[rail,presets](bool enabled) {
+        if(enabled)QTimer::singleShot(0,rail,[rail,presets]{rail->ensureWidgetVisible(presets,0,3);});
+    });
+    auto *toggle=findChild<QAction *>("toggle-viewport-tools");
+    connect(toggle,&QAction::toggled,rail,&QWidget::setVisible);
     // Shortcuts belong to the canvas; plain typing belongs to native editors.
     qApp->installEventFilter(this);
     updateWorkspacePresentation();
@@ -252,6 +281,17 @@ void Window::updateWorkspacePresentation() {
     if(m_editorMode){const QSignalBlocker blocked(m_editorMode);m_editorMode->setCurrentIndex(plan?0:1);}
     if(m_workspaces){const QSignalBlocker blocked(m_workspaces);m_workspaces->setCurrentIndex(plan?0:(m_mode==ViewMode::MaterialPreview||m_mode==ViewMode::Rendered?2:1));}
     if(m_shadingControls)m_shadingControls->setVisible(!plan);
+    const bool surface=m_mode==ViewMode::MaterialPreview || m_mode==ViewMode::Rendered;
+    auto visible=[this](const char *name,bool show) {
+        if(auto *group=findChild<QWidget *>(name))group->setVisible(show);
+    };
+    visible("plan-commands",plan);
+    visible("plan-cad",plan);
+    visible("solid-commands",!surface);
+    visible("spatial-commands",!plan);
+    visible("surface-commands",!plan);
+    if(auto *rail=findChild<QScrollArea *>("viewport-toolbar"))
+        rail->verticalScrollBar()->setValue(0);
     if(auto *save=findChild<QAction *>("save-camera-view"))save->setEnabled(!plan);
     if(auto *grid=findChild<QAction *>("show-grid"))grid->setEnabled(true);
     if(auto *axes=findChild<QAction *>("show-datums"))axes->setEnabled(plan);
@@ -266,7 +306,7 @@ bool Window::eventFilter(QObject *watched,QEvent *event) {
     if(event->type()==QEvent::Resize&&m_properties) {
         auto *widget=qobject_cast<QWidget *>(watched);
         if(widget&&m_properties->isAncestorOf(widget))for(auto *form:m_properties->findChildren<QFormLayout *>()) {
-            const auto policy=form->parentWidget()&&form->parentWidget()->width()<330?QFormLayout::WrapAllRows:QFormLayout::WrapLongRows;
+            const auto policy=form->parentWidget()&&form->parentWidget()->width()<205?QFormLayout::WrapAllRows:QFormLayout::WrapLongRows;
             if(form->rowWrapPolicy()!=policy)form->setRowWrapPolicy(policy);
             if(form->fieldGrowthPolicy()!=QFormLayout::AllNonFixedFieldsGrow)form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
         }

@@ -1501,9 +1501,7 @@ QWidget *Viewport::createWallPresets(QWidget *parent) {
     auto *grid=new QGridLayout(panel);
     grid->setContentsMargins(2,1,2,2);
     grid->setSpacing(2);
-    auto *label=new QLabel(tr("Brush presets"),panel);
-    label->setProperty("sectionHeading",true);
-    grid->addWidget(label,0,0,1,3);
+    panel->setAccessibleName(tr("Brush presets"));
     for(int i=0;i<5;++i) {
         auto *source=m_wallPalette->findChild<QAction *>("wall-brush-"+QString::number(i));
         auto *tile=new QToolButton(panel);
@@ -1511,13 +1509,14 @@ QWidget *Viewport::createWallPresets(QWidget *parent) {
         tile->setAccessibleName(source->text());
         tile->setToolTip(source->toolTip());
         tile->setIcon(source->icon());
-        tile->setIconSize({32,32});
+        tile->setFixedSize(28,28);
+        tile->setIconSize({22,22});
         tile->setCheckable(true);
         tile->setChecked(source->isChecked());
         // The ring owns the preset and observes manual numeric overrides.
         connect(tile,&QToolButton::clicked,source,&QAction::trigger);
         connect(source,&QAction::toggled,tile,&QToolButton::setChecked);
-        grid->addWidget(tile,1+i/3,i%3);
+        grid->addWidget(tile,i,0,Qt::AlignHCenter);
     }
     return panel;
 }

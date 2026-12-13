@@ -78,6 +78,8 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                     prefs.effectiveTheme()=="graphite" && window.palette().color(QPalette::Window)==QColor("#2c2c2c"),
                     "clean System profile follows the dark appearance portal");
         }
+        auto *roomQuick=window.findChild<QToolButton *>("quick-tool-room");
+        require(roomQuick && roomQuick->isVisible() && roomQuick->isEnabled(),"Plan offers Draw room next to the drawing");
         frame("01-planning.png");
         auto *search=window.findChild<QLineEdit *>("catalog-search");require(search,"library search remains available");
         const auto original=window.document().data();search->setFocus();QTest::keyClicks(search,"dvpq12345");
@@ -156,6 +158,25 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
             require(opened && accepted==allowed,"T opens exact input in the current units and respects the placement policy");
         };
         changeMode(true);
+        auto *tools=window.findChild<QWidget *>("viewport-toolbar");
+        auto *librarySwitch=window.findChild<QToolButton *>("switch-library");
+        auto *move=window.findChild<QToolButton *>("quick-tool-move-object");
+        auto *draw=window.findChild<QToolButton *>("quick-tool-room");
+        auto *treeNow=window.findChild<QTreeWidget *>("scene-tree");
+        require(tools && move && move->isVisible() && draw && !draw->isVisible() && librarySwitch &&
+                librarySwitch->isVisible() && catalog->isVisible(),"Planner has spatial tools and independent library");
+        require(treeNow && treeNow->currentItem() && treeNow->currentItem()->data(0,Qt::UserRole).toString()==selection &&
+                roomContext->currentIndex()==1,"canvas selection reaches Scene and Item");
+        QTest::mouseClick(librarySwitch,Qt::LeftButton);
+        QTest::qWait(80);
+        require(!catalog->isVisible() && move->isVisible(),"closing Library leaves 3D controls available");
+        QTest::mouseClick(librarySwitch,Qt::LeftButton);
+        QTest::qWait(80);
+        click("toggle-viewport-tools");
+        require(!tools->isVisible() && catalog->isVisible(),"hiding editor tools keeps the Planner catalogue");
+        click("toggle-viewport-tools");
+        require(tools->isVisible() && doc.data()==start && doc.selection()==selection && doc.undo.index()==index,
+                "panel switches retain selection and history");
         editHeight(false);
         require(doc.data()==start && doc.undo.index()==index,"Planner rejects an above-ceiling move without mutations");
         changeMode(false);

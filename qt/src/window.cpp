@@ -619,12 +619,6 @@ void Window::actions() {
         if (m_mode==ViewMode::Plan) m_plan->setFocus();
         else m_viewport->setFocus();
     });
-    auto *strip=new QWidget(m_viewportPage);
-    strip->setObjectName("viewport-toolbar");
-    strip->setAutoFillBackground(true);
-    auto *left=new QVBoxLayout(strip);
-    left->setContentsMargins(4,4,4,4);
-    left->setSpacing(2);
     auto *cameraTools=new QActionGroup(this);cameraTools->setExclusive(true);
     const QStringList labels={tr("Move object"),tr("Orbit camera"),tr("Pan camera")};
     const Glyph icons[]={Glyph::Move,Glyph::Orbit,Glyph::Pan};
@@ -635,19 +629,10 @@ void Window::actions() {
             if(auto *brush=findChild<QAction *>("paint-wall-side"))brush->setChecked(false);
             m_viewport->setInteractionTool(i);
         });
-        auto *button=new QToolButton(strip);button->setDefaultAction(action);button->setIconSize({19,19});button->setFixedSize(29,28);left->addWidget(button);}
-    auto *transform=findChild<QAction *>("exact-transform");
-    section->setIcon(toolIcon(Glyph::Section));
-    for (auto *action : {fit,transform,section,properties}) {
-        auto *button=new QToolButton(strip);
-        button->setDefaultAction(action);
-        button->setIconSize({19,19});
-        button->setFixedSize(29,28);
-        left->addWidget(button);
     }
-    viewportLayout->addWidget(strip,0,0,Qt::AlignLeft|Qt::AlignTop);
-    strip->raise();
-    auto *tools=view->addAction(tr("Toolbar"),QKeySequence("Shift+T"),this,[strip](bool enabled){strip->setVisible(enabled);});
+    section->setIcon(toolIcon(Glyph::Section));
+    auto *tools=view->addAction(tr("Toolbar"));
+    tools->setShortcut(QKeySequence("Shift+T"));
     tools->setObjectName("toggle-viewport-tools");
     tools->setCheckable(true);
     tools->setChecked(true);
@@ -793,8 +778,16 @@ void Window::buildLibrary() {
     addLibrary->setObjectName("catalog-add-library");
     addLibrary->setToolTip(tr("Open furniture library…"));
     connect(addLibrary,&QPushButton::clicked,this,&Window::openFurnitureLibrary);
-    layout->addWidget(addLibrary);
-    layout->addWidget(m_catalogCategory);
+    auto *categories=new QHBoxLayout;
+    categories->setSpacing(4);
+    addLibrary->setText(QString());
+    addLibrary->setIcon(outlineIcon("folders"));
+    addLibrary->setAccessibleName(tr("Open furniture library…"));
+    addLibrary->setFixedWidth(30);
+    m_catalogCategory->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+    categories->addWidget(m_catalogCategory,1);
+    categories->addWidget(addLibrary);
+    layout->addLayout(categories);
     layout->addWidget(search);
     layout->addWidget(m_catalog);
     layout->addWidget(preview);
@@ -872,6 +865,7 @@ bool Window::canReplace() {
     return choice==QMessageBox::Discard || (choice==QMessageBox::Save && save());
 }
 void Window::showWorkbench() {
+    if(auto *tools=findChild<QAction *>("toggle-viewport-tools")) tools->setChecked(true);
     m_library->show();
     m_outliner->show();
     m_properties->show();

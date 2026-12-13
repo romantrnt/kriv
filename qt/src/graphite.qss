@@ -41,7 +41,7 @@ QToolBar#tools { padding: 2px 7px; spacing: 4px; }
 QToolBar#editor-header { background: palette(button); padding: 1px 4px; spacing: 1px; }
 QToolBar#editor-header QToolButton { padding: 3px 5px; }
 QWidget#viewport-shading { background: transparent; border: none; }
-QWidget#open-tools QToolButton { text-align: left; padding: 2px 5px; min-height: 18px; }
+QWidget#open-tools QToolButton:checked { border-left: 2px solid palette(text); }
 QLabel[sectionHeading="true"] { font-weight: 600; color: palette(placeholder-text); padding: 7px 5px 2px 5px; }
 QToolButton[inspectorSection="true"] { text-align: left; font-weight: 600; background: palette(button); border: none; padding: 4px 5px; }
 QToolButton[inspectorSection="true"]:checked { background: palette(button); color: palette(window-text); }
@@ -49,9 +49,9 @@ QLabel#wordmark { font-weight: 700; font-size: 17px; padding: 0 12px 0 2px; }
 QTabBar#workspace-tabs::tab { padding: 5px 14px; }
 QTabBar#workspace-tabs::tab:selected { background: palette(button); color: palette(text); }
 QTreeWidget { border: none; }
-QTreeWidget::item { padding: 2px 1px; }
+QTreeWidget::item { padding: 0px 1px; }
 QListWidget { border: none; }
-QListWidget::item { padding: 2px 3px; }
+QListWidget::item { padding: 1px 3px; }
 QStatusBar { background: palette(window); color: palette(placeholder-text); }
 QStatusBar::item { border: none; }
 

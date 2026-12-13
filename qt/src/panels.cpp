@@ -58,6 +58,7 @@ QWidget *section(QVBoxLayout *parent,const QString &title,const char *name) {
     heading->setChecked(true);
     heading->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);
     auto *body=new QWidget;
+    body->setProperty("propertyGroup",true);
     parent->addWidget(heading);
     parent->addWidget(body);
     QObject::connect(heading,&QToolButton::toggled,body,[heading,body](bool expanded){
@@ -74,8 +75,8 @@ QVBoxLayout *tab(QTabWidget *tabs,const QString &label) {
     body->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
     auto *layout=new QVBoxLayout(body);
     layout->setSizeConstraint(QLayout::SetNoConstraint);
-    layout->setContentsMargins(9,7,9,9);
-    layout->setSpacing(7);
+    layout->setContentsMargins(5,3,5,6);
+    layout->setSpacing(3);
     scroll->setWidget(body);
     tabs->addTab(scroll,label);
     return layout;
@@ -176,6 +177,10 @@ void Window::buildProperties() {
     m_materialReset=new QPushButton(tr("Reset material"),material);
     m_materialReset->setObjectName("furniture-reset-material");
     materialForm->addRow(m_materialReset);
+    auto *editGraph=new QPushButton(outlineIcon("hierarchy-2"),tr("Material nodes…"),material);
+    editGraph->setObjectName("inspect-material-graph");
+    materialForm->addRow(editGraph);
+    connect(editGraph,&QPushButton::clicked,this,[this] { openObjectGraph("material"); });
 
     connect(m_materialTint,&QLineEdit::editingFinished,this,[this] {
         const auto item=m_document.selectedObject();
@@ -247,6 +252,13 @@ void Window::buildProperties() {
         }
     });
     connect(m_lighting,&QComboBox::currentIndexChanged,&m_document,&Document::setLighting);
+    for(auto *form:m_propertiesTabs->findChildren<QFormLayout *>()) {
+        form->setLabelAlignment(Qt::AlignRight|Qt::AlignVCenter);
+        form->setHorizontalSpacing(7);
+        form->setVerticalSpacing(4);
+        form->setContentsMargins(6,4,6,6);
+        form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    }
     m_properties->setWidget(m_propertiesTabs);
     addDockWidget(Qt::RightDockWidgetArea,m_properties);
     m_properties->hide();
@@ -295,6 +307,13 @@ void Window::updateProperties() {
     }
     const bool materialAvailable=hasFurnitureMaterial(selected);
     m_materialPane->setVisible(materialAvailable);
+    const bool driven=selected.contains("materialGraph");
+    if(auto *edit=m_materialPane->findChild<QPushButton *>("inspect-material-graph"))edit->setVisible(driven);
+    if(auto *form=qobject_cast<QFormLayout *>(m_materialReset->parentWidget()->layout())) {
+        form->setRowVisible(m_materialTint->parentWidget(),!driven);
+        form->setRowVisible(m_materialRoughness,!driven);
+        form->setRowVisible(m_materialReset,!driven);
+    }
     m_materialTint->setEnabled(!selected.contains("materialGraph"));
     m_materialRoughness->setEnabled(!selected.contains("materialGraph"));
     if (materialAvailable) {

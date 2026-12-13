@@ -73,6 +73,7 @@ public:
     QJsonObject previewLength(int edge,double insideMetres,QString *error) const;
     bool resizeWall(int edge, double insideMetres, QString *error);
     bool addPartition(QPointF a,QPointF b,QString *error);
+    bool toggleDoor(OpeningRef ref,QString *error);
     bool setOpening(OpeningRef ref,const QJsonObject &opening,QString *reason);
     bool setThickness(double metres, QString *error);
     bool setAreaZones(const QJsonArray &zones,QString *error);
@@ -81,6 +82,8 @@ public:
     QString objectAt(QPointF world) const;
     QJsonObject candidate(const QString &kind, QPointF position) const;
     QJsonObject moved(QPointF position) const;
+    QJsonObject onSurface(QJsonObject item,const QString &supportId) const;
+    QJsonObject onHighestSurface(QJsonObject item) const;
     QJsonObject cadRoomPlacement(QPointF position) const;
     bool releaseCadRoomPlacement();
     bool fits(const QJsonObject &item, QString *reason = nullptr) const;

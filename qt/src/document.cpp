@@ -788,6 +788,26 @@ bool Document::resizeWall(int edge,double metres,QString *error) {
     const auto next=previewLength(edge,metres,error);
     return !next.isEmpty() && editRoom(next,"Set wall length",error);
 }
+bool Document::toggleDoor(OpeningRef ref,QString *error) {
+    const auto shell=room();
+    for (const auto &door:roomOpenings(shell,ref.wall)) {
+        if (door.ref!=ref || ref.window) continue;
+        const auto motion=door.data.value("motionId").toString();
+        if (!motion.isEmpty())
+            return toggleMotion(motion) || fail(error,tr("Could not move the linked door."));
+        auto leaf=door.data;
+        const auto angle=leaf.value("angle").toDouble();
+        const bool opening=angle<=0;
+        if (plannerPlacement()) {
+            const auto sweep=checkDoor(shell,objects(),door);
+            if (!sweep.blockedBy.isEmpty() && (opening || sweep.degrees<=angle))
+                return fail(error,tr("Door blocked by %1 at %2°.").arg(sweep.blockedBy).arg(sweep.degrees));
+        }
+        leaf.insert("angle",opening?90:0);
+        return setOpening(ref,leaf,error);
+    }
+    return fail(error,tr("This door is no longer available."));
+}
 bool Document::setOpening(OpeningRef ref,const QJsonObject &opening,QString *reason) {
     auto next=room();
     if (!updateOpening(next,ref,opening,reason)) return false;
@@ -885,7 +905,35 @@ QJsonObject Document::atPosition(QJsonObject item,QPointF position) const {
     return item;
 }
 QJsonObject Document::moved(QPointF position) const {
-    return atPosition(selectedObject(),position);
+    auto item=atPosition(selectedObject(),position);
+    return m_plannerPlacement && (!isCad(item)||item.value("roomPlaced").toBool())?onHighestSurface(item):item;
+}
+// Support uses the same oriented footprint and metre-based bounds as collision checks.
+// The complete footprint must fit; an overhanging item is never silently supported.
+QJsonObject Document::onSurface(QJsonObject item,const QString &supportId) const {
+    if(item.isEmpty())return {};
+    if(supportId.isEmpty()){item.insert("y",0);return item;}
+    for(const auto &raw:objects()) {
+        const auto support=raw.toObject();
+        if(support["id"].toString()!=supportId || supportId==item["id"].toString())continue;
+        if(!support.value("solid").toBool(true) || !objectFootprint(support).contains(objectFootprint(item)))return {};
+        item.insert("y",support["y"].toDouble()+support["h"].toDouble());
+        return item;
+    }
+    return {};
+}
+QJsonObject Document::onHighestSurface(QJsonObject item) const {
+    if (item.isEmpty()) return {};
+    const auto footprint=objectFootprint(item);
+    double elevation=0;
+    for (const auto &raw:objects()) {
+        const auto support=raw.toObject();
+        if (support.value("id")==item.value("id") || !support.value("solid").toBool(true)) continue;
+        const auto top=support.value("y").toDouble()+support.value("h").toDouble();
+        if (top>elevation && objectFootprint(support).contains(footprint)) elevation=top;
+    }
+    item.insert("y",elevation);
+    return item;
 }
 QJsonObject Document::cadRoomPlacement(QPointF position) const {
     auto item=selectedObject();
@@ -912,6 +960,7 @@ bool Document::fits(const QJsonObject &item,QString *reason) const {
         return fail(reason,"Outside the finished floor.");
     const auto base=item.value("y").toDouble();
     const auto top=base+item.value("h").toDouble();
+    if (!isCad(item) && hasRoom && base<-.000001)return fail(reason,"Below the floor.");
     if (placed && (base<-.000001 || top>shell.value("height").toDouble()+.000001))
         return fail(reason,"The body must fit between the floor and the ceiling.");
     if (hasRoom && !isCad(item) && top>shell.value("height").toDouble()+.000001)

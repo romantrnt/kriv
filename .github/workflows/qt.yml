@@ -96,6 +96,7 @@ jobs:
             KRIV_WORKSPACE_EDIT_ONLY=1 QT_SCALE_FACTOR=2 scenario ru200 --verify-workspace
             KRIV_PUBLIC_LIGHT_FIXTURE=1 scenario lamp --verify-workspace living-room.kriv
             KRIV_PUBLIC_LIGHT_FIXTURE=1 scenario binding --verify-workspace "$RUNNER_TEMP/light-control.kriv"
+            scenario navigation --verify-navigation
             scenario evidence --verify
             scenario cad-evidence --verify-cad
             scenario sketch-evidence --verify-sketch
@@ -108,6 +109,7 @@ jobs:
           name: kriv-qt-linux-x86_64
           path: |
             ${{ runner.temp }}/package/kriv-qt-linux-x86_64.zip
+            ${{ runner.temp }}/kriv-navigation
             ${{ runner.temp }}/kriv-workspace
             ${{ runner.temp }}/kriv-ru200
             ${{ runner.temp }}/kriv-lamp

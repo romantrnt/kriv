@@ -230,7 +230,7 @@ private:
 };
 
 namespace {
-enum class Glyph { Pointer, Outline, Partition, Fit, Library, Properties, Plan, Cube, Wireframe, Solid, Material, Rendered, Section };
+enum class Glyph { Pointer, Outline, Partition, Fit, Library, Properties, Plan, Cube, Wireframe, Solid, Material, Rendered, Section, Move, Orbit, Pan, Grid };
 class ToolIconEngine final : public QIconEngine {
 public:
     explicit ToolIconEngine(Glyph glyph):m_glyph(glyph){}
@@ -248,6 +248,14 @@ public:
                     state==QIcon::On&&UiPreferences::instance().theme()=="graphite"?QPalette::HighlightedText:QPalette::ButtonText),1.45,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
             auto poly=[&](std::initializer_list<QPointF> points) { p.drawPolyline(QPolygonF(points)); };
             switch (m_glyph) {
+            case Glyph::Move:
+                p.drawLine(4,12,20,12);p.drawLine(12,4,12,20);poly({{7,9},{4,12},{7,15}});poly({{17,9},{20,12},{17,15}});poly({{9,7},{12,4},{15,7}});break;
+            case Glyph::Orbit:
+                p.drawEllipse(QRectF(4,7,16,10));poly({{16,4},{20,8},{15,9}});p.drawLine(12,4,12,20);break;
+            case Glyph::Pan:
+                p.drawRoundedRect(QRectF(7,8,10,12),3,3);p.drawLine(8,8,8,4);p.drawLine(11,8,11,3);p.drawLine(14,8,14,4);poly({{7,13},{4,10},{3,12},{7,18}});break;
+            case Glyph::Grid:
+                for(int i:{5,12,19}){p.drawLine(i,5,i,19);p.drawLine(5,i,19,i);}break;
             case Glyph::Pointer:
                 poly({{7,4},{7,18},{11,14},{15,19},{17,17},{13,12},{19,11},{7,4}});
                 break;
@@ -404,11 +412,25 @@ void Window::actions() {
     auto *checks=menuBar()->addMenu(tr("&Check"));
     auto *motions=menuBar()->addMenu("&Motion");motions->setObjectName("motion-menu");
     motions->menuAction()->setVisible(false);
-    connect(&m_document,&Document::replaced,this,[this,motions] {
-        motions->menuAction()->setVisible(!m_document.data().value("motions").toArray().isEmpty());
+    connect(&m_document,&Document::changed,this,[this,motions] {
+        bool available=!m_document.data().value("motions").toArray().isEmpty();
+        for (const auto &o:roomOpenings(m_document.room())) if(!o.ref.window) {available=true;break;}
+        motions->menuAction()->setVisible(available);
     });
     connect(motions,&QMenu::aboutToShow,this,[this,motions] {
         motions->clear();
+        int number=0;
+        for (const auto &door:roomOpenings(m_document.room())) {
+            if (door.ref.window || !door.data.value("motionId").toString().isEmpty()) continue;
+            const auto label=door.data.value("angle").toDouble()>0
+                ? tr("Close door %1 · wall %2") : tr("Open door %1 · wall %2");
+            auto *action=motions->addAction(label.arg(++number).arg(door.ref.wall+1));
+            action->setObjectName(QString("toggle-door-%1-%2").arg(door.ref.wall).arg(door.ref.index));
+            connect(action,&QAction::triggered,this,[this,ref=door.ref] {
+                QString reason;
+                if (!m_document.toggleDoor(ref,&reason)) statusBar()->showMessage(reason,6500);
+            });
+        }
         for (const auto &entry:m_document.data().value("motions").toArray()) {
             const auto binding=entry.toObject();
             const auto id=binding.value("id").toString();
@@ -638,6 +660,9 @@ void Window::actions() {
     grid->setCheckable(true);
     grid->setChecked(true);
     connect(grid,&QAction::toggled,m_plan,&Plan::showGrid);
+    connect(grid,&QAction::toggled,m_viewport,&Viewport::showGrid);
+    grid->setIcon(toolIcon(Glyph::Grid));grid->setToolTip(tr("Working grid in Plan and 3D"));
+    row->insertWidget(0,[&]{auto *button=new QToolButton(m_shadingControls);button->setDefaultAction(grid);button->setFixedSize(28,28);return button;}());
     m_toolbar->addSeparator();
     auto *library=m_library->toggleViewAction();
     library->setText(tr("Furniture library")); library->setIcon(toolIcon(Glyph::Library)); library->setShortcut(QKeySequence("L"));
@@ -681,6 +706,14 @@ void Window::actions() {
     auto *left=new QVBoxLayout(strip);
     left->setContentsMargins(4,4,4,4);
     left->setSpacing(2);
+    auto *cameraTools=new QActionGroup(this);cameraTools->setExclusive(true);
+    const QStringList labels={tr("Move object"),tr("Orbit camera"),tr("Pan camera")};
+    const Glyph icons[]={Glyph::Move,Glyph::Orbit,Glyph::Pan};
+    const char *names[]={"tool-move-object","tool-orbit-camera","tool-pan-camera"};
+    for(int i=0;i<3;++i){auto *action=view->addAction(toolIcon(icons[i]),labels[i]);action->setObjectName(names[i]);action->setCheckable(true);action->setChecked(i==0);cameraTools->addAction(action);
+        action->setToolTip(i==0?tr("Drag an object. G then X, Y or Z constrains movement. T opens exact transform."):i==1?tr("Drag to orbit the camera. The right or middle button also follows Preferences."):tr("Drag to pan the camera. Scroll to zoom."));
+        connect(action,&QAction::triggered,this,[this,i]{m_viewport->setInteractionTool(i);});
+        auto *button=new QToolButton(strip);button->setDefaultAction(action);button->setIconSize({19,19});button->setFixedSize(29,28);left->addWidget(button);}
     auto *transform=findChild<QAction *>("exact-transform");
     section->setIcon(toolIcon(Glyph::Section));
     for (auto *action : {fit,transform,section,properties}) {
@@ -720,7 +753,9 @@ void Window::actions() {
             "Plan: scroll to zoom, right or middle drag to pan. Click a dimension to edit in millimetres.\n"
             "D draws a room. P draws a partition. Shift holds the sketch square. Enter closes a room.\n"
             "L opens furniture. Drag furniture directly onto either canvas. N opens properties. Alt+O opens the Outliner.\n"
-            "3D: click to select, left drag moves furniture, right drag orbits, middle drag pans.");
+            "3D: drag furniture in Planner to place it on the floor or a surface. Free placement moves in the view plane.\n"
+            "G moves selection; X/Y/Z constrain an axis; Enter confirms and Esc cancels. T opens exact transform.\n"
+            "Use the left camera tools, or right/middle drag according to Preferences. Click XYZ for axis views; drag it to orbit; Iso restores perspective.");
     });
 }
 QString Window::objectLabel(const QJsonObject &item) const {

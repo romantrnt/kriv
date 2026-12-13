@@ -144,7 +144,7 @@ void Window::buildWorkspaceShell() {
     layout->addWidget(m_editorHeaderGroup);
     takeCentralWidget();
     m_stack->setParent(canvas);layout->addWidget(m_stack,1);setCentralWidget(canvas);
-    if(auto *strip=findChild<QWidget *>("viewport-toolbar"))strip->hide();
+    if(auto *strip=findChild<QWidget *>("viewport-toolbar"))strip->show();
 
     // Properties use an editor-local vertical context rail, as in the reference.
     auto *inspector=new QWidget(m_properties);auto *inspectorLayout=new QVBoxLayout(inspector);
@@ -184,6 +184,7 @@ void Window::buildWorkspaceShell() {
     }
     if(auto *toggle=findChild<QAction *>("toggle-viewport-tools")) {
         toggle->disconnect(this);connect(toggle,&QAction::toggled,tools,&QWidget::setVisible);
+        if(auto *strip=findChild<QWidget *>("viewport-toolbar"))connect(toggle,&QAction::toggled,strip,&QWidget::setVisible);
     }
     // Shortcuts belong to the canvas; plain typing belongs to native editors.
     qApp->installEventFilter(this);
@@ -195,7 +196,7 @@ void Window::updateWorkspacePresentation() {
     if(m_workspaces){const QSignalBlocker blocked(m_workspaces);m_workspaces->setCurrentIndex(plan?0:(m_mode==ViewMode::MaterialPreview||m_mode==ViewMode::Rendered?2:1));}
     if(m_shadingControls)m_shadingControls->setVisible(!plan);
     if(auto *save=findChild<QAction *>("save-camera-view"))save->setEnabled(!plan);
-    if(auto *grid=findChild<QAction *>("show-grid"))grid->setEnabled(plan);
+    if(auto *grid=findChild<QAction *>("show-grid"))grid->setEnabled(true);
     if(auto *axes=findChild<QAction *>("show-datums"))axes->setEnabled(plan);
     if(auto *a=findChild<QAction *>("paint-wall-side"))a->setEnabled(!plan);
 }

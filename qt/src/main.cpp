@@ -1,5 +1,6 @@
 #include "window.hpp"
 #include "photo_smoke.hpp"
+#include "viewport_smoke.hpp"
 #include "wall_layers_smoke.hpp"
 #include "area_zones_smoke.hpp"
 #include "datums_smoke.hpp"
@@ -35,6 +36,7 @@ int main(int argc,char **argv) {
     const auto revision=QCommandLineOption("revision","Print the source revision of this build.");
     parser.addOption(revision);
     parser.addPositionalArgument("room","A .kriv document");
+    const QCommandLineOption verifyNavigation("verify-navigation","Verify native navigation, grid and surface placement.","directory");parser.addOption(verifyNavigation);
     const QCommandLineOption verify("verify","Run the packaged Qt acceptance scenario and capture real frames.","directory");
     parser.addOption(verify);
     const QCommandLineOption verifyInterface("verify-interface","Check native interface preferences and capture public-example UI.","directory");
@@ -96,12 +98,13 @@ int main(int argc,char **argv) {
     // Wayland output geometry may include the compositor panel and titlebar.
     if (desktop.isValid())
         window.resize(window.size().boundedTo(desktop.size()-QSize(24,104)));
-    if (!parser.isSet(verify) && !parser.isSet(verifyCad) && !parser.isSet(verifySketch)
+    if (!parser.isSet(verifyNavigation) && !parser.isSet(verify) && !parser.isSet(verifyCad) && !parser.isSet(verifySketch)
         && !parser.isSet(verifyObjects) && !parser.isSet(verifyLight) && !parser.isSet(verifyRender) && !parser.isSet(verifyPaint) && !parser.isSet(verifyDatums) && !parser.isSet(verifyCadcraft) && !parser.isSet(verifyLayers) && !parser.isSet(integration) && !parser.isSet(photoVerify) && !parser.isSet(photoReview) && !parser.isSet(sceneLibrary)) {
         window.restoreWorkspace();
         if(!parser.isSet(verifyInterface)&&!parser.isSet(verifyWorkspace))window.enableRecovery();
     }
     window.show();
+    if(parser.isSet(verifyNavigation)){const auto output=parser.value(verifyNavigation);QTimer::singleShot(180,&window,[&application,&window,output]{application.exit(kriv::runViewportSmoke(window,output));});}
     if(parser.isSet(verifyWorkspace)) {
         const auto evidence=parser.value(verifyWorkspace);
         QTimer::singleShot(180,&window,[&application,&window,evidence]{application.exit(kriv::runWorkspaceSmoke(window,evidence));});

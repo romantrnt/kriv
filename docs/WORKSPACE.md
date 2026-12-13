@@ -4,7 +4,7 @@ This branch starts at `94db2e6`. It keeps the kriv document, CADCraft controller
 
 ## Editor structure
 
-The native workspace bar selects Planning, Modeling or Materials in the same document. The editor header owns view navigation, actual plan overlay actions, placement policy and shading modes. Its lighting popup uses the same document lighting controller as Properties. Grid and construction-axis controls are enabled for Plan only. The header shows the active placement policy. Free is the initial choice. Switch to Planner to snap and check fit. Press T in either policy for exact transforms in the chosen unit.
+The native workspace bar selects Planning, Modeling or Materials in the same document. The editor header owns view navigation, actual plan overlay actions, placement policy and shading modes. Its lighting popup uses the same document lighting controller as Properties. Grid is available in both Plan and 3D. Construction axes are shown on the plan. The header shows the active placement policy. Free is the initial choice. Switch to Planner to snap and check fit. Press T in either policy for exact transforms in the chosen unit.
 
 Labelled tools have their own scroll region above a resizable furniture library. Scene search and branch filters operate on the existing tree without deleting objects. Properties use an editor-local context rail. Printable canvas shortcuts yield to native text, number and search fields. The wall-paint palette opens only during active wall painting, and its native controls change the actual colour, diameter and opacity.
 
@@ -24,9 +24,16 @@ Krita commit `5bb9beeeebf9bda4abf61a1c982dd4bea9fc4128`:
 
 - The existing `KoTriangleColorSelector` files explicitly carry `LGPL-2.1-or-later`; the current QColor/Qt6 version remains an **adaptation**, not an unchanged donor. Source and replaceable shared-library provisions are retained under `qt/third_party/krita_triangle/`.
 - `libs/ui/kis_popup_palette.cpp` carries `LGPL-2.0-only`, but depends on Krita canvas/resource/HDR services. Its whole implementation is not imported. The surrounding radial brush popup is new Qt code.
-- `libs/ui/widgets/kis_round_hud_button.h` and `.cpp` explicitly carry `GPL-2.0-or-later`. These two files are reused **unchanged** in `qt/third_party/krita_hud/`, with hashes, copyright, GPL text and one separate distance helper documented there. Their actual circular hit testing, hover and painting are used for the radial swatches.
+- The GPL HUD experiment remains in the source history and research folder. The 0.7.0 application builds its own swatches and links only the separate LGPL triangle adapter from Krita.
 
-The GPL HUD component makes a distributed combined candidate subject to GPL-3.0-or-later obligations (a permitted later version), not just the MIT notice of the original kriv files. This is an isolated local integration candidate. No public binary, project relicensing or publication is performed here. A release must explicitly resolve corresponding-source delivery and all notices.
+## Placement and motion
+
+Choose Planner explicitly in the editor header. Changing workspaces keeps that choice.
+Drag a lamp onto a flat table. Check the support name and elevation before releasing.
+A Planner click on a visible native door opens or closes it if the swept area is free.
+The Motion menu lists doors even when a near wall is hidden. Free allows deliberate
+overlaps. T edits exact coordinates in both policies. G starts a move, X/Y/Z constrain
+it, Enter commits and Esc cancels. The grid and navigator are viewport overlays.
 
 ## Verification scope
 
@@ -40,7 +47,7 @@ The vertical Properties rail uses explicit square icon cells rather than an expa
 
 Default built-in object labels are translated for display, with raw document names retained. The legacy Table label is translated only for the matching shipped seed ID/kind/name. Scene search accepts both displayed and raw names. Area values use the same locale-aware two-decimal format in Properties and the status bar. The main PNG dialog, progress and user-facing failures use embedded Qt translations; renderer diagnostics remain technical output.
 
-In 3D planner placement, a single click on a catalogue lamp or an object with an existing light motion binding toggles that binding without changing selection or camera. Alt-click selects it for editing; dragging and free placement retain ordinary editing. The Item panel also exposes Light on in either policy. Operating a catalogue lamp changes its existing on/off field in one undo step and creates no motion binding. The focused public lamp fixture verifies on/off and pixels from one camera. It does not establish the private hall switch/lamp mapping.
+In 3D planner placement, a single click on a catalogue lamp or an object with an existing light motion binding switches the light without changing selection or camera. Alt-click selects it for editing; dragging and free placement retain ordinary editing. The Item panel also exposes Light on in either policy. Operating a catalogue lamp changes its existing on/off field in one undo step and creates no motion binding. The focused public lamp fixture verifies on/off and pixels from one camera. It does not establish the private hall switch/lamp mapping.
 
 `qt/tools/qa-workspace.py` uses only public examples, a disposable profile and its own authenticated display. It also provides a separate 1280×800, 128-sample CPU frame of the same public geometry/materials, with document lighting configured from the existing light-graph example and no image postprocessing. The quality image must be visually reviewed separately from its completion result.
 

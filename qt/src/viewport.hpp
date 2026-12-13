@@ -14,6 +14,7 @@
 #include <optional>
 
 class QMimeData;
+class QPainter;
 namespace kriv {
 struct MaterialRun { int first,count,surface; };
 struct Batch {
@@ -26,13 +27,27 @@ struct Batch {
     QVector<int> ceilingCaps={};
     int paintWall=-1;
     QHash<int,int> paintSides={};
+    std::optional<OpeningRef> door={};
 };
+class ViewNavigation;
+class ViewFeedback;
 class Viewport final : public QOpenGLWidget, protected QOpenGLFunctions_3_3_Core {
     Q_OBJECT
 public:
     explicit Viewport(Document &document,QWidget *parent=nullptr);
     ~Viewport() override;
     void setShading(ViewMode mode);
+    void showGrid(bool enabled) {m_showGrid=enabled;update();}
+    bool gridVisible() const {return m_showGrid;}
+    void axisView(int axis,int sign);
+    void isometricView();
+    void orbitBy(QPointF delta);
+    void setInteractionTool(int tool) {clearGesture();m_interactionTool=tool;setFocus();}
+    void startMove(int axis=-1);
+    bool orthographic() const {return m_orthographic;}
+    QVector3D viewDirection() const {return (m_eye-m_target).normalized();}
+    QMatrix4x4 cameraView() const;
+    QJsonObject placementPreview() const {return m_preview;}
     void fit();
     void frameSelection();
     void eyeLevel(double height=1.25);
@@ -59,6 +74,7 @@ signals:
     void notice(const QString &message);
 protected:
     void initializeGL() override;
+    void resizeEvent(QResizeEvent *) override;
     void paintGL() override;
     void mouseDoubleClickEvent(QMouseEvent *) override;
     void mousePressEvent(QMouseEvent *) override;
@@ -73,6 +89,9 @@ protected:
 private:
     bool exportScene(const QString &path,QString *error,const QSize &cyclesSize={});
     void rebuild();
+    void drawGrid();
+    QJsonObject surfacePreview(QJsonObject item,QPointF screen);
+    void commitMove();
     void initializeShadow();
     void pruneTextures();
     GLuint textureFor(const SurfaceTexture &texture);
@@ -80,12 +99,13 @@ private:
     void drawSelectionOutline(const QString &marked);
     double sceneSpan() const;
     bool hidden(const Batch &batch) const;
-    void paintSelection();
+    friend class ViewFeedback;
+    void paintSelection(QPainter &painter);
     struct Ray { QVector3D origin, direction; };
     std::optional<Ray> rayAt(QPointF screen) const;
     std::optional<QPointF> floorPoint(QPointF screen,float level=0) const;
     struct SurfaceHit { const Batch *batch; int triangle; QVector3D point; };
-    std::optional<SurfaceHit> pick(QPointF screen) const;
+    std::optional<SurfaceHit> pick(QPointF screen,const QString &ignore={}) const;
     void sampleWallStroke(QPointF screen);
     void clearGesture();
     bool directLight(const QString &id) const;
@@ -98,9 +118,9 @@ private:
     QVector<Batch> m_batches;
     QVector<SurfaceMaterial> m_surfaces;
     QHash<qint64,GLuint> m_textures;
-    QOpenGLBuffer m_buffer;
-    QOpenGLVertexArrayObject m_array;
-    QOpenGLShaderProgram m_program,m_depth;
+    QOpenGLBuffer m_buffer,m_gridBuffer;
+    QOpenGLVertexArrayObject m_array,m_gridArray;
+    QOpenGLShaderProgram m_program,m_depth,m_gridProgram;
     GLuint m_shadowFramebuffer=0,m_shadowTexture=0;
     QString m_gpu;
     ViewMode m_shading=ViewMode::Solid;
@@ -114,8 +134,16 @@ private:
     QVector3D m_insidePosition;
     QPointF m_last,m_press,m_grabOffset;
     QString m_grabbed,m_lightPress;
+    std::optional<OpeningRef> m_pressedDoor;
     float m_support=0;
-    bool m_moving=false;
+    bool m_moving=false,m_modalMove=false;
+    bool m_showGrid=true,m_orthographic=false;
+    int m_moveAxis=-1,m_interactionTool=0;
+    QJsonObject m_grabOriginal;
+    QVector3D m_grabPoint;
+    QString m_supportName;
+    ViewNavigation *m_navigation=nullptr;
+    QWidget *m_feedback=nullptr;
     QJsonObject m_preview;
     QHash<QByteArray,SurfaceMaterial> m_wallMaterials;
     WallFace m_wallFace;

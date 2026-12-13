@@ -724,6 +724,13 @@
     </context>
     <context>
         <name>kriv::Viewport</name>
+        <message><source>Cannot move the object and its linked parts.</source><translation>Не удалось переместить объект и связанные с ним детали.</translation></message>
+        <message><source>Floor</source><translation>Пол</translation></message>
+        <message><source>Move</source><translation>Перемещение</translation></message>
+        <message><source>, %1 mm</source><translation>, %1 мм</translation></message>
+        <message><source>%1, %2 mm</source><translation>%1, %2 мм</translation></message>
+        <message><source>Point at the floor or a horizontal surface.</source><translation>Укажите пол или горизонтальную поверхность.</translation></message>
+        <message><source>The whole footprint must fit on the surface.</source><translation>Основание предмета должно полностью помещаться на поверхности.</translation></message>
         <message>
             <source> mm</source>
             <translation> мм</translation>
@@ -763,6 +770,15 @@
     </context>
     <context>
         <name>kriv::Window</name>
+        <message><source>Move object</source><translation>Переместить объект</translation></message>
+        <message><source>Orbit camera</source><translation>Вращать камеру</translation></message>
+        <message><source>Pan camera</source><translation>Сдвинуть камеру</translation></message>
+        <message><source>Working grid in Plan and 3D</source><translation>Рабочая сетка на плане и в 3D</translation></message>
+        <message><source>Drag an object. G then X, Y or Z constrains movement. T opens exact transform.</source><translation>Перетащите объект. G, затем X, Y или Z ограничивает движение по оси. T открывает точный ввод.</translation></message>
+        <message><source>Drag to orbit the camera. The right or middle button also follows Preferences.</source><translation>Перетаскивайте для вращения камеры. Правая или средняя кнопка задаётся в настройках.</translation></message>
+        <message><source>Drag to pan the camera. Scroll to zoom.</source><translation>Перетаскивайте для сдвига камеры. Колесо меняет масштаб.</translation></message>
+        <message><source>Close door %1 · wall %2</source><translation>Закрыть дверь %1 · стена %2</translation></message>
+        <message><source>Open door %1 · wall %2</source><translation>Открыть дверь %1 · стена %2</translation></message>
         <message><source>Save camera view</source><translation>Сохранить ракурс</translation></message>
         <message><source>Remove saved view</source><translation>Удалить сохранённый ракурс</translation></message>
         <message><source>Recall camera view</source><translation>Вернуться к ракурсу</translation></message>
@@ -2078,6 +2094,9 @@ Unclassified: %1 m²</source>
     </context>
     <context>
         <name>kriv::Document</name>
+        <message><source>Could not move the linked door.</source><translation>Не удалось переместить связанную дверь.</translation></message>
+        <message><source>Door blocked by %1 at %2°.</source><translation>Двери мешает %1 при угле %2°.</translation></message>
+        <message><source>This door is no longer available.</source><translation>Эта дверь больше недоступна.</translation></message>
         <message><source>Save camera view</source><translation>Сохранить ракурс</translation></message>
         <message><source>Remove saved view</source><translation>Удалить сохранённый ракурс</translation></message>
         <message><source>Switch lamp</source><translation>Переключить светильник</translation></message>

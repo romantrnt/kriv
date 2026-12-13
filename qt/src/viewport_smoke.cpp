@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: MIT
+#include "viewport_smoke.hpp"
+#include "window.hpp"
+#include "viewport.hpp"
+#include "view_navigation.hpp"
+#include "plan.hpp"
+#include <QAction>
+#include <QApplication>
+#include <QCursor>
+#include <QDir>
+#include <QDragEnterEvent>
+#include <QDragMoveEvent>
+#include <QDragLeaveEvent>
+#include <QDropEvent>
+#include <QFile>
+#include <QJsonDocument>
+#include <QMouseEvent>
+#include <QTest>
+#include <QTabBar>
+#include <QToolButton>
+#include <cmath>
+#include <stdexcept>
+namespace kriv {
+int runViewportSmoke(Window &window,const QString &destination) {
+    int passed=0;auto check=[&](bool ok,const char *name){if(!ok)throw std::runtime_error(name);++passed;qInfo().noquote()<<"PASS"<<name;};
+    const auto wait=[](){QTest::qWait(130);};
+    auto clickAction=[&](const char *name){auto *action=window.findChild<QAction *>(name);if(!action)throw std::runtime_error(name);for(auto *button:window.findChildren<QToolButton *>())if(button->isVisible()&&button->defaultAction()==action){QTest::mouseClick(button,Qt::LeftButton);return;}throw std::runtime_error("Camera tool has no visible button");};
+    try {
+        QDir out(destination);check(out.mkpath("."),"output directory");auto &d=window.document();auto *v=window.viewport();QString error;
+        auto *policy=window.findChild<QAction *>("placement-policy");
+        check(policy && !policy->isChecked() && !d.plannerPlacement(),"fresh editor uses Free");
+        policy->trigger();
+        d.newModel();check(d.newRoom({{0,0},{6,0},{6,5},{0,5}},&error),"synthetic closed room");
+        auto table=d.candidate("table",{3.6,2.5});table["w"]=1.8;table["d"]=1.2;table["h"]=.75;check(d.place(table),"table on floor");const auto tableId=d.selection();
+        auto lamp=d.candidate("lamp",{1.4,2.5});lamp["w"]=.3;lamp["d"]=.3;lamp["h"]=.48;check(d.place(lamp),"lamp on floor");const auto lampId=d.selection();
+        window.resize(1280,900);window.setViewMode(ViewMode::MaterialPreview);v->fit();wait();check(v->ready(),"native OpenGL viewport ready");
+        auto *grid=window.findChild<QAction *>("show-grid");check(grid && grid->isEnabled() && grid->isChecked(),"grid action available in 3D");wait();const auto withGrid=v->grabFramebuffer();clickAction("show-grid");wait();const auto withoutGrid=v->grabFramebuffer();
+        check(withGrid!=withoutGrid && !v->gridVisible(),"grid changes the actual 3D framebuffer");clickAction("show-grid");wait();window.grab().save(out.filePath("isometric.png"));
+        auto *nav=v->findChild<ViewNavigation *>("view-navigation");check(nav&&nav->isVisible(),"separate XYZ navigator is visible");
+        const auto state=d.data();
+        for(int axis=0;axis<3;++axis)for(int sign:{-1,1}){v->isometricView();wait();QTest::mouseClick(nav,Qt::LeftButton,{},nav->axisPoint(axis,sign).toPoint());wait();QVector3D expected;expected[axis]=sign;check(v->orthographic()&&QVector3D::dotProduct(v->viewDirection(),expected)>.99,"six signed axes are not inverted");}
+        v->isometricView();wait();QTest::mouseClick(nav,Qt::LeftButton,{},nav->axisPoint(0,1).toPoint());wait();
+        check(v->orthographic()&&QVector3D::dotProduct(v->viewDirection(),{1,0,0})>.99,"positive X click selects orthographic X");window.grab().save(out.filePath("axis-x.png"));
+        QTest::mouseClick(nav,Qt::LeftButton,{},nav->axisPoint(0,1).toPoint());wait();check(v->viewDirection().x()<-.99,"aligned axis click reverses view");
+        QTest::mouseClick(nav,Qt::LeftButton,{},QPoint(56,120));wait();check(!v->orthographic(),"Iso restores perspective");
+        const auto direction=v->viewDirection();QTest::mousePress(nav,Qt::LeftButton,{},QPoint(55,52));QTest::mouseMove(nav,QPoint(70,61),30);QTest::mouseRelease(nav,Qt::LeftButton,{},QPoint(70,61));wait();
+        check((v->viewDirection()-direction).length()>.02 && d.data()==state,"navigator orbit changes camera only");v->isometricView();wait();
+        const auto orbitDirection=v->viewDirection();clickAction("tool-orbit-camera");QTest::mousePress(v,Qt::LeftButton,{},QPoint(150,150));QTest::mouseMove(v,QPoint(175,165),30);QTest::mouseRelease(v,Qt::LeftButton,{},QPoint(175,165));wait();
+        check((v->viewDirection()-orbitDirection).length()>.02&&d.data()==state,"visible Orbit tool works without selecting furniture");
+        const auto panEye=v->cameraPosition();clickAction("tool-pan-camera");QTest::mousePress(v,Qt::LeftButton,{},QPoint(150,150));QTest::mouseMove(v,QPoint(185,150),30);QTest::mouseRelease(v,Qt::LeftButton,{},QPoint(185,150));wait();
+        check((v->cameraPosition()-panEye).length()>.02&&d.data()==state,"visible Pan tool moves camera only");clickAction("tool-move-object");v->fit();v->isometricView();wait();
+        d.select(lampId);auto start=v->project({1.4f,.48f*.85f,2.5f}).toPoint();auto finish=v->project({3.6f,.75f,2.5f}).toPoint();
+        const auto before=d.data();const int undoBefore=d.undo.index();QTest::mousePress(v,Qt::LeftButton,{},start);QTest::mouseMove(v,finish,80);wait();
+        const auto preview=v->placementPreview();qInfo()<<"surface preview"<<preview;
+        check(!preview.isEmpty()&&std::abs(preview["y"].toDouble()-.75)<.0001,"drag finds table support before release");
+        check(d.data()==before&&d.undo.index()==undoBefore,"live preview does not mutate document or Undo");window.grab().save(out.filePath("lamp-support-preview.png"));
+        QTest::mouseRelease(v,Qt::LeftButton,{},finish);wait();check(d.selection()==lampId&&std::abs(d.selectedObject()["y"].toDouble()-.75)<.0001,"mouse release places lamp on table");
+        check(d.undo.index()==undoBefore+1,"one drop creates one Undo command");const auto supported=d.data();d.undo.undo();check(d.data()==before,"one Undo restores the whole drop");d.undo.redo();check(d.data()==supported,"Redo restores support height");
+        window.grab().save(out.filePath("lamp-on-table.png"));
+        QFile model(":/assets/woven-chair.glb");check(model.open(QIODevice::ReadOnly),"public local GLB fixture opens");auto prepared=d.prepareFurniture(model.readAll(),0,1,"Test model",&error);check(bool(prepared),"prepare public GLB furniture");
+        prepared->item["w"]=.22;prepared->item["d"]=.22;prepared->item["h"]=.3;
+        CatalogAssetDrag mime(*prepared);const auto dropPoint=v->project({4.15f,.75f,2.5f}).toPoint();
+        QDragEnterEvent enter(dropPoint,Qt::CopyAction,&mime,Qt::LeftButton,{});QApplication::sendEvent(v,&enter);
+        QDragMoveEvent drag(dropPoint,Qt::CopyAction,&mime,Qt::LeftButton,{});QApplication::sendEvent(v,&drag);wait();
+        check(std::abs(v->placementPreview()["y"].toDouble()-.75)<.0001,"native library drag preview uses table support");
+        const int importUndo=d.undo.index();QDropEvent drop(dropPoint,Qt::CopyAction,&mime,Qt::LeftButton,{});QApplication::sendEvent(v,&drop);wait();
+        check(drop.isAccepted()&&d.objects().size()==3&&std::abs(d.selectedObject()["y"].toDouble()-.75)<.0001&&d.undo.index()==importUndo+1,"local GLB drop preserves support height and creates one object and Undo");
+        d.undo.undo();check(d.data()==supported,"GLB drop Undo restores the scene and embedded asset data");d.select(lampId);
+        const int cleanIndex=d.undo.index();CatalogAssetDrag invalidMime(*prepared);const auto outside=v->project({7,0,2.5f}).toPoint();
+        QDragEnterEvent invalidEnter(outside,Qt::CopyAction,&invalidMime,Qt::LeftButton,{});QApplication::sendEvent(v,&invalidEnter);
+        QDropEvent invalidDrop(outside,Qt::CopyAction,&invalidMime,Qt::LeftButton,{});QApplication::sendEvent(v,&invalidDrop);
+        check(d.data()==supported&&d.undo.index()==cleanIndex,"invalid library drop changes neither document nor Undo");
+        QDragEnterEvent cancelEnter(dropPoint,Qt::CopyAction,&invalidMime,Qt::LeftButton,{});QApplication::sendEvent(v,&cancelEnter);QTest::keyClick(v,Qt::Key_Escape);QDragLeaveEvent leave;QApplication::sendEvent(v,&leave);
+        check(v->placementPreview().isEmpty()&&d.data()==supported&&d.undo.index()==cleanIndex,"cancelled library preview leaves the project intact");
+        auto *workspaces=window.findChild<QTabBar *>("workspace-tabs");
+        for (int tab:{0,1}) {
+            QTest::mouseClick(workspaces,Qt::LeftButton,{},workspaces->tabRect(tab).center());wait();
+            check(d.plannerPlacement() && d.data()==supported && d.selection()==lampId,
+                  "Plan and Modeling preserve active policy, object and scene");
+        }
+        policy->trigger();
+        check(!d.plannerPlacement() && d.data()==supported,"switch to Free does not change scene");
+        auto moved=d.selectedObject();start=v->project({float(moved["x"].toDouble()),float(moved["y"].toDouble()+.48*.85),float(moved["z"].toDouble())}).toPoint();
+        QTest::mousePress(v,Qt::LeftButton,{},start);QTest::mouseMove(v,start+QPoint(25,-50),80);wait();
+        check(!v->placementPreview().isEmpty()&&std::abs(v->placementPreview()["y"].toDouble()-.75)>.01,"Free drag changes height without support snapping");
+        QTest::keyClick(v,Qt::Key_Escape);QTest::mouseRelease(v,Qt::LeftButton,{},start+QPoint(25,-50));check(d.data()==supported,"Esc cancels unfinished free drag");
+        QCursor::setPos(v->mapToGlobal(start));QTest::keyClick(v,Qt::Key_G);QTest::keyClick(v,Qt::Key_Y);QTest::mouseMove(v,start+QPoint(0,-50),80);wait();
+        auto axis=v->placementPreview();check(!axis.isEmpty()&&axis["x"]==moved["x"]&&axis["z"]==moved["z"]&&std::abs(axis["y"].toDouble()-.75)>.01,"G then Y moves only vertical axis");
+        QTest::keyClick(v,Qt::Key_Return);check(d.undo.index()==undoBefore+2,"axis movement commits as one action");d.undo.undo();check(d.data()==supported,"axis Undo restores supported lamp");
+        policy->trigger();check(d.plannerPlacement()&&d.data()==supported,"return to Planner preserves scene");
+        auto *transform=window.findChild<QAction *>("exact-transform");check(transform&&transform->isEnabled()&&transform->shortcut()==QKeySequence("T"),"exact Transform remains available");
+        check(d.save(out.filePath("supported-room.kriv"),&error),"save supported furniture");Document reopened;check(reopened.load(out.filePath("supported-room.kriv"),&error)&&reopened.data()==d.data(),"reopen preserves exact placement");
+        const auto beforeInside=d.data();const auto selectionInside=d.selection();check(v->placeCamera({1,1},{3,2},1.25),"inside camera placed in synthetic room");wait();const auto insideEye=v->cameraPosition();
+        QTest::mousePress(nav,Qt::LeftButton,{},QPoint(55,52));QTest::mouseMove(nav,QPoint(72,61),30);QTest::mouseRelease(nav,Qt::LeftButton,{},QPoint(72,61));wait();
+        check(v->insideCamera()&&(v->cameraPosition()-insideEye).length()<.0001&&d.data()==beforeInside&&d.selection()==selectionInside,"inside navigator turns in place without changing scene or selection");
+        v->axisView(1,1);wait();check(v->exportCycles(out.filePath("orthographic.xml"),{640,400},&error),"orthographic Cycles scene exports without changing geometry");QFile xml(out.filePath("orthographic.xml"));check(xml.open(QIODevice::ReadOnly),"orthographic export opens");check(xml.readAll().contains("type=\"orthographic\""),"axis projection is preserved in final renderer input");
+        check(v->saveCameraView(),"bookmark the signed orthographic view");
+        v->isometricView();wait();
+        check(v->recallCameraView() && v->orthographic(),"camera recall retains orthographic projection");
+        d.undo.undo();
+        check(d.data()==supported,"removing the new bookmark with Undo leaves the room intact");
+        v->isometricView();wait();
+        check(d.setOpening({0,-1,false},{{"offset",1.5},{"width",.9},{"height",2.1}},&error),
+              "ordinary hinged door added");
+        check(v->placeCamera({1.5,2},{1.5,0},1.25),"camera faces the door");wait();
+        const auto shut=d.data();
+        const auto doorHistory=d.undo.index();
+        QTest::mouseClick(v,Qt::LeftButton,{},v->project({1.5f,1.2f,0}).toPoint());wait();
+        check(d.undo.index()==doorHistory+1 && d.room()["doors"].toArray().first().toObject()["angle"]==90,
+              "one Planner click opens a native door without an imported motion");
+        d.undo.undo();
+        check(d.data()==shut,"door Undo restores original opening metadata");
+        check(d.place(d.candidate("chair",{1.4,.5})),"place a real obstacle inside the swing");
+        const auto blocked=d.data();
+        const auto blockedIndex=d.undo.index();
+        check(!d.toggleDoor({0,0,false},&error) && !error.isEmpty() && d.data()==blocked && d.undo.index()==blockedIndex,
+              "blocked swing leaves the plan and history untouched");
+        QFile report(out.filePath("result.json"));check(report.open(QIODevice::WriteOnly),"native report opens");report.write(QJsonDocument(QJsonObject{{"passed",true},{"checks",passed},{"gpu",v->gpu()},{"scope","native viewport, no CPU rendering"}}).toJson());
+        d.undo.setClean();qInfo()<<"PASS viewport navigation and surface placement";return 0;
+    } catch(const std::exception &e){qCritical()<<"FAIL viewport:"<<e.what();return 1;}
+}
+}

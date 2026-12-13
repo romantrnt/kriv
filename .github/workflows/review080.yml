@@ -31,7 +31,7 @@ jobs:
               with f.open('rb') as s: return hashlib.file_digest(s,'sha256').hexdigest()
           def one(pattern):
               paths=list(Path('.').glob(pattern))
-              check(len(paths)==1,paths)
+              check(len(paths)==1,(pattern,paths))
               return paths[0]
           def out(f):
               print(digest(f)+'  '+f.name,flush=True)
@@ -51,7 +51,8 @@ jobs:
                   for f in z.infolist():
                       p=Path(f.filename)
                       if f.is_dir() or not (p.name.startswith('kriv-0.8.0-') or p.name in ('REVISION.txt','SHA256SUMS','PKGBUILD','install-smoke.json')):continue
-                      if len(p.parts)>1 and p.parent.as_posix()!='dist':continue
+                      print('PAYLOAD',p,f.file_size,flush=True)
+                      if len(p.parts)>1 and p.parent.name not in ('dist','image','portable','windows-output'):continue
                       safe(f.filename)
                       check(not Path(p.name).exists(),'collision '+p.name)
                       with z.open(f) as s,open(p.name,'wb') as d:shutil.copyfileobj(s,d)

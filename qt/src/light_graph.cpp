@@ -35,7 +35,7 @@ SceneLightPreset sceneLightPreset(int index,bool interior) {
     }
     switch(std::clamp(index,0,2)) {
     case 1: return {{.72f,.76f,.82f},{.075f,.10f,.12f},.95,550,.35,.35,.74};
-    case 2: return {{.32f,.42f,.64f},{.018f,.028f,.045f},.45,90,.20,.07,.26};
+    case 2: return {{.40f,.50f,.72f},{.028f,.042f,.065f},.80,90,.20,.07,.38};
     default:return {{.66f,.72f,.82f},{.095f,.14f,.16f},.85,1800,.035,1.0,.62};
     }
 }

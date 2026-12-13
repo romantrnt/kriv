@@ -1104,7 +1104,14 @@ bool Viewport::hidden(const Batch &batch) const {
     const auto middle=batch.wall.center();
     auto side=perpendicular(unit(batch.wall.p2()-batch.wall.p1()));
     if (polygon.containsPoint(middle+side*.03,Qt::OddEvenFill)) side=-side;
-    return QPointF::dotProduct(QPointF(m_eye.x(),m_eye.z())-polygon.boundingRect().center(),side)>.34;
+    // Perspective rays originate at the eye. Framing a sofa can put the eye
+    // between the centre and a side wall, still looking at its interior face.
+    // In an orthographic view all rays have the same direction, even when panned.
+    if (m_orthographic) {
+        const auto towardEye=viewDirection();
+        return QPointF::dotProduct({towardEye.x(),towardEye.z()},side)>.0001;
+    }
+    return QPointF::dotProduct(QPointF(m_eye.x(),m_eye.z())-middle,side)>.0001;
 }
 void Viewport::pruneTextures() {
     QSet<qint64> retained;

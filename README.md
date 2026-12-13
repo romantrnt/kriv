@@ -31,11 +31,11 @@ The three switches next to Render restore Library, Scene and Properties. **L** t
 
 ![Shading workspace with editable material nodes](docs/qt/070-shading-graphite.jpg)
 
-*Material nodes driving a textured object in the native viewport, Linux build d566fc67.*
+*Material nodes driving a textured object in the native viewport, Linux build 0a9c6d17.*
 
 ![Native wall palette and five brush thumbnails](docs/qt/070-ring-graphite.jpg)
 
-*The [Krita Popup Palette extraction](qt/third_party/krita_popup/NOTICE.md) in d566fc67. Select a wall side to enable Fill. The five presets adjust diameter and opacity.*
+*The [Krita Popup Palette extraction](qt/third_party/krita_popup/NOTICE.md) in 0a9c6d17. Wall 1, side A is selected and Fill is available. The five presets adjust diameter and opacity.*
 
 ![Room with daylight and an active lamp, rendered in Cycles](docs/qt/070-cycles.jpg)
 
@@ -45,7 +45,7 @@ The three switches next to Render restore Library, Scene and Properties. **L** t
 
 ![Studio template with 3.8 by 2.8 m inside measurements](docs/qt/070-new-project.jpg)
 
-*New project in Linux build 93c2ffca. Choose Empty model for an independent part.*
+*New project in Linux build 0a9c6d17. Choose Empty model for an independent part.*
 
 Open `cad-constrained.kriv`, select the bracket and edit its 120 mm edge to 140 mm. Use **K** to inspect constraints. Undo and redo, then save a new `.kriv` before exporting STEP. The STEP solid carries geometry. Reopen the project to continue editing its constraint history. `mixed-constrained.kriv` places the two workflows in one file.
 

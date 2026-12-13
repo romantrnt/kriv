@@ -41,6 +41,22 @@ int runViewportSmoke(Window &window,const QString &destination) {
         check(withGrid.rect().contains(sample) && withGrid.copy(sample)==withoutGrid.copy(sample),
               "material preview grid does not cross the finished floor");
         clickAction("show-grid");wait();window.grab().save(out.filePath("isometric.png"));
+        // A close view of the lamp puts the orbit camera off centre but inside
+        // the perimeter. No exterior wall should be classified as a cutaway.
+        auto exportedCutaway=[&](const QString &name){
+            const auto path=out.filePath(name);
+            check(v->exportBlender(path,&error),"export current view with wall visibility");
+            QFile file(path);
+            check(file.open(QIODevice::ReadOnly),"current view GLB opens");
+            return file.readAll().contains("Cutaway_Architecture");
+        };
+        check(exportedCutaway("room-overview.glb"),"outside overview cuts away the near walls");
+        v->frameSelection();wait();
+        const auto closeEye=v->cameraPosition();
+        check(outline(d.room()).containsPoint({closeEye.x(),closeEye.z()},Qt::OddEvenFill),
+              "framing a small lamp moves the eye inside the room perimeter");
+        check(!exportedCutaway("lamp-closer.glb"),"framing an object inside keeps the walls behind it");
+        v->fit();wait();
         auto *nav=v->findChild<ViewNavigation *>("view-navigation");check(nav&&nav->isVisible(),"separate XYZ navigator is visible");
         const auto state=d.data();
         for(int axis=0;axis<3;++axis)for(int sign:{-1,1}){v->isometricView();wait();QTest::mouseClick(nav,Qt::LeftButton,{},nav->axisPoint(axis,sign).toPoint());wait();QVector3D expected;expected[axis]=sign;check(v->orthographic()&&QVector3D::dotProduct(v->viewDirection(),expected)>.99,"six signed axes are not inverted");}

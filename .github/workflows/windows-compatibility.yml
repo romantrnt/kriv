@@ -1,5 +1,7 @@
 name: Windows x64 0.7 package (experimental)
 on:
+  push:
+    branches: [build/windows-0.7.0-31dc04e-ci]
   pull_request:
     paths:
       - 'qt/**'
@@ -20,11 +22,11 @@ jobs:
       run:
         shell: msys2 {0}
     env:
-      KRIV_EXPECTED_SHA: ${{ inputs.source_sha || github.event.pull_request.head.sha || github.sha }}
+      KRIV_EXPECTED_SHA: ${{ inputs.source_sha || github.event.pull_request.head.sha || '31dc04e8f58fb50f555e1f06f77c5f4826559053' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ inputs.source_sha || github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ inputs.source_sha || github.event.pull_request.head.sha || '31dc04e8f58fb50f555e1f06f77c5f4826559053' }}
       - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
         with:
           msystem: UCRT64

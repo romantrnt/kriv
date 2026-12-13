@@ -69,7 +69,7 @@ qt_add_executable(kriv-qt
     src/wall_paint.cpp src/wall_paint_smoke.cpp
     src/cycles_scene.cpp src/render_smoke.cpp src/final_render.cpp src/final_render.hpp src/main.cpp src/document.cpp src/plan.cpp src/viewport.cpp src/window.cpp src/smoke.cpp src/room_tools.cpp src/editors.cpp src/recovery.cpp src/glb.cpp src/floor_material.cpp src/light_graph.cpp src/light_bridge.cpp src/panels.cpp src/cad.cpp src/cad_ui.cpp src/cad_smoke.cpp src/sketch.cpp src/sketch_ui.cpp src/sketch_smoke.cpp
     src/cadcraft.cpp src/cadcraft_document.cpp src/cadcraft_ui.cpp src/cadcraft_smoke.cpp
-    src/light_graph_editor.cpp src/light_graph_editor.hpp src/light_graph_smoke.cpp
+    src/light_graph_editor.cpp src/light_graph_editor.hpp src/light_graph_visual.cpp src/light_graph_visual.hpp src/light_graph_smoke.cpp
     src/document.hpp src/plan.hpp src/viewport.hpp src/window.hpp src/view_mode.hpp src/drafting.hpp src/cad.hpp
 )
 qt_add_translations(kriv-qt TS_FILES i18n/kriv_en.ts i18n/kriv_ru.ts RESOURCE_PREFIX "/i18n")

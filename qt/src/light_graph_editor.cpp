@@ -1,6 +1,7 @@
 #include "light_graph_editor.hpp"
 #include "document.hpp"
 #include "light_graph.hpp"
+#include "light_graph_visual.hpp"
 #include <QtNodes/AbstractGraphModel>
 #include <QtNodes/BasicGraphicsScene>
 #include <QtNodes/GraphicsView>
@@ -23,11 +24,14 @@
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPushButton>
+#include <QPointer>
+#include <QtNodes/internal/ConnectionGraphicsObject.hpp>
 #include <QSignalBlocker>
 #include <QTimer>
 #include <QToolBar>
 #include <QVBoxLayout>
 #include <functional>
+#include <cmath>
 
 namespace kriv {
 namespace {
@@ -38,6 +42,18 @@ public:
     QJsonObject graph;
     QHash<NodeId,QString> names;
     QHash<NodeId,QSize> sizes;
+    mutable QHash<NodeId,QPointer<QWidget>> controls;
+    std::function<void()> parameterEdited;
+    QWidget *widget(NodeId n) const {
+        if (item(n)["kind"]=="output") return nullptr;
+        if (!controls.value(n)) {
+            auto *self=const_cast<LightModel *>(this);
+            controls[n]=makeLightNodeControls(item(n),self,[self,n](const QString &key,QJsonValue value) {
+                self->parameter(n,key,value);if (self->parameterEdited) self->parameterEdited();
+            });
+        }
+        return controls.value(n);
+    }
     NodeId counter=0;
     void load(const QJsonObject &next) {
         if (graph==next) return;
@@ -56,7 +72,7 @@ public:
         graph["nodes"]=list;
     }
     void parameter(NodeId id,const QString &key,const QJsonValue &value) {
-        auto n=item(id);if (n.isEmpty()) return;n[key]=value;put(id,n);Q_EMIT nodeUpdated(id);
+        auto n=item(id);if (n.isEmpty()) return;n[key]=value;put(id,n);updateLightNodeControls(controls.value(id),n);Q_EMIT nodeUpdated(id);
     }
     NodeId newNodeId() override { return counter++; }
     std::unordered_set<NodeId> allNodeIds() const override {
@@ -113,15 +129,16 @@ public:
         case NodeRole::Position:return QPointF(v["x"].toDouble(),v["y"].toDouble());
         case NodeRole::Size:return sizes.value(n,QSize(150,90));
         case NodeRole::CaptionVisible:return true;
+        case NodeRole::InternalData:return QVariant::fromValue(v);
         case NodeRole::Style:return StyleCollection::nodeStyle().toJson().toVariantMap();
         case NodeRole::Caption:
-            if (kind=="temperature") return tr("Temperature %1 K").arg(v["kelvin"].toDouble(),0,'f',0);
-            if (kind=="source") return tr("Source %1").arg(v["gain"].toDouble(),0,'f',2);
-            if (kind=="gain") return tr("Gain %1").arg(v["gain"].toDouble(),0,'f',2);
+            if (kind=="temperature") return tr("Temperature");
+            if (kind=="source") return tr("Source");
+            if (kind=="gain") return tr("Multiply");
             return tr("Light output");
         case NodeRole::InPortCount:return uint(kind=="output"?2:kind=="gain"?1:0);
         case NodeRole::OutPortCount:return uint(kind=="output"?0:1);
-        case NodeRole::Widget:return QVariant::fromValue(static_cast<QWidget *>(nullptr));
+        case NodeRole::Widget:return QVariant::fromValue(widget(n));
         case NodeRole::LabelVisible:case NodeRole::LabelEditable:return false;
         default:return {};
         }
@@ -154,7 +171,35 @@ public:
         for (auto *a:actions()) {a->setEnabled(false);a->setShortcuts({});}
         setObjectName("light-graph-view");setMinimumSize(330,220);
     }
-    void mouseReleaseEvent(QMouseEvent *event) override {GraphicsView::mouseReleaseEvent(event);if (commit) commit();}
+    bool foldedPress=false;
+    void mousePressEvent(QMouseEvent *event) override {
+        if (event->button()==Qt::LeftButton) {
+            for (auto *candidate:scene()->items(mapToScene(event->position().toPoint()))) {
+                auto *node=qgraphicsitem_cast<NodeGraphicsObject *>(candidate);if (!node) continue;
+                const auto point=node->mapFromScene(mapToScene(event->position().toPoint()));
+                if (QRectF(5,0,17,28).contains(point)) {
+                    auto &model=static_cast<LightModel &>(nodeScene()->graphModel());
+                    model.parameter(node->nodeId(),"collapsed",!model.item(node->nodeId())["collapsed"].toBool());
+                    if (commit) commit();
+                    foldedPress=true;event->accept();return;
+                }
+                break;
+            }
+        }
+        GraphicsView::mousePressEvent(event);
+    }
+    void mouseReleaseEvent(QMouseEvent *event) override {
+        if (foldedPress) {foldedPress=false;event->accept();return;}
+        GraphicsView::mouseReleaseEvent(event);if (commit) commit();
+    }
+    void drawBackground(QPainter *painter,const QRectF &rect) override {
+        painter->fillRect(rect,QColor("#202020"));QVector<QPointF> points;
+        constexpr double step=24;
+        for (double x=std::floor(rect.left()/step)*step;x<rect.right();x+=step)
+            for (double y=std::floor(rect.top()/step)*step;y<rect.bottom();y+=step) points.append({x,y});
+        painter->setPen(QPen(QColor("#353535"),1,Qt::SolidLine,Qt::RoundCap));painter->drawPoints(points);
+    }
+
     void keyPressEvent(QKeyEvent *event) override {
         if (event->matches(QKeySequence::Undo)) {document.undo.undo();event->accept();return;}
         if (event->matches(QKeySequence::Redo)) {document.undo.redo();event->accept();return;}
@@ -186,7 +231,7 @@ struct LightGraphEditor::Impl {
     QLabel *summary;
     bool busy=false;
     Impl(Document &d,LightGraphEditor *owner):document(d) {
-        neutralStyle();scene=new BasicGraphicsScene(model,owner);scene->setGroupingEnabled(false);view=new LightView(scene,d,owner);
+        neutralStyle();scene=new BasicGraphicsScene(model,owner);scene->setGroupingEnabled(false);installLightGraphVisuals(*scene);view=new LightView(scene,d,owner);
         auto *body=new QWidget(owner);auto *layout=new QVBoxLayout(body);layout->setContentsMargins(6,6,6,6);
         auto *toolbar=new QToolBar(body);toolbar->setObjectName("light-graph-toolbar");
         auto *undo=d.undo.createUndoAction(toolbar,LightGraphEditor::tr("Undo"));undo->setObjectName("light-graph-undo");toolbar->addAction(undo);
@@ -212,7 +257,10 @@ struct LightGraphEditor::Impl {
         clamp=new QCheckBox(LightGraphEditor::tr("Clamp to 1"),inspector);clamp->setObjectName("light-graph-clamp");form->addRow(clamp);
         summary=new QLabel(inspector);summary->setWordWrap(true);summary->setObjectName("light-graph-result");form->addRow(summary);
         auto *help=new QLabel(LightGraphEditor::tr("Drag titles or matching sockets.\nChanges use document Undo."),inspector);help->setWordWrap(true);form->addRow(help);
-        row->addWidget(inspector);layout->addLayout(row,1);owner->setWidget(body);
+        row->addWidget(inspector);inspector->hide();
+        auto *inspect=toolbar->addAction(LightGraphEditor::tr("Inspector"));inspect->setCheckable(true);
+        QObject::connect(inspect,&QAction::toggled,inspector,&QWidget::setVisible);
+        layout->addLayout(row,1);owner->setWidget(body);
         QObject::connect(selected,&QComboBox::currentIndexChanged,owner,[this] {
             properties();
             if (auto *node=scene->nodeGraphicsObject(chosen());node && !node->isSelected()) {
@@ -227,6 +275,7 @@ struct LightGraphEditor::Impl {
             selected->setCurrentIndex(selected->findData(model.names.value(nodes.front()->nodeId())));
         });
         QObject::connect(&d,&Document::changed,owner,[this]{sync();});
+        model.parameterEdited=[this]{commit();};
         view->commit=[this]{commit();};view->remove=[this]{remove();};sync();
     }
     ~Impl() {delete view;delete scene;}
@@ -256,13 +305,16 @@ struct LightGraphEditor::Impl {
     void parameter(const QString &key,QJsonValue value) {model.parameter(chosen(),key,value);commit();}
     void remove() {
         const auto nodes=scene->selectedNodes();QVector<NodeId> ids;for (auto *n:nodes) ids.append(n->nodeId());
-        if (ids.isEmpty()) ids.append(chosen());
+        QVector<ConnectionId> cables;
+        for (auto *item:scene->selectedItems()) if (auto *c=qgraphicsitem_cast<ConnectionGraphicsObject *>(item)) cables.append(c->connectionId());
+        for (auto c:cables) model.deleteConnection(c);
+        if (ids.isEmpty() && cables.isEmpty()) ids.append(chosen());
         for (auto n:ids) model.deleteNode(n);
         commit();
     }
 };
 LightGraphEditor::LightGraphEditor(Document &document,QWidget *parent):QDockWidget(tr("Lighting nodes"),parent),m(std::make_unique<Impl>(document,this)) {
-    setObjectName("native-light-graph");setAllowedAreas(Qt::BottomDockWidgetArea|Qt::RightDockWidgetArea);setMinimumHeight(330);
+    setObjectName("native-light-graph");setAllowedAreas(Qt::BottomDockWidgetArea|Qt::RightDockWidgetArea);setMinimumHeight(440);
     QTimer::singleShot(0,this,&LightGraphEditor::frameGraph);
 }
 LightGraphEditor::~LightGraphEditor()=default;

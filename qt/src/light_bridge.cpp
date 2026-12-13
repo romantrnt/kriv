@@ -9,7 +9,7 @@ void Window::openLightGraph() {
     if (!m_lightEditor) {
         m_lightEditor=new LightGraphEditor(m_document,this);
         addDockWidget(Qt::BottomDockWidgetArea,m_lightEditor);
-        resizeDocks({m_lightEditor},{350},Qt::Vertical);
+        resizeDocks({m_lightEditor},{480},Qt::Vertical);
     }
     setViewMode(ViewMode::Rendered);
     m_lightEditor->show();m_lightEditor->raise();

@@ -38,3 +38,19 @@ User scenes and processes are outside the test.
 
 Upstream provenance and licenses are in `qt/third_party/qtnodes/PROVENANCE.md`
 and `licenses/QtNodes-*`.
+
+## Node presentation
+
+The canvas has an original C++ node painter and geometry, not the default QtNodes cards.
+Headers identify input, conversion and output families. Sockets and curved wires identify
+intensity and colour. Numeric fields and Clamp are real embedded Qt widgets bound to the
+same graph. The optional Inspector remains available from the dock toolbar.
+The header arrow folds a node. This UI state is stored as the node's `collapsed` boolean.
+Folding does not change evaluated lighting. It uses the same document Undo history.
+
+The lighting output combines the intensity and colour stage in the existing four-type
+LightGraph. It is not a complete Blender shader graph. Material and geometry nodes are
+outside this implementation. The existing temperature-to-colour approximation is retained.
+The Blender Shader Editor was observed as a visual reference only. No Blender application
+source or assets are included in the adapter. The product does not require Blender/Python.
+For headless GUI acceptance, provide an isolated X11 display and `QT_QPA_PLATFORM=xcb`.

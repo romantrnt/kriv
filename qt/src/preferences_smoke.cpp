@@ -93,7 +93,15 @@ int runPreferencesSmoke(Window &w,const QString &directory) {
             need(QSettings().value("catalog/manifests").toStringList().contains(qEnvironmentVariable("KRIV_PREF_LIBRARY")),"library registration persisted");
             auto *tree=w.findChild<QTreeWidget *>("scene-tree");QTreeWidgetItem *item=nullptr;const auto object=w.document().objects().first().toObject();for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole).toString()==object.value("id").toString()){item=*it;break;}need(item,"existing object available for property units");tree->scrollToItem(item);QTest::qWait(40);QTest::mouseClick(tree->viewport(),Qt::LeftButton,{},tree->visualItemRect(item).center());
             auto *x=w.findChild<QDoubleSpinBox *>("item-transform-x");need(x&&std::abs(x->value()-object.value("x").toDouble()*1000)<.001,"property input displays selected millimetre units without rescaling the object");
-            const auto snapped=w.document().moved({.123,.234});need(std::abs(snapped.value("x").toDouble()-.1)<.0001&&std::abs(snapped.value("z").toDouble()-.25)<.0001,"saved furniture grid changes existing placement controller");auto *placement=w.findChild<QAction *>("placement-policy");placement->trigger();const auto free=w.document().moved({.123,.234});need(std::abs(free.value("x").toDouble()-.123)<.0001,"free placement remains distinct from planner snapping");placement->trigger();
+            auto *placement=w.findChild<QAction *>("placement-policy");
+            need(placement && !placement->isChecked(),"fresh workspace defaults to Free");
+            const auto free=w.document().moved({.123,.234});
+            need(std::abs(free.value("x").toDouble()-.123)<.0001,"free placement leaves coordinates unsnapped");
+            placement->trigger();
+            const auto snapped=w.document().moved({.123,.234});
+            need(std::abs(snapped.value("x").toDouble()-.1)<.0001&&std::abs(snapped.value("z").toDouble()-.25)<.0001,"saved furniture grid changes existing placement controller");
+            placement->trigger();
+            need(w.document().data()==document && w.document().undo.index()==undo,"switching policy leaves scene and history intact");
             auto *material=w.findChild<QAction *>("view-material");material->trigger();QTest::qWait(200);
             const auto camera=w.viewport()->cameraPosition();const auto point=w.viewport()->rect().center();QTest::mousePress(w.viewport(),Qt::MiddleButton,{},point);QTest::mouseMove(w.viewport(),point+QPoint(25,15));QTest::mouseRelease(w.viewport(),Qt::MiddleButton,{},point+QPoint(25,15));QTest::qWait(150);need((w.viewport()->cameraPosition()-camera).length()>.01,"configured middle-button orbit moves the actual camera");
             const auto before=w.viewport()->cameraPosition();QWheelEvent wheel(point,w.viewport()->mapToGlobal(point),QPoint(),QPoint(0,120),Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);QApplication::sendEvent(w.viewport(),&wheel);QTest::qWait(100);need((w.viewport()->cameraPosition()-before).length()>.01,"wheel zoom remains connected to actual camera");

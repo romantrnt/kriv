@@ -3,6 +3,7 @@
 #include "viewport.hpp"
 #include <QAbstractSpinBox>
 #include <QAction>
+#include <QActionGroup>
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
@@ -92,9 +93,33 @@ void Window::buildWorkspaceShell() {
     for(const auto *id:{"show-grid","show-datums","section-plane"})if(auto *a=findChild<QAction *>(id))overlay->addAction(a);
     m_editorHeader->addWidget(popupButton(tr("Overlays"),overlay,m_editorHeader));
     auto *placement=findChild<QAction *>("placement-policy");
-    auto *snap=new QMenu(m_editorHeader);snap->setObjectName("snapping-options");if(placement)snap->addAction(placement);
+    auto *snap=new QMenu(m_editorHeader);
+    snap->setObjectName("snapping-options");
+    auto *policyButton=popupButton(tr("Free"),snap,m_editorHeader);
+    policyButton->setObjectName("placement-mode");
+    policyButton->setToolTip(placement->toolTip());
+    auto *modes=new QActionGroup(snap);
+    auto *freeMode=snap->addAction(tr("Free"));
+    auto *plannerMode=snap->addAction(tr("Planner"));
+    for (auto *mode : {freeMode,plannerMode}) {
+        mode->setCheckable(true);
+        modes->addAction(mode);
+    }
+    auto syncPolicy=[freeMode,plannerMode,policyButton](bool planner) {
+        auto *active=planner?plannerMode:freeMode;
+        active->setChecked(true);
+        policyButton->setText(active->text());
+        policyButton->setAccessibleName(tr("Placement")+" · "+active->text());
+    };
+    connect(modes,&QActionGroup::triggered,placement,[=](QAction *action) {
+        placement->setChecked(action==plannerMode);
+    });
+    connect(placement,&QAction::toggled,policyButton,syncPolicy);
+    syncPolicy(placement->isChecked());
+    snap->addSeparator();
+    if(auto *a=findChild<QAction *>("exact-transform"))snap->addAction(a);
     if(auto *a=findChild<QAction *>("edit-datums"))snap->addAction(a);
-    m_editorHeader->addWidget(popupButton(tr("Placement"),snap,m_editorHeader));
+    m_editorHeader->addWidget(policyButton);
     auto *stretch=new QWidget(m_editorHeader);stretch->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);m_editorHeader->addWidget(stretch);
     m_shadingControls->setParent(m_editorHeaderGroup);
     for(auto *b:m_shadingControls->findChildren<QToolButton *>()) {

@@ -1,6 +1,8 @@
 #include "user_settings.hpp"
 #include <QAction>
 #include <QCoreApplication>
+#include <QDoubleSpinBox>
+#include <QSignalBlocker>
 #include <QKeySequence>
 #include <QLocale>
 #include <QSettings>
@@ -30,6 +32,17 @@ double preferenceNumber(const QString &key,double minimum,double maximum) {
 double displayUnitScale(){return userPreference("display/units")==QStringLiteral("mm")?1000.:1.;}
 int displayPrecision(){return int(preferenceNumber("display/precision",0,4));}
 QString displayUnitSuffix(){if(displayUnitScale()>1)return QCoreApplication::translate("Units"," mm");return QCoreApplication::translate("Units"," m");}
+void setupTransformInput(QDoubleSpinBox *input,double metres) {
+    const QSignalBlocker block(input);
+    const auto scale=displayUnitScale();
+    // Keep sub-millimetre entry available even with coarse drawing labels.
+    input->setDecimals(std::max(displayPrecision(),scale>1?1:4));
+    const auto extent=std::max(60.,std::abs(metres))*scale;
+    input->setRange(-extent,extent);
+    input->setSingleStep(.01*scale);
+    input->setSuffix(displayUnitSuffix());
+    input->setValue(metres*scale);
+}
 QString displayLength(double metres){return QLocale().toString(metres*displayUnitScale(),'f',displayPrecision())+displayUnitSuffix();}
 void applyUserShortcuts(QWidget *window) {
     QSettings s;

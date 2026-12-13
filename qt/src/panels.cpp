@@ -226,7 +226,7 @@ void Window::buildProperties() {
             QString error;
             if (m_document.canPlace(item,&error) && m_document.move(item)) return;
             updateProperties();
-            if (!error.isEmpty()) statusBar()->showMessage(error,6500);
+            statusBar()->showMessage(error.isEmpty()?tr("Cannot move the object and its linked parts."):error,6500);
         });
     }
     itemTab->addStretch();
@@ -280,9 +280,9 @@ void Window::updateProperties() {
         m_inspectorDetails->setText(tr("%1 × %2").arg(displayLength(selected.value("w").toDouble()),displayLength(selected.value("d").toDouble())));
         for (auto i=m_transformFields.constBegin();i!=m_transformFields.constEnd();++i) {
             const QSignalBlocker field(i.value());
-            const bool angle=i.key()=="angle";const auto scale=displayUnitScale();
-            if(!angle){i.value()->setRange(i.key()=="y"?0:-30*scale,i.key()=="y"?6*scale:30*scale);i.value()->setDecimals(displayPrecision());i.value()->setSingleStep(.01*scale);i.value()->setSuffix(displayUnitSuffix());}
-            i.value()->setValue(selected.value(i.key()).toDouble()*(angle?1:scale));
+            const auto value=selected.value(i.key()).toDouble();
+            if (i.key()=="angle") i.value()->setValue(value);
+            else setupTransformInput(i.value(),value);
         }
     }
     if (!draft.isEmpty()) {

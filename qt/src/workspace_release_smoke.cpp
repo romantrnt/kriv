@@ -59,6 +59,10 @@ int runDirectLightSmoke(Window &w,const QString &directory) {
     const QDir out(directory);
     try {
         QDir().mkpath(directory);const auto source=w.document().data();QString id;
+        auto *policy=w.findChild<QAction *>("placement-policy");
+        expect(policy && !policy->isChecked(),"new workspace starts in Free");
+        policy->trigger();
+        expect(w.document().plannerPlacement() && w.document().data()==source,"Planner enables interactions without editing the project");
         for(const auto &value:source.value("motions").toArray()){const auto m=value.toObject();if(m.value("type")=="light"){id=m.value("id").toString();break;}}
         expect(!id.isEmpty(),"public fixture contains a real existing light binding");QJsonObject lamp;
         for(const auto &value:w.document().objects())if(value.toObject().value("id")==id)lamp=value.toObject();
@@ -81,7 +85,7 @@ int runDirectLightSmoke(Window &w,const QString &directory) {
         QTest::mouseClick(w.viewport(),Qt::LeftButton,{},p);QTest::qWait(100);
         expect(!active()&&w.document().selection()==selection&&w.viewport()->cameraPosition()==camera,"second click turns light off without a jump");
         QTest::mouseClick(w.viewport(),Qt::LeftButton,Qt::AltModifier,p);expect(w.document().selection()==id&&!active(),"Alt-click selects the control for editing without toggling");
-        auto *policy=w.findChild<QAction *>("placement-policy");expect(policy&&policy->isChecked(),"planner is the ordinary default");policy->trigger();selectRow(w,other);
+        policy->trigger();selectRow(w,other);
         QTest::mouseClick(w.viewport(),Qt::LeftButton,{},p);expect(w.document().selection()==id&&!active(),"free placement retains ordinary selection rather than interaction");policy->trigger();
         expect(w.savePath(out.filePath("public-light-copy.kriv")),"light state saves to a separate public copy");
         QFile f(out.filePath("light.json"));if(f.open(QIODevice::WriteOnly))f.write(QJsonDocument(QJsonObject{{"passed",true},{"changedPixels",changed},{"scope","public synthetic lamp fixture; private hall switch NOT tested"}}).toJson());return 0;

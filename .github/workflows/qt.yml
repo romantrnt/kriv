@@ -59,16 +59,19 @@ jobs:
             ./run.sh --roundtrip-to "$RUNNER_TEMP/lighting-copy.kriv" light-graph-room.kriv
             cmp <(jq -S . "$RUNNER_TEMP/measured-copy.kriv") <(jq -S . measured-room.kriv)
             cmp <(jq -S . "$RUNNER_TEMP/lighting-copy.kriv") <(jq -S . light-graph-room.kriv)
+            KRIV_WORKSPACE_EDIT_ONLY=1 ./run.sh --verify-workspace "$RUNNER_TEMP/kriv-workspace"
             ./run.sh --verify "$RUNNER_TEMP/kriv-evidence"
             ./run.sh --verify-cad "$RUNNER_TEMP/kriv-cad-evidence"
             ./run.sh --verify-sketch "$RUNNER_TEMP/kriv-sketch-evidence"
             ./run.sh --verify-cadcraft "$RUNNER_TEMP/kriv-cadcraft-evidence"
           '
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: kriv-qt-linux-x86_64
           path: |
             ${{ runner.temp }}/package/kriv-qt-linux-x86_64.zip
+            ${{ runner.temp }}/kriv-workspace
             ${{ runner.temp }}/kriv-evidence
             ${{ runner.temp }}/kriv-cad-evidence
             ${{ runner.temp }}/kriv-sketch-evidence

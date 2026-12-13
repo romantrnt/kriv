@@ -321,6 +321,7 @@ QIcon toolIcon(Glyph glyph) {return QIcon(new ToolIconEngine(glyph));}
 
 Window::Window(QWidget *parent) : QMainWindow(parent),m_document(this) {
     setObjectName("kriv");
+    m_document.setPlannerPlacement(false);
     setWindowIcon(QIcon(":/assets/branding/kriv-mark.svg"));
     setDockOptions(AnimatedDocks|AllowTabbedDocks);
     resize(1260,820);
@@ -516,15 +517,14 @@ void Window::actions() {
     sweep->setObjectName("check-door-sweep");
     auto *passage=checks->addAction(tr("Passage width…"),QKeySequence("Shift+P"),this,&Window::showWalkable);
     passage->setObjectName("check-passage");
-    auto *placement=checks->addAction(tr("Placement: Planner"));
+    auto *placement=checks->addAction(tr("Planner"));
     placement->setObjectName("placement-policy");
     placement->setCheckable(true);
     placement->setChecked(m_document.plannerPlacement());
     placement->setToolTip(tr("Planner uses snapping and checks fit. Free allows overlaps."));
     m_toolbar->addAction(placement);
-    connect(placement,&QAction::toggled,this,[this,placement](bool planner) {
+    connect(placement,&QAction::toggled,this,[this](bool planner) {
         m_document.setPlannerPlacement(planner);
-        placement->setText(planner?tr("Placement: Planner"):tr("Placement: Free"));
         m_plan->update();
         m_viewport->update();
         updatePlacementWarning();

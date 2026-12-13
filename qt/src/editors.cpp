@@ -1,4 +1,5 @@
 #include "window.hpp"
+#include "user_settings.hpp"
 #include "plan.hpp"
 #include "viewport.hpp"
 #include <QCheckBox>
@@ -201,19 +202,24 @@ void Window::editSection() {
 void Window::transformFurniture() {
     auto item=m_document.selectedObject();
     if (item.isEmpty()) {
-        statusBar()->showMessage("Select furniture to set its exact transform.",6500);
+        statusBar()->showMessage(tr("Select an object to set its exact transform."),6500);
         return;
     }
     QDialog dialog(this);
     dialog.setWindowTitle(item.value("name").toString());
     auto *form=new QFormLayout(&dialog);
-    auto *x=field(form,"X","transform-x",0,30000);
-    auto *z=field(form,"Z","transform-z",0,30000);
-    auto *y=field(form,"Elevation","transform-y",0,6000);
-    auto *turn=field(form,"Rotation","transform-angle",0,360,"°");
-    for (auto *value : {x,z,turn}) value->setMinimum(value==turn?-360:-30000);
-    x->setValue(item.value("x").toDouble()*1000); y->setValue(item.value("y").toDouble()*1000);
-    z->setValue(item.value("z").toDouble()*1000); turn->setValue(item.value("angle").toDouble());
+    dialog.setObjectName("exact-transform-dialog");
+    auto *x=field(form,"X","transform-x",0,1);
+    auto *z=field(form,"Z","transform-z",0,1);
+    auto *y=field(form,tr("Elevation"),"transform-y",0,1);
+    auto *turn=field(form,tr("Rotation"),"transform-angle",0,360,"°");
+    turn->setMinimum(-360);
+    const double scale=displayUnitScale();
+    setupTransformInput(x,item["x"].toDouble());
+    setupTransformInput(y,item["y"].toDouble());
+    setupTransformInput(z,item["z"].toDouble());
+    turn->setValue(item["angle"].toDouble());
+    const double x0=x->value(),y0=y->value(),z0=z->value(),angle0=turn->value();
     auto *reason=new QLabel(&dialog);
     reason->setWordWrap(true);
     form->addRow(reason);
@@ -222,14 +228,19 @@ void Window::transformFurniture() {
     connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
     connect(buttons->button(QDialogButtonBox::Apply),&QPushButton::clicked,&dialog,[&] {
         for (auto *value : {x,y,z,turn}) value->interpretText();
-        if (y->value()/1000+item.value("h").toDouble()>m_document.room().value("height").toDouble()) {
-            reason->setText("The item would extend through the ceiling."); return;
-        }
-        item.insert("x",x->value()/1000); item.insert("z",z->value()/1000);
-        item.insert("y",y->value()/1000); item.insert("angle",turn->value());
+        // Never write rounded display values back to untouched axes.
+        auto candidate=item;
+        if (x->value()!=x0) candidate.insert("x",x->value()/scale);
+        if (y->value()!=y0) candidate.insert("y",y->value()/scale);
+        if (z->value()!=z0) candidate.insert("z",z->value()/scale);
+        if (turn->value()!=angle0) candidate.insert("angle",turn->value());
+        if (candidate==item) { dialog.accept(); return; }
         QString error;
-        if (!m_document.canPlace(item,&error)) { reason->setText(error); return; }
-        m_document.move(item);
+        if (!m_document.canPlace(candidate,&error)) { reason->setText(error); return; }
+        if (!m_document.move(candidate)) {
+            reason->setText(tr("Cannot move the object and its linked parts."));
+            return;
+        }
         dialog.accept();
     });
     dialog.exec();

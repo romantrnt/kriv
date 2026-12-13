@@ -1,3 +1,6 @@
+#include "user_settings.hpp"
+#include <QLocale>
+#include <QAction>
 #include "window.hpp"
 #include "plan.hpp"
 #include "light_graph.hpp"
@@ -88,6 +91,10 @@ int runSmoke(Window &window,const QString &evidence) {
     auto *plan=window.plan();
     auto *view=window.viewport();
     auto &document=window.document();
+    // This fixture exercises snapping, collisions and room bounds explicitly.
+    auto *policy=window.findChild<QAction *>("placement-policy");
+    if (!policy) return 1;
+    policy->setChecked(true);
     int passed=0,failed=0;
     auto check=[&](bool result,const char *name) {
         qInfo().noquote()<< (result?"PASS":"FAIL") << name;
@@ -191,7 +198,7 @@ int runSmoke(Window &window,const QString &evidence) {
     auto *itemInput=itemX->findChild<QLineEdit *>();
     itemInput->setFocus();
     QTest::keyClick(itemInput,Qt::Key_A,Qt::ControlModifier);
-    QTest::keyClicks(itemInput,"-110");
+    QTest::keyClicks(itemInput,itemX->locale().toString(-.11*displayUnitScale(),'f',2));
     QTest::keyClick(itemInput,Qt::Key_Return);
     const auto transformApplied=std::abs(document.selectedObject().value("x").toDouble()+.11)<.0001;
     document.undo.undo();

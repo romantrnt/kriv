@@ -763,6 +763,10 @@
     </context>
     <context>
         <name>kriv::Window</name>
+        <message><source>Free</source><translation>Свободно</translation></message>
+        <message><source>Planner</source><translation>Планировщик</translation></message>
+        <message><source>Select an object to set its exact transform.</source><translation>Выберите объект для точного преобразования.</translation></message>
+        <message><source>Cannot move the object and its linked parts.</source><translation>Не удалось переместить объект и связанные с ним детали.</translation></message>
         <message>
             <source>Outline closed.</source>
             <translation>Контур замкнут.</translation>

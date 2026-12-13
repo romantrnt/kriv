@@ -10,6 +10,10 @@ libglvnd, libgcc, libstdc++ and libgomp. It does not
 run on Ubuntu 24.04. An Ubuntu-compatible native build has not been verified.
 Windows artifacts, if supplied separately, are experimental until runtime-tested.
 
+### Placement and exact coordinates
+
+The editor opens in **Free**. Use the header selector to switch between Free and Planner in the same view. Free allows overlapping objects and positions outside the room. Planner applies snapping and checks room boundaries and collisions. Switching leaves geometry and undo history intact. Select an object and press **T** to set position, elevation and rotation in either mode. Lengths use the display units from Preferences. The input retains at least 0.1 mm of precision even when labels show fewer digits.
+
 The palette uses the LGPL Krita colour triangle as a replaceable shared library;
 its complete adapter/source is included. The GPL Krita HUD is not linked. Original
 swatch buttons keep the same circular selection behaviour. Other components keep

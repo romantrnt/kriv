@@ -1,8 +1,10 @@
+#include "user_settings.hpp"
+#include <QLocale>
+#include <QAction>
 #include "window.hpp"
 #include "cad.hpp"
 #include "plan.hpp"
 #include "viewport.hpp"
-#include <QAction>
 #include <QApplication>
 #include <QCheckBox>
 #include <QDialog>
@@ -25,6 +27,10 @@ int runCadSmoke(Window &window,const QString &evidence) {
     QDir out(evidence);
     if (!out.mkpath(".")) return 1;
     auto &document=window.document();
+    // This fixture exercises snapping, collisions and room bounds explicitly.
+    auto *policy=window.findChild<QAction *>("placement-policy");
+    if (!policy) return 1;
+    policy->setChecked(true);
     int good=0,bad=0;
     auto check=[&](bool pass,const char *label) {
         qInfo().noquote()<<(pass?"PASS":"FAIL")<<label;
@@ -345,7 +351,9 @@ int runCadSmoke(Window &window,const QString &evidence) {
         auto *line=field->findChild<QLineEdit *>();
         line->setFocus();
         QTest::keyClick(line,Qt::Key_A,Qt::ControlModifier);
-        QTest::keyClicks(line,value);
+        const auto typed=field->objectName().endsWith("-angle") || displayUnitScale()==1000
+            ? value : field->locale().toString(value.toDouble()/1000.,'f',3);
+        QTest::keyClicks(line,typed);
         QTest::keyClick(line,Qt::Key_Return);
     };
     window.propertiesDock()->show();

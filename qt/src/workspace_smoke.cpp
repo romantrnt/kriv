@@ -1,3 +1,6 @@
+#include "user_settings.hpp"
+#include <QDialog>
+#include <QDialogButtonBox>
 #include "window.hpp"
 #include "plan.hpp"
 #include "viewport.hpp"
@@ -82,7 +85,62 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         require(!window.document().selection().isEmpty(),"ordinary plan hit selects a furnished object");
         QTest::mouseClick(tabs,Qt::LeftButton,{},tabs->tabRect(1).center());
         require(wait([&]{return window.viewport()->ready();},5000)&&window.viewMode()==ViewMode::Solid,"modeling opens the same live OpenGL scene");
-        const auto selection=window.document().selection();QTest::mouseClick(tabs,Qt::LeftButton,{},tabs->tabRect(2).center());
+        const auto selection=window.document().selection();
+        auto &doc=window.document();
+        const auto start=doc.data();
+        const auto index=doc.undo.index();
+        auto *mode=window.findChild<QToolButton *>("placement-mode");
+        require(mode && mode->isVisible() && !doc.plannerPlacement(),"Free is visible on the 3D header");
+        auto changeMode=[&](bool planner) {
+            auto *menu=mode->menu();
+            auto *target=menu->actions().at(planner?1:0);
+            QTimer::singleShot(80,menu,[menu,target]{
+                QTest::mouseClick(menu,Qt::LeftButton,{},menu->actionGeometry(target).center());
+                if(menu->isVisible())menu->close();
+            });
+            QTest::mouseClick(mode,Qt::LeftButton);
+            require(doc.plannerPlacement()==planner && target->isChecked() && mode->text()==target->text()
+                    && doc.selection()==selection && doc.data()==start && doc.undo.index()==index,
+                    "selecting placement from the header preserves geometry, selection and history");
+        };
+        auto editHeight=[&](bool allowed) {
+            bool opened=false,accepted=false;
+            QTimer timer;
+            timer.setSingleShot(true);
+            QObject::connect(&timer,&QTimer::timeout,&window,[&] {
+                auto *d=qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                if (!d) return;
+                auto *y=d->findChild<QDoubleSpinBox *>("transform-y");
+                auto *buttons=d->findChild<QDialogButtonBox *>();
+                if (y && buttons && y->suffix()==displayUnitSuffix()) {
+                    opened=true;
+                    y->setValue(7.1234*displayUnitScale());
+                    d->grab().save(out.filePath(allowed?"free-transform.png":"planner-transform.png"));
+                    QTest::mouseClick(buttons->button(QDialogButtonBox::Apply),Qt::LeftButton);
+                    accepted=d->result()==QDialog::Accepted;
+                }
+                if (d->isVisible()) d->reject();
+            });
+            window.viewport()->setFocus();
+            timer.start(100);
+            QTest::keyClick(window.viewport(),Qt::Key_T);
+            require(opened && accepted==allowed,"T opens exact input in the current units and respects the placement policy");
+        };
+        changeMode(true);
+        editHeight(false);
+        require(doc.data()==start && doc.undo.index()==index,"Planner rejects an above-ceiling move without mutations");
+        changeMode(false);
+        auto expected=doc.selectedObject();
+        expected.insert("y",7.1234);
+        editHeight(true);
+        require(doc.selectedObject()==expected && doc.undo.index()==index+1,"Free changes only elevation, preserving other coordinates exactly");
+        doc.undo.undo();
+        require(doc.data()==start && doc.selection()==selection,"one Undo restores the original transform");
+        doc.undo.redo();
+        require(doc.selectedObject()==expected,"Redo replays the exact transform");
+        doc.undo.undo();
+        frame("02-free-3d.png");
+        QTest::mouseClick(tabs,Qt::LeftButton,{},tabs->tabRect(2).center());
         require(window.document().selection()==selection&&window.viewMode()==ViewMode::MaterialPreview,"materials preserves document and selection");
         auto *tint=window.findChild<QLineEdit *>("furniture-tint");require(tint&&tint->isVisible(),"selected material control is visible");
         tint->setFocus();QTest::keyClick(tint,Qt::Key_A,Qt::ControlModifier);QTest::keyClicks(tint,"#b8a58b");QTest::keyClick(tint,Qt::Key_Return);QTest::qWait(200);
@@ -130,6 +188,12 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         auto *selector=popup->findChild<KoTriangleColorSelector *>("wall-colour-triangle");require(selector,"real LGPL Krita selector is instantiated");
         require(popup->grab().save(out.filePath("radial-palette.png")),"radial palette actual frame captured");QTest::keyClick(popup,Qt::Key_Escape);click("paint-wall-side");
         require(window.savePath(out.filePath("edited-public-example.kriv")),"edited public example saved separately");
+        if(qEnvironmentVariableIsSet("KRIV_WORKSPACE_EDIT_ONLY")) {
+            const auto saved=window.document().data();
+            require(window.openPath(out.filePath("edited-public-example.kriv")) && window.document().data()==saved,
+                    "saved plan and material reopen unchanged");
+            return 0;
+        }
         {
             click("final-render");auto *dialog=window.findChild<FinalRenderDialog *>("final-render-dialog");require(dialog&&dialog->isVisible(),"ordinary render button opens native renderer");
             if(auto *advanced=dialog->findChild<QToolButton *>("render-advanced-toggle")){QTest::mouseClick(advanced,Qt::LeftButton);QTest::qWait(40);}

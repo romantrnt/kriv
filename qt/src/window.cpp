@@ -408,7 +408,7 @@ void Window::actions() {
         for (const auto &path : m_catalog->libraries())
             if (!paths.contains(path)) paths.append(path);
         if (paths.isEmpty()) {
-            statusBar()->showMessage("No added libraries to remove.",3500);
+            statusBar()->showMessage(tr("No added libraries to remove."),3500);
             return;
         }
         bool ok=false;
@@ -743,7 +743,7 @@ void Window::buildLibrary() {
     preview->setObjectName("catalog-supplied-preview");
     preview->setAlignment(Qt::AlignCenter);
     preview->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
-    preview->setFixedHeight(112);
+    preview->setFixedHeight(132);
     auto *sample=new Document(content);
     sample->newModel();
     auto *modelPreview=new Viewport(*sample,content);
@@ -779,7 +779,7 @@ void Window::buildLibrary() {
         const bool external=item && item->data(AssetIndex).isValid();
         sample->newModel();
         const auto dpr=preview->devicePixelRatioF();
-        auto image=external?catalogImage(item->data(Thumbnail).toString(),QSize(std::max(140,preview->parentWidget()->width()-16),112)*dpr):QPixmap{};
+        auto image=external?catalogImage(item->data(Thumbnail).toString(),QSize(std::max(140,preview->parentWidget()->width()-16),132)*dpr):QPixmap{};
         if(!image.isNull())image.setDevicePixelRatio(dpr);
         preview->setPixmap(image);
         toggleModel->setChecked(false);toggleModel->setVisible(!image.isNull());
@@ -789,7 +789,9 @@ void Window::buildLibrary() {
             modelPreview->frameCatalogueItem();
         }
         modelPreview->setVisible(builtin);
-        preview->setVisible(!image.isNull());
+        // Reserve the same space during deferred GLB measurement so the
+        // clicked row cannot scroll away between press and release.
+        preview->setVisible(external);
         details->setVisible(item!=nullptr);
         details->setText(item?(external?item->data(Category).toString():item->toolTip()):QString{});
         place->setVisible(external);
@@ -805,10 +807,13 @@ void Window::buildLibrary() {
             return prepared;
         }
         const auto &item=prepared->item;
-        if(preview->isHidden() && modelPreview->isHidden() && sample->placeFurniture(*prepared,QPointF{},&error)) {
-            modelPreview->setAccessibleName(item.value("name").toString());
-            modelPreview->frameCatalogueItem();
-            modelPreview->show();
+        if((preview->isHidden() || preview->pixmap().isNull()) && modelPreview->isHidden()) {
+            if(sample->objects().isEmpty()){
+                if(!sample->placeFurniture(*prepared,QPointF{},&error)){details->setText(error);return prepared;}
+                modelPreview->setAccessibleName(item.value("name").toString());
+                modelPreview->frameCatalogueItem();
+            }
+            preview->hide();modelPreview->show();
             const QPersistentModelIndex row(m_catalog->currentIndex());
             if(preview->pixmap().isNull())QTimer::singleShot(65,modelPreview,[this,row,modelPreview]{
                 if(!row.isValid() || row!=m_catalog->currentIndex() || !modelPreview->isVisible() || !modelPreview->ready())return;
@@ -895,7 +900,7 @@ void Window::openFurnitureLibrary() {
     }
     m_library->show();
     m_library->raise();
-    statusBar()->showMessage(QString("%1 added. %2 models across loaded libraries").arg(name).arg(count),5000);
+    statusBar()->showMessage(tr("%1 added. %2 models across loaded libraries").arg(name).arg(count),5000);
 }
 bool Window::openPath(const QString &path) {
     if (!canReplace()) return false;
@@ -963,7 +968,7 @@ void Window::restoreWorkspace() {
         else ++unavailable;
     }
     if (!manifests.isEmpty()) m_catalog->refreshLibraries(*m_catalogCategory);
-    if (unavailable) statusBar()->showMessage(QString("%1 furniture libraries unavailable. Already placed items are safe.").arg(unavailable),6000);
+    if (unavailable) statusBar()->showMessage(tr("%1 furniture libraries unavailable. Already placed items are safe.").arg(unavailable),6000);
     const auto key=wide?"workspace/wide":"workspace/compact";
     const auto state=settings.value(key).toByteArray();
     if (!state.isEmpty() && restoreState(state,1)) return;

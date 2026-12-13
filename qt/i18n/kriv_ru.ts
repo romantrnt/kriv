@@ -781,6 +781,9 @@
 </context>
     <context>
         <name>kriv::Window</name>
+        <message><source>%1 added. %2 models across loaded libraries</source><translation>Библиотека «%1» добавлена. Всего моделей в библиотеках — %2</translation></message>
+        <message><source>%1 furniture libraries unavailable. Already placed items are safe.</source><translation>Недоступно библиотек мебели — %1. Размещённые предметы сохранены.</translation></message>
+        <message><source>No added libraries to remove.</source><translation>Нет подключённых библиотек.</translation></message>
         <message><source>Handles</source><translation>Ручки</translation></message>
         <message><source>Show the plane and handles without changing the cut (Shift+C to show again)</source><translation>Показывать плоскость и ручки, сохраняя срез (Shift+C возвращает ручки)</translation></message>
         <message><source>3D preview</source><translation>3D-вид</translation></message>

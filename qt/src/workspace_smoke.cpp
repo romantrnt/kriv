@@ -536,6 +536,8 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                 chooseRow(last-1);QTest::qWait(250);
                 require(nonemptyPreview(),"GLB cached from an actual selection");
                 chooseRow(last);
+                require(catalog->currentRow()==last && supplied->isVisible() && !supplied->pixmap().isNull(),
+                        "selected library row matches its large supplied preview");
                 auto chairPixels=[&](int i){
                     auto rect=catalog->visualItemRect(catalog->item(i));rect.setWidth(54);
                     const auto tile=catalog->viewport()->grab(rect).toImage();

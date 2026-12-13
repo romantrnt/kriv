@@ -89,6 +89,7 @@ static void exerciseWallView(Window &w,const QDir &out) {
     w.findChild<QAction *>("placement-policy")->setChecked(true);
     d.newModel();
     check(d.newRoom({{0,0},{6,0},{6,5},{0,5}},&error),"furnishing room");
+    check(d.addPartition({3.15,0},{3.15,5},&error),"partition across both the move and the cut");
     auto table=d.candidate("table",{2.15,2.5});
     table["w"]=1.5;table["d"]=1.2;table["h"]=.75;
     check(d.place(table),"visible table");
@@ -105,11 +106,22 @@ static void exerciseWallView(Window &w,const QDir &out) {
     const auto offset=v->sectionOffset();
     auto *handles=w.findChild<QToolButton *>("section-handles");
     check(handles && handles->isVisible() && handles->isChecked(),"handles available on release");
-    QTest::mouseClick(handles,Qt::LeftButton);
     v->axisView(1,1);QTest::qWait(220);
     const auto start=v->project({.85f,.41f,2.5f}).toPoint();
     const auto hidden=v->project({4.8f,.93f,2.5f}).toPoint();
     const auto end=v->project({2.15f,.75f,2.5f}).toPoint();
+    // Keep the guide visible for a first sweep. Neither the drawn plane
+    // nor the cut partition may act as a shelf. Escape cancels this drag.
+    const auto crossing=v->project({3.15f,.75f,2.5f}).toPoint();
+    QTest::mousePress(v,Qt::LeftButton,{},start);
+    QTest::mouseMove(v,crossing,60);QTest::qWait(110);
+    check(v->placementPreview().value("y").toDouble()==0 && d.data()==original,
+          "the cut wall and visible guide do not provide a support");
+    QTest::mouseMove(v,end,50);QTest::qWait(100);
+    check(std::abs(v->placementPreview()["y"].toDouble()-.75)<.0001,
+          "drag crosses the section guide and still finds the tabletop");
+    QTest::keyClick(v,Qt::Key_Escape);QTest::mouseRelease(v,Qt::LeftButton,{},end);
+    QTest::mouseClick(handles,Qt::LeftButton);QTest::qWait(100);
     QTest::mousePress(v,Qt::LeftButton,{},start);
     QTest::mouseMove(v,hidden,70);QTest::qWait(120);
     check(v->placementPreview().isEmpty(),"clipped tabletop cannot attract the lamp");
@@ -125,6 +137,14 @@ static void exerciseWallView(Window &w,const QDir &out) {
     const auto placed=d.data();v->axisView(1,1);QTest::keyClick(walls,Qt::Key_Up);
     frame("section-placed-all.png");
     check(v->wallMode()==Viewport::AllWalls && d.data()==placed,"All walls keeps the placed lamp");
+    const auto file=out.filePath("placed-after-section.kriv");
+    check(w.savePath(file),"save the result with All walls active");
     d.undo.undo();
     check(d.data()==original && v->wallMode()==Viewport::AllWalls,"Undo moves the lamp back without restoring the section");
+    d.undo.redo();check(!d.dirty() && w.openPath(file) && d.data()==placed,"reopen the saved placement and full partition");
+    d.select(id);const auto restored=d.selectedObject();
+    check(std::abs(restored["x"].toDouble()-2.15)<.03 && std::abs(restored["z"].toDouble()-2.5)<.03 &&
+          std::abs(restored["y"].toDouble()-.75)<.0001 && v->wallMode()!=Viewport::Section,
+          "lamp coordinates survive reopen, temporary cut does not");
+    v->isometricView();v->axisView(1,1);frame("section-reopened.png");
 }

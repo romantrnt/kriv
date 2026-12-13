@@ -19,10 +19,11 @@ jobs:
           gh api 'repos/romantrnt/kriv/actions/artifacts/16701631092/zip' > evidence.zip
           python3 - <<'PY'
           import zipfile,base64,textwrap
-          names=set('free welcome context day evening tools quarter canvas arrange'.split())
+          names=set('arrange free day'.split())
           with zipfile.ZipFile("evidence.zip") as z:
               for f in z.infolist():
-                  if not f.filename.endswith('.png'):continue
+                  print("ZIPENTRY",f.filename[:105],f.file_size)
+                  if not f.filename.lower().endswith('.png'):continue
                   key=f.filename.split('/')[-1][:-4]
                   print("CAPTURE",f.filename,f.file_size)
                   if key not in names or f.file_size>2500000:continue

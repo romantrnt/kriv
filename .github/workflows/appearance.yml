@@ -22,7 +22,7 @@ jobs:
           cmake --build build/appearance --parallel 2
           export QT_QPA_PLATFORM=offscreen
           check() {
-            XDG_CONFIG_HOME="$(mktemp -d)" timeout 20 dbus-run-session -- /usr/bin/python3 tests/appearance/portal.py build/appearance "$1" "$2" "$3"
+            XDG_CONFIG_HOME="$(mktemp -d)" timeout 20 dbus-run-session -- /usr/bin/python3 tests/appearance/portal.py build/appearance/appearance "$1" "$2" "$3"
           }
           check 1 light ''
           check 2 dark ''

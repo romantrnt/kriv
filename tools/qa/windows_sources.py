@@ -49,7 +49,7 @@ def git_notices(archive,base,files):
                 yield name,subprocess.check_output(['git','show',rev+':'+name],cwd=repo)
 
 def notices(archive,base):
-    files=subprocess.check_output(['bsdtar','-tf',archive.name],cwd=archive.parent,text=True).splitlines()
+    files=subprocess.check_output(['bsdtar','-tf',archive.name],cwd=archive.parent,text=True,encoding='utf-8',errors='replace').splitlines()
     if base in ('x264','rtmpdump'):
         yield from git_notices(archive,base,files)
         return
@@ -61,6 +61,12 @@ def notices(archive,base):
             payload.seek(0)
             with tarfile.open(fileobj=payload,mode='r|*') as upstream:
                 for entry in upstream:
+                    # JPEG XR 1.1 carries the original Microsoft BSD notice
+                    # in its source headers. Preserve the entire header verbatim.
+                    if base=='jxrlib' and entry.isfile() and Path(entry.name).name.lower()=='jxrglue.h':
+                        data=upstream.extractfile(entry).read()
+                        if all(term in data for term in (b'Microsoft',b'Redistribution and use',b'binary form',b'IN NO EVENT',b'POSSIBILITY OF SUCH DAMAGE')):
+                            yield entry.name,data
                     if entry.isfile() and 0 < entry.size < 2000000 and LEGAL.fullmatch(Path(entry.name).name):
                         yield entry.name,upstream.extractfile(entry).read()
 

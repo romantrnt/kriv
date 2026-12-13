@@ -1,0 +1,66 @@
+name: Windows installer candidate
+on:
+  push:
+    branches: [packaging/installers-update-menu-20261213]
+    paths: ['packaging/windows/**', '.github/workflows/installer-candidates.yml']
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Exact SHA of the successful portable build
+        required: true
+        default: a1eabbab4c911ecbe95782dc3b2bd6083ce2387a
+      windows_run_id:
+        description: Successful Windows portable workflow run in this repository
+        required: true
+        default: '49138253669'
+      version:
+        description: Application X.Y.Z matching the portable archive
+        required: true
+        default: '0.7.0'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  installer:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    env:
+      SOURCE_SHA: ${{ inputs.source_sha || 'a1eabbab4c911ecbe95782dc3b2bd6083ce2387a' }}
+      PORTABLE_RUN: ${{ inputs.windows_run_id || '49138253669' }}
+      APP_VERSION: ${{ inputs.version || '0.7.0' }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Download the successful portable package from the same SHA
+        shell: pwsh
+        run: |
+          $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:PORTABLE_RUN" | ConvertFrom-Json
+          if ($run.head_sha -ne $env:SOURCE_SHA -or $run.conclusion -ne "success") { throw "Source run mismatch" }
+          $artifact = "kriv-$env:APP_VERSION-windows-x64-$env:SOURCE_SHA"
+          gh run download $env:PORTABLE_RUN --repo $env:GITHUB_REPOSITORY --name $artifact --dir portable
+          if ($LASTEXITCODE -ne 0) { throw "Portable download failed" }
+      - name: Build installer from the unchanged portable archive
+        shell: pwsh
+        run: |
+          $nsis = Join-Path ([Environment]::GetFolderPath("ProgramFilesX86")) "NSIS\makensis.exe"
+          if (!(Test-Path $nsis)) {
+            choco install nsis --version=3.11 -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "NSIS install failed" }
+          }
+          $archive = Get-Item "portable/kriv-$env:APP_VERSION-windows-x64.zip"
+          $sha = (Get-Content "$($archive.FullName).sha256" -Raw).Trim().Substring(0,64)
+          python packaging/windows/build_installer.py --archive $archive.FullName --sha256 $sha --revision $env:SOURCE_SHA --version $env:APP_VERSION --output dist --makensis $nsis
+          if ($LASTEXITCODE -ne 0) { throw "Installer build failed" }
+      - name: Install, launch, upgrade, uninstall and preserve projects
+        shell: pwsh
+        run: |
+          $installer = (Get-Item "dist/kriv-$env:APP_VERSION-windows-x64-setup.exe").FullName
+          ./packaging/windows/smoke_install.ps1 -Installer $installer -Revision $env:SOURCE_SHA -Output dist/install-smoke.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: kriv-windows-installer-candidate-${{ env.SOURCE_SHA }}
+          path: dist
+          if-no-files-found: error
+          retention-days: 7

@@ -1,4 +1,4 @@
-name: Extract English viewport captures from 49172522891
+name: Read unmodified video frames from the two 4c6db02a gesture recordings
 on:
   push:
     branches: ['review/studio-080-19f92eea']
@@ -7,28 +7,27 @@ permissions:
   actions: read
   contents: read
 jobs:
-  captures:
+  frames:
     runs-on: ubuntu-24.04
-    timeout-minutes: 4
+    timeout-minutes: 5
     steps:
-      - name: Read public fixture screenshots from this build without running its binaries
+      - name: Decode public UI clips without building or rendering
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api 'repos/romantrnt/kriv/actions/artifacts/16701631092/zip' > evidence.zip
+          gh api 'repos/romantrnt/kriv/actions/artifacts/16701008105/zip' > wheel.zip
+          gh api 'repos/romantrnt/kriv/actions/artifacts/16701631092/zip' > planner.zip
+          command -v ffmpeg || { sudo apt-get update -qq; sudo apt-get install -yqq --no-install-recommends ffmpeg; }
           python3 - <<'PY'
-          import zipfile,base64,textwrap
-          names=set('arrange free day'.split())
-          with zipfile.ZipFile("evidence.zip") as z:
-              for f in z.infolist():
-                  print("ZIPENTRY",f.filename[:105],f.file_size)
-                  if not f.filename.lower().endswith('.png'):continue
-                  key=f.filename.split('/')[-1][:-4]
-                  print("CAPTURE",f.filename,f.file_size)
-                  if key not in names or f.file_size>2500000:continue
-                  raw=z.read(f)
-                  assert raw[:4]==b'\x89PNG'
-                  for chunk in textwrap.wrap(base64.b64encode(raw).decode(),3072):
-                      print('DEMO-JPEG','png/'+key,chunk)
+          import zipfile,base64,textwrap,subprocess
+          for kind in ('wheel','planner'):
+              with zipfile.ZipFile(kind+'.zip') as z:
+                  clip=next(x for x in z.namelist() if x.endswith('.mp4'))
+                  with open(kind+'.mp4','wb') as out:out.write(z.read(clip))
+              t=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',kind+'.mp4']))
+              print("CLIP",kind,t)
+              for pct in ([10,24,34,45,52,67,80,93] if kind=='wheel' else [38,63,82]):
+                  raw=subprocess.check_output(['ffmpeg','-loglevel','error','-ss',str(t*pct/100),'-i',kind+'.mp4','-frames:v','1','-f','image2pipe','-vcodec','mjpeg','-q:v','2','-'])
+                  for chunk in textwrap.wrap(base64.b64encode(raw).decode(),3072):print('DEMO-JPEG','video/'+kind+str(pct),chunk)
           PY

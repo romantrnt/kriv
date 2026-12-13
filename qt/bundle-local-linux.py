@@ -78,13 +78,25 @@ exec "$app/kriv-qt" "$@"
 (out/'run.sh').chmod(0o755)
 with (out/'sources'/('kriv-'+revision+'.tar')).open('wb') as f:
     subprocess.run(['git','archive',revision],cwd=repo,stdout=f,check=True)
-# No repository/build/mount paths may remain in an ELF search path.
-for elf in [out/'kriv-qt',out/'render/cycles']+list((out/'lib').glob('*.so*'))+list((out/'render/lib').glob('*.so*')):
+# Replace inherited build-tree RPATHs in the artifact only. CMake performs the ELF edit.
+elfs=[out/'kriv-qt',out/'render/cycles']+list((out/'lib').glob('*.so*'))+list((out/'render/lib').glob('*.so*'))+list((out/'plugins').rglob('*.so'))
+patched=[]
+for elf in elfs:
     tags=run(['readelf','-d',elf],stderr=subprocess.DEVNULL)
     for line in tags.splitlines():
         if ('RUNPATH' in line or 'RPATH' in line) and any(x in line for x in ['/home/','/mnt/']):
-            raise SystemExit('Nonportable ELF search path: '+str(elf)+' '+line)
-(out/'LOCAL-BUILD.json').write_text(json.dumps({'revision':revision,'binarySHA256':sha(out/'kriv-qt'),'cyclesSHA256':sha(out/'render/cycles'),'hostGlibc':run(['getconf','GNU_LIBC_VERSION']).strip(),'bundledLibraries':copied,'privateDataIncluded':False},indent=2))
+            old=re.search(r'\[(.*)\]',line).group(1)
+            relative=os.path.relpath(out/'lib',elf.parent)
+            local='$ORIGIN' if relative=='.' else '$ORIGIN/'+relative
+            script=out/'.local-rpath.cmake'
+            script.write_text('file(RPATH_CHANGE FILE [=['+str(elf)+']=] OLD_RPATH [=['+old+']=] NEW_RPATH [=['+local+']=])\n')
+            subprocess.run(['cmake','-P',str(script)],check=True,stdout=subprocess.DEVNULL)
+            script.unlink();patched.append(str(elf.relative_to(out)))
+    updated=run(['readelf','-d',elf],stderr=subprocess.DEVNULL)
+    if any(('RUNPATH' in line or 'RPATH' in line) and any(x in line for x in ['/home/','/mnt/']) for line in updated.splitlines()):
+        raise SystemExit('Nonportable ELF search path remains: '+str(elf))
+for name in copied:copied[name]=sha(out/'lib'/name)
+(out/'LOCAL-BUILD.json').write_text(json.dumps({'revision':revision,'binarySHA256':sha(out/'kriv-qt'),'cyclesSHA256':sha(out/'render/cycles'),'hostGlibc':run(['getconf','GNU_LIBC_VERSION']).strip(),'bundledLibraries':copied,'localizedSearchPaths':patched,'privateDataIncluded':False},indent=2))
 (out/'LOCAL-README.txt').write_text('''Run ./run.sh, optionally followed by a .kriv path. The built-in example is public.
 OCCT, Qt libraries/plugins/translations and standalone Cycles are local to this directory.
 No adjacent checkout or /mnt runtime is required. libc and graphics drivers are host dependencies.

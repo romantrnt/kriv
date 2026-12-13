@@ -1,0 +1,31 @@
+#pragma once
+#include <QComboBox>
+#include <QAction>
+#include <QCoreApplication>
+#include <QStyle>
+#include <QToolBar>
+#include <QToolButton>
+#include <functional>
+namespace kriv {
+inline void configureGraphHeader(QToolBar *bar) {
+    bar->setMovable(false);bar->setIconSize({16,16});bar->setFixedHeight(30);
+    bar->setStyleSheet("QToolBar {spacing:2px;padding:1px 3px;border:0;border-bottom:1px solid palette(mid);}"
+        "QToolButton,QPushButton {padding:2px 4px;border:1px solid transparent;border-radius:3px;min-height:18px;font-size:12px;}"
+        "QToolButton:hover,QPushButton:hover {background:palette(button);border-color:palette(mid);}"
+        "QComboBox {padding:1px 5px;min-height:20px;max-height:22px;border:1px solid palette(mid);border-radius:3px;font-size:12px;}"
+        "QLabel {font-size:12px;}");
+}
+inline QComboBox *graphContext(QToolBar *bar,QString domain,std::function<void(QString)> changed) {
+    auto *context=new QComboBox(bar);context->setObjectName("graph-context");
+    for(const auto &key:{QString("lighting"),QString("material"),QString("geometry")}) {
+        const char *label=key=="lighting"?"Lighting":key=="material"?"Material":"Geometry";
+        context->addItem(QCoreApplication::translate("kriv::LightGraphEditor",label),key);
+    }
+    context->setCurrentIndex(context->findData(domain));context->setFixedWidth(94);bar->addWidget(context);
+    QObject::connect(context,&QComboBox::activated,bar,[context,changed](int i){changed(context->itemData(i).toString());});return context;
+}
+inline void graphIconAction(QToolBar *bar,QAction *action,QStyle::StandardPixmap icon) {
+    action->setIcon(bar->style()->standardIcon(icon));
+    if(auto *button=qobject_cast<QToolButton *>(bar->widgetForAction(action)))button->setToolButtonStyle(Qt::ToolButtonIconOnly);
+}
+}

@@ -11,6 +11,7 @@ public:
  void frameGraph();
 signals:
  void frameObjectRequested();
+ void domainRequested(const QString &domain);
 private:
  struct Impl;std::unique_ptr<Impl> m;
 };

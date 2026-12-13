@@ -111,7 +111,7 @@ public:
             const auto count=model.nodeData(id,type==PortType::In?NodeRole::InPortCount:NodeRole::OutPortCount).toUInt();
             for (PortIndex i=0;i<count;++i) {
                 const auto pos=node.nodeScene()->nodeGeometry().portPosition(id,type,i);const auto colour=portType(model,id,type,i);
-                p->setPen(QPen(QColor("#161616"),1.2));p->setBrush(socketColour(colour));p->drawEllipse(pos,4.7,4.7);
+                p->setPen(QPen(QColor("#161616"),1.2));p->setBrush(socketColour(colour));p->drawEllipse(pos,4.3,4.3);
                 if (!collapsed) {
                     p->setPen(QColor("#dedede"));const auto text=model.portData(id,type,i,PortRole::Caption).toString();
                     p->drawText(QRectF(12,pos.y()-10,s.width()-24,20),Qt::AlignVCenter|(type==PortType::In?Qt::AlignLeft:Qt::AlignRight),text);

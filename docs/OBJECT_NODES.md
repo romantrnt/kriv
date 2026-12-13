@@ -1,13 +1,13 @@
 # Object material and geometry nodes
 
 This branch starts at `cdbcadba67ca0a88097be67c06de536b65f39b38`.
-The native dock now has Lighting, Material and Geometry tabs.
+The native dock has Lighting, Material and Geometry contexts in a single compact header.
 Use the 3D shading settings or View menu to open a graph.
 The target selector names the object being edited and exposes its full name as a tooltip.
 Geometry has Create node object, which frames the actual generated mesh in the viewport.
 Selection framing uses an enclosing sphere and the smaller perspective field of view.
 Material graphs work on catalogue furniture, imported furniture and node objects.
-The toolbar Material menu’s Assign action or the first edit replaces the target's whole non-emissive material.
+The toolbar Source/Surface menu’s Assign action or the first edit replaces the target's whole non-emissive material.
 The same menu’s Restore source action removes that override. Both actions use document Undo.
 The existing per-furniture tint/roughness controls are disabled while a graph overrides them.
 Node-object dimensions come from the graph; its ordinary width/depth/height fields are read-only.

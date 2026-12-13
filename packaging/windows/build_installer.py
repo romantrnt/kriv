@@ -32,14 +32,15 @@ def build(a):
         revs = list(work.glob("*/REVISION.txt"))
         if len(revs) != 1 or revs[0].read_text().strip() != a.revision:
             raise SystemExit("Wrong portable revision")
-        payload = revs[0].parent
+        payload = revs[0].parent.resolve()
         for name in ("kriv-qt.exe","render/cycles.exe","platforms/qwindows.dll","SHA256SUMS","LICENSE","THIRD_PARTY_NOTICES.md"):
             if not (payload/name).is_file(): raise SystemExit("Incomplete package: "+name)
         for line in (payload/"SHA256SUMS").read_text(encoding="utf-8-sig").splitlines():
             digest, name = line[:64], line[66:]
             p = (payload/name).resolve()
-            if not p.is_relative_to(payload) or not re.fullmatch("[0-9a-f]{64}",digest) or sha(p)!=digest:
-                raise SystemExit("Changed portable file: "+name)
+            if not p.is_relative_to(payload): raise SystemExit("Unsafe portable path: "+name)
+            if not re.fullmatch("[0-9a-f]{64}",digest) or sha(p)!=digest:
+                raise SystemExit("Portable SHA-256 differs: "+name)
         install, uninstall, dirs = [], [], set()
         for p in sorted(x for x in payload.rglob("*") if x.is_file()):
             rel = p.relative_to(payload)

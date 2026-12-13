@@ -178,8 +178,11 @@ public:
     }
     bool autoFrame=true,frameQueued=false;
     void frame() {
-        fitInView(scene()->itemsBoundingRect().adjusted(-35,-35,35,35),Qt::KeepAspectRatio);
+        const auto bounds=scene()->itemsBoundingRect().adjusted(-35,-35,35,35);
+        const auto anchor=transformationAnchor();setTransformationAnchor(QGraphicsView::NoAnchor);
+        fitInView(bounds,Qt::KeepAspectRatio);
         if (transform().m11()>1.0) scale(1.0/transform().m11(),1.0/transform().m22());
+        centerOn(bounds.center());setTransformationAnchor(anchor);
     }
     void resizeEvent(QResizeEvent *event) override {
         GraphicsView::resizeEvent(event);

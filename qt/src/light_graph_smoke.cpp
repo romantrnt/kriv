@@ -109,9 +109,12 @@ int runLightGraphSmoke(Window &window,const QString &destination) {
         need(model.nodeData(node("gain"),NodeRole::Caption).toString()==(russian?QString::fromUtf8("Умножение"):QString("Multiply")),"Node caption locale was not applied.");
         QFile layoutReceipt(out.filePath("layout-acceptance.json"));need(layoutReceipt.open(QIODevice::WriteOnly),"Layout receipt failed.");
         layoutReceipt.write(QJsonDocument(QJsonObject{{"revision",KRIV_REVISION},{"locale",UiPreferences::instance().effectiveLanguage()},{"display",qEnvironmentVariable("DISPLAY")},{"qt_platform",QGuiApplication::platformName()},{"layouts",layouts}}).toJson());layoutReceipt.close();
-        if (qEnvironmentVariableIsSet("KRIV_LIGHT_LAYOUT_ONLY")) return 0;
         window.resize(1400,1000);QTest::qWait(100);
-        editor->frameGraph();QTest::qWait(50);const auto initial=graphOf(doc);const auto index=doc.undo.index();
+        editor->frameGraph();QTest::qWait(50);
+        for (auto id:model.allNodeIds()) {auto *n=scene->nodeGraphicsObject(id);need(view->viewport()->rect().contains(view->mapFromScene(n->mapToScene(n->boundingRect())).boundingRect()),"Narrow-to-wide framing clips a graph node.");}
+        need(window.grab().save(out.filePath("narrow-to-wide.png")),"Narrow-to-wide capture failed.");
+        if (qEnvironmentVariableIsSet("KRIV_LIGHT_LAYOUT_ONLY")) return 0;
+        const auto initial=graphOf(doc);const auto index=doc.undo.index();
         const auto gid=node("gain");auto *graphic=scene->nodeGraphicsObject(gid);need(graphic->opacity()>.9 && graphic->boundingRect().width()>50,"Native node body is not visible.");const auto title=view->mapFromScene(graphic->scenePos()+QPointF(35,12));
         need(view->viewport()->rect().contains(title),"Gain node is outside native graph view.");
         QTest::mouseClick(view->viewport(),Qt::LeftButton,Qt::NoModifier,title);QTest::qWait(20);

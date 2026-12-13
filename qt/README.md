@@ -78,7 +78,7 @@ The Qt application opens and atomically saves version 1–3 `.kriv` documents. I
 
 ### Edit lighting nodes
 
-Open **View → Lighting nodes** (**Shift+L**) or **Properties → Lighting → Edit lighting nodes**. The dock stays beside the 3D view and switches it to Scene light. Drag node titles to move them. Select a node and edit Intensity, Temperature or Clamp in the inspector. Drag matching sockets to connect; drag an input cable away to disconnect. Colour sockets accept temperature nodes. Intensity sockets accept sources and gains. Cycles and incompatible types are rejected. Add source, gain or temperature nodes with the toolbar; the output node is retained.
+Open **Shading settings → Lighting nodes** in the 3D header (**Shift+L**) or **Properties → Lighting → Edit lighting nodes**. The dock stays beside the 3D view and switches it to Scene light. Drag node titles to move them. Edit Intensity, Temperature or Clamp directly inside the nodes; the toolbar also opens an optional inspector. Drag matching sockets to connect; drag an input cable away to disconnect. Colour sockets accept temperature nodes. Intensity sockets accept sources and gains. Cycles and incompatible types are rejected. Add source, gain or temperature nodes with the toolbar Add menu; the output node is retained.
 
 Each mouse gesture or committed parameter edit is a document Undo step. The toolbar and **Ctrl+Z** use the same history as the room. Save the room normally; positions, links, values and Clamp reopen from the existing `lightGraph` JSON. Other room and graph fields are preserved. This editor is native Qt/C++ using the BSD-licensed QtNodes component; it does not start Blender or Python. It edits lighting only.
 
@@ -100,7 +100,7 @@ This preview accepts manual measurements in millimetres. Physical Bluetooth and 
 
 ## Verify
 
-`--verify` captures the live Qt widgets and renders, writes a synthetic measurement example and exports a furnished example to Blender GLB. It exercises Qt controls with keyboard and pointer events. It passes catalog MIME data through the real native canvas handlers and returns nonzero if an assertion fails. In addition, a separate normal-launch replay uses the compositor's input path to check the measured-room regression and furniture interaction. The Shader Editor itself is exercised separately with an installed Blender. Run `./run.sh --verify-cad ./cad-evidence` for the parametric Solid, STEP, section, reopen and mixed-scene checks.
+`--verify` captures the live Qt widgets and renders, writes a synthetic measurement example and exports a furnished example to Blender GLB. It exercises Qt controls with keyboard and pointer events. It passes catalog MIME data through the real native canvas handlers and returns nonzero if an assertion fails. In addition, a separate normal-launch replay uses the compositor's input path to check the measured-room regression and furniture interaction. `--verify-light-nodes` tests the native dock, its document history, persistence and standalone CPU rendering on a public synthetic scene. Run `./run.sh --verify-cad ./cad-evidence` for the parametric Solid, STEP, section, reopen and mixed-scene checks.
 
 
 ### Construction axes and elevation levels (local candidate)

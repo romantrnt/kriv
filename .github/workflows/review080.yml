@@ -1,4 +1,4 @@
-name: Inspect middle rows on 9a5e2156 using a public 120-table set
+name: Extract English viewport captures from 49172522891
 on:
   push:
     branches: ['review/studio-080-19f92eea']
@@ -7,113 +7,27 @@ permissions:
   actions: read
   contents: read
 jobs:
-  image:
+  captures:
     runs-on: ubuntu-24.04
-    container: archlinux:base-devel
-    timeout-minutes: 7
-    defaults:
-      run:
-        shell: bash
-    env:
-      QT_QPA_PLATFORM: xcb
-      QT_FORCE_STDERR_LOGGING: '1'
-      LIBGL_ALWAYS_SOFTWARE: '1'
+    timeout-minutes: 4
     steps:
-      - name: Install Arch build and X11 dependencies
-        run: |
-          pacman -Syu --noconfirm --needed git curl squashfs-tools python-pillow qt6-base qt6-svg qt6-tools opencascade boost openimageio opencolorio mesa xorg-server-xvfb xorg-xauth xdotool ffmpeg ttf-dejavu jq zip unzip dbus python-dbus python-gobject
-          pacman -Q qt6-base opencascade openimageio opencolorio
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          merge-multiple: true
-          name: kriv-qt-linux-x86_64
-          run-id: 49170468137
-          github-token: ${{ github.token }}
-          path: ${{ runner.temp }}/bundle
-      - name: Launch the existing binary without rebuilding
+      - name: Read public fixture screenshots from this build without running its binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          find "$RUNNER_TEMP/bundle" -name '*.zip'
-          unzip -q "$(find "$RUNNER_TEMP/bundle" -name 'kriv-qt-linux-x86_64.zip' -print -quit)" -d "$RUNNER_TEMP/launch"
-          cd "$RUNNER_TEMP/launch"
-          test "$(QT_QPA_PLATFORM=offscreen ./run.sh --revision)" = "9a5e2156110d6466931f2efd636dee126cc9d171"
-          python - "$RUNNER_TEMP/furniture" <<'GEN'
-          # SPDX-License-Identifier: MIT
-          """Small original cuboid meshes for isolated catalog and mounting tests."""
-          import json
-          import pathlib
-          import struct
-          import sys
-          
-          out=pathlib.Path(sys.argv[1])
-          out.mkdir(parents=True,exist_ok=True)
-          
-          def mesh(name, boxes, colour):
-              coords=[]
-              for x,y,z,w,h,d in boxes:
-                  corners=[(x+i*w/2,y+j*h/2,z+k*d/2) for k in (-1,1) for j in (-1,1) for i in (-1,1)]
-                  for a,b,c,d in ((0,2,3,1),(4,5,7,6),(0,1,5,4),(2,6,7,3),(0,4,6,2),(1,3,7,5)):
-                      coords.extend(corners[k] for k in (a,b,c,a,c,d))
-              data=b''.join(struct.pack('<fff',*v) for v in coords)
-              meta={'asset':{'version':'2.0'},'scene':0,'scenes':[{'nodes':[0]}],'nodes':[{'mesh':0}],
-                    'meshes':[{'primitives':[{'attributes':{'POSITION':0},'material':0}]}],
-                    'materials':[{'pbrMetallicRoughness':{'baseColorFactor':colour+[1.0],'metallicFactor':0}}],
-                    'buffers':[{'byteLength':len(data)}],'bufferViews':[{'buffer':0,'byteLength':len(data)}],
-                    'accessors':[{'bufferView':0,'componentType':5126,'count':len(coords),'type':'VEC3',
-                                  'min':list(map(min,zip(*coords))),'max':list(map(max,zip(*coords)))}]}
-              head=json.dumps(meta).encode()
-              head+=b' '*(-len(head)%4)
-              glb=struct.pack('<4sIII4s',b'glTF',2,28+len(head)+len(data),len(head),b'JSON')
-              (out/name).write_bytes(glb+head+struct.pack('<I4s',len(data),b'BIN\0')+data)
-          
-          mesh('table.glb',[(0,.68,0,.86,.06,.52)]+[(i,.325,k,.055,.65,.055) for i in (-.37,.37) for k in (-.2,.2)],[.12,.36,.42])
-          mesh('picture.glb',[(0,.28,0,.44,.56,.024),(0,.28,.017,.36,.48,.018)],[.73,.19,.08])
-          mesh('sconce.glb',[(0,.13,0,.10,.26,.035),(0,.16,.085,.20,.115,.145)],[.76,.52,.12])
-          def row(key,name,file,category='Decor'):
-              return dict(id=key,name=name,file=file+'.glb',category=category,root=0,metresPerUnit=1)
-          tables=[row('desk-%03d'%i,'Table %03d'%i,'table','Tables') for i in range(120)]
-          art=row('art-print','Sunset print','picture')
-          art['behavior']=dict(type='decor',placement='wall')
-          lamp=row('sconce','Reading light','sconce')
-          lamp['behavior']=dict(type='light',placement='wall',defaultOn=True,anchorSource='estimated',
-              emitters=[dict(position=[.5,.6,.96],color='#ffe0bb',intensity=2.)])
-          rows=tables+[art,lamp,row('unmarked','Unmarked print','picture')]
-          (out/'pack.json').write_text(json.dumps(dict(schema='kriv.asset-library',version=1,name='Sample collection',assets=rows)))
-          
-          GEN
-          xvfb-run -a -s '-screen 0 2304x1600x24' bash -eux <<'SCENARIOS'
-            export XDG_CONFIG_HOME="$RUNNER_TEMP/profile-long"
-            mkdir -p "$XDG_CONFIG_HOME/kriv"
-            printf '[interface]\nlanguage=en\ntheme=graphite\n[catalog]\nmanifests=%s/furniture/pack.json\n' "$RUNNER_TEMP" > "$XDG_CONFIG_HOME/kriv/kriv.conf"
-            ./run.sh living-room.kriv &
-            app=$!
-            trap 'kill "$app" || true' EXIT
-            sleep 3
-            w=$(xdotool search --all --onlyvisible --pid "$app" --name . | head -n1)
-            xdotool windowmove "$w" 0 0 windowsize "$w" 1440 900
-            sleep 1
-            shot(){
-                python - "$1" <<'PY'
-          import io,sys,base64,textwrap
-          from PIL import ImageGrab
-          b=io.BytesIO()
-          ImageGrab.grab(bbox=(0,0,247,900)).convert('RGB').save(b,'JPEG',quality=85)
-          for c in textwrap.wrap(base64.b64encode(b.getvalue()).decode(),3072):print('DEMO-JPEG','long/'+sys.argv[1],c)
+          gh api 'repos/romantrnt/kriv/actions/artifacts/16701631092/zip' > evidence.zip
+          python3 - <<'PY'
+          import zipfile,base64,textwrap
+          names=set('free welcome context day evening tools quarter canvas arrange'.split())
+          with zipfile.ZipFile("evidence.zip") as z:
+              for f in z.infolist():
+                  if not f.filename.endswith('.png'):continue
+                  key=f.filename.split('/')[-1][:-4]
+                  print("CAPTURE",f.filename,f.file_size)
+                  if key not in names or f.file_size>2500000:continue
+                  raw=z.read(f)
+                  assert raw[:4]==b'\x89PNG'
+                  for chunk in textwrap.wrap(base64.b64encode(raw).decode(),3072):
+                      print('DEMO-JPEG','png/'+key,chunk)
           PY
-            }
-            xdotool mousemove 94 119 click 1
-            xdotool type Table
-            xdotool mousemove 104 342 click --repeat 19 --delay 45 5
-            sleep .6
-            shot first
-            xdotool click 1
-            sleep .8
-            shot second
-            xdotool mousemove 96 278 click 1
-            sleep .8
-            shot third
-            xdotool mousemove 112 237 click 1 click --repeat 5 --delay 35 5
-            shot after
-            sleep .7
-            shot settled
-          SCENARIOS

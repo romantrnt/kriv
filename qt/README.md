@@ -14,8 +14,7 @@ Extract the tarball and run `./run.sh` in the extracted directory or install the
 
 The editor opens in **Free**. Use the header selector to switch between Free and Planner in the same view. Free allows overlapping objects and positions outside the room. Planner applies snapping and checks room boundaries and collisions. Switching leaves geometry and undo history intact. Select an object and press **T** to set position, elevation and rotation in either mode. Lengths use the display units from Preferences. The input retains at least 0.1 mm of precision even when labels show fewer digits.
 
-The palette uses the LGPL Krita colour triangle as a replaceable shared library;
-its complete adapter/source is included. The GPL Krita HUD is not linked. Krita artwork is credited in `licenses/krita-icons`. The five thumbnails control diameter and opacity only. They share the same settings in the painting panel and the Q palette. Other components keep
+The wall palette uses two replaceable shared libraries. The Krita colour triangle uses LGPL-2.1-or-later. The single-row preset layout, image clipping and hit testing from [KisPopupPalette](third_party/krita_popup/NOTICE.md) use LGPL-2.0-only. The five CC0 thumbnails select kriv diameter and opacity settings. The host handles wall strokes, fill and window placement. Krita's paint engine and GPL HUD are excluded. The packaged Arch and Windows kits include the source for these components and a source archive for relinking. Other components keep
 their individual notices under `licenses/` and corresponding source information
 under `sources/`. Private projects and game catalogues are never included.
 
@@ -65,7 +64,7 @@ Set `Exec=` in the installed desktop file to the absolute path of this archive's
 - **Openings and checks** — `O` places a door and `Shift+O` places a window. Click a wall to position the opening. Double-click an existing opening to edit or remove it. The Check menu shows the first door-sweep obstruction and floor cells reachable from a door at a chosen clear width. Passage uses a 150 mm grid, an axis-aligned clearance footprint and a nominal 1.8 m head height.
 - **Assign a measurement** — select an exterior wall in Plan and press `M`. Enter or paste a reading in millimetres, preview the revised walls and apply. Editing the reading clears the preview. The dialog keeps the initial wall target.
 - **Views and furniture** — `1` opens the Plan. The editor selector or `Ctrl+1` returns to the last 3D view. The round buttons at the top right of the viewport choose Wireframe, Solid, Material Preview or Rendered. Material Preview uses a fixed studio light. Rendered uses the room's lighting. Click visible furniture to select it, left-drag to move it, right-drag to orbit and middle-drag to pan. `L` opens the library and `F` fits the room. Drag from the library into Plan or 3D. Planner applies snapping and checks fit against the room and furniture. Free allows overlaps.
-- **Panels** — `Shift+T` toggles the left viewport tools, `N` (also `I`) toggles the right Properties panel, and `Alt+O` opens the Outliner. Selection is shared between Plan, 3D and the tree. Room, Item and Lighting tabs contain collapsible sections. Item transforms commit through the room's Undo history.
+- **Panels** — The three switches beside Render reopen Library, Scene and Properties independently. The tool strip follows the current editor. `Shift+T` toggles the left viewport tools, `N` (also `I`) toggles the right Properties panel, and `Alt+O` opens the Outliner. Selection is shared between Plan, 3D and the tree. Room, Item and Lighting tabs contain collapsible sections. Item transforms commit through the room's Undo history.
 - **Files** — Save, Discard and Cancel guard replacing an edited room. The application writes recovery snapshots separately from the original. After an interrupted session, launch kriv normally or open the same saved file to see its recovery choices. Restore opens an unsaved copy. Later keeps the recovery copy and opens the requested file. Discard recovery removes the snapshot. Launch without a file to find an older snapshot or recover edits when the saved file has since changed.
 
 ## GLB furniture materials
@@ -147,3 +146,7 @@ room's name or an expected apartment size.
 The native final-render path applies the verified standalone PNG display transfer
 once to both preview and saved output. See [runtime encoding](../docs/CYCLES_TRANSFER.md)
 for calibration and custom runtimes that already emit sRGB.
+
+## Appearance and editing
+
+System follows desktop light and dark preferences. On Linux kriv checks the XDG Settings portal, then the Qt colour scheme where available, then the original palette. Choose Light or Graphite explicitly to pin a theme. The grid button in each node editor only changes its background. Overlays in the 3D header controls the modelling grid separately. Select a graph-driven item and use the Material nodes button in Properties to edit the source of its surface.

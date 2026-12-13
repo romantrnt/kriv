@@ -129,7 +129,18 @@ jobs:
                     sleep .1
                 done
                 sleep 1
-                visible(){ xdotool search --onlyvisible --pid "$app" --name '^Welcome
+                visible(){ xdotool search --onlyvisible --pid "$app" --name '^Welcome$' >/dev/null; }
+                if [ "$#" = 0 ]; then
+                    visible
+                    xdotool mousemove 5 5 click 1
+                    sleep .4
+                    if visible; then echo "::error::Outside click did not close Welcome";exit 1;fi
+                elif visible;then echo "::error::Welcome intercepted the project";exit 1;fi
+                kill -0 "$app"
+                echo "PASS real startup $*"
+            )
+            startup
+            startup living-room.kriv
             KRIV_CONTROL_QA=1 scenario controls --verify-workspace
             KRIV_DECOR_QA=1 scenario textiles --verify-workspace
             KRIV_RECORD_PUBLIC_GESTURE=1 KRIV_WINDOW_LIGHT_QA=1 scenario look --verify-workspace
@@ -163,155 +174,6 @@ jobs:
           if-no-files-found: warn
       - name: Package standalone Cycles, validate extracted Arch file hashes and render
         if: ${{ success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[arch-kit]') }}
-        run: |
-          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$PWD"
-          pacman -S --noconfirm --needed pugixml onetbb fmt util-linux python qt6-wayland
-          qt/arch/package.sh "$RUNNER_TEMP" "$RUNNER_TEMP/package/kriv-qt-linux-x86_64.zip"
-      - name: Wrap the same Arch kit and run the 0.8.0 AppImage on Arch without FUSE
-        if: ${{ success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[arch-kit]') && contains(github.event.head_commit.message, '[appimage]') }}
-        run: |
-          set -euo pipefail
-          pacman -S --noconfirm --needed squashfs-tools curl
-          runtime_sha=617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46
-          curl -fL --retry 3 --proto '=https' --proto-redir '=https' -o "$RUNNER_TEMP/runtime-x86_64" \
-            https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
-          dist="$RUNNER_TEMP/dist"
-          (cd "$dist" && sha256sum -c SHA256SUMS)
-          archive="$dist/kriv-0.8.0-arch-x86_64.tar.gz"
-          python packaging/linux/build_appimage.py --archive "$archive" --sha256 "$(sha256sum "$archive" | cut -d' ' -f1)" \
-            --revision "$GITHUB_SHA" --version 0.8.0 --runtime "$RUNNER_TEMP/runtime-x86_64" --runtime-sha256 "$runtime_sha" \
-            --output "$RUNNER_TEMP/image" --cache "$RUNNER_TEMP/image-cache" --download
-          cd "$RUNNER_TEMP/image"
-          image=./kriv-0.8.0-linux-x86_64.AppImage
-          sha256sum -c "$image.sha256"
-          cat "$image.sha256"
-          export XDG_CONFIG_HOME="$RUNNER_TEMP/config-image" APPIMAGE_EXTRACT_AND_RUN=1
-          test "$(QT_QPA_PLATFORM=offscreen "$image" --revision)" = "$GITHUB_SHA"
-          QT_QPA_PLATFORM=offscreen "$image" --version | grep -F 0.8.0
-          xvfb-run -a -s '-screen 0 1920x1080x24' bash -eu -c '
-            "$1" --roundtrip-to "$RUNNER_TEMP/image-room.kriv" "$GITHUB_WORKSPACE/assets/demo.kriv"
-            "$1" --roundtrip-to "$RUNNER_TEMP/reopened.kriv" "$RUNNER_TEMP/image-room.kriv"
-            cmp "$RUNNER_TEMP/image-room.kriv" "$RUNNER_TEMP/reopened.kriv"
-            # jq preserves the original spelling of 2.0, Qt emits 2. Compare JSON numbers exactly.
-            python - "$GITHUB_WORKSPACE/assets/demo.kriv" "$RUNNER_TEMP/image-room.kriv" <<PY
-          import sys, json, decimal
-          def load(path):
-              def number(x): return ("number", decimal.Decimal(x))
-              with open(path) as f: return json.load(f, parse_float=number, parse_int=number)
-          if load(sys.argv[1]) != load(sys.argv[2]): raise SystemExit("Demo data changed on save")
-          PY
-            KRIV_WALL_VIEW_QA=1 timeout 120 "$1" --verify-workspace "$RUNNER_TEMP/image-planner"
-          ' smoke "$image"
-      - name: Store the AppImage candidate and its locked provenance
-        if: ${{ success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[arch-kit]') && contains(github.event.head_commit.message, '[appimage]') }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: kriv-0.8.0-linux-x86_64-AppImage-${{ github.sha }}
-          path: ${{ runner.temp }}/image/kriv-0.8.0-linux-x86_64.AppImage*
-          if-no-files-found: error
-          compression-level: 0
-      - name: Review public demo frames in the CI log
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name == 'push' && contains(github.event.head_commit.message, '[review-ui]') }}
-        run: |
-          # Only public synthetic fixtures created above. Full-resolution PNGs stay in the QA artifact.
-          pacman -S --noconfirm --needed python-pillow
-          cd "$RUNNER_TEMP"
-          python - <<'PY'
-          from pathlib import Path
-          from PIL import Image
-          import base64,io,textwrap
-          for name in ('motion/welcome','motion/free','motion/day','motion/overcast','motion/evening','motion/context','motion/failure','controls/controls','controls/failure','surface/flat','surface/flat-palette','graphite/floor-wheel','graphite/carried','graphite/landed','graphite/attach','graphite/wheel','graphite/dial','graphite/system-brushes','graphite/catalogue-sofa','graphite/catalogue-rows','graphite/packs','ru200/catalogue-rows','graphite/catalogue-drop','wallview/tight-before','wallview/tight-drag','wallview/tight-landed','wallview/walls-all','wallview/walls-section','wallview/walls-rotated','wallview/walls-focus','wallview/section-placement','wallview/section-placed-all','wallview/section-reopened','textiles/print-fit','textiles/print-crop','look/neutral','look/soft','look/arrange','look/turn','look/tools','look/quarter','look/canvas','look/settled','look/compare','look/failure','wallview/failure','textiles/failure','graphite/failure','workspace/failure','ru200/failure','kit-nodes/shading-graphite','kit-nodes/failed-window','kit-render/in-flight','kit-render/native-render-dialog','kit-render/native-cycles','kit-render/seated-legacy','kit-render/seated-window','kit-render/seated-ceiling','kit-render/seated-photo','kit-render/legacy-window','kit-render/window-light'):
-              path=Path(('' if name.startswith('kit-') else 'kriv-')+name+'.png')
-              if name=='kit-render/native-cycles':path=Path('kit-render/Native render frame.png')
-              if not path.is_file():continue
-              with Image.open(path) as frame:
-                  frame.thumbnail((1200,800))
-                  b=io.BytesIO()
-                  frame.convert('RGB').save(b,'JPEG',quality=82,optimize=True)
-              print('::group::Public UI '+name)
-              for chunk in textwrap.wrap(base64.b64encode(b.getvalue()).decode(),3072):
-                  print('DEMO-JPEG',name,chunk)
-              print('::endgroup::')
-              if name in ('motion/welcome','motion/free','motion/day','motion/evening','look/tools','look/arrange','kit-render/seated-photo'):
-                  print('::group::Native PNG '+name)
-                  for chunk in textwrap.wrap(base64.b64encode(path.read_bytes()).decode(),3072):
-                      print('DEMO-JPEG','png/'+path.stem,chunk)
-                  print('::endgroup::')
-          PY
-      - name: Retain Arch package and QA for review
-        if: ${{ always() && github.event_name == 'push' && contains(github.event.head_commit.message, '[arch-kit]') }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: arch-review-${{ github.sha }}
-          path: |
-            ${{ runner.temp }}/dist
-            ${{ runner.temp }}/kit-render
-            ${{ runner.temp }}/kit-workspace
-            ${{ runner.temp }}/kit-nodes
-            ${{ runner.temp }}/kit-layers
-            ${{ runner.temp }}/kit-portable
-            ${{ runner.temp }}/local-libraries.txt
-          if-no-files-found: warn
-      - if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: kriv-qt-linux-x86_64
-          path: |
-            ${{ runner.temp }}/package/kriv-qt-linux-x86_64.zip
-            ${{ runner.temp }}/kriv-look
-            ${{ runner.temp }}/kriv-wallview/*.png
-            ${{ runner.temp }}/kriv-navigation
-            ${{ runner.temp }}/kriv-surface
-            ${{ runner.temp }}/kriv-datums
-            ${{ runner.temp }}/kriv-workspace
-            ${{ runner.temp }}/kriv-ru200
-            ${{ runner.temp }}/kriv-graphite
-            ${{ runner.temp }}/kriv-lamp
-            ${{ runner.temp }}/kriv-binding
-            ${{ runner.temp }}/kriv-evidence
-            ${{ runner.temp }}/kriv-cad-evidence
-            ${{ runner.temp }}/kriv-sketch-evidence
-            ${{ runner.temp }}/kriv-cadcraft-evidence
-          if-no-files-found: error
- >/dev/null; }
-                if [ "$#" = 0 ]; then
-                    visible
-                    xdotool mousemove 5 5 click 1
-                    sleep .4
-                    if visible; then echo "::error::Outside click did not close Welcome";exit 1;fi
-                elif visible;then echo "::error::Welcome intercepted the project";exit 1;fi
-                kill -0 "$app"
-                echo "PASS real startup $*"
-            )
-            startup
-            startup living-room.kriv
-            KRIV_CONTROL_QA=1 scenario controls --verify-workspace
-            KRIV_DECOR_QA=1 scenario textiles --verify-workspace
-            KRIV_RECORD_PUBLIC_GESTURE=1 KRIV_WINDOW_LIGHT_QA=1 scenario look --verify-workspace
-            KRIV_PUBLIC_LIGHT_FIXTURE=1 scenario lamp --verify-workspace living-room.kriv
-            KRIV_PUBLIC_LIGHT_FIXTURE=1 scenario binding --verify-workspace "$RUNNER_TEMP/light-control.kriv"
-            scenario navigation --verify-navigation
-            scenario surface --verify-wall-paint
-            scenario datums --verify-datums
-            scenario evidence --verify
-            scenario cad-evidence --verify-cad
-            scenario sketch-evidence --verify-sketch
-            scenario cadcraft-evidence --verify-cadcraft
-            exit "$failed"
-          SCENARIOS
-      - name: Retain the isolated English Planner recording
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name == 'push' && contains(github.event.head_commit.message, '[review-ui]') }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: kriv-planner-${{ github.sha }}
-          path: |
-            ${{ runner.temp }}/kriv-wallview/planner.mp4
-            ${{ runner.temp }}/kriv-look/living-room.mp4
-            ${{ runner.temp }}/kriv-look/*.png
-            ${{ runner.temp }}/kriv-motion/*.png
-          if-no-files-found: warn
-      - name: Package standalone Cycles, validate extracted Arch file hashes and render
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name == 'push' && contains(github.event.head_commit.message, '[arch-kit]') }}
         run: |
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$PWD"
           pacman -S --noconfirm --needed pugixml onetbb fmt util-linux python qt6-wayland

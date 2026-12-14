@@ -1,9 +1,9 @@
 name: Check the update menu on Qt 6.4 and Windows
 on:
   push:
-    paths: ['qt/src/update_service.*', 'tests/updates/**', '.github/workflows/update-checks.yml']
+    paths: ['qt/src/update_service.*', 'qt/src/update_install.*', 'qt/src/update_helper_win.cpp', 'tests/updates/**', '.github/workflows/update-checks.yml']
   pull_request:
-    paths: ['qt/src/update_service.*', 'tests/updates/**', '.github/workflows/update-checks.yml']
+    paths: ['qt/src/update_service.*', 'qt/src/update_install.*', 'qt/src/update_helper_win.cpp', 'tests/updates/**', '.github/workflows/update-checks.yml']
 permissions:
   contents: read
 jobs:

@@ -76,7 +76,7 @@ if(NOT KRIV_CADCRAFT_PREBUILT)
 endif()
 
 qt_add_executable(kriv-qt
-    src/update_service.cpp src/update_service.hpp
+    src/update_service.cpp src/update_service.hpp src/update_install.cpp src/update_install.hpp
     src/viewport_smoke.cpp src/viewport_smoke.hpp src/view_navigation.cpp src/view_navigation.hpp src/photo_smoke.cpp src/photo_smoke.hpp src/user_settings.cpp src/preferences_dialog.cpp src/preferences_smoke.cpp src/workspace_release_smoke.cpp src/workspace_smoke.cpp src/workspace_ui.cpp src/ui_preferences.cpp src/ui_preferences.hpp src/ui_icons.cpp src/ui_icons.hpp src/ui_smoke.cpp src/ui_smoke.hpp
     src/area_zones.cpp src/document_area_zones.cpp src/area_zones_smoke.cpp src/area_zones.hpp
     src/wall_layers.cpp src/document_layers.cpp src/wall_layers_ui.cpp src/wall_layers_smoke.cpp
@@ -242,7 +242,7 @@ file(READ ../docs/MATERIALS.md KRIV_ARCHIVE_MATERIALS)
 string(REPLACE "../tools/qa/make_material_chair.py" "../tools/make_material_chair.py" KRIV_ARCHIVE_MATERIALS "${KRIV_ARCHIVE_MATERIALS}")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/MATERIALS.md" CONTENT "${KRIV_ARCHIVE_MATERIALS}")
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/MATERIALS.md" DESTINATION docs)
-install(FILES ../docs/PREFERENCES.md ../docs/INTERFACE.md ../docs/WORKSPACE.md ../docs/SKETCH.md ../docs/CAD.md ../docs/FORMAT.md ../docs/DATUMS.md ../docs/CADCRAFT.md ../docs/WALL_LAYERS.md ../docs/AREA_ZONES.md ../docs/CYCLES_TRANSFER.md ../docs/LIGHTING_NODES.md ../docs/OBJECT_NODES.md ../docs/INTERIOR_RENDER.md ../docs/SHADING_WORKSPACE.md ../docs/releases/0.7.0.md ../docs/releases/0.8.0.md ../docs/INSTALLER_CANDIDATES.md DESTINATION docs)
+install(FILES ../docs/PREFERENCES.md ../docs/INTERFACE.md ../docs/WORKSPACE.md ../docs/SKETCH.md ../docs/CAD.md ../docs/FORMAT.md ../docs/DATUMS.md ../docs/CADCRAFT.md ../docs/WALL_LAYERS.md ../docs/AREA_ZONES.md ../docs/CYCLES_TRANSFER.md ../docs/LIGHTING_NODES.md ../docs/OBJECT_NODES.md ../docs/INTERIOR_RENDER.md ../docs/SHADING_WORKSPACE.md ../docs/releases/0.7.0.md ../docs/releases/0.8.0.md ../docs/INSTALLER_CANDIDATES.md ../docs/UPDATE_CENTER.md DESTINATION docs)
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/REVISION.txt" CONTENT "${KRIV_REVISION}\n")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/BUILD.txt" CONTENT
   "kriv ${KRIV_VERSION}\nRevision ${KRIV_REVISION}\nPlatform ${CMAKE_SYSTEM_NAME} ${CMAKE_SYSTEM_PROCESSOR}\nQt ${Qt6_VERSION}\nOCCT ${KRIV_OCCT_VERSION}\nPlaneGCS FreeCAD 1.1.1 0108fd4b4850cc46e625b60e53cea7a7bbe69f8d\nEigen 3.4.0\nBoost headers ${KRIV_BOOST_VERSION}\nCompiler ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}\n")
@@ -290,4 +290,14 @@ if(KRIV_PARENT_MOTION_TEST)
     target_include_directories(kriv-parent-motion-test PRIVATE src third_party/planegcs "${KRIV_OCCT_INCLUDE}")
     target_link_libraries(kriv-parent-motion-test PRIVATE kriv-planegcs kriv-cadcraft ${CMAKE_DL_LIBS} Threads::Threads ${KRIV_OCCT_LIBRARIES} Qt6::Widgets Qt6::OpenGL)
     add_test(NAME parent-motion COMMAND kriv-parent-motion-test)
+endif()
+
+if(WIN32)
+    add_executable(kriv-update-helper WIN32 src/update_helper_win.cpp)
+    target_link_libraries(kriv-update-helper PRIVATE bcrypt shell32 wintrust)
+    if(MINGW)
+        target_link_options(kriv-update-helper PRIVATE -municode -static -static-libgcc -static-libstdc++)
+    endif()
+    target_link_libraries(kriv-qt PRIVATE wintrust)
+    install(TARGETS kriv-update-helper RUNTIME DESTINATION .)
 endif()

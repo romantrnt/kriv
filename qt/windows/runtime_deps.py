@@ -95,6 +95,7 @@ if mode=='copy':
     # Require the exact bytes from the matching build target, at the kit root.
     build=Path(os.environ['KRIV_WINDOWS_BUILD'])
     targets={'kriv-qt.exe':build/'app/kriv-qt.exe',
+             'kriv-update-helper.exe':build/'app/kriv-update-helper.exe',
              'render/cycles.exe':build/'cycles-install/cycles.exe'}
     for folder,stem in [('planegcs','kriv-planegcs'),('krita_triangle','kriv_krita_triangle'),('krita_popup','kriv_krita_popup')]:
         candidates=[name for name in (stem+'.dll','lib'+stem+'.dll') if (stage/name).is_file()]
@@ -157,7 +158,7 @@ elif mode=='audit':
             if name.lower() not in names and not name.lower().startswith(('api-ms-win-','ext-ms-win-')) and not (system/name).is_file():
                 raise RuntimeError(f'Unresolved packaged import {name}')
         if p.name.lower()=='msys-2.0.dll': raise RuntimeError('MSYS runtime must not be bundled')
-    required=['licenses/krita-popup/LICENSE','sources/krita-popup/kis_popup_palette.cpp','sources/krita-popup/kis_popup_palette.h','sources/krita-popup/CMakeLists.txt','sources/krita-popup/NOTICE.md','qt.conf','platforms/qoffscreen.dll','licenses/krita-icons/NOTICE.md','licenses/Tabler-MIT.txt','licenses/Tabler-SOURCES.md','kriv-qt.exe','render/cycles.exe','platforms/qwindows.dll','REVISION.txt','LICENSE','THIRD_PARTY_NOTICES.md','licenses/windows/Cycles-Apache-2.0.txt','sources/planegcs/COPYING.LIB','licenses/krita-triangle/LICENSE','sources/krita-triangle/KoTriangleColorSelector.cpp','sources/krita-triangle/KoTriangleColorSelector.h','sources/krita-triangle/CMakeLists.txt','sources/krita-triangle/NOTICE.md','living-room.kriv','measured-room.kriv']
+    required=['licenses/krita-popup/LICENSE','sources/krita-popup/kis_popup_palette.cpp','sources/krita-popup/kis_popup_palette.h','sources/krita-popup/CMakeLists.txt','sources/krita-popup/NOTICE.md','qt.conf','platforms/qoffscreen.dll','licenses/krita-icons/NOTICE.md','licenses/Tabler-MIT.txt','licenses/Tabler-SOURCES.md','kriv-qt.exe','kriv-update-helper.exe','render/cycles.exe','platforms/qwindows.dll','REVISION.txt','LICENSE','THIRD_PARTY_NOTICES.md','licenses/windows/Cycles-Apache-2.0.txt','sources/planegcs/COPYING.LIB','licenses/krita-triangle/LICENSE','sources/krita-triangle/KoTriangleColorSelector.cpp','sources/krita-triangle/KoTriangleColorSelector.h','sources/krita-triangle/CMakeLists.txt','sources/krita-triangle/NOTICE.md','living-room.kriv','measured-room.kriv']
     for name in required:
         if not (stage/name).is_file(): raise RuntimeError(f'Required payload file missing: {name}')
     for r in data['owners'].values():

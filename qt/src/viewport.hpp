@@ -7,6 +7,7 @@
 #include <QElapsedTimer>
 #include <QMenu>
 #include <QMatrix4x4>
+#include <QVector4D>
 #include <QOpenGLBuffer>
 #include <QOpenGLFunctions_3_3_Core>
 #include <QOpenGLShaderProgram>
@@ -33,6 +34,7 @@ struct Batch {
     int paintWall=-1;
     QHash<int,int> paintSides={};
     std::optional<OpeningRef> door={};
+    QVector4D timber={};
 };
 class ViewNavigation;
 class ViewFeedback;

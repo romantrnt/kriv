@@ -42,20 +42,20 @@ QFrame#editor-title { min-height: 25px; background: @panel@; border: none; }
 QFrame#editor-title QFrame#inspector-context, QFrame#editor-title QLabel#property-context {
     background: transparent; border: none; padding: 0; font-weight: 400;
 }
-QFrame#editor-title QToolButton, QToolBar#tools QToolButton, QWidget#editor-header-group QFrame[editorRow="true"] QToolButton {
+QFrame#editor-title QToolButton, QToolBar[workspaceCommands="true"] QToolButton, QWidget#editor-header-group QFrame[editorRow="true"] QToolButton {
     color: @ink@; border: 1px solid transparent; border-radius: 3px;
     padding: 1px 3px; background: transparent;
 }
-QFrame#editor-title QToolButton:checked, QToolBar#tools QToolButton:checked, QWidget#editor-header-group QFrame[editorRow="true"] QToolButton:checked {
+QFrame#editor-title QToolButton:checked, QToolBar[workspaceCommands="true"] QToolButton:checked, QWidget#editor-header-group QFrame[editorRow="true"] QToolButton:checked {
     background: @section@; color: @ink@;
 }
-QFrame#editor-title QToolButton:hover, QToolBar#tools QToolButton:hover, QWidget#editor-header-group QFrame[editorRow="true"] QToolButton:hover {
+QFrame#editor-title QToolButton:hover, QToolBar[workspaceCommands="true"] QToolButton:hover, QWidget#editor-header-group QFrame[editorRow="true"] QToolButton:hover {
     background: @highlight@; color: palette(highlighted-text);
 }
-QFrame#editor-title QToolButton:pressed, QToolBar#tools QToolButton:pressed, QWidget#editor-header-group QFrame[editorRow="true"] QToolButton:pressed {
+QFrame#editor-title QToolButton:pressed, QToolBar[workspaceCommands="true"] QToolButton:pressed, QWidget#editor-header-group QFrame[editorRow="true"] QToolButton:pressed {
     background: @input@; color: @ink@;
 }
-QFrame#editor-title QToolButton:focus, QToolBar#tools QToolButton:focus, QWidget#editor-header-group QFrame[editorRow="true"] QToolButton:focus {
+QFrame#editor-title QToolButton:focus, QToolBar[workspaceCommands="true"] QToolButton:focus, QWidget#editor-header-group QFrame[editorRow="true"] QToolButton:focus {
     border-color: palette(placeholder-text);
 }
 QFrame#editor-title QToolButton#scene-filter { padding-right: 15px; }
@@ -68,7 +68,7 @@ QFrame#editor-title QLineEdit#scene-search:focus, QDockWidget#library QLineEdit#
 
 /* Global commands. Active workspace tabs meet the editors at the bottom,
    with no parallel underline or outline competing with the selection. */
-QMainWindow QMenuBar, QMainWindow QStatusBar, QMainWindow QToolBar#tools {
+QMainWindow QMenuBar, QMainWindow QStatusBar, QMainWindow QToolBar[workspaceCommands="true"] {
     background: @desktop@; border: none;
 }
 QMainWindow QMenuBar { border-bottom: @divider@ solid @seam@; }
@@ -77,18 +77,18 @@ QMainWindow QMenuBar::item { background: transparent; padding: 6px 3px; border-r
 QMainWindow QMenuBar::item:selected { background: @header@; }
 QMainWindow QMenuBar::item:pressed { background: @section@; }
 QLabel#wordmark { font-size: 16px; font-weight: 600; padding: 0 9px 0 1px; }
-QMainWindow QToolBar#tools { spacing: 1px; padding: 1px 4px 0 2px; }
-QToolBar#tools QToolButton { padding: 1px; }
+QMainWindow QToolBar[workspaceCommands="true"] { spacing: 1px; padding: 1px 4px 0 2px; }
+QToolBar[workspaceCommands="true"] QToolButton { padding: 1px; }
 QTabBar#workspace-tabs::tab {
     border: none; border-top-left-radius: 4px; border-top-right-radius: 4px;
     background: transparent; padding: 2px 3px; margin: 2px 0 0 0;
 }
 QTabBar#workspace-tabs::tab:hover { background: @railHover@; color: palette(window-text); }
 QTabBar#workspace-tabs::tab:selected { background: @workspaceActive@; }
-QToolBar#tools QToolButton:checked:!hover:!pressed { background: @toolActive@; }
+QToolBar[workspaceCommands="true"] QToolButton:checked:!hover:!pressed { background: @toolActive@; }
 QTabBar#workspace-tabs::tab:focus { color: palette(text); }
 QFrame#wall-divider { background: @seam@; border: none; }
-QToolBar#tools::separator {
+QToolBar[workspaceCommands="true"]::separator {
     width: 1px; background: @seam@; margin: 4px 4px;
 }
 QStatusBar::item { border: none; }
@@ -303,7 +303,15 @@ QMenu::item:selected { background: @highlight@; color: palette(highlighted-text)
 QMenu::item:disabled { color: palette(placeholder-text); }
 QMenu::separator { height: 1px; margin: 3px 7px; background: @section@; }
 QToolTip { padding: 4px 6px; border-radius: 3px; }
-QComboBox QAbstractItemView { border: 1px solid palette(mid); padding: 3px; background: palette(base); }
+/* Use Qt's list presentation. Its menu-style delegate ignores item
+   radii and elides short labels like "By angle" inside a narrow control.
+   Keep a clear backing surface behind the list's own rounded edge. */
+QComboBox { combobox-popup: 0; }
+QComboBox > QFrame { border: none; background: transparent; }
+QComboBox QAbstractItemView {
+    border: 1px solid @seam@; border-radius: @menuRadius@;
+    padding: 3px; background: @desktop@; color: @ink@; outline: none;
+}
 QComboBox QAbstractItemView::item { min-height: 21px; padding: 2px 4px; border-radius: 3px; }
 QComboBox QAbstractItemView::item:selected { background: palette(highlight); color: palette(highlighted-text); }
 

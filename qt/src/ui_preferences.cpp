@@ -179,24 +179,35 @@ void UiPreferences::scheduleRefresh() {
     });
 }
 bool UiPreferences::eventFilter(QObject *object,QEvent *event) {
+    // Match Qt's actual dropdown window, not the closed combo box, its
+    // item view or a custom delegate. This includes condensed headers,
+    // object properties and value pickers inside a QWidgetAction.
+    const auto popup=[](QObject *candidate)->QWidget *{
+        auto *widget=qobject_cast<QWidget *>(candidate);
+        if(!widget || !widget->isWindow())return nullptr;
+        if(qobject_cast<QMenu *>(widget))return widget;
+        if(widget->windowType()==Qt::Popup && qobject_cast<QComboBox *>(widget->parentWidget()))
+            return widget;
+        return nullptr;
+    };
     // Wayland masks define input, not the surface's alpha. Ask for an
     // alpha channel before the first native handle exists; QSS can then
     // expose the scene at the curve instead of an opaque rectangular
     // backing. Keep an integer window shape on non-composited X11.
     if(event->type()==QEvent::Polish && QGuiApplication::platformName()!="xcb") {
-        if(auto *menu=qobject_cast<QMenu *>(object);menu && menu->isWindow())
+        if(auto *menu=popup(object))
             menu->setAttribute(Qt::WA_TranslucentBackground);
     }
     // The native popup surface can remain rectangular underneath styled
     // contents. Clip only widget menus and embedded dock frames. Floating
     // docks retain their platform-managed resize border and window shape.
     if(event->type()==QEvent::Show || event->type()==QEvent::Resize) {
-        auto *menu=qobject_cast<QMenu *>(object);
+        auto *menu=popup(object);
         auto *dock=qobject_cast<QDockWidget *>(object);
         // EditorEdge owns clipping for its host including fractional DPI.
         // Don't install a competing integer mask on the same resize event.
         if(menu || (dock && !dock->findChild<QWidget *>("editor-edge",Qt::FindDirectChildrenOnly))) {
-            QWidget *widget=menu?static_cast<QWidget *>(menu):static_cast<QWidget *>(dock);
+            QWidget *widget=menu?menu:dock;
             if(dock && dock->isFloating()) {
                 if(!dock->mask().isEmpty())dock->clearMask();
             } else if(widget->width()>20 && widget->height()>20) {

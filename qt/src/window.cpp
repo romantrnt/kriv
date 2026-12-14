@@ -807,7 +807,11 @@ void Window::actions() {
     // Never give the main-window toolbar layout an empty row to restore.
     m_toolbar=new QToolBar(tr("Tools"),menuBar());
     if(menuBar()->isNativeMenuBar())addToolBar(m_toolbar);
-    m_toolbar->setObjectName("tools");
+    // restoreState() can find nested QToolBars too. The menu corner
+    // must never claim an old top-level "tools" row: it would be laid
+    // out below its own parent and the commands would be clipped.
+    m_toolbar->setObjectName(menuBar()->isNativeMenuBar()?"tools":"menu-commands");
+    m_toolbar->setProperty("workspaceCommands",true);
     m_toolbar->setMovable(false);
     m_toolbar->setFloatable(false);
     m_toolbar->setIconSize(QSize(16,16));

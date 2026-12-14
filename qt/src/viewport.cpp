@@ -1801,6 +1801,7 @@ void Viewport::paintSelection(QPainter &painter) {
         painter.drawRoundedRect(chip,6,6);painter.setPen(m_flashOn?Qt::black:Qt::white);
         painter.drawText(chip,Qt::AlignCenter,text);painter.restore();
     }
+    if(m_mountGuide)paintMountGuide(painter,!m_preview.isEmpty() && m_document.canPlace(m_preview));
     if (m_preview.isEmpty() && m_strokePreview.isEmpty()) return;
     painter.setRenderHint(QPainter::Antialiasing,true);
     if (!m_strokePreview.isEmpty()) {
@@ -1818,7 +1819,7 @@ void Viewport::paintSelection(QPainter &painter) {
     };
     const bool canDrop=(!m_replacingId.isEmpty() && !m_preview.isEmpty()) || m_document.canPlace(m_preview);
     const auto support=m_preview.value("restsOn").toObject()["id"].toString();
-    if(!support.isEmpty())for(const auto &raw:m_document.objects())if(raw.toObject()["id"]==support){
+    if(!m_mountGuide && !support.isEmpty())for(const auto &raw:m_document.objects())if(raw.toObject()["id"]==support){
         auto deck=raw.toObject();
         deck["y"]=m_preview.value("y").toDouble()-.016;
         stroke(deck,canDrop?QColor(241,208,136,210):QColor("#ee866f"),false);
@@ -1831,12 +1832,15 @@ void Viewport::paintSelection(QPainter &painter) {
         painter.setPen(QPen(canDrop?QColor("#9bcfc4"):QColor("#ee866f"),1.2));
         for(const auto &corner:corners){upper<<project(position(corner,top));painter.drawLine(project(position(corner,base)),project(position(corner,top)));}painter.drawPolygon(upper);
         const auto anchor=project({float(m_preview["x"].toDouble()),base+.006f,float(m_preview["z"].toDouble())});
-        painter.setBrush(QColor("#b1ddd2"));painter.drawEllipse(anchor,3,3);
+        if(!m_mountGuide){painter.setBrush(QColor("#b1ddd2"));painter.drawEllipse(anchor,3,3);}
         QString label=m_supportName.isEmpty()?tr("Move"):m_supportName;
         if(m_duplicate)label=tr("Copy   ")+label;
         if(m_handle>=3)label+=" "+QStringList{"YZ","XZ","XY"}.at(m_handle-3);
         if(m_moveAxis>=0)label+=QString(" %1").arg(QString("XYZ")[m_moveAxis]);
-        label+=tr(", %1 mm").arg(qRound(base*1000));
+        if(m_mountGuide){
+            label+=tr(", %1 mm").arg(qRound(m_mountGuide->pin.y()*1000));
+            label+=(m_wheelRotate?tr("    Wheel: gap %1 mm"):tr("    Gap %1 mm")).arg(previewGap()*1000,0,'f',1);
+        }else label+=tr(", %1 mm").arg(qRound(base*1000));
         if(m_quarterTurn)label=tr("Turn 90°    Enter / Esc");
         else if(!m_surfaceMove && m_document.plannerPlacement() && !m_grabbed.isEmpty() && m_moveAxis<0 && !isCad(m_preview) && !m_preview.value("hung").toBool() && m_wheelRotate)
             label+=tr("    %1°    Wheel rotates").arg(m_preview["angle"].toDouble(),0,'f',1);
@@ -2524,6 +2528,7 @@ void Viewport::mouseReleaseEvent(QMouseEvent *e) {
     clearGesture();
 }
 void Viewport::clearGesture() {
+    m_mountGuide.reset();m_mountGap.reset();m_mountPad.reset();
     emit supportHint({});
     m_precision=false;
     m_handle=-1;m_contextPending=false;
@@ -2575,6 +2580,15 @@ void Viewport::keyPressEvent(QKeyEvent *e) {
     else QOpenGLWidget::keyPressEvent(e);
 }
 void Viewport::wheelEvent(QWheelEvent *e) {
+    if(m_mountGuide && m_document.plannerPlacement()){
+        // The normal owns yaw on a face. Wheel controls only the stand-off.
+        if(m_wheelRotate && !m_preview.isEmpty() && !(e->modifiers()&Qt::AltModifier) && e->angleDelta().y()){
+            const auto step=(e->modifiers()&Qt::ShiftModifier)?.0001:.001;
+            m_mountGap=std::clamp(previewGap()+e->angleDelta().y()/120.*step,0.,.025);
+            m_preview=m_document.mountGap(m_preview,*m_mountGap);update();
+        }
+        e->accept();return;
+    }
     if(m_quarterTurn || m_surfaceMove){e->accept();return;}
     if(m_wheelRotate && m_document.plannerPlacement() && !m_grabbed.isEmpty() && !m_turning && !m_grabOriginal.value("hung").toBool() &&
        !isCad(m_grabOriginal) && m_moveAxis<0 && !m_orbit && !m_panning){
@@ -2603,6 +2617,7 @@ void Viewport::wheelEvent(QWheelEvent *e) {
     update();
 }
 void Viewport::releaseCarry(){
+    m_mountGuide.reset();m_mountGap.reset();m_mountPad.reset();emit supportHint({});
     m_precision=false;
     m_replacingId.clear();m_replacementPoses.clear();m_supportName.clear();
     m_carriedHung=false;m_carriedMesh={};m_carriedRuns={};m_carriedSurfaces={};m_carriedDirty=true;
@@ -2631,6 +2646,7 @@ void Viewport::prepareCarry(const QMimeData &data){
     }
 }
 void Viewport::previewFurniture(const QMimeData *mime,QPointF screen,Qt::KeyboardModifiers modifiers) {
+    m_mountGuide.reset();
     const bool precision=modifiers.testFlag(Qt::ControlModifier);
     m_precision=precision;
     const auto point=floorPoint(screen);
@@ -2665,7 +2681,7 @@ void Viewport::previewFurniture(const QMimeData *mime,QPointF screen,Qt::Keyboar
         update();return;
     }
     m_replacingId.clear();m_replacementPoses.clear();m_supportName.clear();
-    const bool wallDrop=(prepared && (placementHint(prepared->item)=="wall" || flatTextile(prepared->item))) ||
+    const bool wallDrop=(prepared && (canHangImport(prepared->item) || flatTextile(prepared->item))) ||
                         kind=="rug" || kind=="picture";
     if (point || (m_document.plannerPlacement() && wallDrop)) {
         m_grabOffset={};m_preview=catalogPreview(m_document,*mime,point.value_or(QPointF{}),precision);

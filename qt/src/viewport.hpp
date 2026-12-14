@@ -61,6 +61,8 @@ public:
     bool holdingItem() const { return !m_grabbed.isEmpty(); }
     int moveAxis() const { return m_moveAxis; }
     QJsonObject placementPreview() const {return m_preview;}
+    static QPointF mountAnchor(const QJsonObject &item);
+    QJsonObject withMountAnchor(const QJsonObject &item,QPointF request) const;
     void fit();
     void frameSelection();
     void objectContextAt(const QString &id,QPoint globalPoint);
@@ -207,6 +209,14 @@ private:
     std::optional<Ray> rayAt(QPointF screen) const;
     std::optional<QPointF> floorPoint(QPointF screen,float level=0) const;
     struct SurfaceHit { const Batch *batch; int triangle; QVector3D point; };
+    struct MountGuide { QVector3D pin,normal; QSizeF pad; };
+    std::optional<MountGuide> m_mountGuide;
+    std::optional<double> m_mountGap;
+    std::optional<QRectF> m_mountPad;
+    QRectF mountPad(const QJsonObject &item);
+    double previewGap() const;
+    std::optional<QJsonObject> mountPreview(const SurfaceHit &,const QJsonObject &,QPointF screen);
+    void paintMountGuide(QPainter &painter,bool valid) const;
     std::optional<SurfaceHit> pick(QPointF screen,const QString &ignore={},bool omitWalls=false) const;
     friend class WallCanvas;
     void ensureWallPalette();

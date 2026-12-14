@@ -170,6 +170,9 @@
     QTest::mouseClick(v,Qt::RightButton,{},wallPoint);QTest::qWait(100);
     auto *paintSide=v->findChild<QAction *>("paint-context-face");
     check(paintSide && paintSide->isEnabled(),"right-click addresses this wall side");
+    // Invoking QAction directly does not dismiss a native context menu;
+    // leaving it active would intercept later wheel events.
+    if(auto *popup=QApplication::activePopupWidget())popup->close();
     paintSide->trigger();QTest::qWait(180);
     auto *fill=v->findChild<QPushButton *>("fill-wall-side");
     check(fill && fill->isVisible() && fill->isEnabled(),"palette opens with the clicked side selected");
@@ -438,4 +441,5 @@
     check(v->placeCamera({4.5,1.65},{7.63,3.},1.4),"inspect wall-contact scene");
     v->orbitBy({0,-14});
     frame("support-mounted-layout.png");
+    #include "planner_mount_smoke.inc"
 }

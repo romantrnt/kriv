@@ -1163,6 +1163,10 @@
     </context>
     <context>
         <name>kriv::Viewport</name>
+        <message><source>Choose a clear, solid mounting face.</source><translation>Выберите свободный участок сплошной поверхности.</translation></message>
+        <message><source>Mount on %1 at %2 mm</source><translation>Крепление: %1, высота %2 мм</translation></message>
+        <message><source>    Wheel: gap %1 mm</source><translation>    Колесо: зазор %1 мм</translation></message>
+        <message><source>    Gap %1 mm</source><translation>    Зазор %1 мм</translation></message>
         <message><source>Select support</source><translation>Выбрать опору</translation></message>
         <message><source>Paint this side…</source><translation>Покрасить эту сторону…</translation></message>
         <message><source>Hang selected here</source><translation>Повесить выбранное здесь</translation></message>
@@ -1266,6 +1270,14 @@
 </context>
     <context>
         <name>kriv::Window</name>
+        <message><source>Along face</source><translation>По грани</translation></message>
+        <message><source>Pin height</source><translation>Высота точки</translation></message>
+        <message><source>Gap</source><translation>Зазор</translation></message>
+        <message><source>Bracket position from the support centre, along the face.</source><translation>Смещение крепления вдоль грани от центра опоры.</translation></message>
+        <message><source>Mounting point above the floor.</source><translation>Высота точки крепления над полом.</translation></message>
+        <message><source>Distance from the finished face. Wheel adjusts it while dragging; Shift for fine steps.</source><translation>Отступ от поверхности. При перетаскивании меняйте его колесом, с Shift точнее.</translation></message>
+        <message><source>Move to surface…</source><translation>Перенести на поверхность…</translation></message>
+        <message><source>Place on a surface or floor. Esc keeps the mount.</source><translation>Поставьте предмет на опору или пол. Esc сохранит крепление.</translation></message>
         <message><source>Reset perspective</source><translation>Сбросить перспективу</translation></message>
         <message><source>All rooms</source><translation>Все комнаты</translation></message>
         <message><source>Replace selected item</source><translation>Заменить выбранный предмет</translation></message>
@@ -2739,6 +2751,7 @@ Unclassified: %1 m²</source>
     </context>
     <context>
         <name>kriv::Document</name>
+        <message><source>Move the side-mounted items first.</source><translation>Сначала перенесите закреплённые сбоку предметы.</translation></message>
         <message><source>Unknown furniture model.</source><translation>Неизвестная модель мебели.</translation></message>
         <message><source>Wall %1</source><translation>Стена %1</translation></message>
         <message><source>Corner %1 / %2</source><translation>Угол %1 / %2</translation></message>

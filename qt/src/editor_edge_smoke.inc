@@ -36,6 +36,12 @@ static void exerciseEditorEdges(Window &w,const QDir &out) {
             check(w.size()==extent && head->height()==30 && top==upper->y() &&
                   available>=editor::divider && lower->y()-middle==editor::divider &&
                   lower->geometry().bottom()+1==end,"consistent editor and status spacing");
+            for(const char *id:{"editor-kind","placement-mode","wall-visibility"}) {
+                auto *selector=head->findChild<QComboBox *>(id);
+                check(selector && selector->isVisible() && selector->width()>=selector->sizeHint().width() &&
+                      selector->geometry().right()<selector->parentWidget()->width(),
+                      "compact and expanded header controls fill their own slots after theme or width changes");
+            }
             const int seam=editor::gutter(w.palette()).red();
             auto tone=[&](int x,int y){
                 return qGray(shot.pixel(qFloor((x+.5)*dpr),qFloor((y+.5)*dpr)));

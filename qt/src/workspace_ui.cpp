@@ -36,6 +36,7 @@
 #include <QTabWidget>
 #include <QTextEdit>
 #include <QToolBar>
+#include <utility>
 #include <QToolButton>
 #include <QStyle>
 #include <QStylePainter>
@@ -1250,6 +1251,7 @@ void Window::arrangeEditorHeader() {
     if(!mode || !kind || !walls || !view || !overlays)return;
     // Allocate from a constant, content-independent baseline. In narrower
     // splits give the active policy its name first and the editor type next.
+    const auto before=std::pair(m_editorHeader->sizeHint(),m_policyHeader->sizeHint());
     const bool plan=m_shadingControls->isHidden();
     constexpr int icon=HeaderChoice::iconWidth;
     // Margins + three frame buttons + View + Overlays + the group gaps.
@@ -1269,6 +1271,16 @@ void Window::arrangeEditorHeader() {
     const auto style=label?Qt::ToolButtonTextOnly:Qt::ToolButtonIconOnly;
     if(overlays->toolButtonStyle()!=style)overlays->setToolButtonStyle(style);
     if(overlays->width()!=(label?labelWidth:icon))overlays->setFixedWidth(label?labelWidth:icon);
+    // When a compact header grows, the child labels have already switched
+    // back but the layout normally keeps the icon slots until its next event.
+    // Measure both groups before painting this frame, even on a busy GL view.
+    if(before!=std::pair(m_editorHeader->sizeHint(),m_policyHeader->sizeHint())){
+        m_editorHeader->updateGeometry();
+        m_policyHeader->updateGeometry();
+        auto *row=m_editorHeaderGroup->layout();
+        row->invalidate();
+        row->setGeometry(m_editorHeaderGroup->contentsRect());
+    }
 }
 bool Window::eventFilter(QObject *watched,QEvent *event) {
     if(m_finalRender && event->type()==QEvent::Shortcut) {

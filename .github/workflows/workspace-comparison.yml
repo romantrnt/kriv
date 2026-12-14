@@ -15,6 +15,26 @@ jobs:
         shell: bash
     steps:
       - run: pacman -Syu --noconfirm --needed git cmake ninja ccache qt6-base qt6-svg qt6-tools opencascade boost openimageio opencolorio mesa xorg-server-xvfb xorg-xauth xdotool ffmpeg ttf-dejavu zip unzip rust dbus python pugixml onetbb fmt
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: cf2957ef5af5083276f3392df123c1cd30cb6b97
+          persist-credentials: false
+      - name: Reuse compiler objects
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/kriv-ccache
+          key: arch-qt-070-${{ github.sha }}
+          restore-keys: arch-qt-070-
+      - name: Compile the exact native editor
+        run: |
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$PWD"
+          export CCACHE_DIR="$RUNNER_TEMP/kriv-ccache" CMAKE_CXX_COMPILER_LAUNCHER=ccache
+          test "$(git rev-parse HEAD)" = "cf2957ef5af5083276f3392df123c1cd30cb6b97"
+          ./qt/package-linux.sh build/qt "$RUNNER_TEMP/dist" 3
+          unzip -q "$RUNNER_TEMP/dist/kriv-qt-linux-x86_64.zip" -d next
+          cat next/REVISION.txt
+          test "$(cat next/REVISION.txt)" = "cf2957ef5af5083276f3392df123c1cd30cb6b97"
+          ccache -s
       - name: Get the two exact Arch releases
         env:
           GH_TOKEN: ${{ github.token }}
@@ -41,7 +61,7 @@ jobs:
           capture() {
             local dst="$dir/frames/$tag-$1"
             sleep 0.85
-            ffmpeg -nostdin -loglevel error -y -f x11grab -video_size 1440x900 -i "$DISPLAY" -frames:v 1 "$dst.png"
+            ffmpeg -nostdin -loglevel error -y -f x11grab -window_id "$w" -i "$DISPLAY" -frames:v 1 "$dst.png"
             ffmpeg -nostdin -loglevel error -y -i "$dst.png" -pix_fmt yuvj444p -q:v 3 "$dst.jpg"
             echo "CAPTURE $tag-$1"
             base64 -w 4096 "$dst.jpg"
@@ -62,11 +82,24 @@ jobs:
             sleep 0.9
             xdotool key f
             sleep 0.6
-            xdotool mousemove 616 445 click 1 mousemove 877 651
+            xdotool mousemove 76 210 click 1
+            sleep .5
+            xdotool mousemove 735 475 click 1 mousemove 877 651
             capture free
             if [ "$tag" != v070 ]; then
               xdotool key alt+2
               capture planner
+            fi
+            if [ "$tag" = next ]; then
+              xdotool mousemove 194 121 click 1 mousemove 870 631
+              capture grid
+              xdotool mousemove 735 475 click 1 key t 
+              capture wheel
+              xdotool key Escape
+              xdotool mousemove 445 64 click 1
+              sleep .8
+              ffmpeg -nostdin -loglevel error -y -f x11grab -video_size 1440x900 -i "$DISPLAY" -frames:v 1 "$dir/frames/view-menu.png"
+              xdotool key Escape
             fi
             xdotool key Escape
             xdotool key ctrl+q
@@ -76,6 +109,7 @@ jobs:
           }
           run v070
           run v080
+          run next
           COMPARE
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()

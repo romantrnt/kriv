@@ -1,3 +1,4 @@
+#include "wall_roll.hpp"
 #include "user_settings.hpp"
 #include "light_graph.hpp"
 #include "render_presets.hpp"
@@ -517,7 +518,8 @@ void Window::buildProperties() {
         connect(field,&QDoubleSpinBox::valueChanged,this,[this,key,angle](double value){
             auto item=m_document.selectedObject();
             if (item.isEmpty()) return;
-            item.insert(key,angle?value:value/displayUnitScale());
+            if(angle)setToolRotation(item,m_document.plannerPlacement(),value);
+            else item.insert(key,value/displayUnitScale());
             QString error;
             if (m_document.canPlace(item,&error) && m_document.move(item)) return;
             updateProperties();
@@ -741,7 +743,12 @@ void Window::updateProperties() {
         for (auto i=m_transformFields.constBegin();i!=m_transformFields.constEnd();++i) {
             const QSignalBlocker field(i.value());
             const auto value=selected.value(i.key()).toDouble();
-            if (i.key()=="angle") i.value()->setValue(value);
+            if (i.key()=="angle") {
+                const auto title=m_document.plannerPlacement() && wallTurnEnabled(selected)?tr("Rotation"):tr("Rotation Y");
+                if(auto *label=findChild<QLabel *>("scrub-item-transform-angle"))label->setText(title);
+                i.value()->setAccessibleName(title);
+                i.value()->setValue(toolRotation(selected,m_document.plannerPlacement()));
+            }
             else setupTransformInput(i.value(),value);
         }
     }

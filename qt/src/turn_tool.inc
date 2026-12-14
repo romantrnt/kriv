@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // A screen-space dial around the projected pivot. The mesh, normals and shadow
-// rotate around world Y. The original document is touched only on release.
+// turn about world Y or the mounted decoration normal. Commit on release.
 QPointF Viewport::turnPivot() const {
     return project(handlePivot());
 }
@@ -8,7 +8,7 @@ static constexpr double dialRadius=72.;
 void Viewport::paintDial(QPainter &p) {
     if(m_interactionTool!=3 || m_catalogueOnly || m_document.selectedObject().isEmpty())return;
     const auto c=turnPivot();
-    const double degrees=(m_turning?m_preview:m_document.selectedObject())["angle"].toDouble();
+    const double degrees=toolRotation(m_turning?m_preview:m_document.selectedObject(),m_document.plannerPlacement());
     const bool ok=!m_turning || m_document.canPlace(m_preview);
     const QColor accent(ok?"#ffcc78":"#ff8069");
     p.save();p.setRenderHint(QPainter::Antialiasing);p.translate(c);
@@ -35,10 +35,10 @@ bool Viewport::startTurn(QPointF pos) {
 }
 void Viewport::turnTo(QPointF pos,Qt::KeyboardModifiers mods) {
     if(length(pos-m_turnCenter)<6)return;
-    auto angle=m_grabOriginal["angle"].toDouble()+QLineF(m_turnCenter,m_press).angleTo(QLineF(m_turnCenter,pos));
+    auto angle=toolRotation(m_grabOriginal,m_document.plannerPlacement())+QLineF(m_turnCenter,m_press).angleTo(QLineF(m_turnCenter,pos));
     if(mods&Qt::ShiftModifier)angle=15.*std::round(angle/15.);
     angle=std::fmod(std::fmod(angle,360.)+360.,360.);
-    m_preview["angle"]=angle;m_moving=true;update();
+    setToolRotation(m_preview,m_document.plannerPlacement(),angle);m_moving=true;update();
 }
 
 // Floating command wheel within the active view. Also accessible with arrows

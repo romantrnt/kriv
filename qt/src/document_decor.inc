@@ -37,17 +37,24 @@ QJsonObject Document::wallPlacement(QJsonObject item,int wall,bool reverse,QStri
         const auto depth=item["d"].toDouble();item["d"]=item["h"].toDouble();item["h"]=depth;
         item["floorPose"]=QJsonObject{{"x",item.value("x")},{"z",item.value("z")},{"angle",item.value("angle")}};
     }
-    const auto h=item["h"].toDouble(),w=item["w"].toDouble(),d=item["d"].toDouble();
+    const auto span=wallSpan(item);
+    const auto h=span.height(),w=span.width(),d=item["d"].toDouble();
+    const auto roll=wallRoll(item);
     const auto height=shell["height"].toDouble();
     const auto normal=inwardNormal(shell,wall)*(reverse?-1:1);
     const auto gap=item.value("wallAnchor").toObject()["gap"].toDouble(.004);
     if(!(gap>=0. && gap<=.025))return {};
     const double clearance=shell["thickness"].toDouble()*.5+walllayers::total(shell,wall,!reverse)+d*.5+gap;
     const auto along=unit(axis.p2()-axis.p1());
-    if((height-h)*.5<.07 || w>axis.length()){
+    if((roll ? h>height+.000001 : (height-h)*.5<.07) || w>axis.length()){
         fail(error,tr("The item is too large for this wall."));return {};
     }
-    const double y=pointer?std::clamp(pointer->y()-h*.5,.04,height-h-.04):(height-h)*.5;
+    // A valid turn can leave less than the usual 4 cm placement margin.
+    // Preserve its pivot on subsequent wall edits rather than losing the pose.
+    const auto margin=roll?0.:.04;
+    const auto travel=std::max(0.,(height-h)*.5-margin);
+    const double centreY=pointer?std::clamp(pointer->y(),height*.5-travel,height*.5+travel):height*.5;
+    const double y=centreY-item["h"].toDouble()*.5;
     item["angle"]=qRadiansToDegrees(std::atan2(normal.x(),normal.y()));
     item.remove("restsOn");
     item["y"]=y;item["hung"]=true;
@@ -61,7 +68,8 @@ QJsonObject Document::wallPlacement(QJsonObject item,int wall,bool reverse,QStri
     for(double at:candidates){
         if(at<w*.5 || at>axis.length()-w*.5)continue;
         bool blocked=false;
-        for(const auto &o:openings) {
+        // Turned decorations use their true silhouette in fits().
+        if(!roll)for(const auto &o:openings) {
             const double sill=o.data["sill"].toDouble();
             if(y+h>sill-.04 && y<sill+o.data["height"].toDouble()+.04 &&
                std::abs(at-o.data["offset"].toDouble())<(o.data["width"].toDouble()+w)*.5+.04)blocked=true;
@@ -71,6 +79,8 @@ QJsonObject Document::wallPlacement(QJsonObject item,int wall,bool reverse,QStri
         item["x"]=center.x();item["z"]=center.y();
         QJsonObject anchor{{"wall",wall},{"reverse",reverse},{"at",at}};
         if(gap!=.004)anchor["gap"]=gap;
+        if(roll)anchor["roll"]=roll;
+        item.remove("looseRoll");
         item["wallAnchor"]=anchor;
         if(!fits(item) || objectFootprint(item).intersects(partitionWalls(shell)))continue;
         return item;
@@ -81,7 +91,7 @@ bool Document::layRug(QString *error) {
     auto item=selectedObject();if((item["kind"]!="rug" && !flatTextile(item)) || !item["hung"].toBool())return false;
     const auto depth=item["h"].toDouble();item["h"]=item["d"].toDouble();item["d"]=depth;
     const auto pose=item.take("floorPose").toObject();
-    item.remove("wallAnchor");item.remove("hung");item["y"]=flatTextile(item)?0.:.004;
+    item.remove("wallAnchor");item.remove("looseRoll");item.remove("hung");item["y"]=flatTextile(item)?0.:.004;
     if(pose.isEmpty()){
         const auto center=insideOutline(room()).boundingRect().center();
         item["x"]=center.x();item["z"]=center.y();item["angle"]=0;

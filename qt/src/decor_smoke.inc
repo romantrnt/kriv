@@ -15,8 +15,30 @@ static void exerciseDecor(Window &w,const QDir &out) {
     const auto hung=d.selectedObject();
     check(hung["hung"].toBool() && hung["id"]==rug["id"] && hung["d"]==rug["h"] && hung["h"]==rug["d"]
        && hung["z"].toDouble()<-2.4 && hung["y"].toDouble()>.5,"upright rug placed on finished wall with identical ID");
+    auto *rotate=w.findChild<QAction *>("tool-turn-object");
+    check(rotate && rotate->isEnabled(),"mounted rug exposes Rotate");
+    rotate->trigger();QTest::qWait(80);
+    const auto pivot=v->project({float(hung["x"].toDouble()),float(hung["y"].toDouble()+hung["h"].toDouble()*.5),
+                                 float(hung["z"].toDouble())}).toPoint();
+    auto turn=[&](int degrees) {
+        const auto end=pivot+QLineF::fromPolar(72.,90.+degrees).p2().toPoint();
+        QTest::mousePress(v,Qt::LeftButton,Qt::ShiftModifier,pivot+QPoint(0,-72));
+        QTest::mouseMove(v,end,20);
+        QTest::mouseRelease(v,Qt::LeftButton,Qt::ShiftModifier,end);
+    };
+    const auto old=d.data();const int history=d.undo.index();
+    turn(45);
+    check(d.data()==old && d.undo.index()==history,"2.90 m rotated span cannot cross a 2.8 m room");
+    const auto warning=w.statusBar()->currentMessage();
+    turn(90);
+    check(!warning.isEmpty() && w.statusBar()->currentMessage()!=warning,"valid turn retires the previous wall warning");
+    auto turned=hung;auto mount=hung["wallAnchor"].toObject();mount["roll"]=90.;turned["wallAnchor"]=mount;
+    check(d.selectedObject()==turned && d.undo.index()==history+1,"quarter turn changes only the in-plane wall angle");
+    d.undo.undo();check(d.data()==old,"Undo restores mounted pose");d.undo.redo();
+    check(d.selectedObject()==turned,"Redo restores wall angle");
+    QTest::keyClick(v,Qt::Key_Escape);
     press("lay-rug");check(d.selectedObject()==rug,"floor placement exactly restored");
-    d.undo.undo();check(d.selectedObject()==hung,"Undo restores wall rug");
+    d.undo.undo();check(d.selectedObject()==turned,"Undo restores wall rug with its angle");
     auto desk=d.candidate("desk",{.2,.65});desk["angle"]=21;
     check(d.place(desk),"rotated desk placed");
     const auto table=d.selectedObject();const auto snapshot=d.data();

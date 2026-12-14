@@ -115,7 +115,7 @@ QJsonObject Viewport::surfacePreview(QJsonObject item,QPointF screen) {
         if(textile && item.value("hung").toBool()){
             const double depth=item["h"].toDouble();
             item["h"]=item["d"].toDouble();item["d"]=depth;item.remove("hung");
-            item.remove("wallAnchor");
+            item.remove("wallAnchor");item.remove("looseRoll");
             item["angle"]=item.take("floorPose").toObject()["angle"].toDouble();
             if(auto at=floorPoint(screen)) {
                 m_supportName=tr("Floor");

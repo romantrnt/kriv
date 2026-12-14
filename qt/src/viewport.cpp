@@ -1,3 +1,4 @@
+#include "wall_roll.hpp"
 #include "shortcut_text.hpp"
 #include "editor_colors.hpp"
 #include "editor_shapes.hpp"
@@ -1506,6 +1507,19 @@ void Viewport::rebuild() {
         // Apply frame finishes first so the print retains its own texture.
         if(item["kind"]=="picture" && item.contains("artwork"))
             appendPicture(m_vertices,m_surfaces,item,oldArt,m_artwork);
+        // Rotate the complete mounted mesh, including its artwork. Picking,
+        // bounds, shadow passes and exports all consume these same vertices.
+        if(const auto roll=wallRoll(item);roll!=0.) {
+            const auto facing=QQuaternion::fromAxisAndAngle({0,1,0},float(item["angle"].toDouble()));
+            const auto turn=QQuaternion::fromAxisAndAngle(facing.rotatedVector({0,0,1}),float(roll));
+            const QVector3D pivot(item["x"].toDouble(),item["y"].toDouble()+item["h"].toDouble()*.5,item["z"].toDouble());
+            for(qsizetype i=start;i<m_vertices.size();++i){
+                auto &v=m_vertices[i];
+                const auto p=pivot+turn.rotatedVector(QVector3D(v.x,v.y,v.z)-pivot);
+                const auto n=turn.rotatedVector({v.nx,v.ny,v.nz});
+                v.x=p.x();v.y=p.y();v.z=p.z();v.nx=n.x();v.ny=n.y();v.nz=n.z();
+            }
+        }
         m_batches.append({start,int(m_vertices.size())-start,{},false,item.value("id").toString()});
         m_batches.last().timber=timberFrame(item);
     }
@@ -1768,10 +1782,12 @@ void Viewport::drawScene(bool shadow,const QString &marked,const QHash<QString,i
             offset=centre(to)-pivot;
             turn.translate(pivot);
             turn.rotate(float(to["angle"].toDouble()),0,1,0);
+            turn.rotate(float(wallRoll(to)),0,0,1);
             if(replacing && from["textile"]=="tablecloth")
                 turn.scale(float(to["w"].toDouble()/from["w"].toDouble()),1.f,float(to["d"].toDouble()/from["d"].toDouble()));
             if((from["kind"]=="rug" || flatTextile(from)) && from["hung"].toBool()!=to["hung"].toBool())
                 turn.rotate(to["hung"].toBool()?90.f:-90.f,1,0,0);
+            turn.rotate(-float(wallRoll(from)),0,0,1);
             turn.rotate(-float(from["angle"].toDouble()),0,1,0);
             turn.translate(-pivot);
         }
@@ -1801,6 +1817,10 @@ void Viewport::drawScene(bool shadow,const QString &marked,const QHash<QString,i
     if(!m_carriedMesh.isEmpty() && !m_preview.isEmpty()){
         m_gl->carriedArray.bind();
         QMatrix4x4 turn;turn.rotate(float(m_preview.value("angle").toDouble()),0,1,0);
+        if(const auto roll=wallRoll(m_preview);roll!=0.){
+            const auto half=float(m_preview["h"].toDouble()*.5);
+            turn.translate(0,half,0);turn.rotate(float(roll),0,0,1);turn.translate(0,-half,0);
+        }
         if((m_preview.value("kind")=="rug" || flatTextile(m_preview)) && m_preview.value("hung").toBool()!=m_carriedHung){
             turn.translate(0,float(m_preview.value("h").toDouble()*.5),0);
             turn.rotate(m_carriedHung?-90.f:90.f,1,0,0);
@@ -2737,11 +2757,16 @@ void Viewport::commitMove() {
         if(!m_document.place(candidate))emit notice(tr("Cannot place another object."));
         return;
     }
+    const bool wallTurn=m_turning && m_document.plannerPlacement() && wallTurnEnabled(candidate);
     clearGesture();
     if(candidate.isEmpty())return;
     QString error;
-    if(!m_document.canPlace(candidate,&error))emit notice(error);
-    else if(!m_document.move(candidate))emit notice(tr("Cannot move the object and its linked parts."));
+    if(!m_document.canPlace(candidate,&error)){
+        // Retire this wall-contact warning on the next gesture, not a timer
+        // later over an already valid turn. Keep unrelated diagnostics intact.
+        if(wallTurn)emit supportHint(error);
+        else emit notice(error);
+    }else if(!m_document.move(candidate))emit notice(tr("Cannot move the object and its linked parts."));
 }
 void Viewport::contextAt(QPointF where) {
     const auto hit=pick(where);

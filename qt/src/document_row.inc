@@ -13,6 +13,7 @@ bool eligible(const QJsonObject &item){
 }
 bool mate(const QJsonObject &a,const QJsonObject &b){
     if(a["id"]==b["id"] || !eligible(b) || contact::profile(a)!=contact::profile(b) ||
+       std::abs(std::remainder(wallRoll(a)-wallRoll(b),360.))>.0001 ||
        std::abs(std::remainder(a["angle"].toDouble()-b["angle"].toDouble(),360.))>.0001)return false;
     const auto x=a["wallAnchor"].toObject(),y=b["wallAnchor"].toObject();
     return x["wall"]==y["wall"] && x["reverse"].toBool()==y["reverse"].toBool() &&
@@ -66,7 +67,8 @@ FurnitureRow Document::furnitureRow() const{
     const auto wall=anchor["wall"].toInt(-1);
     const auto along=anchor["at"].toDouble()-previous["wallAnchor"].toObject()["at"].toDouble();
     if(wall>=0 && std::abs(std::abs(along)-pitch)>.0001)return {};
-    const auto base=seed["y"].toDouble(),top=base+seed["h"].toDouble();
+    const auto extent=wallSpan(seed);
+    const auto base=wallBase(seed,extent.height()),top=base+extent.height();
     const auto floor=finishedFloorFootprint(shell);
     const auto sweep=row::sweep(seed,plan.step);
     QPainterPath swing;
@@ -75,7 +77,7 @@ FurnitureRow Document::furnitureRow() const{
         const auto sill=o.data["sill"].toDouble();
         if(base>=sill+o.data["height"].toDouble()+.04 || top<=sill-.04)continue;
         if(wall==o.ref.wall){
-            const auto mid=o.data["offset"].toDouble(),r=.5*(o.data["width"].toDouble()+seed["w"].toDouble())+.04;
+            const auto mid=o.data["offset"].toDouble(),r=.5*(o.data["width"].toDouble()+extent.width())+.04;
             openings.append({mid-r,mid+r});
         }
         if(!o.ref.window){
@@ -90,8 +92,8 @@ FurnitureRow Document::furnitureRow() const{
     for(const auto &raw:scene){
         const auto other=raw.toObject();
         if(other["id"]==source || other["id"]==previous["id"] || !other.value("solid").toBool(true))continue;
-        const auto y=other["y"].toDouble();
-        if(base>=y+other["h"].toDouble()-.0001 || top<=y+.0001)continue;
+        const auto h=wallSpan(other).height(),y=wallBase(other,h);
+        if(base>=y+h-.0001 || top<=y+.0001)continue;
         obstacles.append({objectFootprint(other),other["name"].toString()});
     }
     // The selected pair must itself belong to one uninterrupted run.

@@ -2,6 +2,7 @@
 #include <QCryptographicHash>
 #include <QFileInfo>
 #include "document.hpp"
+#include "wall_roll.hpp"
 #include "object_graph.hpp"
 #include "wall_paint.hpp"
 #include "datums.hpp"
@@ -61,7 +62,7 @@ QPolygonF footprint(const QJsonObject &item, double clearance) {
         for (const auto &p : profileMm(item.value("cad").toObject())) profile.append(cadToWorld(item,p));
         if (!profile.isEmpty()) return profile;
     }
-    const auto w = item.value("w").toDouble() / 2.0 + clearance;
+    const auto w = wallSpan(item).width() / 2.0 + clearance;
     const auto d = item.value("d").toDouble() / 2.0 + clearance;
     const auto radians = qDegreesToRadians(-item.value("angle").toDouble());
     const auto c = std::cos(radians);
@@ -313,6 +314,16 @@ static bool validDocument(const QJsonObject &json, QString *error) {
         if (id.isEmpty() || seen.contains(id) || !item.value("kind").isString())
             return fail(error,"Object identities in the document are invalid.");
         seen.insert(id);
+        const auto mount=item["wallAnchor"].toObject();
+        if(mount.contains("roll") || item.contains("looseRoll")){
+            const bool attached=item.contains("wallAnchor");
+            const auto roll=attached?mount["roll"]:item["looseRoll"];
+            if(!item["hung"].toBool() || !(rugTextile(item) || item["kind"]=="picture") ||
+               !roll.isDouble() || !std::isfinite(roll.toDouble()) || std::abs(roll.toDouble())>360. ||
+               (attached && (item.contains("looseRoll") || wallAxis(room,mount["wall"].toInt(-1)).isNull() ||
+                              !mount["at"].isDouble() || !mount["reverse"].isBool())))
+                return fail(error,"Invalid wall rotation.");
+        }
         if(item.contains("artwork")) {
             const auto art=item["artwork"].toObject();
             if(version<5 || item["kind"]!="picture" || !art["crop"].isBool()
@@ -960,7 +971,7 @@ bool Document::checkRoomEdit(const QJsonObject &next,QString *reason,QJsonObject
                 if(before!=after || current["thickness"]!=next["thickness"] ||
                    walllayers::total(current,wall,!reverse)!=walllayers::total(next,wall,!reverse)){
                     auto detached=item;
-                    detached.remove("wallAnchor");
+                    releaseWall(detached);
                     carried.insert(item["id"].toString(),detached);
                 }
                 continue;
@@ -1111,6 +1122,49 @@ bool Document::releaseCadRoomPlacement() {
     item.remove("roomPlaced");
     return move(item);
 }
+// Project the four true rotated corners on the wall. An empty corner
+// of the enclosing rectangle must not block an adjacent opening or frame.
+static QPainterPath wallSilhouette(const QJsonObject &shell,const QJsonObject &item) {
+    const auto mount=item["wallAnchor"].toObject();
+    const int wall=mount["wall"].toInt(-1);
+    const auto axis=wallAxis(shell,wall);
+    const auto normal=inwardNormal(shell,wall)*(mount["reverse"].toBool()?-1:1);
+    const auto sign=QPointF::dotProduct(QPointF(normal.y(),-normal.x()),axis.p2()-axis.p1())<0?-1:1;
+    const auto a=qDegreesToRadians(wallRoll(item)),c=std::cos(a),s=std::sin(a);
+    const auto u=item["w"].toDouble()*.5,v=item["h"].toDouble()*.5;
+    const auto at=mount["at"].toDouble(),y=item["y"].toDouble()+v;
+    QPolygonF shape;
+    for(const auto &p:{QPointF(-u,-v),QPointF(u,-v),QPointF(u,v),QPointF(-u,v)})
+        shape.append({at+sign*(c*p.x()-s*p.y()),y+s*p.x()+c*p.y()});
+    return polygonPath(shape);
+}
+static bool clearWallSpan(const QJsonObject &shell,const QJsonObject &item) {
+    const auto mount=item["wallAnchor"].toObject();
+    const int wall=mount["wall"].toInt(-1);
+    const auto axis=wallAxis(shell,wall);
+    const auto at=mount["at"].toDouble(),half=wallSpan(item).width()*.5;
+    const bool reverse=mount["reverse"].toBool();
+    if(axis.isNull() || (reverse && wall<outline(shell).size()) ||
+       at<half-.000001 || at>axis.length()-half+.000001)return false;
+    const auto normal=inwardNormal(shell,wall)*(reverse?-1:1);
+    const auto gap=mount["gap"].toDouble(.004);
+    const auto clearance=shell["thickness"].toDouble()*.5+walllayers::total(shell,wall,!reverse)+item["d"].toDouble()*.5+gap;
+    const auto centre=axis.pointAt(at/axis.length())+normal*clearance;
+    const auto facing=qRadiansToDegrees(std::atan2(normal.x(),normal.y()));
+    if(gap<0 || gap>.025 || QLineF(centre,contact::centre(item)).length()>.0001 ||
+       std::abs(std::remainder(item["angle"].toDouble()-facing,360.))>.0001)return false;
+    const auto openings=roomOpenings(shell,wall);
+    if(openings.isEmpty())return true;
+    const auto silhouette=wallSilhouette(shell,item);
+    for(const auto &o:openings){
+        const auto width=o.data["width"].toDouble();
+        QPainterPath clearanceZone;
+        clearanceZone.addRect(o.data["offset"].toDouble()-width*.5-.04,o.data["sill"].toDouble()-.04,
+                              width+.08,o.data["height"].toDouble()+.08);
+        if(silhouette.intersected(clearanceZone).toFillPolygon().size()>2)return false;
+    }
+    return true;
+}
 bool Document::fitsAgainst(const QJsonObject &item,const QJsonArray &scene,QString *reason) const {
     if (item.isEmpty()) return false;
     const auto shape=objectFootprint(item);
@@ -1121,8 +1175,11 @@ bool Document::fitsAgainst(const QJsonObject &item,const QJsonArray &scene,QStri
         return fail(reason,"Room placement requires a CAD solid and a room.");
     if ((!isCad(item) || placed) && hasRoom && !polygonPath(insideOutline(shell)).contains(shape))
         return fail(reason,"Outside the finished floor.");
-    const auto base=item.value("y").toDouble();
-    const auto top=base+item.value("h").toDouble();
+    const auto span=wallSpan(item);
+    const auto base=wallBase(item,span.height());
+    const auto top=base+span.height();
+    if(wallTurnEnabled(item) && !clearWallSpan(shell,item))
+        return fail(reason,tr("No clear span here. Choose another wall."));
     if (!isCad(item) && hasRoom && base<-.000001)return fail(reason,"Below the floor.");
     if (placed && (base<-.000001 || top>shell.value("height").toDouble()+.000001))
         return fail(reason,"The body must fit between the floor and the ceiling.");
@@ -1145,8 +1202,14 @@ bool Document::fitsAgainst(const QJsonObject &item,const QJsonArray &scene,QStri
     for (const auto &value : scene) {
         const auto other=value.toObject();
         if (item.value("id")==other.value("id") || !other.value("solid").toBool(true)) continue;
-        const auto otherBase=other.value("y").toDouble();
-        if (base >= otherBase+other.value("h").toDouble()-.0001 || top<=otherBase+.0001) continue;
+        const auto otherHeight=wallSpan(other).height();
+        const auto otherBase=wallBase(other,otherHeight);
+        if (base>=otherBase+otherHeight-.0001 || top<=otherBase+.0001) continue;
+        if((wallRoll(item) || wallRoll(other)) && wallTurnEnabled(item) && wallTurnEnabled(other)){
+            const auto a=item["wallAnchor"].toObject(),b=other["wallAnchor"].toObject();
+            if(a["wall"]==b["wall"] && a["reverse"]==b["reverse"] &&
+               wallSilhouette(shell,item).intersected(wallSilhouette(shell,other)).toFillPolygon().size()<=2)continue;
+        }
         // A nested shelf or mattress lies inside the carrier's bounding
         // box. Only its own support chain is exempt, never nearby furniture.
         if(contact::related(item,other,scene) || contact::related(other,item,scene))continue;
@@ -1583,7 +1646,7 @@ bool Document::replaceTextile(const PreparedFurniture &prepared,QString *reason)
     const bool hung=before["hung"].toBool();
     if(hung!=(b["placement"]=="wall"))return fail(reason,tr("Hang or lay the textile before switching to this variant."));
     auto after=prepared.item;
-    for(const auto *key:{"id","x","y","z","angle","floorPose","wallAnchor","furnitureFinish","materialGraph"})
+    for(const auto *key:{"id","x","y","z","angle","floorPose","wallAnchor","looseRoll","furnitureFinish","materialGraph"})
         if(before.contains(key))after[key]=before[key];
     const auto sourceSize=before["catalogSize"].toArray();
     if(sourceSize.size()==3){
@@ -1708,7 +1771,7 @@ void Document::removePartition(int wall) {
         auto anchor=item.value("wallAnchor").toObject();
         const int host=anchor["wall"].toInt(-1);
         if (host<wall) continue;
-        if (host==wall) item.remove("wallAnchor");
+        if (host==wall) releaseWall(item);
         else { anchor["wall"]=host-1; item["wallAnchor"]=anchor; }
         items[i]=item;
     }

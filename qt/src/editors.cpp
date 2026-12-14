@@ -1,3 +1,4 @@
+#include "wall_roll.hpp"
 #include "window.hpp"
 #include "user_settings.hpp"
 #include "plan.hpp"
@@ -203,7 +204,7 @@ void Window::transformFurniture() {
     setupTransformInput(x,item["x"].toDouble());
     setupTransformInput(y,item["y"].toDouble());
     setupTransformInput(z,item["z"].toDouble());
-    turn->setValue(item["angle"].toDouble());
+    turn->setValue(toolRotation(item,m_document.plannerPlacement()));
     const double x0=x->value(),y0=y->value(),z0=z->value(),angle0=turn->value();
     auto *reason=new QLabel(&dialog);
     reason->setWordWrap(true);
@@ -218,7 +219,7 @@ void Window::transformFurniture() {
         if (x->value()!=x0) candidate.insert("x",x->value()/scale);
         if (y->value()!=y0) candidate.insert("y",y->value()/scale);
         if (z->value()!=z0) candidate.insert("z",z->value()/scale);
-        if (turn->value()!=angle0) candidate.insert("angle",turn->value());
+        if (turn->value()!=angle0) setToolRotation(candidate,m_document.plannerPlacement(),turn->value());
         if (candidate==item) { dialog.accept(); return; }
         QString error;
         if (!m_document.canPlace(candidate,&error)) { reason->setText(error); return; }

@@ -1,5 +1,6 @@
 #include "room_tools.hpp"
 #include "document.hpp"
+#include "wall_roll.hpp"
 #include "drafting.hpp"
 #include "wall_layers.hpp"
 #include <QHash>
@@ -65,8 +66,8 @@ QVector<Obstacle> obstacles(const QJsonObject &room,const QJsonArray &objects,do
     QVector<Obstacle> result;
     for (const auto &entry : objects) {
         const auto item=entry.toObject();
-        const auto bottom=item.value("y").toDouble();
-        if (item.value("solid").toBool(true) && bottom<height && bottom+item.value("h").toDouble()>0)
+        const auto h=wallSpan(item).height(),bottom=wallBase(item,h);
+        if (item.value("solid").toBool(true) && bottom<height && bottom+h>0)
             result.append({objectFootprint(item),item.value("name").toString()});
     }
     const auto count=outline(room).size();

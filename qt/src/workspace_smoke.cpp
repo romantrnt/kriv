@@ -538,6 +538,32 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         auto *roomQuick=window.findChild<QToolButton *>("quick-tool-room");
         require(roomQuick && roomQuick->isVisible() && roomQuick->isEnabled(),"Plan offers Draw room next to the drawing");
         frame("01-planning.png");
+        {
+            auto *door=window.findChild<QToolButton *>("quick-insert-door");
+            auto *opening=window.findChild<QAction *>("insert-window");
+            auto *measure=window.findChild<QToolButton *>("quick-assign-measurement");
+            auto *partition=window.findChild<QToolButton *>("quick-tool-partition");
+            require(door && opening && door->menu() && door->menu()->actions().contains(opening) &&
+                    door->defaultAction()==window.findChild<QAction *>("insert-door") &&
+                    measure && partition && !partition->menu() && partition->parentWidget()==roomQuick->parentWidget() &&
+                    roomQuick->parentWidget()!=measure->parentWidget() &&
+                    partition->y()==roomQuick->y()+roomQuick->height(),
+                    "Plan groups adjoining walls and exposes real opening alternatives");
+            QSignalSpy primary(door->defaultAction(),&QAction::triggered),alternative(opening,&QAction::triggered);
+            const auto before=window.document().data();
+            QTest::mouseClick(door,Qt::LeftButton,{},door->rect().bottomRight()-QPoint(2,2));
+            require(wait([&]{return door->menu()->isVisible();},500) && primary.isEmpty(),"corner opens variants without arming a door");
+            QTest::keyClick(door->menu(),Qt::Key_Escape);
+            door->setFocus();QTest::keyClick(door,Qt::Key_Down,Qt::AltModifier);
+            require(wait([&]{return door->menu()->isVisible();},500),"variants reachable from the keyboard");
+            QTest::keyClick(door->menu(),Qt::Key_Down);QTest::keyClick(door->menu(),Qt::Key_Return);
+            require(wait([&]{return alternative.size()==1;},600) && primary.isEmpty(),"window alternative invokes only its shared command");
+            QTest::keyClick(window.plan(),Qt::Key_Escape);
+            QTest::mouseClick(door,Qt::LeftButton);
+            QTest::keyClick(window.plan(),Qt::Key_Escape);
+            require(primary.size()==1 && alternative.size()==1 && window.document().data()==before,
+                    "centre retains the primary action; cancelling either tool preserves the room");
+        }
         auto *search=window.findChild<QLineEdit *>("catalog-search");require(search,"library search remains available");
         const auto original=window.document().data();search->setFocus();QTest::keyClicks(search,"dvpq12345");
         require(search->text()=="dvpq12345"&&window.viewMode()==ViewMode::Plan&&window.document().data()==original,"plain typing does not fire canvas shortcuts");search->clear();QTest::qWait(100);

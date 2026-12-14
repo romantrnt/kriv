@@ -18,7 +18,9 @@ static void exerciseMotion(Window &w,const QDir &out){
     check(!full.isNull() && full.save(out.filePath("welcome.png")),"native app and greeting captured");
     QTest::keyClick(welcome,Qt::Key_Escape);QTest::qWait(100);
     check(!w.findChild<QDialog *>("welcome"),"escape closes welcome");
-    w.activateWindow();w.raise();w.setViewMode(ViewMode::Rendered);
+    w.activateWindow();w.raise();
+    w.setViewMode(ViewMode::Plan);frame("01-planning");
+    w.setViewMode(ViewMode::Rendered);
     auto *policy=w.findChild<QAction *>("placement-policy");
     auto *pointer=w.findChild<QAction *>("tool-move-object");pointer->trigger();
     auto *light=w.findChild<QAction *>("window-light");
@@ -37,7 +39,9 @@ static void exerciseMotion(Window &w,const QDir &out){
     swap(Qt::Key_3);check(w.viewMode()==ViewMode::Solid,"compare restores solid");
     swap(Qt::Key_1);check(w.viewMode()==ViewMode::Plan,"swap opens plan");
     swap(Qt::Key_1);check(w.viewMode()==ViewMode::Solid,"swap restores last 3D view");
+    frame(policy->isChecked()?"03-planner-3d":"02-free-3d");
     swap(Qt::Key_2);check(policy->isChecked()!=wasPlanner,"swap changes placement in place");
+    frame(policy->isChecked()?"03-planner-3d":"02-free-3d");
     swap(Qt::Key_2);check(policy->isChecked()==wasPlanner,"second swap restores placement");
     auto *section=w.findChild<QAction *>("section-plane");section->trigger();QTest::qWait(120);
     swap(Qt::Key_4);check(v->wallMode()==Viewport::Section && !v->sectionHandlesVisible(),"hide handles only");

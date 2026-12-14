@@ -154,22 +154,39 @@ QToolButton#viewport-options:focus { border-color: palette(placeholder-text); }
 
 /* One tool system for the vertical strip and the selected object. */
 QScrollArea#viewport-toolbar { border: none; background: transparent; }
-QScrollArea#viewport-toolbar QScrollBar:vertical { width: 8px; }
-QWidget#open-tools, QWidget#open-tools QWidget[commandGroup="true"] { background: transparent; }
-QWidget#open-tools QToolButton, QFrame#planner-actions QToolButton {
+QScrollArea#viewport-toolbar QScrollBar:vertical { width: 8px; border: none; background: transparent; }
+QScrollArea#viewport-toolbar QScrollBar::handle:vertical {
+    background: palette(mid); border-radius: 3px; min-height: 30px; margin: 1px;
+}
+QScrollArea#viewport-toolbar QScrollBar::handle:vertical:hover { background: palette(placeholder-text); }
+QScrollArea#viewport-toolbar QScrollBar::add-line:vertical,
+QScrollArea#viewport-toolbar QScrollBar::sub-line:vertical { height: 0; }
+QScrollArea#viewport-toolbar QScrollBar::add-page:vertical,
+QScrollArea#viewport-toolbar QScrollBar::sub-page:vertical { background: transparent; }
+QWidget#open-tools { background: transparent; }
+/* A single silhouette per family. The neutral gaps belong to the canvas,
+   not to individual tool tiles. The active tool stays legible under hover. */
+QWidget#open-tools QWidget[commandGroup="true"] {
+    background: @well@; border: 1px solid rgba(0,0,0,26); border-radius: 4px;
+}
+QWidget#open-tools QToolButton {
+    background: transparent; color: @ink@; border: 1px solid transparent; border-radius: 3px; padding: 0;
+}
+QWidget#open-tools QToolButton:hover { background: @highlight@; color: palette(highlighted-text); }
+QWidget#open-tools QToolButton:checked { background: @active@; color: palette(highlighted-text); }
+QWidget#open-tools QToolButton:pressed { background: palette(mid); color: palette(text); }
+QWidget#open-tools QToolButton:focus { border-color: palette(placeholder-text); }
+QFrame#planner-actions QToolButton {
     background: @well@; color: @ink@; border: 1px solid transparent; border-radius: 2px; padding: 1px 3px;
 }
-QWidget#open-tools QToolButton:checked, QFrame#planner-actions QToolButton:checked {
+QFrame#planner-actions QToolButton:checked {
     background: @active@; color: palette(highlighted-text);
 }
-QWidget#open-tools QToolButton:hover, QFrame#planner-actions QToolButton:hover {
+QFrame#planner-actions QToolButton:hover {
     background: @highlight@; color: palette(highlighted-text);
 }
-QWidget#open-tools QToolButton:pressed, QFrame#planner-actions QToolButton:pressed {
+QFrame#planner-actions QToolButton:pressed {
     background: @input@; color: palette(text);
-}
-QWidget#open-tools QToolButton:focus {
-    border-color: palette(placeholder-text);
 }
 QFrame#planner-actions QToolButton, QFrame#wall-view-controls QToolButton {
     min-width: 22px; min-height: 22px; padding: 1px 4px;
@@ -286,7 +303,7 @@ QMenu, QMainWindow QMenu {
     background: @desktop@; color: @ink@; border: 1px solid @seam@; border-radius: 4px; padding: 4px;
 }
 QMenu::item { padding: 4px 24px 4px 8px; border-radius: 3px; }
-QMenu::item:selected { background: @header@; color: @ink@; }
+QMenu::item:selected { background: @highlight@; color: palette(highlighted-text); }
 QMenu::item:disabled { color: palette(placeholder-text); }
 QMenu::separator { height: 1px; margin: 3px 7px; background: @section@; }
 QToolTip { padding: 4px 6px; border-radius: 3px; }

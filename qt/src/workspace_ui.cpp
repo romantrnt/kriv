@@ -240,6 +240,85 @@ public:
         return {width(),widget()->layout()->minimumSize().height()+2};
     }
 };
+// Share the real commands, including enabled states and user shortcuts.
+// The centre is still one click. A small corner, right click, native hold
+// or Alt+Down opens the same variants without moving the glyph sideways.
+class RailButton final : public QToolButton {
+public:
+    RailButton(QAction *primary,const QList<QAction *> &alternatives,QWidget *parent)
+        : QToolButton(parent) {
+        setDefaultAction(primary);
+        setObjectName("quick-"+primary->objectName());
+        setAccessibleName(primary->text());
+        setToolButtonStyle(Qt::ToolButtonIconOnly);
+        setAutoRaise(true);
+        setFocusPolicy(Qt::StrongFocus);
+        setFixedSize(30,28);
+        setIconSize({20,20});
+        QMenu *choices=nullptr;
+        if(!alternatives.isEmpty()) {
+            choices=new QMenu(this);
+            choices->setObjectName("variants-"+primary->objectName());
+            choices->addAction(primary);
+            choices->addActions(alternatives);
+            setPopupMode(QToolButton::DelayedPopup);
+        }
+        const auto refresh=[this,primary,choices,alternatives] {
+            QStringList names;
+            for(auto *a:alternatives)
+                if(a->isVisible() && a->isEnabled())names.append(a->text().remove('&'));
+            auto *available=names.isEmpty()?nullptr:choices;
+            if(menu()!=available)setMenu(available);
+            const auto key=shortcutText(primary->shortcut());
+            auto tip=primary->toolTip()+(key.isEmpty()?QString():"  "+key);
+            const auto more=names.isEmpty()?QString():shortcutText(QKeySequence("Alt+Down"))+"   "+names.join(" / ");
+            setAccessibleDescription(more);
+            setToolTip(more.isEmpty()?tip:tip+"\n"+more);
+        };
+        connect(primary,&QAction::changed,this,refresh);
+        for(auto *a:alternatives)connect(a,&QAction::changed,this,refresh);
+        refresh();
+    }
+protected:
+    void paintEvent(QPaintEvent *event) override {
+        if(!menu())return QToolButton::paintEvent(event);
+        QStyleOptionToolButton option;
+        initStyleOption(&option);
+        option.features=QStyleOptionToolButton::None;
+        option.subControls=QStyle::SC_ToolButton;
+        QStylePainter p(this);
+        p.drawComplexControl(QStyle::CC_ToolButton,option);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(Qt::NoPen);
+        p.setBrush(palette().buttonText());
+        const qreal x=width()-2,y=height()-2;
+        p.drawPolygon(QPolygonF{{x-4,y},{x,y-4},{x,y}});
+    }
+    void mousePressEvent(QMouseEvent *event) override {
+        const auto at=event->position();
+        if(menu() && (event->button()==Qt::RightButton ||
+               (event->button()==Qt::LeftButton && at.x()>=width()-10 && at.y()>=height()-10))) {
+            popup();event->accept();return;
+        }
+        QToolButton::mousePressEvent(event);
+    }
+    void keyPressEvent(QKeyEvent *event) override {
+        if(menu() && (event->key()==Qt::Key_Right || event->key()==Qt::Key_Menu ||
+              (event->key()==Qt::Key_Down && event->modifiers()==Qt::AltModifier) ||
+              (event->key()==Qt::Key_F10 && event->modifiers()==Qt::ShiftModifier))) {
+            popup();event->accept();return;
+        }
+        if(event->key()==Qt::Key_Return || event->key()==Qt::Key_Enter) {
+            click();event->accept();return;
+        }
+        QToolButton::keyPressEvent(event);
+    }
+private:
+    void popup() {
+        menu()->popup(mapToGlobal(QPoint(width()+3,0)));
+        menu()->setActiveAction(defaultAction());
+    }
+};
 // Preserve the native selector (including its keyboard, accessible value
 // and popup) when space runs out. Both presentations edit the same action.
 class WorkspaceTabs final : public QTabBar {
@@ -908,45 +987,51 @@ void Window::buildWorkspaceShell() {
     rail->setFrameShape(QFrame::NoFrame);
     rail->setWidgetResizable(true);
     rail->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    rail->setFixedWidth(44);
+    rail->setFixedWidth(46);
     auto *tools=new QWidget;
     tools->setObjectName("open-tools");
     auto *column=new QVBoxLayout(tools);
-    column->setContentsMargins(6,7,3,4);
-    column->setSpacing(3);
-    auto group=[&](const char *name, std::initializer_list<const char *> commands) {
+    column->setContentsMargins(5,6,0,5);
+    column->setSpacing(6);
+    struct Tool {const char *id; std::initializer_list<const char *> variants={};};
+    auto group=[&](const char *name,std::initializer_list<Tool> commands) {
         auto *box=new QWidget(tools);
-        box->setObjectName(name);box->setProperty("commandGroup",true);box->setAttribute(Qt::WA_StyledBackground);
+        box->setObjectName(name);
+        box->setProperty("commandGroup",true);
+        box->setAttribute(Qt::WA_StyledBackground);
         auto *row=new QVBoxLayout(box);
-        row->setSpacing(1);
-        row->setContentsMargins(0,0,0,0);
-        for(auto *id:commands) {
-            auto *a=findChild<QAction *>(id);
+        row->setSpacing(0);
+        row->setContentsMargins(1,1,1,1);
+        for(const auto &tool:commands) {
+            auto *a=findChild<QAction *>(tool.id);
             if(!a)continue;
-            auto *b=actionButton(a,box);
-            b->setObjectName("quick-"+QString::fromLatin1(id));
-            b->setAccessibleName(a->text());
-            b->setFixedSize(31,29);
-            b->setIconSize({18,18});
-            const auto tip=[a,b]{
-                const auto key=kriv::shortcutText(a->shortcut());
-                b->setToolTip(a->toolTip()+(key.isEmpty()?QString():"  "+key));
-            };
-            connect(a,&QAction::changed,b,tip);tip();
-            row->addWidget(b,0,Qt::AlignHCenter);
+            QList<QAction *> variants;
+            for(auto *id:tool.variants)
+                if(auto *choice=findChild<QAction *>(id))variants.append(choice);
+            row->addWidget(new RailButton(a,variants,box));
         }
-        column->addWidget(box);
-        return box;
+        column->addWidget(box,0,Qt::AlignLeft);
     };
-    group("plan-commands",{"tool-select","tool-room","tool-partition","insert-door","assign-measurement","edit-wall-layers"});
-    group("plan-cad",{"draw-profile","draw-cadcraft-circle","draw-cadcraft-arc","draw-cadcraft-spline","draw-cadcraft-dimension","edit-sketch-constraints"});
-    group("spatial-commands",{"tool-orbit-camera","tool-pan-camera","frame-selection","section-plane","tool-move-object","tool-turn-object"});
-    group("shared-transform",{"exact-transform","duplicate-furniture"});
-    group("solid-commands",{"extrude-profile","create-hole","place-cad-in-room"});
-    group("surface-commands",{"open-material-graph","open-geometry-graph","open-light-graph","paint-wall-side","open-wall-palette","open-wall-canvas"});
+    group("plan-commands",{{"tool-select",{"edit-cadcraft-entity"}},{"assign-measurement",{"check-passage"}}});
+    group("plan-walls",{{"tool-room"},{"tool-partition"},{"insert-door",{"insert-window","check-door-sweep"}},{"edit-wall-layers"}});
+    group("plan-cad",{{"draw-profile"},{"draw-cadcraft-circle"},{"draw-cadcraft-arc"},{"draw-cadcraft-spline"}});
+    group("plan-dimensions",{{"draw-cadcraft-dimension"},{"edit-sketch-constraints"}});
+    group("spatial-commands",{{"tool-orbit-camera",{"fly-camera","eye-level"}},{"tool-pan-camera"}});
+    group("shared-transform",{{"tool-move-object",{"grab-selection","transform-wheel-action"}},
+                              {"tool-turn-object"},{"exact-transform"},{"duplicate-furniture"}});
+    group("spatial-framing",{{"frame-selection",{"frame-room","restore-perspective"}},
+                              {"section-plane",{"cut-to-selection","toggle-section-handles"}}});
+    group("insert-model",{{"browse-furniture-library",{"open-furniture-library","import-step"}}});
+    group("solid-commands",{{"extrude-profile"},{"create-hole"},{"place-cad-in-room"}});
+    group("graph-commands",{{"open-material-graph"},{"open-geometry-graph"},{"open-light-graph"}});
+    group("surface-commands",{{"paint-wall-side"},{"open-wall-palette"},{"open-wall-canvas"}});
     auto *presets=m_viewport->createWallPresets(tools);
     presets->hide();
-    column->addWidget(presets);
+    presets->layout()->setContentsMargins(2,1,2,1);
+    presets->layout()->setSpacing(0);
+    presets->setProperty("commandGroup",true);
+    presets->setAttribute(Qt::WA_StyledBackground);
+    column->addWidget(presets,0,Qt::AlignLeft);
     column->addStretch();
     rail->setWidget(tools);
     rail->setStyleSheet("QScrollArea#viewport-toolbar, QWidget#open-tools { background:transparent; }");
@@ -1071,9 +1156,9 @@ void Window::syncPlannerActions() {
     // One home for each action. Camera/section tools stay at the viewport
     // edge. Move and turn stay within reach before selection and return to
     // the rail in Free, while painting, or if the shelf cannot fit.
-    const bool contextual=shelf;
-    for(const auto *name:{"quick-tool-move-object","quick-tool-turn-object","shared-transform"})
-        if(auto *control=findChild<QWidget *>(name))control->setVisible(!contextual);
+    if(auto *group=findChild<QWidget *>("shared-transform"))group->setVisible(!shelf);
+    for(const auto *name:{"quick-tool-move-object","quick-tool-turn-object"})
+        if(auto *control=findChild<QWidget *>(name))control->setVisible(!shelf && m_mode!=ViewMode::Plan);
     if(!shelf) {bar->hide();return;}
     const auto item=m_document.selectedObject();
     const bool selection=!item.isEmpty();
@@ -1119,11 +1204,9 @@ void Window::updateWorkspacePresentation() {
     auto visible=[this](const char *name,bool show) {
         if(auto *group=findChild<QWidget *>(name))group->setVisible(show);
     };
-    visible("plan-commands",plan);
-    visible("plan-cad",plan);
+    for(auto *name:{"plan-commands","plan-walls","plan-cad","plan-dimensions"})visible(name,plan);
+    for(auto *name:{"spatial-commands","spatial-framing","graph-commands","surface-commands"})visible(name,!plan);
     visible("solid-commands",!surface);
-    visible("spatial-commands",!plan);
-    visible("surface-commands",!plan);
     if(auto *rail=findChild<QScrollArea *>("viewport-toolbar"))
         rail->verticalScrollBar()->setValue(0);
     if(auto *save=findChild<QAction *>("save-camera-view"))save->setEnabled(!plan);

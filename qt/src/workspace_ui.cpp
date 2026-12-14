@@ -13,6 +13,7 @@
 #include <QEvent>
 #include <QFrame>
 #include <QHBoxLayout>
+#include <QGridLayout>
 #include <QResizeEvent>
 #include <QKeyEvent>
 #include <QLabel>
@@ -46,6 +47,16 @@
 
 namespace kriv {
 namespace {
+// In 3D the same tool groups sit on the canvas. Do not intercept clicks
+// below the last control. Keep a separate column beside the 2D drawing.
+class ToolShelf final : public QScrollArea {
+public:
+    using QScrollArea::QScrollArea;
+    QSize sizeHint() const override {
+        if (!widget() || !widget()->layout()) return QScrollArea::sizeHint();
+        return {width(),widget()->layout()->minimumSize().height()+2};
+    }
+};
 // Preserve the native selector (including its keyboard, accessible value
 // and popup) when space runs out. Both presentations edit the same action.
 class PlacementSelector final : public QComboBox {
@@ -174,21 +185,27 @@ void Window::buildWorkspaceShell() {
         if(!a->shortcuts().isEmpty())addAction(a);
         m_toolbar->removeAction(a);
     }
-    auto *mark=new QLabel("kriv",m_toolbar);mark->setObjectName("wordmark");m_toolbar->addWidget(mark);
+    // The native menu bar retains mnemonic handling, platform menus and
+    // shortcut ownership. Put the global workspaces beside it on wide screens.
+    auto *mark=new QLabel("kriv",menuBar());mark->setObjectName("wordmark");
+    mark->setAccessibleName("kriv");
+    mark->setAlignment(Qt::AlignCenter);mark->setContentsMargins(6,0,0,0);
+    menuBar()->setCornerWidget(mark,Qt::TopLeftCorner);
     auto compactCommand=[this](const char *id) {
         if(auto *a=findChild<QAction *>(id))m_toolbar->addWidget(actionButton(a,m_toolbar));
     };
-    compactCommand("new-project");
-    if(open)m_toolbar->addAction(open);
-    if(save)m_toolbar->addAction(save);
-    compactCommand("edit-undo");
-    compactCommand("edit-redo");
-    m_toolbar->addSeparator();
+
     m_workspaces=new QTabBar(m_toolbar);m_workspaces->setObjectName("workspace-tabs");
     m_workspaces->setExpanding(false);m_workspaces->setDrawBase(false);
     m_workspaces->addTab(tr("Planning"));m_workspaces->addTab(tr("Modeling"));m_workspaces->addTab(tr("Materials"));
     m_toolbar->addWidget(m_workspaces);
     auto *space=new QWidget(m_toolbar);space->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);m_toolbar->addWidget(space);
+    compactCommand("new-project");
+    if(open)m_toolbar->addWidget(actionButton(open,m_toolbar));
+    if(save)m_toolbar->addWidget(actionButton(save,m_toolbar));
+    compactCommand("edit-undo");
+    compactCommand("edit-redo");
+    m_toolbar->addSeparator();
     // The panel switches stay reachable when their docks are hidden.
     for(auto *dock:{m_library,m_outliner,m_properties}) {
         auto *toggle=dock->toggleViewAction();
@@ -400,12 +417,13 @@ void Window::buildWorkspaceShell() {
     }
     layout->addWidget(m_editorHeaderGroup);
     takeCentralWidget();
-    auto *editor=new QHBoxLayout;
+    auto *editor=new QGridLayout;
     editor->setContentsMargins(0,0,0,0);
     editor->setSpacing(0);
     layout->addLayout(editor,1);
     m_stack->setParent(canvas);
-    editor->addWidget(m_stack,1);
+    editor->addWidget(m_stack,0,1);
+    editor->setColumnStretch(1,1);
     setCentralWidget(canvas);
 
     // Properties use an editor-local vertical context rail, as in the reference.
@@ -433,7 +451,7 @@ void Window::buildWorkspaceShell() {
     inspectorLayout->addWidget(m_propertiesTabs,1);m_properties->setWidget(inspector);
     // The catalogue can close, float or move without taking the editor tools with it.
     m_library->setWindowTitle(tr("Library"));
-    auto *rail=new QScrollArea(canvas);
+    auto *rail=new ToolShelf(canvas);
     rail->setObjectName("viewport-toolbar");
     rail->setFrameShape(QFrame::NoFrame);
     rail->setWidgetResizable(true);
@@ -442,7 +460,7 @@ void Window::buildWorkspaceShell() {
     auto *tools=new QWidget;
     tools->setObjectName("open-tools");
     auto *column=new QVBoxLayout(tools);
-    column->setContentsMargins(1,4,1,4);
+    column->setContentsMargins(4,6,2,4);
     column->setSpacing(6);
     auto group=[&](const char *name, std::initializer_list<const char *> commands) {
         auto *box=new QWidget(tools);
@@ -479,7 +497,16 @@ void Window::buildWorkspaceShell() {
     column->addWidget(presets);
     column->addStretch();
     rail->setWidget(tools);
-    editor->insertWidget(0,rail);
+    rail->setStyleSheet("QScrollArea#viewport-toolbar, QWidget#open-tools { background:transparent; }");
+    rail->viewport()->setAutoFillBackground(false);
+    tools->setAutoFillBackground(false);
+    const auto placeShelf=[rail,editor](int page) {
+        if (editor->indexOf(rail)>=0) editor->removeWidget(rail);
+        editor->addWidget(rail,0,page==0?0:1,page==0?Qt::Alignment{}:Qt::AlignLeft|Qt::AlignTop);
+        rail->raise();
+    };
+    connect(m_stack,&QStackedWidget::currentChanged,rail,placeShelf);
+    placeShelf(m_stack->currentIndex());
     auto *paint=findChild<QAction *>("paint-wall-side");
     if(auto *move=tools->findChild<QToolButton *>("quick-tool-move-object")) {
         // While painting, the Move action still denotes the fallback pointer
@@ -638,6 +665,29 @@ void Window::updateWorkspacePresentation() {
     if(auto *a=findChild<QAction *>("paint-wall-side"))a->setEnabled(!plan);
 }
 bool Window::eventFilter(QObject *watched,QEvent *event) {
+    if(watched==this && (event->type()==QEvent::Resize || event->type()==QEvent::Show)) {
+        auto *menus=menuBar();
+        if(!menus->isNativeMenuBar() && !m_toolbar->property("movingHeader").toBool()) {
+            const bool joined=menus->cornerWidget(Qt::TopRightCorner)==m_toolbar;
+            int used=84;
+            for(auto *a:menus->actions()) if(a->isVisible())
+                used+=menus->fontMetrics().horizontalAdvance(a->text().remove('&'))+18;
+            const int space=width()-used;
+            const bool fits=space>=qMax(720,m_toolbar->sizeHint().width()+12);
+            if(fits!=joined) {
+                m_toolbar->setProperty("movingHeader",true);
+                if(fits) {
+                    removeToolBar(m_toolbar);
+                    menus->setCornerWidget(m_toolbar,Qt::TopRightCorner);
+                } else {
+                    menus->setCornerWidget(nullptr,Qt::TopRightCorner);
+                    addToolBar(Qt::TopToolBarArea,m_toolbar);
+                }
+                m_toolbar->show();
+                m_toolbar->setProperty("movingHeader",false);
+            }
+        }
+    }
     // Clip only the outer editor containers. Child controls, the GL surface
     // and the main window's draggable separators keep their own hit regions.
     if((event->type()==QEvent::Resize || event->type()==QEvent::Show)

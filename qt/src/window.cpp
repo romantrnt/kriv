@@ -1,5 +1,5 @@
 #include "shortcut_text.hpp"
-#include "editor_colors.hpp"
+#include "viewport_tool.hpp"
 #include "editor_shapes.hpp"
 #include <QDialogButtonBox>
 #include <QCheckBox>
@@ -418,45 +418,6 @@ private:
 
 namespace {
 enum class Glyph { Pointer, Outline, Partition, Fit, Library, Properties, Plan, Cube, Wireframe, Solid, Material, Rendered, Section, Move, Orbit, Pan, Grid };
-// Keep a real QAction-backed button for tab traversal, shortcuts and accessibility.
-// Grid remains independent of this exclusive group.
-class ShadingButton final : public QToolButton {
-public:
-    using QToolButton::QToolButton;
-protected:
-    void paintEvent(QPaintEvent *event) override {
-        if (!isChecked() || !isEnabled()) {
-            QToolButton::paintEvent(event);
-            return;
-        }
-        QPainter painter(this);
-        painter.setRenderHint(QPainter::Antialiasing);
-        const auto ink=palette().color(QPalette::HighlightedText);
-        const bool dark=palette().window().color().lightness()<128;
-        const auto fill=dark ? QColor(underMouse()?"#828282":editor::active) : palette().color(QPalette::Highlight);
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(isDown()?fill.darker(130):fill);
-        if (objectName()=="mode-view-wireframe") {
-            painter.drawRoundedRect(QRectF(rect()),3,3);
-            painter.fillRect(rect().adjusted(4,0,0,0),painter.brush());
-        } else {
-            painter.drawRect(rect());
-        }
-        auto glyph=icon().pixmap(iconSize(),devicePixelRatioF(),QIcon::Normal,QIcon::On);
-        if (!glyph.isNull()) {
-            QPainter tint(&glyph);
-            tint.setCompositionMode(QPainter::CompositionMode_SourceIn);
-            tint.fillRect(glyph.rect(),ink);
-            tint.end();
-            painter.drawPixmap(QPointF(width()/2.,height()/2.)-QPointF(glyph.deviceIndependentSize().width()/2.,glyph.deviceIndependentSize().height()/2.),glyph);
-        }
-        if (hasFocus()) {
-            painter.setBrush(Qt::NoBrush);
-            painter.setPen(QPen(ink,1,Qt::DashLine));
-            painter.drawRoundedRect(QRectF(rect()).adjusted(2,2,-2,-2),3,3);
-        }
-    }
-};
 // A single object in four states, rather than unrelated cube, light,
 // and mode symbols. The lighting switch keeps its distinct sun glyph.
 class ShadingGlyph final : public QIconEngine {
@@ -904,7 +865,8 @@ void Window::actions() {
         m_modes.append(action);
         group3D->addAction(action);
         connect(action,&QAction::triggered,this,[this,mode]{setViewMode(mode);});
-        auto *button=new ShadingButton(m_shadingControls);
+        auto *button=new ViewportTool(m_shadingControls,mode==ViewMode::Wireframe
+            ?ViewportTool::Face::FirstMode:ViewportTool::Face::Mode);
         button->setDefaultAction(action);
         button->setAccessibleName(label);
         button->setIconSize({20,20});
@@ -923,7 +885,7 @@ void Window::actions() {
     compare->setObjectName("swap-rendered");
     compare->setAutoRepeat(false);
     auto *shadingOptions=new QMenu(m_shadingControls);
-    auto *optionsButton=new QToolButton(m_shadingControls);
+    auto *optionsButton=new ViewportTool(m_shadingControls,ViewportTool::Face::Menu);
     optionsButton->setObjectName("viewport-shading-settings");
     optionsButton->setAccessibleName(tr("Viewport shading settings"));
     optionsButton->setToolTip(tr("Viewport shading settings"));
@@ -935,7 +897,6 @@ void Window::actions() {
     optionsButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
     optionsButton->setIconSize({16,16});
     optionsButton->setFixedSize(20,20);
-    optionsButton->setStyleSheet("QToolButton { padding:0; } QToolButton::menu-indicator { image:none; width:0; }");
     row->addWidget(optionsButton);
     auto *viewportLayout=static_cast<QGridLayout *>(m_viewportPage->layout());
     viewportLayout->addWidget(m_shadingControls,0,0,Qt::AlignRight|Qt::AlignTop);
@@ -948,7 +909,7 @@ void Window::actions() {
     connect(grid,&QAction::toggled,m_plan,&Plan::showGrid);
     connect(grid,&QAction::toggled,m_viewport,&Viewport::showGrid);
     grid->setIcon(toolIcon(Glyph::Grid));grid->setToolTip(tr("Working grid in Plan and 3D"));
-    row->insertWidget(0,[&]{auto *button=new QToolButton(m_shadingControls);button->setDefaultAction(grid);button->setFixedSize(28,28);return button;}());
+    row->insertWidget(0,[&]{auto *button=new ViewportTool(m_shadingControls);button->setDefaultAction(grid);button->setFixedSize(28,28);return button;}());
     m_toolbar->addSeparator();
     auto *library=m_library->toggleViewAction();
     library->setText(tr("Furniture library")); library->setIcon(toolIcon(Glyph::Library)); library->setShortcut(QKeySequence("L"));

@@ -120,37 +120,10 @@ QWidget#editor-header-group QFrame[editorRow="true"] QComboBox#placement-mode QT
 QWidget#editor-header-group QFrame[editorRow="true"] QComboBox#placement-mode QToolButton:pressed { background: @input@; color: palette(text); }
 
 QFrame#viewport-shading { background: transparent; border: none; }
-QWidget#viewport-shading QToolButton {
-    background: @value@; border: none; border-radius: 0; padding: 0;
-    border-left: 1px solid @section@;
+/* ViewportTool paints states around a fixed, centred native hit area. */
+QWidget#viewport-shading QToolButton, QToolButton#viewport-options, QWidget#open-tools QToolButton {
+    background: transparent; border: none; padding: 0;
 }
-QWidget#viewport-shading QToolButton#mode-view-wireframe {
-    border-top-left-radius: 3px; border-bottom-left-radius: 3px; border-left: 0;
-}
-QWidget#viewport-shading QToolButton#viewport-shading-settings {
-    background: @well@; border-top-right-radius: 3px; border-bottom-right-radius: 3px;
-}
-QWidget#viewport-shading QToolButton#mode-show-grid, QWidget#viewport-shading QToolButton#direct-window-light {
-    border-radius: 3px; border: none; background: @well@;
-}
-QWidget#viewport-shading QToolButton#mode-show-grid:checked, QWidget#viewport-shading QToolButton#direct-window-light:checked {
-    background: @value@;
-}
-QWidget#viewport-shading QToolButton:enabled:hover, QWidget#viewport-shading QToolButton#mode-show-grid:hover,
-QWidget#viewport-shading QToolButton#direct-window-light:hover, QWidget#viewport-shading QToolButton#viewport-shading-settings:hover {
-    background: @active@;
-}
-QWidget#viewport-shading QToolButton:focus { border: 1px solid palette(placeholder-text); }
-QWidget#viewport-shading QToolButton:pressed, QWidget#viewport-shading QToolButton#viewport-shading-settings:open {
-    background: @input@;
-}
-QToolButton#viewport-options {
-    background: @well@; color: @ink@; border: 1px solid @section@;
-    padding: 0 14px 0 3px; border-radius: 3px;
-}
-QToolButton#viewport-options:hover { background: @section@; }
-QToolButton#viewport-options:pressed, QToolButton#viewport-options:open { background: @input@; }
-QToolButton#viewport-options:focus { border-color: palette(placeholder-text); }
 
 /* One tool system for the vertical strip and the selected object. */
 QScrollArea#viewport-toolbar { border: none; background: transparent; }
@@ -167,15 +140,15 @@ QWidget#open-tools { background: transparent; }
 /* A single silhouette per family. The neutral gaps belong to the canvas,
    not to individual tool tiles. The active tool stays legible under hover. */
 QWidget#open-tools QWidget[commandGroup="true"] {
-    background: @well@; border: 1px solid rgba(0,0,0,26); border-radius: 4px;
+    background: @panel@; border: 1px solid rgba(0,0,0,32); border-radius: 4px;
 }
-QWidget#open-tools QToolButton {
+QWidget#open-tools QWidget#wall-brush-presets QToolButton {
     background: transparent; color: @ink@; border: 1px solid transparent; border-radius: 3px; padding: 0;
 }
-QWidget#open-tools QToolButton:hover { background: @highlight@; color: palette(highlighted-text); }
-QWidget#open-tools QToolButton:checked { background: @active@; color: palette(highlighted-text); }
-QWidget#open-tools QToolButton:pressed { background: palette(mid); color: palette(text); }
-QWidget#open-tools QToolButton:focus { border-color: palette(placeholder-text); }
+QWidget#open-tools QWidget#wall-brush-presets QToolButton:hover { background: @highlight@; color: palette(highlighted-text); }
+QWidget#open-tools QWidget#wall-brush-presets QToolButton:checked { background: @active@; color: palette(highlighted-text); }
+QWidget#open-tools QWidget#wall-brush-presets QToolButton:pressed { background: palette(mid); color: palette(text); }
+QWidget#open-tools QWidget#wall-brush-presets QToolButton:focus { border-color: palette(placeholder-text); }
 QFrame#planner-actions QToolButton {
     background: @well@; color: @ink@; border: 1px solid transparent; border-radius: 2px; padding: 1px 3px;
 }

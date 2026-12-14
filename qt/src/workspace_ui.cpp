@@ -1,6 +1,7 @@
 #include "shortcut_text.hpp"
 #include "editor_strip.hpp"
 #include "editor_colors.hpp"
+#include "viewport_tool.hpp"
 #include "ui_icons.hpp"
 #include "window.hpp"
 #include "plan.hpp"
@@ -244,17 +245,15 @@ public:
 // Share the real commands, including enabled states and user shortcuts.
 // The centre is still one click. A small corner, right click, native hold
 // or Alt+Down opens the same variants without moving the glyph sideways.
-class RailButton final : public QToolButton {
+class RailButton final : public ViewportTool {
 public:
     struct Variant { QAction *command; QAction *redirectedBy; };
     RailButton(QAction *primary,const QList<Variant> &alternatives,QWidget *parent)
-        : QToolButton(parent) {
+        : ViewportTool(parent,Face::Rail) {
         setDefaultAction(primary);
         setObjectName("quick-"+primary->objectName());
         setAccessibleName(primary->text());
         setToolButtonStyle(Qt::ToolButtonIconOnly);
-        setAutoRaise(true);
-        setFocusPolicy(Qt::StrongFocus);
         setFixedSize(30,28);
         setIconSize({20,20});
         QMenu *choices=nullptr;
@@ -276,6 +275,9 @@ public:
                 if(!choices->actions().contains(a))choices->addAction(a);
                 if(a->isVisible() && a->isEnabled())names.append(a->text().remove('&'));
             }
+            // T switches to the brush palette while painting. Move is
+            // still the fallback action, but not a second active tool.
+            if(selectionMuted!=redirected) {selectionMuted=redirected;update();}
             auto *available=names.isEmpty()?nullptr:choices;
             if(menu()!=available)setMenu(available);
             const auto key=shortcutText(primary->shortcut());
@@ -292,20 +294,6 @@ public:
         refresh();
     }
 protected:
-    void paintEvent(QPaintEvent *event) override {
-        if(!menu())return QToolButton::paintEvent(event);
-        QStyleOptionToolButton option;
-        initStyleOption(&option);
-        option.features=QStyleOptionToolButton::None;
-        option.subControls=QStyle::SC_ToolButton;
-        QStylePainter p(this);
-        p.drawComplexControl(QStyle::CC_ToolButton,option);
-        p.setRenderHint(QPainter::Antialiasing);
-        p.setPen(Qt::NoPen);
-        p.setBrush(palette().buttonText());
-        const qreal x=width()-2,y=height()-2;
-        p.drawPolygon(QPolygonF{{x-4,y},{x,y-4},{x,y}});
-    }
     void mousePressEvent(QMouseEvent *event) override {
         const auto at=event->position();
         if(menu() && (event->button()==Qt::RightButton ||
@@ -920,7 +908,10 @@ void Window::buildWorkspaceShell() {
     auto *tray=new ViewportReturn(m_viewport);
     auto *trayRow=new QHBoxLayout(tray);trayRow->setContentsMargins(13,1,8,3);trayRow->setSpacing(0);
     auto *daylight=findChild<QAction *>("window-light");
-    auto *windowLight=actionButton(daylight,m_shadingControls);
+    auto *windowLight=new ViewportTool(m_shadingControls);
+    windowLight->setDefaultAction(daylight);
+    windowLight->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    windowLight->setIconSize({16,16});
     windowLight->setObjectName("direct-window-light");
     windowLight->setFixedSize(20,20);
     const auto lightTip=[windowLight,daylight]{
@@ -931,7 +922,10 @@ void Window::buildWorkspaceShell() {
     connect(daylight,&QAction::changed,windowLight,lightTip);lightTip();
     shadingRow->insertWidget(0,windowLight);
     shadingRow->insertSpacing(1,4);
-    auto *corner=popupButton(tr("Options"),viewOptions,tray);
+    auto *corner=new ViewportTool(tray,ViewportTool::Face::Options);
+    corner->setText(tr("Options"));corner->setAccessibleName(corner->text());
+    corner->setMenu(viewOptions);corner->setPopupMode(QToolButton::InstantPopup);
+    corner->setToolButtonStyle(Qt::ToolButtonTextOnly);
     trayRow->addWidget(corner);
     corner->setObjectName("viewport-options");
     corner->setToolTip(tr("Options"));
@@ -1062,16 +1056,6 @@ void Window::buildWorkspaceShell() {
     connect(m_stack,&QStackedWidget::currentChanged,rail,placeShelf);
     placeShelf(m_stack->currentIndex());
     auto *paint=findChild<QAction *>("paint-wall-side");
-    if(auto *move=tools->findChild<QToolButton *>("quick-tool-move-object")) {
-        // While painting, the Move action still denotes the fallback pointer
-        // mode. Only show the brush as active, and keep Move clickable to exit.
-        connect(paint,&QAction::toggled,move,[move](bool painting){
-            move->setStyleSheet(painting ? QStringLiteral(
-                "QToolButton:checked {background:transparent;border-color:transparent;}"
-                "QToolButton:checked:hover {background:palette(midlight);}"
-                "QToolButton:checked:focus {border-color:palette(text);}") : QString());
-        });
-    }
     connect(paint,&QAction::toggled,presets,&QWidget::setVisible);
     connect(paint,&QAction::toggled,rail,[rail,presets](bool enabled) {
         if(enabled)QTimer::singleShot(0,rail,[rail,presets]{rail->ensureWidgetVisible(presets,0,3);});

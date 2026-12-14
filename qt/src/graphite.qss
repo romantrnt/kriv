@@ -160,7 +160,6 @@ QMainWindow QMenu { background: #202020; border-color: #535353; }
 QMainWindow QMenu::item:selected { background: #4b4b4b; }
 QMainWindow QMenu::separator { background: #444444; }
 
-QMainWindow#kriv { background: #141414; }
 QMainWindow::separator { width: 4px; height: 4px; background: #141414; }
 QMainWindow::separator:hover { background: #858585; }
 QDockWidget#outliner { background: #2c2c2c; }

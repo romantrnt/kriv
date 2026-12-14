@@ -544,7 +544,7 @@ void Window::buildWorkspaceShell() {
     // Two ordinary layouts, not QToolBars: no Qt extension button can
     // displace a command or move it into an overflow menu while resizing.
     auto *headerLayout=new QHBoxLayout(m_editorHeaderGroup);
-    headerLayout->setContentsMargins(4,0,4,0);headerLayout->setSpacing(4);
+    headerLayout->setContentsMargins(4,0,0,0);headerLayout->setSpacing(4);
     m_editorHeaderGroup->setFixedHeight(qMax(30,fontMetrics().height()+12));
     auto headerPart=[this](const char *name){
         auto *row=new QFrame(m_editorHeaderGroup);row->setObjectName(name);row->setProperty("editorRow",true);
@@ -764,7 +764,8 @@ void Window::buildWorkspaceShell() {
     syncWallControls();
     m_shadingControls->setParent(m_editorHeaderGroup);
     auto *shadingRow=static_cast<QHBoxLayout *>(m_shadingControls->layout());
-    shadingRow->setContentsMargins(0,2,1,2);
+    // Keep the shading group flush to the viewport. Its buttons own the inset.
+    shadingRow->setContentsMargins(0,2,5,2);
     shadingRow->setSpacing(0);
     shadingRow->insertSpacing(1,4); // The grid toggles independently of shading.
     for(auto *b:m_shadingControls->findChildren<QToolButton *>()) {
@@ -1132,7 +1133,7 @@ void Window::arrangeEditorHeader() {
     const bool plan=m_shadingControls->isHidden();
     constexpr int icon=HeaderChoice::iconWidth;
     // Margins + three frame buttons + View + Overlays + the group gaps.
-    const int fixed=8+3*20+view->width()+icon+10+12;
+    const int fixed=(plan?8:4)+3*20+view->width()+icon+10+12;
     const int minimum=fixed+2*icon+(plan?0:5+icon+m_shadingControls->sizeHint().width());
     if(m_editorHeaderGroup->minimumWidth()!=minimum)m_editorHeaderGroup->setMinimumWidth(minimum);
     int space=qMax(0,m_editorHeaderGroup->width()-minimum);

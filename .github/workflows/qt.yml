@@ -265,7 +265,7 @@ jobs:
           archive="$dist/kriv-0.8.0-arch-x86_64.tar.gz"
           python packaging/linux/build_appimage.py --archive "$archive" --sha256 "$(sha256sum "$archive" | cut -d' ' -f1)" \
             --revision "$GITHUB_SHA" --version 0.8.0 --runtime "$RUNNER_TEMP/runtime-x86_64" --runtime-sha256 "$runtime_sha" \
-            --output "$RUNNER_TEMP/image" --cache "$RUNNER_TEMP/image-cache" --download
+            --output "$RUNNER_TEMP/image" --cache "$RUNNER_TEMP/image-cache" --download --portable "$RUNNER_TEMP/portable-dist"
           cd "$RUNNER_TEMP/image"
           image=./kriv-0.8.0-linux-x86_64.AppImage
           sha256sum -c "$image.sha256"
@@ -293,6 +293,39 @@ jobs:
         with:
           name: kriv-0.8.0-linux-x86_64-AppImage-${{ github.sha }}
           path: ${{ runner.temp }}/image/kriv-0.8.0-linux-x86_64.AppImage*
+          if-no-files-found: error
+          compression-level: 0
+      - name: Test the offline run.sh kit and bundled OpenImageIO from a fresh extraction
+        if: ${{ success() && github.event_name == 'push' && github.ref != 'refs/heads/main' && contains(github.event.head_commit.message, '[arch-kit]') && contains(github.event.head_commit.message, '[appimage]') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/portable-dist"
+          sha256sum -c SHA256SUMS
+          cat SHA256SUMS
+          mkdir -p "$RUNNER_TEMP/offline kit"
+          tar -xzf kriv-0.8.0-arch-portable-x86_64.tar.gz -C "$RUNNER_TEMP/offline kit"
+          cd "$RUNNER_TEMP/offline kit/kriv-0.8.0-arch-portable-x86_64"
+          sha256sum --quiet -c SHA256SUMS
+          test "$(cat REVISION.txt)" = "$GITHUB_SHA"
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/portable-profile"
+          unset APPIMAGE APPIMAGE_EXTRACT_AND_RUN LD_LIBRARY_PATH
+          test "$(QT_QPA_PLATFORM=offscreen ./run.sh --revision)" = "$GITHUB_SHA"
+          for binary in ./kriv-qt ./render/cycles; do
+            LD_LIBRARY_PATH="$PWD/lib" ldd "$binary" > "$RUNNER_TEMP/portable-deps"
+            if grep -F 'not found' "$RUNNER_TEMP/portable-deps"; then exit 1; fi
+          done
+          LD_LIBRARY_PATH="$PWD/lib" ldd ./kriv-qt | grep -F "=> $PWD/lib/libOpenImageIO."
+          xvfb-run -a -s '-screen 0 1920x1080x24' bash -eu -c '
+            ./run.sh --roundtrip-to "$RUNNER_TEMP/offline-room.kriv" "$GITHUB_WORKSPACE/assets/demo.kriv"
+            KRIV_REVIEW_CAPTURE=1 KRIV_EXPECT_PROGRESS=1 timeout 300 ./run.sh --verify-render "$RUNNER_TEMP/portable-render"
+          '
+      - name: Keep the self-contained Arch run.sh kit
+        if: ${{ success() && github.event_name == 'push' && github.ref != 'refs/heads/main' && contains(github.event.head_commit.message, '[arch-kit]') && contains(github.event.head_commit.message, '[appimage]') }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: kriv-arch-portable-${{ github.sha }}
+          path: ${{ runner.temp }}/portable-dist
           if-no-files-found: error
           compression-level: 0
       - name: Review public demo frames in the CI log

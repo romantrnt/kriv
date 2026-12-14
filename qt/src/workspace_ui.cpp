@@ -109,6 +109,20 @@ protected:
     }
 };
 
+// Paint the actual backing once, over the viewport. The controls use the
+// same inset on all four sides; idle buttons never repaint a square well.
+class CanvasStrip final : public QFrame {
+public:
+    explicit CanvasStrip(QWidget *owner):QFrame(owner) {setAutoFillBackground(false);}
+protected:
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
+        p.setBrush(editor::graphite(palette())?QColor(editor::well):palette().base().color());
+        p.setPen(editor::gutter(palette()));
+        p.drawRoundedRect(QRectF(rect()).adjusted(.5,.5,-.5,-.5),6.5,6.5);
+    }
+};
+
 // A return of the viewport header, not a floating palette. Start flush
 // against the full-width header, transition into the left edge with a
 // concave shoulder and ease the exposed lower corner. The same contour
@@ -248,9 +262,10 @@ public:
         });
         parts[currentIndex()]->setChecked(true);
     }
+    int compactWidth() const {return QComboBox::sizeHint().width();}
+    int wideWidth() const {return parts[0]->sizeHint().width()+parts[1]->sizeHint().width()+6;}
     void arrange(int available) {
-        const auto width=parts[0]->sizeHint().width()+parts[1]->sizeHint().width()+6;
-        const bool wide=available>width+510;
+        const bool wide=available>=wideWidth();
         if(wide==expanded)return;
         expanded=wide;
         for(auto *b:parts)b->setVisible(wide);
@@ -258,7 +273,7 @@ public:
     }
     QSize sizeHint() const override {
         if(!expanded)return QComboBox::sizeHint();
-        return {parts[0]->sizeHint().width()+parts[1]->sizeHint().width()+6,
+        return {wideWidth(),
                 qMax(parts[0]->sizeHint().height(),parts[1]->sizeHint().height())+2};
     }
     QSize minimumSizeHint() const override {return sizeHint();}
@@ -499,6 +514,9 @@ void Window::buildWorkspaceShell() {
     auto *navigate=nav->addMenu(outlineIcon("hand-stop"),tr("Navigation"));
     for(auto *id:{"tool-orbit-camera","tool-pan-camera","tool-move-object","tool-turn-object"})if(auto *a=findChild<QAction *>(id))navigate->addAction(a);
     nav->addSeparator();
+    if(auto *a=findChild<QAction *>("restore-perspective"))nav->addAction(a);
+    auto *focus=findChild<QMenu *>("focus-room");
+    nav->addMenu(focus);
     if(auto *a=findChild<QAction *>("place-camera"))nav->addAction(a);
     if(auto *a=findChild<QAction *>("eye-level"))nav->addAction(a);
     nav->addSeparator();
@@ -511,7 +529,11 @@ void Window::buildWorkspaceShell() {
     for(const auto *id:{"show-grid","show-datums","section-plane","toggle-section-handles"})if(auto *a=findChild<QAction *>(id))overlay->addAction(a);
     m_editorHeader->addWidget(popupButton(tr("Overlays"),overlay,m_editorHeader));
     auto *placement=findChild<QAction *>("placement-policy");
-    auto *policy=new PlacementSelector(m_editorHeader,placement,tr("Free"),tr("Planner"));
+    // Placement and shading form one trailing group. If the editor genuinely
+    // cannot fit one row, wrap both together; never strand six icons alone.
+    m_policyHeader=new QToolBar(m_editorHeaderGroup);
+    m_policyHeader->setObjectName("editor-policies");m_policyHeader->setMovable(false);
+    auto *policy=new PlacementSelector(m_policyHeader,placement,tr("Free"),tr("Planner"));
     policy->setObjectName("placement-mode");
     policy->setAccessibleName(tr("Placement"));
     policy->setToolTip(placement->toolTip());
@@ -523,8 +545,7 @@ void Window::buildWorkspaceShell() {
     connect(placement,&QAction::toggled,policy,[policy](bool enabled) {
         policy->setCurrentIndex(enabled?1:0);
     });
-    m_editorHeader->addSeparator();
-    m_editorHeader->addWidget(policy);
+    m_policyHeader->addWidget(policy);
     // Keep the current catalog model and selection. Planner starts as a
     // visual shelf and Free as a compact list. Respect each workspace's
     // explicit choice without imposing it on the other one.
@@ -567,18 +588,30 @@ void Window::buildWorkspaceShell() {
             if(m_mode==ViewMode::Plan)m_plan->setFocus();else m_viewport->setFocus();
         });
     }
-    m_editorHeader->addSeparator();
-    auto *walls=new QComboBox(m_editorHeader);walls->setObjectName("wall-visibility");
+    auto *wallDivider=m_policyHeader->addSeparator();
+    auto *walls=new QComboBox(m_policyHeader);walls->setObjectName("wall-visibility");
     walls->addItems({tr("By angle"),tr("All walls"),tr("Section")});
     walls->setAccessibleName(tr("Wall visibility"));
     walls->setToolTip(tr("Wall visibility (editor only)"));
-    auto *wallAction=m_editorHeader->addWidget(walls);wallAction->setObjectName("wall-selector");
+    auto *wallAction=m_policyHeader->addWidget(walls);wallAction->setObjectName("wall-selector");
+    connect(wallAction,&QAction::visibleChanged,wallDivider,[wallDivider,wallAction]{wallDivider->setVisible(wallAction->isVisible());});
     connect(walls,&QComboBox::activated,this,[this](int i){m_viewport->setWallMode(Viewport::WallMode(i));});
-    auto *bar=new QFrame(m_viewport);bar->setObjectName("wall-view-controls");bar->setAutoFillBackground(true);
-    auto *barLayout=new QHBoxLayout(bar);barLayout->setContentsMargins(4,3,4,3);barLayout->setSpacing(3);
-    auto *focus=new QComboBox(bar);focus->setObjectName("focus-room");focus->setMaximumWidth(194);
-    focus->setToolTip(tr("Focus on room"));barLayout->addWidget(focus);
-    connect(focus,&QComboBox::activated,this,[this](int index){m_viewport->focusRoom(index-1);});
+    auto *bar=new CanvasStrip(m_viewport);bar->setObjectName("wall-view-controls");
+    auto *barLayout=new QHBoxLayout(bar);barLayout->setContentsMargins(3,3,3,3);barLayout->setSpacing(2);
+    // Rebuild on open, not while handling a trigger: focusRoom emits
+    // wallViewChanged synchronously, even for an unchanged wall policy.
+    connect(focus,&QMenu::aboutToShow,focus,[this,focus]{
+        focus->clear();
+        auto names=m_viewport->focusRooms();names.prepend(tr("All rooms"));
+        for(int i=0;i<names.size();++i) {
+            auto *choice=focus->addAction(QString(names.at(i)).replace("&","&&"));
+            choice->setCheckable(true);choice->setChecked(i==m_viewport->focusIndex()+1);
+            connect(choice,&QAction::triggered,this,[this,i]{
+                if(m_mode==ViewMode::Plan)setViewMode(m_last3D);
+                m_viewport->focusRoom(i-1);m_viewport->setFocus();
+            });
+        }
+    });
     auto *axis=new QComboBox(bar);axis->setObjectName("cut-axis");axis->addItems({"X","Z","Y"});barLayout->addWidget(axis);
     connect(axis,&QComboBox::activated,m_viewport,&Viewport::resetSection);
     auto *values=new QToolButton(bar);values->setText(tr("Exact"));values->setObjectName("cut-values");
@@ -627,7 +660,11 @@ void Window::buildWorkspaceShell() {
         exitCut->setVisible(cut);
         if(auto *entry=findChild<QAction *>("section-plane"))entry->setChecked(cut);
         const auto rooms=m_viewport->focusRooms();
-        focus->clear();focus->addItem(tr("Focus on room"));focus->addItems(rooms);focus->setCurrentIndex(m_viewport->focusIndex()+1);
+        focus->menuAction()->setVisible(!rooms.isEmpty());
+        const int target=m_viewport->focusIndex();
+        const bool focused=m_viewport->wallMode()==Viewport::ByAngle && target>=0 && target<rooms.size();
+        walls->setToolTip(focused?tr("Focus on room")+": "+rooms.at(target):tr("Wall visibility (editor only)"));
+        focus->setTitle(focused?tr("Focus on room")+": "+QString(rooms.at(target)).left(24).replace("&","&&"):tr("Focus on room"));
         const QSignalBlocker by(yaw),bt(tilt);
         yaw->setValue(m_viewport->sectionYaw());tilt->setValue(m_viewport->sectionTilt());syncDistance();
         const bool editing=cut && m_viewport->sectionHandlesVisible();
@@ -641,13 +678,12 @@ void Window::buildWorkspaceShell() {
         axis->setPlaceholderText(tr("Axis"));
         const auto a=m_viewport->sectionAxis();
         axis->setCurrentIndex(yaw->value()==(a==1?90:0) && tilt->value()==(a==2?90:0)?a:-1);
-        axis->setVisible(editing);flip->setVisible(editing);reset->setVisible(editing);focus->setVisible(!cut);
-        bar->setVisible(cut || (!rooms.isEmpty() && m_viewport->wallMode()==Viewport::ByAngle));
+        axis->setVisible(editing);flip->setVisible(editing);reset->setVisible(editing);
+        bar->setVisible(cut);
         bar->layout()->activate();bar->adjustSize();bar->move(51,6);bar->raise();
     };
     connect(m_viewport,&Viewport::wallViewChanged,this,syncWallControls);
     syncWallControls();
-    auto *stretch=new QWidget(m_editorHeader);stretch->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);m_editorHeader->addWidget(stretch);
     m_shadingControls->setParent(m_editorHeaderGroup);
     auto *shadingRow=static_cast<QHBoxLayout *>(m_shadingControls->layout());
     shadingRow->setContentsMargins(2,3,8,4);
@@ -667,7 +703,12 @@ void Window::buildWorkspaceShell() {
         }
         b->setMinimumHeight(20);b->setFocusPolicy(Qt::StrongFocus);
     }
-    headerLayout->addWidget(m_editorHeader,1);headerLayout->addWidget(m_shadingControls,0,Qt::AlignRight);
+    auto *policyRow=new QHBoxLayout;
+    policyRow->setContentsMargins(0,0,0,0);policyRow->setSpacing(0);
+    policyRow->addWidget(m_policyHeader,1);
+    policyRow->addWidget(m_shadingControls,0,Qt::AlignRight);
+    headerLayout->addWidget(m_editorHeader,0,Qt::AlignLeft);
+    headerLayout->addLayout(policyRow,1);
     if(auto *options=m_shadingControls->findChild<QToolButton *>("viewport-shading-settings")) {
         auto *menu=options->menu();menu->addSeparator();
         if(auto *a=findChild<QAction *>("interior-lighting"))menu->addAction(a);
@@ -838,8 +879,8 @@ void Window::buildWorkspaceShell() {
     auto *toggle=findChild<QAction *>("toggle-viewport-tools");
     connect(toggle,&QAction::toggled,rail,&QWidget::setVisible);
     // The strip reuses the same actions (including custom shortcuts) as the rail.
-    auto *strip=new QFrame(m_viewport);
-    strip->setObjectName("planner-actions");strip->setAutoFillBackground(true);
+    auto *strip=new CanvasStrip(m_viewport);
+    strip->setObjectName("planner-actions");
     auto *actions=new QHBoxLayout(strip);actions->setContentsMargins(3,3,3,3);actions->setSpacing(1);
     auto add=[this,strip,actions](const char *id,QString label) {
         auto *action=findChild<QAction *>(id);
@@ -930,9 +971,9 @@ void Window::syncPlannerActions() {
        findChild<QAction *>("toggle-viewport-tools")->isChecked() &&
        m_viewport->height()>=285 && m_viewport->width()>=245;
     // One home for each action. Camera/section tools stay at the viewport
-    // edge. The selected item's tools move to the bottom, then come back to
+    // edge. Move and turn stay within reach before selection and return to
     // the rail in Free, while painting, or if the shelf cannot fit.
-    const bool contextual=shelf && selected;
+    const bool contextual=shelf;
     for(const auto *name:{"quick-tool-move-object","quick-tool-turn-object","shared-transform"})
         if(auto *control=findChild<QWidget *>(name))control->setVisible(!contextual);
     if(!shelf) {bar->hide();return;}
@@ -950,7 +991,8 @@ void Window::syncPlannerActions() {
         const auto id=b->defaultAction()->objectName();
         const bool show=id=="toggle-library"?!m_library->isVisible():
             id=="fixture-switch"?light.has_value():
-            selection && (id!="duplicate-furniture" || (!item.contains("cad") && !item.contains("parent")));
+            id=="tool-move-object" || id=="tool-turn-object" ||
+            (selection && (id!="duplicate-furniture" || (!item.contains("cad") && !item.contains("parent"))));
         b->setVisible(show);
         // Movement, turn and duplicate have unambiguous glyphs. Precision
         // and a selected fixture's current on/off state need a real label.
@@ -970,9 +1012,10 @@ void Window::updateWorkspacePresentation() {
     if(m_workspaces){const QSignalBlocker blocked(m_workspaces);m_workspaces->setCurrentIndex(plan?0:(m_mode==ViewMode::MaterialPreview||m_mode==ViewMode::Rendered?2:1));}
     if(m_shadingControls)m_shadingControls->setVisible(!plan);
     if(auto *a=findChild<QAction *>("toggle-section-handles"))a->setEnabled(!plan && m_viewport->wallMode()==Viewport::Section);
-    if(m_editorHeader) {
-        if(auto *a=m_editorHeader->findChild<QAction *>("wall-selector"))a->setVisible(!plan);
-        if(auto *walls=m_editorHeader->findChild<QComboBox *>("wall-visibility"))walls->setVisible(!plan);
+    if(m_policyHeader) {
+        if(auto *a=m_policyHeader->findChild<QAction *>("wall-selector"))a->setVisible(!plan);
+        if(auto *walls=m_policyHeader->findChild<QComboBox *>("wall-visibility"))walls->setVisible(!plan);
+        arrangeEditorHeader();
     }
     const bool surface=m_mode==ViewMode::MaterialPreview || m_mode==ViewMode::Rendered;
     auto visible=[this](const char *name,bool show) {
@@ -999,6 +1042,25 @@ void Window::paintEvent(QPaintEvent *event) {
         p.fillRect(rect(),editor::gutter(palette()));
     }
     QMainWindow::paintEvent(event);
+}
+void Window::arrangeEditorHeader() {
+    if(!m_policyHeader || !m_shadingControls || !m_editorHeaderGroup->layout())return;
+    auto *mode=static_cast<PlacementSelector *>(m_policyHeader->findChild<QComboBox *>("placement-mode"));
+    if(!mode)return;
+    auto *layout=static_cast<QBoxLayout *>(m_editorHeaderGroup->layout());
+    // Subtract the selector's current hint so switching presentation cannot
+    // feed back into the breakpoint. Measure translated labels in logical
+    // pixels; dock widths, style, scale and the active editor all matter.
+    const int head=m_editorHeader->sizeHint().width();
+    const int trailing=m_policyHeader->sizeHint().width()-mode->sizeHint().width()
+                      +(m_shadingControls->isHidden()?0:m_shadingControls->sizeHint().width());
+    const int available=m_editorHeaderGroup->width()-trailing-4;
+    const int minimum=qMax(head,trailing+mode->compactWidth())+4;
+    if(m_editorHeaderGroup->minimumWidth()!=minimum)m_editorHeaderGroup->setMinimumWidth(minimum);
+    const bool wrap=available-head<mode->compactWidth();
+    const auto direction=wrap?QBoxLayout::TopToBottom:QBoxLayout::LeftToRight;
+    if(layout->direction()!=direction)layout->setDirection(direction);
+    mode->arrange(available-(wrap?0:head));
 }
 bool Window::eventFilter(QObject *watched,QEvent *event) {
     if(watched==this && (event->type()==QEvent::Resize || event->type()==QEvent::Show)) {
@@ -1048,13 +1110,8 @@ bool Window::eventFilter(QObject *watched,QEvent *event) {
         (event->type()==QEvent::KeyPress && static_cast<QKeyEvent *>(event)->key()==Qt::Key_Escape))
         && m_document.plannerPlacement())
         QTimer::singleShot(0,&m_document,[this]{syncPlannerActions();});
-    if(watched==m_editorHeaderGroup&&event->type()==QEvent::Resize) {
-        auto *layout=qobject_cast<QBoxLayout *>(m_editorHeaderGroup->layout());
-        if(auto *mode=m_editorHeader->findChild<QComboBox *>("placement-mode"))
-            static_cast<PlacementSelector *>(mode)->arrange(m_editorHeaderGroup->width()-m_shadingControls->sizeHint().width());
-        const auto direction=m_editorHeaderGroup->width()<846?QBoxLayout::TopToBottom:QBoxLayout::LeftToRight;
-        if(layout&&layout->direction()!=direction)layout->setDirection(direction);
-    }
+    if(watched==m_editorHeaderGroup && (event->type()==QEvent::Resize ||
+       event->type()==QEvent::Show || event->type()==QEvent::LayoutRequest))arrangeEditorHeader();
     if(event->type()==QEvent::Resize&&m_properties) {
         auto *widget=qobject_cast<QWidget *>(watched);
         if(widget&&m_properties->isAncestorOf(widget))for(auto *form:m_properties->findChildren<QFormLayout *>()) {
@@ -1090,7 +1147,7 @@ bool Window::eventFilter(QObject *watched,QEvent *event) {
                                 "open-light-graph","open-geometry-graph","open-material-graph","section-plane","cut-to-selection",
                                 "view-plan","view-solid","view-rendered","view-wireframe","view-material","return-to-3d",
                                 "open-wall-palette","paint-wall-side","open-wall-canvas","transform-wheel-action",
-                                "tool-orbit-camera","tool-pan-camera","tool-move-object","tool-turn-object","exact-transform"})
+                                "restore-perspective","tool-orbit-camera","tool-pan-camera","tool-move-object","tool-turn-object","exact-transform"})
                 if(auto *a=findChild<QAction *>(id))
                     for(const auto &binding:a->shortcuts())if(chord.matches(binding)!=QKeySequence::NoMatch){key->accept();return true;}
         }

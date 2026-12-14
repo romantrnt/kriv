@@ -198,9 +198,17 @@
     check(d.newRoom({{0,0},{5,0},{5,5},{0,5}},&error) &&
           d.placeFurniture(*imported,QPointF(2.5,2.5),&error),"place imported frame");
     const auto host=d.selectedObject();
+    QMimeData planBooks;planBooks.setData(FurnitureMime,"books");
+    const auto onFrame=catalogPreview(d,planBooks,{2.5,2.5},true);
     check(d.addMattress(&error) && d.selectedObject()["y"].toDouble()<host["h"].toDouble()-.1 &&
           d.selectedObject()["w"].toDouble()>1.3 && d.selectedObject()["d"].toDouble()>1.6,
           "imported mattress uses the measured sleeping surface, not the highest vertex");
+    const auto onPad=catalogPreview(d,planBooks,{2.5,2.5},true);
+    check(onFrame["restsOn"].toObject()["id"]==host["id"] &&
+          near(onFrame["y"].toDouble(),d.selectedObject()["y"].toDouble()) &&
+          onPad["restsOn"].toObject()["id"]==d.selection() && d.canPlace(onPad) &&
+          near(onPad["y"].toDouble(),onFrame["y"].toDouble()+.16),
+          "Plan lands on the imported deck or its mattress, never the headboard");
     v->fit();v->isometricView();d.select(host["id"].toString());v->frameSelection();
     frame("support-imported-bed.png");
     // A My models replacement may have a measured deck below its highest
@@ -260,6 +268,104 @@
     const auto swapPath=out.filePath("covered-swap.kriv");
     check(w.savePath(swapPath) && w.openPath(swapPath) && d.data()==copied,
           "the GLB, cloth and load reopen with their links intact");
+    check(d.placeFurniture(*hollow,QPointF(1.3,1.2),&error),"place an imported open centre");
+    const auto voidHit=catalogPreview(d,planBooks,{1.3,1.2},true);
+    check(!voidHit.contains("restsOn") && !d.canPlace(voidHit),"Plan cannot place a load on empty air between two tops");
+    d.undo.undo();check(d.data()==copied,"discard the open support without changing the saved assembly");
+    // Put a cover under a loaded surface, not through its contents.
+    d.select(coverId);d.removeSelection();
+    const auto unlaid=d.data();
+    check(object(loadId)["restsOn"].toObject()["id"]==hostId &&
+          near(object(loadId)["y"].toDouble(),full->item["h"].toDouble()),
+          "lift out a cloth and settle the books on the measured GLB");
+    d.undo.undo();check(d.data()==copied,"undo restores cloth and load, including both links");
+    d.undo.redo();check(d.data()==unlaid,"redo settles the books again");
+    check(d.place(d.onSurface(d.candidate("vase",{2.66,2.55},true),hostId)),"second load on the uncovered desk");
+    const auto secondId=d.selection();
+    d.select(hostId);w.setViewMode(ViewMode::MaterialPreview);v->fit();v->isometricView();v->frameSelection();
+    d.select({});frame("support-cover-before.png");
+    d.select(hostId);
+    check(d.addTablecloth(&error) && object(loadId)["restsOn"].toObject()["id"]==d.selection() &&
+          object(secondId)["restsOn"].toObject()["id"]==d.selection() &&
+          near(object(loadId)["y"].toDouble(),full->item["h"].toDouble()+.004),
+          "put the cloth back under books and a vase already on the desk");
+    const auto newCoverId=d.selection();
+    d.select({});frame("support-cover-after.png");
+    d.select(newCoverId);
+    const auto coveredAgain=d.data();
+    d.setPlannerPlacement(false);d.removeSelection();d.setPlannerPlacement(true);
+    check(!object(loadId).contains("restsOn") && near(object(loadId)["y"].toDouble(),full->item["h"].toDouble()+.004),
+          "Free removes only the cloth without lowering its load");
+    d.undo.undo();check(d.data()==coveredAgain,"undo restores the link released in Free");
+
+    d.newModel();
+    check(d.newRoom({{0,0},{7,0},{7,5},{0,5}},&error) &&
+          d.place(d.candidate("bed",{3,2})),"loaded bed scene");
+    const auto baseId=d.selection();
+    check(d.place(d.onSurface(d.candidate("books",{3,2}),baseId)),"books on the sleeping deck");
+    const auto stackId=d.selection();
+    auto topVase=vase;topVase["x"]=3.;topVase["z"]=2.;
+    check(d.place(d.onSurface(topVase,stackId)),"add one load above the sleeping deck");
+    const auto topId=d.selection();
+    const auto topY=object(topId)["y"].toDouble();
+    d.select(baseId);
+    const auto beforeLayer=d.undo.index();
+    check(d.addMattress(&error) && d.undo.index()==beforeLayer+1 &&
+          object(stackId)["restsOn"].toObject()["id"]==d.selection() &&
+          near(object(topId)["y"].toDouble(),topY+.16),"a mattress lifts the stack exactly once");
+    const auto fittedId=d.selection();
+    const auto withLayer=d.data();
+    d.removeSelection();
+    check(object(stackId)["restsOn"].toObject()["id"]==baseId && near(object(topId)["y"].toDouble(),topY) &&
+          d.undo.index()==beforeLayer+2,
+          "removing the mattress lowers the complete stack in one command");
+    d.undo.undo();check(d.data()==withLayer,"undo restores the mattress and both loads");
+    d.setPlannerPlacement(false);
+    auto shim=d.candidate("books",{3.09,2},true);
+    shim["w"]=.02;shim["d"]=.02;shim["y"]=.52;shim["h"]=.01;
+    check(d.place(shim),"put an obstruction underneath in Free");
+    d.setPlannerPlacement(true);
+    const auto obstructed=d.data();
+    d.select(fittedId);d.removeSelection();
+    check(object(fittedId).isEmpty() && !object(stackId).contains("restsOn") &&
+          near(object(topId)["y"].toDouble(),topY+.16),"do not lower a load through an obstruction");
+    d.undo.undo();check(d.data()==obstructed,"undo recovers the complete obstructed assembly");
+    d.undo.undo();d.undo.undo();
+    auto high=object(topId);high["h"]=d.room()["height"].toDouble()-topY-.06;
+    check(d.move(high),"fit beneath the ceiling without a mattress");
+    d.select(baseId);
+    const auto tightBed=d.data();
+    const auto beforeRefusal=d.undo.index();
+    check(!d.addMattress(&error) && d.undo.index()==beforeRefusal && d.data()==tightBed,
+          "insufficient clearance rejects the entire layer without an edit");
+    check(d.place(d.candidate("side_table",{5,3})) && d.addTablecloth(&error),"cover a round table");
+    const auto roundCloth=d.selectedObject();
+    auto cornerLoad=d.candidate("books",{5,3});
+    cornerLoad["w"]=.025;cornerLoad["d"]=.025;
+    cornerLoad["x"]=5.+roundCloth["w"].toDouble()*.4;
+    cornerLoad["z"]=3.+roundCloth["d"].toDouble()*.4;
+    check(d.onSurface(cornerLoad,d.selection()).isEmpty(),"a round cloth has no invisible square corners");
+    const auto sideId=roundCloth["restsOn"].toObject()["id"].toString();
+    const auto sideCopy=d.prepareFurniture(furnitureGlb("Round table",Viewport::builtinGeometry("side_table"),{}),
+                                           0,1.,"Round copy",&error);
+    check(sideCopy && d.replaceFurniture(*sideCopy,&error,sideId),"keep a round cover over its round GLB copy");
+    d.select(roundCloth["id"].toString());d.removeSelection();d.select(sideId);
+    const auto overEdge=catalogPreview(d,planBooks,{5.125,3.148},true);
+    check(!overEdge.contains("restsOn") && !d.canPlace(overEdge),"Plan rejects overhang on a circular GLB");
+    check(d.addTablecloth(&error) && d.selectedObject()["drape"]=="round" &&
+          near(d.selectedObject()["w"].toDouble(),roundCloth["w"].toDouble()),
+          "the imported circular top takes a full round cloth, not an inscribed square");
+    const auto roundAssembly=d.data();
+    auto square=deskMesh;
+    for(auto &p:square){p.x*=.5f/1.3f;p.z*=.5f/.65f;}
+    const auto squareCopy=d.prepareFurniture(furnitureGlb("Square",square,{}),0,1.,"Square",&error);
+    check(squareCopy && !d.replaceFurniture(*squareCopy,&error,sideId) && d.data()==roundAssembly,
+          "a square top cannot poke through the round hem");
+    check(d.place(d.candidate("table",{1.2,1.3})),"coffee table");
+    const auto coffeeId=d.selection();
+    const auto coffee=d.prepareFurniture(furnitureGlb("Coffee",Viewport::builtinGeometry("table"),{}),0,1.,"Coffee",&error);
+    check(coffee && d.addTablecloth(&error) && d.replaceFurniture(*coffee,&error,coffeeId),
+          "a slightly skewed beveled top keeps the fitted cloth");
     // A fitted frame belongs to a finished face, not an old world point.
     d.newModel();
     check(d.newRoom({{0,0},{7,0},{7,5},{0,5}},&error),"mounted scene");

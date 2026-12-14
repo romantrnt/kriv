@@ -167,7 +167,7 @@ public:
         const QStringList first={"transform-wheel-action","open-wall-palette","open-wall-canvas",
             "placement-policy","swap-plan-3d","swap-rendered","section-plane","cut-to-selection","toggle-section-handles",
             "exact-transform","grab-selection","tool-turn-object","tool-move-object","tool-orbit-camera",
-            "tool-pan-camera","view-plan","view-solid","view-material","view-rendered","view-wireframe"};
+            "tool-pan-camera","restore-perspective","view-plan","view-solid","view-material","view-rendered","view-wireframe"};
         if(parent){
         const QSettings config;
         auto commands=parent->findChildren<QAction *>();

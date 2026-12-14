@@ -79,8 +79,11 @@ public:
     void closeEvent(QCloseEvent *e) override {view.setFocus();QWidget::closeEvent(e);}
     void keyPressEvent(QKeyEvent *e) override {
         if(e->key()==Qt::Key_Escape){
-            if(dragging){dragging=false;trail={};samples={};update();}
-            else close();
+            // Dabs wait for the system double-click interval. A cancelled
+            // dab must not appear after the user has returned to 3D.
+            if(dragging || panning || view.m_dotPending){
+                view.cancelDot();dragging=panning=false;trail={};samples={};update();
+            }else close();
         }else QWidget::keyPressEvent(e);
     }
     void wheelEvent(QWheelEvent *e) override {
@@ -148,8 +151,11 @@ void Viewport::commitBrush(const QJsonArray &points) {
     if(points.size()!=1){apply();return;}
     // Reserve the system double-click interval only for a stationary dab.
     const auto generation=++m_dotGeneration;
+    m_dotPending=true;
     const int index=m_document.undo.index();
     QTimer::singleShot(QApplication::doubleClickInterval()+20,this,[this,index,generation,apply]{
-        if(generation==m_dotGeneration && m_document.undo.index()==index && m_wallPainting)apply();
+        if(generation!=m_dotGeneration)return;
+        m_dotPending=false;
+        if(m_document.undo.index()==index && m_wallPainting)apply();
     });
 }

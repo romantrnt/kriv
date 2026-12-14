@@ -177,6 +177,39 @@ static void exerciseMotion(Window &w,const QDir &out){
         check(x->value()==start && d.data()==before && d.undo.index()==history,"Esc or undo restores the coordinate");
     }
     policy->setChecked(true);v->setFocus();frame("planner");
+    {
+        const auto fullSize=w.size();
+        auto *head=w.findChild<QWidget *>("editor-header-group");
+        auto *shade=w.findChild<QToolButton *>("viewport-shading-settings");
+        auto *mode=w.findChild<QComboBox *>("placement-mode");
+        auto *walls=w.findChild<QComboBox *>("wall-visibility");
+        auto *strip=v->findChild<QFrame *>("planner-actions");
+        auto *exact=v->findChild<QToolButton *>("direct-exact-transform");
+        auto *bar=v->findChild<QFrame *>("wall-view-controls");
+        auto usable=[head](QWidget *control){return control && control->isVisible()
+            && control->window()->rect().contains(control->mapTo(control->window(),control->rect().center()))
+            && (control->objectName()=="placement-mode"
+                ?head->rect().contains(control->mapTo(head,control->rect().center()))
+                :control->visibleRegion().contains(control->rect().center()));};
+        auto observe=[&](const char *name,bool joined) {
+            frame(name);
+            check(head && usable(shade) && usable(viewButton) && usable(mode) && usable(walls)
+                  && strip && strip->isVisible() && usable(exact),"header, wall mode and exact input remain reachable");
+            auto center=[head](QWidget *q){return q->mapTo(head,q->rect().center()).y();};
+            qInfo()<<"Header at"<<w.size()<<head->size()<<center(viewButton)<<center(mode)<<center(shade);
+            check(qAbs(center(mode)-center(shade))<7 && qAbs(center(walls)-center(shade))<7,
+                  "shading never occupies an orphan row");
+            if(joined)check(qAbs(center(viewButton)-center(shade))<7,"View, placement and shading in one line");
+        };
+        w.resize(1260,820);QTest::qWait(230);observe("header-1260",true);
+        check(bar && !bar->isVisible(),"angle mode has no floating focus selector");
+        section->trigger();v->showSectionHandles(true);QTest::qWait(160);
+        observe("header-1260-section",true);
+        check(v->wallMode()==Viewport::Section && bar->isVisible(),"section tools only while cutting");
+        v->showSectionHandles(false);section->trigger();
+        w.resize(980,720);QTest::qWait(230);observe("header-narrow",false);
+        w.resize(fullSize);QTest::qWait(190);
+    }
     auto *preset=w.findChild<QComboBox *>("light-preset");
     props->setCurrentIndex(2);
     for(int i:{1,2,0}){

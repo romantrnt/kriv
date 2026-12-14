@@ -66,7 +66,9 @@ Set `Exec=` in the installed desktop file to the absolute path of this archive's
 
 ## Room views and decor
 
-The selector beside Free and Planner applies only to the 3D editor. **By angle** keeps the customary camera cutaway. When the plan has named area zones or multiple enclosed regions, pick a target under **Focus on room** or double-click its entry under **Scene → Views**. Interior doors count as closed boundaries for finding rooms. Sight lines sample the selected floor. Very narrow, irregular areas can require manual adjustment. The editor does not infer walls from arbitrary GLB meshes. Expand **Room shell → Walls** or **Partitions** for individual visibility buttons. **All walls** temporarily ignores these hides.
+Double-click the XYZ navigator or choose **View → Reset perspective** (Alt+0) to return from an axis view without reframing the room.
+
+The selector beside Free and Planner applies only to the 3D editor. **By angle** keeps the customary camera cutaway. When the plan has named area zones or multiple enclosed regions, pick a target under **View → Focus on room** or double-click its entry under **Scene → Views**. Interior doors count as closed boundaries for finding rooms. Sight lines sample the selected floor. Very narrow, irregular areas can require manual adjustment. The editor does not infer walls from arbitrary GLB meshes. Expand **Room shell → Walls** or **Partitions** for individual visibility buttons. **All walls** temporarily ignores these hides.
 
 In 3D, right-click a hidden piece in **Scene** and choose **Cut to selection**. The cut opens just in front of the object. Orbit, deselect or move the furniture: the plane stays fixed in the room. Choose **Edit cut** to adjust it, or **Shift+C** to go back to the previous wall view.
 

@@ -12,6 +12,33 @@ def download(url,p,digest):
     with urllib.request.urlopen(url,timeout=90) as src,p.open("wb") as out: shutil.copyfileobj(src,out)
     if sha(p)!=digest:
         p.unlink(); raise RuntimeError("SHA-256 mismatch: "+url)
+def write_sums(payload):
+    with (payload/"SHA256SUMS").open("w") as sums:
+        for p in sorted(payload.rglob("*")):
+            if p.is_file() and p.name!="SHA256SUMS": sums.write(sha(p)+"  "+p.relative_to(payload).as_posix()+"\n")
+def portable_archive(payload,output,version,revision):
+    # This runs only after the AppImage has been sealed. Keep the identical
+    # binaries, codec plugins and runtime licences without requiring a mount.
+    output.mkdir(parents=True,exist_ok=True)
+    (payload/"run.sh").write_text(
+        '#!/bin/sh\nset -eu\nHERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)\n'
+        'export KRIV_INSTALL_KIND=arch-archive\n'
+        'export LD_LIBRARY_PATH="$HERE/lib§{LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"\n'
+        'exec "$HERE/kriv-qt" "$@"\n'.replace("§","$"))
+    (payload/"run.sh").chmod(0o755)
+    (payload/"START.txt").write_text(
+        "Keep this directory intact. Run ./run.sh or ./run.sh /path/to/project.kriv.\n"
+        "Qt, CAD, Cycles and OpenImageIO are included. No FUSE or runtime download is required.\n"
+        "Use a compatible Arch x86-64 host with glibc, C++ runtime and graphics drivers.\n"
+        "Updates: download the new build and extract it separately; this folder is not replaced in place.\n")
+    write_sums(payload)
+    label=f"kriv-{version}-arch-portable-x86_64"
+    dest=output/(label+".tar.gz")
+    with tarfile.open(dest,"w:gz",compresslevel=5) as arc:
+        arc.add(payload,arcname=label)
+    (output/"REVISION.txt").write_text(revision+"\n")
+    (output/"SHA256SUMS").write_text(sha(dest)+"  "+dest.name+"\n")
+    print(dest)
 def build(a):
     if sha(a.archive)!=a.sha256 or sha(a.runtime)!=a.runtime_sha256: raise SystemExit("Input SHA-256 mismatch")
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",a.version) or not re.fullmatch("[0-9a-f]{40}",a.revision):
@@ -84,9 +111,7 @@ def build(a):
             raise SystemExit("AppRun revision mismatch")
         if subprocess.check_output([appdir/"AppRun","--version"],env=env,text=True).strip()!="kriv "+a.version:
             raise SystemExit("AppRun application version mismatch")
-        with (payload/"SHA256SUMS").open("w") as sums:
-            for p in sorted(payload.rglob("*")):
-                if p.is_file() and p.name!="SHA256SUMS": sums.write(sha(p)+"  "+p.relative_to(payload).as_posix()+"\n")
+        write_sums(payload)
         output=a.output/f"kriv-{a.version}-linux-x86_64.AppImage"; squash=work/"payload.squashfs"
         subprocess.run(["mksquashfs",str(appdir),str(squash),"-noappend","-all-root","-comp","zstd",
                         "-Xcompression-level","8","-processors","2"],check=True)
@@ -111,8 +136,10 @@ def build(a):
         output.with_name(output.name+".json").write_text(json.dumps(record,indent=2)+"\n")
         output.with_name(output.name+".sha256").write_text(sha(output)+"  "+output.name+"\n")
         print(output)
+        if a.portable: portable_archive(payload,a.portable,a.version,a.revision)
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for name in ("archive","sha256","revision","version","runtime","runtime-sha256","output","cache"):
         p.add_argument("--"+name,required=True,type=Path if name in ("archive","runtime","output","cache") else str)
+    p.add_argument("--portable",type=Path,help="Also write an extracted-runtime tarball with run.sh")
     p.add_argument("--download",action="store_true"); build(p.parse_args())

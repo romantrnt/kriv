@@ -461,6 +461,7 @@ bool Document::save(const QString &path, QString *error) {
     return true;
 }
 void Document::apply(const QJsonObject &state,const QString &selection) {
+    if(state["assets"]!=m_data.value("assets"))m_planSurfaces.clear();
     m_data=state;
     m_selected=selection;
     emit changed();
@@ -1630,6 +1631,11 @@ bool Document::placeFurniture(const PreparedFurniture &prepared,std::optional<QP
 }
 void Document::removeSelection() {
     if (m_selected.isEmpty()) return;
+    const auto selected=selectedObject();
+    // If lowering is unsafe, keep the original poses and release only the
+    // immediate links. Undo still restores the complete original assembly.
+    if((selected["textile"]=="tablecloth" || selected["kind"]=="mattress") &&
+       changeCover(selected,false))return;
     QJsonArray list;
     for (const auto &raw : objects()) {
         auto other=raw.toObject();

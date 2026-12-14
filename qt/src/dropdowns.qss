@@ -42,20 +42,20 @@ QFrame#editor-title { min-height: 25px; background: @panel@; border: none; }
 QFrame#editor-title QFrame#inspector-context, QFrame#editor-title QLabel#property-context {
     background: transparent; border: none; padding: 0; font-weight: 400;
 }
-QFrame#editor-title QToolButton, QToolBar#tools QToolButton, QToolBar#editor-header QToolButton {
+QFrame#editor-title QToolButton, QToolBar#tools QToolButton, QWidget#editor-header-group QToolBar QToolButton {
     color: @ink@; border: 1px solid transparent; border-radius: 3px;
     padding: 1px 3px; background: transparent;
 }
-QFrame#editor-title QToolButton:checked, QToolBar#tools QToolButton:checked, QToolBar#editor-header QToolButton:checked {
+QFrame#editor-title QToolButton:checked, QToolBar#tools QToolButton:checked, QWidget#editor-header-group QToolBar QToolButton:checked {
     background: @section@; color: @ink@;
 }
-QFrame#editor-title QToolButton:hover, QToolBar#tools QToolButton:hover, QToolBar#editor-header QToolButton:hover {
+QFrame#editor-title QToolButton:hover, QToolBar#tools QToolButton:hover, QWidget#editor-header-group QToolBar QToolButton:hover {
     background: @highlight@; color: palette(highlighted-text);
 }
-QFrame#editor-title QToolButton:pressed, QToolBar#tools QToolButton:pressed, QToolBar#editor-header QToolButton:pressed {
+QFrame#editor-title QToolButton:pressed, QToolBar#tools QToolButton:pressed, QWidget#editor-header-group QToolBar QToolButton:pressed {
     background: @input@; color: @ink@;
 }
-QFrame#editor-title QToolButton:focus, QToolBar#tools QToolButton:focus, QToolBar#editor-header QToolButton:focus {
+QFrame#editor-title QToolButton:focus, QToolBar#tools QToolButton:focus, QWidget#editor-header-group QToolBar QToolButton:focus {
     border-color: palette(placeholder-text);
 }
 QFrame#editor-title QToolButton#scene-filter { padding-right: 15px; }
@@ -85,7 +85,7 @@ QTabBar#workspace-tabs::tab {
 QTabBar#workspace-tabs::tab:selected { background: @panel@; }
 QTabBar#workspace-tabs::tab:hover { background: @section@; color: palette(window-text); }
 QTabBar#workspace-tabs::tab:focus { color: palette(text); }
-QToolBar#tools::separator, QToolBar#editor-header::separator {
+QToolBar#tools::separator, QWidget#editor-header-group QToolBar::separator {
     width: 1px; background: @seam@; margin: 4px 4px;
 }
 QStatusBar::item { border: none; }
@@ -94,27 +94,27 @@ QLabel#gesture-help { padding: 0 5px; }
 /* The 3D header continues into the sculpted Options return. No horizontal
    stroke across this junction, no extra background on the child toolbars. */
 QWidget#editor-header-group { background: @header@; border: none; min-height: 27px; }
-QToolBar#editor-header { background: transparent; border: none; padding: 1px 3px; spacing: 2px; }
-QToolBar#editor-header QToolButton[popupMode="2"] { padding-right: 15px; }
-QToolBar#editor-header QComboBox {
+QWidget#editor-header-group QToolBar { background: transparent; border: none; padding: 1px 3px; spacing: 2px; }
+QWidget#editor-header-group QToolBar QToolButton[popupMode="2"] { padding-right: 15px; }
+QWidget#editor-header-group QToolBar QComboBox {
     background: @well@; border: 1px solid transparent; border-radius: 3px; min-height: 18px; padding: 0 3px;
 }
-QToolBar#editor-header QComboBox:hover { border-color: palette(mid); }
-QToolBar#editor-header QComboBox:focus { border-color: palette(placeholder-text); }
-QToolBar#editor-header QComboBox#placement-mode QToolButton {
+QWidget#editor-header-group QToolBar QComboBox:hover { border-color: palette(mid); }
+QWidget#editor-header-group QToolBar QComboBox:focus { border-color: palette(placeholder-text); }
+QWidget#editor-header-group QToolBar QComboBox#placement-mode QToolButton {
     padding: 1px 6px; border: 1px solid transparent; border-radius: 0; background: @well@;
 }
-QToolBar#editor-header QComboBox#placement-mode QToolButton#choose-free {
+QWidget#editor-header-group QToolBar QComboBox#placement-mode QToolButton#choose-free {
     border-top-left-radius: 3px; border-bottom-left-radius: 3px;
 }
-QToolBar#editor-header QComboBox#placement-mode QToolButton#choose-planner {
+QWidget#editor-header-group QToolBar QComboBox#placement-mode QToolButton#choose-planner {
     border-top-right-radius: 3px; border-bottom-right-radius: 3px;
 }
-QToolBar#editor-header QComboBox#placement-mode QToolButton:checked {
+QWidget#editor-header-group QToolBar QComboBox#placement-mode QToolButton:checked {
     background: @active@; color: palette(highlighted-text);
 }
-QToolBar#editor-header QComboBox#placement-mode QToolButton:hover { background: @highlight@; color: palette(highlighted-text); }
-QToolBar#editor-header QComboBox#placement-mode QToolButton:pressed { background: @input@; color: palette(text); }
+QWidget#editor-header-group QToolBar QComboBox#placement-mode QToolButton:hover { background: @highlight@; color: palette(highlighted-text); }
+QWidget#editor-header-group QToolBar QComboBox#placement-mode QToolButton:pressed { background: @input@; color: palette(text); }
 
 QFrame#viewport-shading { background: transparent; border: none; }
 QWidget#viewport-shading QToolButton {
@@ -165,11 +165,22 @@ QWidget#open-tools QToolButton:hover, QFrame#planner-actions QToolButton:hover {
 QWidget#open-tools QToolButton:pressed, QFrame#planner-actions QToolButton:pressed {
     background: @input@; color: palette(text);
 }
-QWidget#open-tools QToolButton:focus, QFrame#planner-actions QToolButton:focus {
+QWidget#open-tools QToolButton:focus {
     border-color: palette(placeholder-text);
 }
-QFrame#planner-actions { background: @well@; border: 1px solid @input@; border-radius: 4px; }
-QFrame#planner-actions QToolButton { min-width: 22px; min-height: 22px; padding: 1px 4px; }
+QFrame#planner-actions QToolButton, QFrame#wall-view-controls QToolButton {
+    min-width: 22px; min-height: 22px; padding: 1px 4px;
+    background: transparent; border: 1px solid transparent; border-radius: 4px; color: @ink@;
+}
+QFrame#wall-view-controls QToolButton:checked { background: @active@; color: palette(highlighted-text); }
+QFrame#wall-view-controls QToolButton:hover { background: @highlight@; color: palette(highlighted-text); }
+QFrame#wall-view-controls QToolButton:pressed { background: @input@; }
+QFrame#wall-view-controls QToolButton:focus, QFrame#planner-actions QToolButton:focus {
+    background: @highlight@; color: palette(highlighted-text); border-color: transparent;
+}
+QFrame#wall-view-controls QToolButton:checked:focus, QFrame#planner-actions QToolButton:checked:focus {
+    background: @active@; border-color: transparent;
+}
 QFrame#planner-actions QFrame#action-divider { background: @value@; border: none; margin: 2px 0; }
 
 /* Lists and inspector. Compact rows in the outliner, shallow wells under

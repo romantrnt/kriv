@@ -120,6 +120,7 @@ public:
 signals:
     void wallViewChanged();
     void paintHint(const QString &message);
+    void supportHint(const QString &message);
     void notice(const QString &message);
 protected:
     void initializeGL() override;
@@ -211,7 +212,8 @@ private:
     void ensureWallPalette();
     void paletteAt(QPoint cursor);
     void commitBrush(const QJsonArray &points);
-    void cancelDot(){++m_dotGeneration;}
+    void cancelDot(){++m_dotGeneration;m_dotPending=false;}
+    bool m_dotPending=false;
     quint64 m_dotGeneration=0;
     void sampleWallStroke(QPointF screen);
     void clearGesture();

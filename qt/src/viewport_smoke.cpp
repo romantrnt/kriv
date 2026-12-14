@@ -63,7 +63,13 @@ int runViewportSmoke(Window &window,const QString &destination) {
         v->isometricView();wait();QTest::mouseClick(nav,Qt::LeftButton,{},nav->axisPoint(0,1).toPoint());wait();
         check(v->orthographic()&&QVector3D::dotProduct(v->viewDirection(),{1,0,0})>.99,"positive X click selects orthographic X");window.grab().save(out.filePath("axis-x.png"));
         QTest::mouseClick(nav,Qt::LeftButton,{},nav->axisPoint(0,1).toPoint());wait();check(v->viewDirection().x()<-.99,"aligned axis click reverses view");
-        QTest::mouseClick(nav,Qt::LeftButton,{},QPoint(56,120));wait();check(!v->orthographic(),"Iso restores perspective");
+        QTest::mouseDClick(nav,Qt::LeftButton,{},QPoint(56,53));wait();
+        check(!v->orthographic(),"double-click on the navigator restores perspective");
+        auto *resetView=window.findChild<QAction *>("restore-perspective");
+        check(resetView && resetView->shortcut()==QKeySequence("Alt+0"),"perspective command has its own binding");
+        v->axisView(2,1);window.activateWindow();v->setFocus();wait();
+        QTest::keyClick(v,Qt::Key_0,Qt::AltModifier);wait();
+        check(!v->orthographic() && d.data()==state,"perspective shortcut changes the camera only");
         const auto direction=v->viewDirection();QTest::mousePress(nav,Qt::LeftButton,{},QPoint(55,52));QTest::mouseMove(nav,QPoint(70,61),30);QTest::mouseRelease(nav,Qt::LeftButton,{},QPoint(70,61));wait();
         check((v->viewDirection()-direction).length()>.02 && d.data()==state,"navigator orbit changes camera only");v->isometricView();wait();
         const auto orbitDirection=v->viewDirection();clickAction("tool-orbit-camera");QTest::mousePress(v,Qt::LeftButton,{},QPoint(150,150));QTest::mouseMove(v,QPoint(175,165),30);QTest::mouseRelease(v,Qt::LeftButton,{},QPoint(175,165));wait();

@@ -160,6 +160,11 @@ int runWallPaintSmoke(Window &window,const QString &evidence) {
     QTest::mouseClick(flat,Qt::LeftButton,{},mid);
     QTest::qWait(QApplication::doubleClickInterval()+75);
     if(doc.undo.index()!=beforeIndex)return fail("Flat painting marked the door opening");
+    QTest::mouseClick(flat,Qt::LeftButton,{},mid-QPoint(175,0));
+    QTest::keyClick(flat,Qt::Key_Escape);
+    QTest::qWait(QApplication::doubleClickInterval()+75);
+    if(view->findChild<QWidget *>("wall-canvas")!=flat || !flat->isVisible() || doc.data()!=beforeFlat || doc.undo.index()!=beforeIndex)
+        return fail("Escape left a delayed dab behind or closed the active canvas.");
     QTest::mousePress(flat,Qt::LeftButton,{},mid-QPoint(175,0));
     QTest::mouseMove(flat,mid-QPoint(150,50),30);
     QTest::mouseRelease(flat,Qt::LeftButton,{},mid-QPoint(120,20));
@@ -170,6 +175,9 @@ int runWallPaintSmoke(Window &window,const QString &evidence) {
     window.screen()->grabWindow(window.winId()).save(output.filePath("flat-palette.png"));
     QTest::keyClick(palette,Qt::Key_Escape);
     QTest::mouseClick(flat->findChild<QPushButton *>("canvas-back"),Qt::LeftButton);
+    QTest::keyClick(view,Qt::Key_Escape);
+    if(brush->isChecked() || window.findChild<QAction *>("open-wall-palette")->isEnabled())
+        return fail("Escape from idle 3D painting did not return to placement.");
     doc.undo.undo();if(doc.data()!=beforeFlat)return fail("Canvas Undo changed other edits");
     doc.undo.redo();
     const auto savedPaint=doc.room().value("wallPaint");

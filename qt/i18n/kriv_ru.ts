@@ -1266,6 +1266,8 @@
 </context>
     <context>
         <name>kriv::Window</name>
+        <message><source>Reset perspective</source><translation>Сбросить перспективу</translation></message>
+        <message><source>All rooms</source><translation>Все комнаты</translation></message>
         <message><source>Replace selected item</source><translation>Заменить выбранный предмет</translation></message>
         <message><source>In 3D, hold Alt while dragging onto an item to replace it.</source><translation>В 3D перетащите модель на предмет с зажатой Alt, чтобы заменить его.</translation></message>
         <message><source>Fit a separate textile to the tabletop. It moves with the table in Planner.</source><translation>Подогнать скатерть к столешнице. В планировщике она перемещается вместе со столом.</translation></message>
@@ -2829,4 +2831,8 @@ Unclassified: %1 m²</source>
         <translation>Сетка узлов</translation>
     </message>
 </context>
+    <context>
+        <name>kriv::ViewNavigation</name>
+        <message><source>Click an axis for an orthographic view. Drag to orbit. Double-click to reset perspective.</source><translation>Нажмите на ось для ортогонального вида. Перетащите для вращения. Двойной щелчок вернёт перспективу.</translation></message>
+    </context>
 </TS>

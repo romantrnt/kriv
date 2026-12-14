@@ -11,7 +11,10 @@ static void exerciseWallView(Window &w,const QDir &out) {
     check(d.place(d.candidate("desk",{1.5,2})) && d.place(d.candidate("sofa",{6,2})),"furniture in two distinct rooms");
     const auto sofa=d.selection();d.select({});
     w.setViewMode(ViewMode::MaterialPreview);v->fit();v->isometricView();QTest::qWait(280);
-    auto *walls=w.findChild<QComboBox *>("wall-visibility"),*rooms=w.findChild<QComboBox *>("focus-room");
+    auto *walls=w.findChild<QComboBox *>("wall-visibility");
+    auto *rooms=w.findChild<QMenu *>("focus-room");
+    auto *viewMenu=w.findChild<QMenu *>("view-commands");
+    auto *wallBar=v->findChild<QWidget *>("wall-view-controls");
     auto frame=[&](const char *name){QTest::qWait(200);check(w.grab().save(out.filePath(name)),"captured editor wall mode");};
     const auto before=d.data();const int history=d.undo.index();
     auto scene=[&](){
@@ -19,7 +22,9 @@ static void exerciseWallView(Window &w,const QDir &out) {
         QFile file(path);check(file.open(QIODevice::ReadOnly),"GLB readable");return file.readAll();
     };
     const auto intact=scene();
-    check(walls && walls->isVisible() && rooms && rooms->count()==4,"3D header and three separate rooms with door closed for analysis only");
+    check(walls && walls->isVisible() && rooms && viewMenu && viewMenu->actions().contains(rooms->menuAction())
+          && rooms->menuAction()->isVisible() && wallBar && !wallBar->isVisible() && v->focusRooms().size()==3,
+          "3D header and three separate rooms under View, not an idle floating control");
     const auto byAngle=v->grabFramebuffer();
     QTest::keyClick(walls,Qt::Key_Down);frame("walls-all.png");const auto all=v->grabFramebuffer();
     check(v->wallMode()==Viewport::AllWalls && all!=byAngle && scene()==intact,"All walls differs from By angle, same GLB");
@@ -61,15 +66,23 @@ static void exerciseWallView(Window &w,const QDir &out) {
     check(d.selection()==sofa,"the same sofa is selectable from the visible side");d.select({});
     QTest::keyClick(walls,Qt::Key_Home);v->axisView(0,1);QTest::qWait(180);
     int left=-1,right=-1;
-    for(int i=1;i<rooms->count();++i) {
-        QTest::keyClick(rooms,Qt::Key_Down);QTest::qWait(100);
+    auto chooseRoom=[&](int index,bool mouse){
+        rooms->popup(walls->mapToGlobal(QPoint(0,walls->height())));QTest::qWait(100);
+        check(rooms->actions().size()==4,"All rooms and three targets are available");
+        auto *option=rooms->actions().at(index);
+        if(mouse)QTest::mouseClick(rooms,Qt::LeftButton,{},rooms->actionGeometry(option).center());
+        else {rooms->setActiveAction(option);QTest::keyClick(rooms,Qt::Key_Return);}
+        QTest::qWait(100);
+        check(v->focusIndex()==index-1 && !wallBar->isVisible(),"picked a camera target without a floating menu");
+    };
+    for(int i=1;i<=v->focusRooms().size();++i) {
+        chooseRoom(i,i==1);
         if(v->wallOmitted(6) && v->wallOmitted(7))left=i;
         if(!v->wallOmitted(6) && !v->wallOmitted(7))right=i;
         check(!v->wallOmitted(5),"far wall never vanishes while looking from +X");
     }
     check(left>0 && right>0,"focus switches near and far rooms across corridor");
-    QTest::keyClick(rooms,Qt::Key_Home);
-    for(int i=0;i<left;++i)QTest::keyClick(rooms,Qt::Key_Down);
+    chooseRoom(0,false);chooseRoom(left,true);
     v->isometricView();v->orbitBy({-30,12});frame("walls-focus.png");
     check(!v->wallOmitted(5) && !v->wallOmitted(0),"orbit preserves both far boundaries");
     v->axisView(0,-1);QTest::qWait(160);

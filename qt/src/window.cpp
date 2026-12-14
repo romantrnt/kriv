@@ -233,7 +233,11 @@ public:
     }
     void resizeCells() {
         if(viewMode()!=QListView::IconMode) {setGridSize({});return;}
-        const int w=std::max(1,viewport()->width()-2);
+        // A vertical scrollbar can materialise during a thumbnail update.
+        // Reserve its width before choosing a grid; otherwise the last tile
+        // falls onto the next line without a change in dock width.
+        const int stable=maximumViewportSize().width()-verticalScrollBar()->sizeHint().width();
+        const int w=std::max(1,std::min(stable,viewport()->width())-2);
         const int columns=std::max(1,w/std::max(80,fontMetrics().horizontalAdvance("MMMMMM")));
         const int cellWidth=w/columns;
         const QSize cell(cellWidth,std::clamp(cellWidth*3/5,48,88)+fontMetrics().height()+13);
@@ -550,11 +554,13 @@ Window::Window(QWidget *parent) : QMainWindow(parent),m_document(this) {
     connect(m_viewport,&Viewport::notice,this,display);
     // Leaving Paint must restore the usual shortcut strip immediately, but
     // never clear a newer diagnostic from the document or another tool.
-    connect(m_viewport,&Viewport::paintHint,this,[this,display,previous=QString()](const QString &hint) mutable {
+    const auto contextualHint=[this,display,previous=QString()](const QString &hint) mutable {
         if(!hint.isEmpty())display(hint);
         else if(!previous.isEmpty() && statusBar()->currentMessage()==previous)statusBar()->clearMessage();
         previous=hint;
-    });
+    };
+    connect(m_viewport,&Viewport::paintHint,this,contextualHint);
+    connect(m_viewport,&Viewport::supportHint,this,contextualHint);
     connect(m_plan,&Plan::coordinate,this,[this](QPointF point){
         m_coordinate->setText(QString("%1, %2").arg(displayLength(point.x()),displayLength(point.y())));
     });
@@ -780,6 +786,12 @@ void Window::actions() {
     fit->setObjectName("frame-room");
     fit->setShortcut(QKeySequence("F"));
     view->addAction(fit);
+    auto *restore=view->addAction(tr("Reset perspective"),QKeySequence("Alt+0"),this,[this]{
+        if(m_mode==ViewMode::Plan)setViewMode(m_last3D);
+        m_viewport->isometricView();
+    });
+    restore->setObjectName("restore-perspective");restore->setAutoRepeat(false);
+    auto *roomFocus=view->addMenu(tr("Focus on room"));roomFocus->setObjectName("focus-room");
     auto *remember=view->addAction(tr("Save camera view"),this,[this]{
         statusBar()->showMessage(m_viewport->saveCameraView()
             ? tr("Camera stored in this project. Save the file to keep it.")
@@ -1048,7 +1060,7 @@ void Window::actions() {
     viewGroup({m_swapView,planAction,findChild<QAction *>("return-to-3d"),placement,shading->menuAction()});
     for(auto *a:shading->actions())if(a->isCheckable())a->setIconVisibleInMenu(false);
     viewGroup({grid,datumVisibility,section,cutToSelection,handles});
-    viewGroup({fit,frameSelection,moveTool,turn,findChild<QAction *>("tool-orbit-camera"),findChild<QAction *>("tool-pan-camera")});
+    viewGroup({fit,frameSelection,restore,roomFocus->menuAction(),moveTool,turn,findChild<QAction *>("tool-orbit-camera"),findChild<QAction *>("tool-pan-camera")});
     viewGroup({placeCamera,eye,remember,recall,forget});
     viewGroup({interior,soft});
     for(auto *a:originalViewActions)

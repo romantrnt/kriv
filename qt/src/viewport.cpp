@@ -1,4 +1,5 @@
 #include "editor_colors.hpp"
+#include "editor_shapes.hpp"
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QCloseEvent>
@@ -1990,7 +1991,8 @@ public:
         footer->setAutoFillBackground(true);
         footer->setGeometry(0,ring->height()+4,ring->width(),94);
         setFixedSize(ring->width(),footer->geometry().bottom()+1);
-        setMask(QRegion(ring->geometry(),QRegion::Ellipse).united(QRegion(footer->geometry())));
+        setMask(QRegion(ring->geometry(),QRegion::Ellipse).united(
+            editor::popupShape(footer->size(),5).translated(footer->pos())));
         setFocusProxy(ring);
     }
 };
@@ -2522,6 +2524,7 @@ void Viewport::mouseReleaseEvent(QMouseEvent *e) {
     clearGesture();
 }
 void Viewport::clearGesture() {
+    emit supportHint({});
     m_precision=false;
     m_handle=-1;m_contextPending=false;
     if(m_dragCut){m_cutYaw=m_startYaw;m_cutTilt=m_startTilt;m_cutOffset=m_dragStart;m_dragCut=0;}
@@ -2548,9 +2551,12 @@ void Viewport::keyReleaseEvent(QKeyEvent *e) {
 void Viewport::keyPressEvent(QKeyEvent *e) {
     if(e->key()==Qt::Key_Control && !e->isAutoRepeat() && refreshPrecision(true)){e->accept();return;}
     if (e->key()==Qt::Key_Escape){
-        const bool idle=m_grabbed.isEmpty() && !m_dragCut && !m_painting;
+        const bool idle=m_grabbed.isEmpty() && !m_dragCut && !m_painting && !m_dotPending &&
+                        !m_orbit && !m_panning && !m_turning && !m_contextPending;
         cancelDot();clearGesture();
-        if(idle && m_interactionTool!=0)
+        if(idle && m_wallPainting && !e->isAutoRepeat()){
+            if(auto *paint=window()->findChild<QAction *>("paint-wall-side"))paint->setChecked(false);
+        }else if(idle && m_interactionTool!=0)
             if(auto *move=window()->findChild<QAction *>("tool-move-object"))move->trigger();
     }
     else if(const int axis=moveAxisForKey(e->key());axis>=0 && !m_quarterTurn && !m_surfaceMove && !m_grabbed.isEmpty() && !e->modifiers()){

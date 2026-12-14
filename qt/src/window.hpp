@@ -76,6 +76,7 @@ private:
     void buildWorkspaceShell();
     void updateWorkspacePresentation();
     void syncPlannerActions();
+    void arrangeEditorHeader();
     void buildLibrary();
     void openFurnitureLibrary();
     void openLibraryStudio();
@@ -118,7 +119,7 @@ private:
     Viewport *m_viewport=nullptr;
     FinalRenderDialog *m_finalRender=nullptr;
     QStackedWidget *m_stack=nullptr;
-    QToolBar *m_toolbar=nullptr,*m_editorHeader=nullptr;
+    QToolBar *m_toolbar=nullptr,*m_editorHeader=nullptr,*m_policyHeader=nullptr;
     QTabBar *m_workspaces=nullptr;
     QComboBox *m_editorMode=nullptr;
     QWidget *m_viewportPage=nullptr,*m_shadingControls=nullptr,*m_editorHeaderGroup=nullptr;

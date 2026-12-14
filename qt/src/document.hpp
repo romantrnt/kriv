@@ -1,5 +1,6 @@
 #pragma once
 #include "room_tools.hpp"
+#include <QCache>
 #include <QColor>
 #include <QHash>
 #include <QJsonArray>
@@ -145,6 +146,9 @@ private:
     bool fitsGroup(const QJsonObject &item,const QHash<QString,QJsonObject> &group,QString *reason) const;
     bool commitPose(const QJsonObject &item,const PreparedFurniture *replacement,QString *reason,
                     const QHash<QString,QJsonObject> *refit=nullptr);
+    bool changeCover(QJsonObject layer,bool adding);
+    std::optional<double> planContact(const QJsonObject &item,const QJsonObject &support) const;
+    mutable QCache<QString,QVector<float>> m_planSurfaces{32};
     bool fitsAgainst(const QJsonObject &item,const QJsonArray &scene,QString *reason) const;
     bool resolveFurniturePosition(QJsonObject &item,std::optional<QPointF> position,QString *reason,bool fromPreview) const;
     friend class Edit;

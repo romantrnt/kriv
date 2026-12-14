@@ -71,7 +71,7 @@ Deck deck(const QJsonObject &support,std::optional<double> contact={}) {
     const double w=support["w"].toDouble(),d=support["d"].toDouble(),
                  h=support["h"].toDouble(),bottom=support["y"].toDouble();
     const auto kind=support["kind"].toString();
-    Deck result{{-w*.5,-d*.5,w,d},bottom+h,kind=="side_table" || kind=="stool"};
+    Deck result{{-w*.5,-d*.5,w,d},bottom+h,kind=="side_table" || kind=="stool" || support["drape"]=="round"};
     if(kind=="bed"){
         // Same dimensions as the built-in bed's padded surface and back.
         const double rear=std::max(-.475*d,-.46*d+.055);
@@ -177,7 +177,15 @@ QJsonObject Document::onHighestSurface(QJsonObject item) const {
         if(ceiling<=best["y"].toDouble() || contact::related(support,item,list))continue;
         std::optional<double> level;
         if(contact::parent(item)==support["id"].toString())level=contact::heightOn(item,support);
-        const auto result=contact::resolve(item,support,level,0.);
+        // Cull by the oriented bounds first; do not decode off-pointer meshes.
+        auto result=contact::resolve(item,support,level,0.);
+        if(result.isEmpty())continue;
+        if(support["kind"]=="import"){
+            const auto measured=planContact(item,support);
+            if(!measured)continue;
+            if(!level || std::abs(*level-*measured)>.004)
+                result=contact::resolve(item,support,measured,0.);
+        }
         if(!result.isEmpty() && result["y"].toDouble()>best["y"].toDouble())best=result;
     }
     return best;

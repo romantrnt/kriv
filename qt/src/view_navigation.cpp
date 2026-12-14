@@ -7,9 +7,9 @@
 #include <algorithm>
 namespace kriv {
 ViewNavigation::ViewNavigation(Viewport *v):QWidget(v),m_viewport(v) {
-    setObjectName("view-navigation");setFixedSize(112,136);
+    setObjectName("view-navigation");setFixedSize(112,106);
     setAccessibleName(tr("View navigation"));
-    setToolTip(tr("Click an axis for an orthographic view. Drag to orbit. Iso returns to perspective."));
+    setToolTip(tr("Click an axis for an orthographic view. Drag to orbit. Double-click to reset perspective."));
     setCursor(Qt::OpenHandCursor);
 }
 QList<ViewNavigation::Tip> ViewNavigation::tips() const {
@@ -30,8 +30,11 @@ void ViewNavigation::paintEvent(QPaintEvent *) {
         p.setBrush(tip.sign>0?c:QColor("#303235"));p.drawEllipse(tip.point,r,r);
         if(tip.sign>0){p.setPen(QColor("#202226"));p.drawText(QRectF(tip.point-QPointF(9,9),QSizeF(18,18)),Qt::AlignCenter,QString("XYZ")[tip.axis]);}
     }
-    p.setPen(QPen(QColor("#65686c"),1));p.setBrush(QColor("#333538"));p.drawRoundedRect(QRectF(30,109,52,23),3,3);
-    p.setPen(QColor("#d7d9dc"));p.drawText(QRectF(30,109,52,23),Qt::AlignCenter,"Iso");
+}
+void ViewNavigation::mouseDoubleClickEvent(QMouseEvent *e) {
+    if(e->button()!=Qt::LeftButton){QWidget::mouseDoubleClickEvent(e);return;}
+    m_tracking=m_dragging=false;setCursor(Qt::OpenHandCursor);
+    m_viewport->isometricView();e->accept();
 }
 void ViewNavigation::mousePressEvent(QMouseEvent *e) {if(e->button()==Qt::LeftButton){m_press=m_last=e->position();m_tracking=true;m_dragging=false;setCursor(Qt::ClosedHandCursor);e->accept();}}
 void ViewNavigation::mouseMoveEvent(QMouseEvent *e) {
@@ -44,8 +47,8 @@ void ViewNavigation::mouseReleaseEvent(QMouseEvent *e) {
     if(e->button()!=Qt::LeftButton||!m_tracking)return;
     m_tracking=false;setCursor(Qt::OpenHandCursor);
     if(!m_dragging) {
-        if(QRectF(30,109,52,23).contains(e->position()))m_viewport->isometricView();
-        else {auto list=tips();std::reverse(list.begin(),list.end());for(auto tip:list)if(QLineF(tip.point,e->position()).length()<11){m_viewport->axisView(tip.axis,tip.sign);break;}}
+        auto list=tips();std::reverse(list.begin(),list.end());
+        for(auto tip:list)if(QLineF(tip.point,e->position()).length()<11){m_viewport->axisView(tip.axis,tip.sign);break;}
     }
     e->accept();
 }

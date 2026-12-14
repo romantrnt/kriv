@@ -130,7 +130,7 @@ QJsonObject Viewport::surfacePreview(QJsonObject item,QPointF screen) {
             m_supportName=raw.toObject()["name"].toString();break;
         }
         QString reason;
-        emit notice(m_document.canPlace(result,&reason)?
+        emit supportHint(m_document.canPlace(result,&reason)?
             tr("%1, %2 mm").arg(m_supportName).arg(qRound(result["y"].toDouble()*1000)):reason);
         return result;
     };

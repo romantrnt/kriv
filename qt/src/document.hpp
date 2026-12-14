@@ -1,6 +1,7 @@
 #pragma once
 #include "room_tools.hpp"
 #include <QColor>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QObject>
@@ -83,7 +84,9 @@ public:
     QString objectAt(QPointF world) const;
     QJsonObject candidate(const QString &kind, QPointF position,bool precision=false) const;
     QJsonObject moved(QPointF position,bool precision=false) const;
-    QJsonObject onSurface(QJsonObject item,const QString &supportId) const;
+    QJsonObject onSurface(QJsonObject item,const QString &supportId,
+                          std::optional<double> contactY={},double edgeReach=0) const;
+    QHash<QString,QJsonObject> placementGroup(QJsonObject item) const;
     QJsonObject onHighestSurface(QJsonObject item) const;
     QJsonObject cadRoomPlacement(QPointF position) const;
     bool releaseCadRoomPlacement();
@@ -129,6 +132,7 @@ signals:
     void selectionChanged();
 
 private:
+    bool fitsAgainst(const QJsonObject &item,const QJsonArray &scene,QString *reason) const;
     bool resolveFurniturePosition(QJsonObject &item,std::optional<QPointF> position,QString *reason,bool fromPreview) const;
     friend class Edit;
     bool editDatums(QJsonObject datums,const QString &label,QString *error);

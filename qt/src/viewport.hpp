@@ -141,6 +141,7 @@ private:
     void rebuild();
     void drawGrid();
     QJsonObject surfacePreview(QJsonObject item,QPointF screen);
+    bool surfaceContact(const QJsonObject &item,const Batch &batch) const;
     void commitMove();
     bool m_turning=false,m_duplicate=false;
     QPointF m_turnCenter;
@@ -227,7 +228,7 @@ private:
     QVector<Vertex> m_carriedMesh;
     QVector<SurfaceMaterial> m_carriedSurfaces;
     QVector<MaterialRun> m_carriedRuns;
-    bool m_carriedDirty=false;
+    bool m_carriedDirty=false,m_carriedHung=false;
     void prepareCarry(const QMimeData &data);
     void releaseCarry();
     QOpenGLBuffer m_carriedBuffer;

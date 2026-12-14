@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: MIT
+// Real triangle contact matters on shelves, cushions, imported beds and
+// hollow props. A top-of-bounds test alone places items on empty air.
+// Sample the centre and both axes of the load-bearing footprint. Ignore
+// geometry below the deck and reject an obstruction above it (e.g. a shelf).
+bool Viewport::surfaceContact(const QJsonObject &item,const Batch &batch) const {
+    const auto y=float(item["y"].toDouble());
+    const auto top=y+float(item["h"].toDouble());
+    const auto centre=QPointF(item["x"].toDouble(),item["z"].toDouble());
+    const auto corners=footprint(item);
+    if(corners.size()!=4)return true; // custom CAD profiles use their own footprint gate
+    const auto mid=(corners[0]+corners[2])*.5;
+    std::array<QPointF,9> points{centre};
+    for(int i=0;i<4;++i) {
+        // Avoid bevels along the outer few millimetres of a drawn surface.
+        points[1+i]=mid+(corners[i]-mid)*.95;
+        points[5+i]=mid+((corners[i]+corners[(i+1)%4])*.5-mid)*.95;
+    }
+    const auto bounds=corners.boundingRect().adjusted(-.001,-.001,.001,.001);
+    unsigned found=0;
+    const auto *v=m_vertices.constData();
+    for(int k=batch.first;k+2<batch.first+batch.count;k+=3){
+        const auto &a=v[k],&b=v[k+1],&c=v[k+2];
+        if(std::max({a.y,b.y,c.y})<y-.002f || std::min({a.y,b.y,c.y})>top+.002f ||
+           std::max({a.x,b.x,c.x})<bounds.left() || std::min({a.x,b.x,c.x})>bounds.right() ||
+           std::max({a.z,b.z,c.z})<bounds.top() || std::min({a.z,b.z,c.z})>bounds.bottom())continue;
+        const auto ab=QPointF(b.x-a.x,b.z-a.z),ac=QPointF(c.x-a.x,c.z-a.z);
+        const auto determinant=cross(ab,ac);
+        if(std::abs(determinant)<1.e-12)continue;
+        for(int i=0;i<9;++i) {
+            const auto delta=points[i]-QPointF(a.x,a.z);
+            const auto u=cross(delta,ac)/determinant,vv=cross(ab,delta)/determinant;
+            if(u<-.00005 || vv<-.00005 || u+vv>1.00005)continue;
+            const auto hitY=a.y+(b.y-a.y)*u+(c.y-a.y)*vv;
+            if(hitY>y+.003 && hitY<top-.001)return false;
+            if(std::abs(hitY-y)<=.0025 && (a.ny+b.ny+c.ny)>.5f)found|=1u<<i;
+        }
+        if(found==511 && batch.maximum.y()<=y+.003f)return true;
+    }
+    return found==511;
+}
+QJsonObject Viewport::surfacePreview(QJsonObject item,QPointF screen) {
+    m_supportName.clear();
+    if(item.isEmpty())return {};
+    const auto mount=placementHint(item);
+    const bool textile=(item.value("kind")=="rug" && item.value("textile")!="tablecloth") || flatTextile(item);
+    const bool frame=item.value("kind")=="picture";
+    const bool direct=!m_grabbed.isEmpty() && !m_modalMove;
+    const auto id=item.value("id").toString();
+    std::optional<SurfaceHit> hit;
+    if(mount=="wall" || frame || textile){
+        hit=pick(screen,id);
+        if(hit && hit->batch->paintWall>=0 && hit->batch->paintSides.value(hit->triangle)!=0){
+            const auto wall=hit->batch->paintWall;
+            const auto axis=wallAxis(m_document.room(),wall);
+            const auto along=unit(axis.p2()-axis.p1());
+            const auto sign=hit->batch->paintSides.value(hit->triangle);
+            const bool reverse=QPointF::dotProduct(perpendicular(along),inwardNormal(m_document.room(),wall))*sign<0;
+            double distance=QPointF::dotProduct(QPointF(hit->point.x(),hit->point.z())-axis.p1(),along);
+            double height=hit->point.y();
+            if(direct && item.value("hung").toBool()){
+                // Preserve the actual picked point across perpendicular faces.
+                const auto a=qDegreesToRadians(item.value("angle").toDouble());
+                const auto dx=QPointF::dotProduct(m_grabOffset,{std::cos(a),-std::sin(a)});
+                const auto n=inwardNormal(m_document.room(),wall)*(reverse?-1.:1.);
+                distance+=dx*QPointF::dotProduct(along,{n.y(),-n.x()});
+                height+=item.value("y").toDouble()+item.value("h").toDouble()*.5-m_grabPoint.y();
+            }
+            if(!m_precision){
+                const auto step=preferenceNumber("snapping/furnitureStepMm",1,1000)/1000.;
+                distance=std::round(distance/step)*step;
+                height=std::round(height/step)*step;
+            }
+            QString error;
+            auto mounted=m_document.wallPlacement(item,wall,reverse,&error,QPointF(distance,height));
+            if(mounted.isEmpty())emit notice(error.isEmpty()?tr("Point at the visible face of a wall."):error);
+            else {
+                if(id.isEmpty())mounted.remove("floorPose");
+                m_supportName=tr("Wall %1").arg(wall+1);
+            }
+            return mounted;
+        }
+        if(mount=="wall" && (!textile || !hit || !hit->batch->object.isEmpty() || std::abs(hit->point.y())>.002f)){
+            emit notice(tr("Point at the visible face of a wall."));return {};
+        }
+        if(textile && item.value("hung").toBool()){
+            const double depth=item["h"].toDouble();
+            item["h"]=item["d"].toDouble();item["d"]=depth;item.remove("hung");
+            item["angle"]=item.take("floorPose").toObject()["angle"].toDouble();
+            if(auto at=floorPoint(screen)) {
+                m_supportName=tr("Floor");
+                return m_document.onSurface(m_document.atPosition(item,*at,m_precision),{});
+            }
+            return {};
+        }
+    }
+    if(mount=="ceiling" && m_wallMode==ByAngle && !outline(m_document.room()).isEmpty()){
+        if(const auto at=floorPoint(screen)){
+            item.remove("restsOn");item["y"]=m_document.room()["height"].toDouble()-item["h"].toDouble();
+            m_supportName=tr("Ceiling");return m_document.atPosition(item,*at+m_grabOffset,m_precision);
+        }
+        return {};
+    }
+    targetFloor(screen);
+    if(!m_surfaceMove && (movesOnFloor(item) || textile) && m_wallMode==ByAngle){
+        if(auto p=floorPoint(screen)){
+            auto at=*p;
+            item=m_document.onSurface(item,{});m_supportName=tr("Floor");
+            if(direct)if(auto grip=floorPoint(screen,m_grabPoint.y()))at=*grip;
+            item=m_document.atPosition(item,at+m_grabOffset,m_precision);
+            if(length(at-*p)>.12 && !m_document.canPlace(item)){
+                const auto floor=m_document.atPosition(item,*p+m_grabOffset,m_precision);
+                if(m_document.canPlace(floor))item=floor;
+            }
+            m_dropTarget=QPointF(item["x"].toDouble(),item["z"].toDouble());
+            updateSightLines();
+            return item;
+        }
+        return {};
+    }
+    if(!hit)hit=pick(screen,id);
+    // Preserve an existing grip even when the ray falls over the lip or down
+    // onto the floor. Never attract objects through a section cut or a wall.
+    const auto oldId=item.value("restsOn").toObject()["id"].toString();
+    auto report=[&](const QJsonObject &result,const QString &support){
+        m_supportName=tr("Floor");
+        for(const auto &raw:m_document.objects())if(raw.toObject()["id"].toString()==support){
+            m_supportName=raw.toObject()["name"].toString();break;
+        }
+        QString reason;
+        emit notice(m_document.canPlace(result,&reason)?
+            tr("%1, %2 mm").arg(m_supportName).arg(qRound(result["y"].toDouble()*1000)):reason);
+        return result;
+    };
+    if(direct && !oldId.isEmpty() && hit && hit->batch->paintWall<0 &&
+       (hit->batch->object==oldId || hit->batch->object.isEmpty())){
+        if(const auto grip=floorPoint(screen,m_grabPoint.y())){
+            const auto anchored=m_document.onSurface(m_document.atPosition(item,*grip+m_grabOffset,m_precision),oldId,m_support,.05);
+            if(!anchored.isEmpty()){
+                const QVector3D target(float(anchored["x"].toDouble()),m_support,float(anchored["z"].toDouble()));
+                const auto clip=editorClip();
+                if(QVector3D::dotProduct(clip.toVector3D(),target)<=clip.w()){
+                    for(const auto &batch:m_batches)if(batch.object==oldId && !editorHidden(batch) && surfaceContact(anchored,batch))
+                        return report(anchored,oldId);
+                }
+            }
+        }
+    }
+    if(m_wallMode==ByAngle && item.value("kind")=="import" && !item.contains("behavior") &&
+       !item.value("hung").toBool() && direct && item.value("y").toDouble()<.01 &&
+       (!hit || hit->batch->object.isEmpty())){
+        if(const auto grip=floorPoint(screen,m_grabPoint.y())){
+            m_supportName=tr("Floor");item=m_document.onSurface(item,{});
+            return m_document.atPosition(item,*grip+m_grabOffset,m_precision);
+        }
+    }
+    if(!hit){emit notice(tr("Point at the floor or a horizontal surface."));return {};}
+    const auto &v=m_vertices[hit->triangle];
+    if(v.ny<.97f || (hit->batch->object.isEmpty() && std::abs(hit->point.y())>.002f)){
+        emit notice(tr("Point at the floor or a horizontal surface."));return {};
+    }
+    auto support=hit->batch->object;
+    auto level=hit->point.y();
+    // A floor rug is not a solid volume or an elevated shelf.
+    for(const auto &raw:m_document.objects())if(raw.toObject()["id"]==support){
+        const auto base=raw.toObject();
+        if((base["kind"]=="rug" || flatTextile(base)) && base["textile"]!="tablecloth" &&
+            !base["hung"].toBool() && base["y"].toDouble()<.01){support.clear();level=0;}
+        break;
+    }
+    const auto at=QPointF(hit->point.x(),hit->point.z())+m_grabOffset;
+    item=m_document.atPosition(item,at,m_precision);
+    const auto result=m_document.onSurface(item,support,level,.05);
+    if(result.isEmpty() || (!support.isEmpty() && !surfaceContact(result,*hit->batch))){
+        emit notice(tr("The whole footprint must fit on the surface."));return {};
+    }
+    return report(result,support);
+}

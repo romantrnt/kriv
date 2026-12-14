@@ -47,6 +47,7 @@ QJsonObject Document::wallPlacement(QJsonObject item,int wall,bool reverse,QStri
     }
     const double y=pointer?std::clamp(pointer->y()-h*.5,.04,height-h-.04):(height-h)*.5;
     item["angle"]=qRadiansToDegrees(std::atan2(normal.x(),normal.y()));
+    item.remove("restsOn");
     item["y"]=y;item["hung"]=true;
     // Try the centre, then slide to either side of an opening without rescaling.
     QVector<double> candidates{pointer?std::clamp(pointer->x(),w*.5,axis.length()-w*.5):axis.length()*.5};

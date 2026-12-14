@@ -1,0 +1,236 @@
+// SPDX-License-Identifier: MIT
+// A support is a relationship, not a second copy of a world transform.
+// The x/z/angle and y fields remain sufficient for older .kriv readers.
+namespace contact {
+using Poses=QHash<QString,QJsonObject>;
+
+QString parent(const QJsonObject &item) {
+    return item.value("restsOn").toObject().value("id").toString();
+}
+QPointF centre(const QJsonObject &item) {
+    return {item["x"].toDouble(),item["z"].toDouble()};
+}
+QPointF rotate(QPointF p,double degrees) {
+    const auto angle=qDegreesToRadians(degrees),c=std::cos(angle),s=std::sin(angle);
+    return {p.x()*c+p.y()*s,p.y()*c-p.x()*s};
+}
+QJsonObject find(const QJsonArray &items,const QString &id) {
+    if(!id.isEmpty())for(const auto &raw:items)if(raw.toObject()["id"]==id)return raw.toObject();
+    return {};
+}
+bool validLinks(const QJsonArray &items) {
+    QHash<QString,QString> links;
+    QSet<QString> ids;
+    for(const auto &raw:items){
+        const auto item=raw.toObject();
+        const auto id=item.value("id").toString();
+        ids.insert(id);
+        if(!item.contains("restsOn"))continue;
+        const auto level=item["restsOn"].toObject()["level"].toDouble(-1);
+        if(parent(item).isEmpty() || !std::isfinite(level) || level<=0 || level>1)return false;
+        links.insert(id,parent(item));
+    }
+    for(auto i=links.cbegin();i!=links.cend();++i) {
+        QString cursor=i.value();
+        for(int depth=0;!cursor.isEmpty();++depth){
+            if(!ids.contains(cursor) || depth>=links.size())return false;
+            cursor=links.value(cursor);
+        }
+    }
+    return true;
+}
+bool related(const QJsonObject &child,const QJsonObject &support,const QJsonArray &items) {
+    const auto id=support["id"].toString();
+    if(id.isEmpty())return false;
+    auto cursor=parent(child);
+    for(int n=0;!cursor.isEmpty() && n<=items.size();++n){
+        if(cursor==id)return true;
+        cursor=parent(find(items,cursor));
+    }
+    return false;
+}
+bool changed(const QJsonObject &before,const QJsonObject &after) {
+    for(auto key:{"x","y","z","angle","w","h","d","kind","asset","node"})
+        if(before[key]!=after[key])return true;
+    return false;
+}
+bool floorOnly(const QJsonObject &item) {
+    const auto kind=item.value("kind").toString();
+    return placementHint(item)=="floor" || (kind=="rug" && item.value("textile")!="tablecloth") ||
+        kind=="chair" || kind=="armchair" || kind=="sofa" || kind=="bed" || kind=="table" ||
+        kind=="desk" || kind=="shelf" || kind=="cabinet" || kind=="side_table" || kind=="stool";
+}
+// Deck extents are local to the support. Never substitute its highest point
+// (e.g. the headboard) for the horizontal face picked in the viewport.
+struct Deck {
+    QRectF rect;
+    double y=0;
+    bool round=false;
+};
+Deck deck(const QJsonObject &support,std::optional<double> contact={}) {
+    const double w=support["w"].toDouble(),d=support["d"].toDouble(),
+                 h=support["h"].toDouble(),bottom=support["y"].toDouble();
+    const auto kind=support["kind"].toString();
+    Deck result{{-w*.5,-d*.5,w,d},bottom+h,kind=="side_table" || kind=="stool"};
+    if(kind=="bed"){
+        // Same dimensions as the built-in bed's padded surface and back.
+        const double rear=std::max(-.475*d,-.46*d+.055);
+        result.rect={-.465*w,rear,.93*w,.475*d-rear};
+        result.y=bottom+.34+.16*h;
+    }else if(contact){
+        result.y=std::abs(*contact-bottom-h)<.0002?bottom+h:*contact;
+    }
+    return result;
+}
+// A rectangular item's projections on the local support axes give an exact
+// containment test even for equal sizes and arbitrarily rotated rectangles.
+// The 3D picker additionally checks mesh contact for non-box surfaces.
+bool fit(QJsonObject &item,const QJsonObject &support,const Deck &deck,double reach) {
+    const auto angle=support["angle"].toDouble();
+    const auto here=rotate(centre(item)-centre(support),-angle);
+    const auto angleDelta=qDegreesToRadians(item["angle"].toDouble()-angle);
+    const auto c=std::abs(std::cos(angleDelta)),s=std::abs(std::sin(angleDelta));
+    const auto halfW=item["w"].toDouble()*.5,halfD=item["d"].toDouble()*.5;
+    const auto extentX=halfW*c+halfD*s,extentZ=halfD*c+halfW*s;
+    const auto roomX=deck.rect.width()*.5-extentX,roomZ=deck.rect.height()*.5-extentZ;
+    constexpr double epsilon=1.e-6;
+    if(roomX < -epsilon || roomZ < -epsilon)return false;
+    const auto centreOfDeck=deck.rect.center();
+    const auto delta=here-centreOfDeck;
+    auto at=QPointF(std::clamp(delta.x(),-std::max(0.,roomX),std::max(0.,roomX)),
+                    std::clamp(delta.y(),-std::max(0.,roomZ),std::max(0.,roomZ)));
+    if(deck.round && item.value("textile")!="tablecloth"){
+        const auto inEllipse=[&](QPointF p) {
+            for(double sx:{-halfW,halfW})for(double sz:{-halfD,halfD}) {
+                const auto corner=p+rotate({sx,sz},item["angle"].toDouble()-angle);
+                if(std::hypot(2*corner.x()/deck.rect.width(),2*corner.y()/deck.rect.height())>1.+epsilon)return false;
+            }
+            return true;
+        };
+        if(!inEllipse(at)){
+            if(!inEllipse({}))return false;
+            double low=0,high=1;
+            for(int i=0;i<16;++i){
+                const auto mid=(low+high)*.5;
+                if(inEllipse(at*mid))low=mid;else high=mid;
+            }
+            at*=low;
+        }
+    }
+    const auto displacement=length(at-delta);
+    if(displacement>reach+epsilon)return false;
+    if(displacement>epsilon){
+        const auto target=centre(support)+rotate(centreOfDeck+at,angle);
+        item["x"]=target.x();item["z"]=target.y();
+    }
+    return (!isCad(support) && support["kind"]!="procedural" && !isCad(item) && item.value("kind")!="procedural") ||
+        objectFootprint(item).subtracted(objectFootprint(support)).isEmpty();
+}
+
+QJsonObject resolve(QJsonObject item,const QJsonObject &support,std::optional<double> height,double reach) {
+    if(support.isEmpty() || support["id"]==item.value("id") || (support["hung"].toBool() && support["kind"]!="import") ||
+       (!support.value("solid").toBool(true) && support["textile"]!="tablecloth") ||
+       item.value("hung").toBool() || (item.value("textile")=="tablecloth" && support["textile"]=="tablecloth"))return {};
+    const auto surface=deck(support,height);
+    const auto h=support["h"].toDouble();
+    if(!(h>0))return {};
+    const auto level=(surface.y-support["y"].toDouble())/h;
+    if(level<=0 || level>1.000001 || !fit(item,support,surface,reach))return {};
+    item["y"]=surface.y;
+    item["restsOn"]=QJsonObject{{"id",support["id"]},{"level",std::min(1.,level)}};
+    return item;
+}
+double heightOn(const QJsonObject &item,const QJsonObject &support) {
+    if(support["kind"]=="bed")return deck(support).y;
+    return support["y"].toDouble()+item["restsOn"].toObject()["level"].toDouble()*support["h"].toDouble();
+}
+bool fitsAnchor(const QJsonObject &item,const QJsonObject &support) {
+    if(support.isEmpty() || item.value("id")==support["id"] || (support["hung"].toBool() && support["kind"]!="import") ||
+       (!support.value("solid").toBool(true) && support["textile"]!="tablecloth"))return false;
+    const auto y=heightOn(item,support);
+    auto copy=item;
+    return std::abs(y-item["y"].toDouble())<.0001 && fit(copy,support,deck(support,y),0.);
+}
+} // namespace contact
+
+QJsonObject Document::onSurface(QJsonObject item,const QString &supportId,
+                                std::optional<double> contactY,double edgeReach) const {
+    if(item.isEmpty())return {};
+    if(supportId.isEmpty()){
+        item.remove("restsOn");
+        item["y"]=item.value("kind")=="rug" && item.value("textile")!="tablecloth"?.004:0.;
+        return item;
+    }
+    const auto list=objects();
+    const auto support=contact::find(list,supportId);
+    if(contact::related(support,item,list))return {};
+    return contact::resolve(item,support,contactY,edgeReach);
+}
+QJsonObject Document::onHighestSurface(QJsonObject item) const {
+    if(item.isEmpty() || item.value("hung").toBool() || placementHint(item)=="ceiling")return item;
+    auto best=onSurface(item,{});
+    if(contact::floorOnly(item))return best;
+    const auto list=objects();
+    for(const auto &raw:list){
+        const auto support=raw.toObject();
+        const auto ceiling=support["y"].toDouble()+support["h"].toDouble();
+        if(ceiling<=best["y"].toDouble() || contact::related(support,item,list))continue;
+        std::optional<double> level;
+        if(contact::parent(item)==support["id"].toString())level=contact::heightOn(item,support);
+        const auto result=contact::resolve(item,support,level,0.);
+        if(!result.isEmpty() && result["y"].toDouble()>best["y"].toDouble())best=result;
+    }
+    return best;
+}
+
+// Build the entire preview without mutating the project. A support tree moves
+// rigidly; only a change in deck height changes a child's relative elevation.
+QHash<QString,QJsonObject> Document::placementGroup(QJsonObject item) const {
+    contact::Poses poses;
+    const auto root=item.value("id").toString();
+    if(root.isEmpty())return poses;
+    const auto list=objects();
+    const auto source=contact::find(list,root);
+    if(source.isEmpty() || !contact::changed(source,item))return poses;
+    const auto yaw=item["angle"].toDouble()-source["angle"].toDouble();
+    QMultiHash<QString,QString> children;
+    contact::Poses original;
+    for(const auto &raw:list){
+        const auto o=raw.toObject();
+        const auto id=o["id"].toString(),parent=contact::parent(o);
+        if(!parent.isEmpty())children.insert(parent,id);
+        original.insert(id,o);
+    }
+    if(!m_plannerPlacement){
+        item.remove("restsOn");
+        poses.insert(root,item);
+        for(const auto &key:children.values(root)){
+            auto child=original.value(key);
+            child.remove("restsOn");poses.insert(key,child);
+        }
+        return poses;
+    }
+    if(item.contains("restsOn")){
+        const auto support=original.value(contact::parent(item));
+        // Direct numerical elevation edits and constrained-axis gestures
+        // intentionally leave a plane. Only detach on a real lift/drop.
+        if(std::abs(item["y"].toDouble()-contact::heightOn(item,support))>.0001)
+            item.remove("restsOn");
+    }
+    poses.insert(root,item);
+    QStringList queue{root};
+    for(int i=0;i<queue.size();++i){
+        const QString parent=queue[i];
+        const auto before=original.value(parent),after=poses.value(parent);
+        for(const auto &key:children.values(parent)){
+            if(poses.contains(key))continue;
+            auto child=original.value(key);
+            const auto world=contact::centre(after)+contact::rotate(contact::centre(child)-contact::centre(before),yaw);
+            child["x"]=world.x();child["z"]=world.y();
+            child["angle"]=child["angle"].toDouble()+yaw;
+            child["y"]=contact::heightOn(child,after);
+            poses.insert(key,child);queue.append(key);
+        }
+    }
+    return poses;
+}

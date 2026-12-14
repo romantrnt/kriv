@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "viewport_mount.inc"
 // Real triangle contact matters on shelves, cushions, imported beds and
 // hollow props. A top-of-bounds test alone places items on empty air.
 // Sample the centre and both axes of the load-bearing footprint. Ignore
@@ -40,7 +41,7 @@ bool Viewport::surfaceContact(const QJsonObject &item,const Batch &batch) const 
     return found==511;
 }
 QJsonObject Viewport::surfacePreview(QJsonObject item,QPointF screen) {
-    m_supportName.clear();
+    m_supportName.clear();m_mountGuide.reset();
     if(item.isEmpty())return {};
     const auto mount=placementHint(item);
     const bool textile=(item.value("kind")=="rug" && item.value("textile")!="tablecloth") || flatTextile(item);
@@ -48,9 +49,13 @@ QJsonObject Viewport::surfacePreview(QJsonObject item,QPointF screen) {
     const bool direct=!m_grabbed.isEmpty() && !m_modalMove;
     const auto id=item.value("id").toString();
     std::optional<SurfaceHit> hit;
-    if(mount=="wall" || frame || textile){
+    if(mount=="wall" || frame || textile || canHangImport(item)){
         hit=pick(screen,id);
-        if(hit && hit->batch->paintWall>=0 && hit->batch->paintSides.value(hit->triangle)!=0){
+        if(!textile && (frame || canHangImport(item))){
+            if(auto side=mountPreview(hit,item,screen))return *side;
+        }
+        if(hit && hit->batch->paintWall>=0 && hit->batch->paintSides.value(hit->triangle)!=0 &&
+           (textile || !mountPad(item).isEmpty())){
             const auto wall=hit->batch->paintWall;
             const auto axis=wallAxis(m_document.room(),wall);
             const auto along=unit(axis.p2()-axis.p1());
@@ -58,13 +63,18 @@ QJsonObject Viewport::surfacePreview(QJsonObject item,QPointF screen) {
             const bool reverse=QPointF::dotProduct(perpendicular(along),inwardNormal(m_document.room(),wall))*sign<0;
             double distance=QPointF::dotProduct(QPointF(hit->point.x(),hit->point.z())-axis.p1(),along);
             double height=hit->point.y();
+            const auto pad=textile?QRectF{}:mountPad(item);
+            const auto n=inwardNormal(m_document.room(),wall)*(reverse?-1.:1.);
+            const QPointF tangent(n.y(),-n.x());
             if(direct && item.value("hung").toBool()){
                 // Preserve the actual picked point across perpendicular faces.
                 const auto a=qDegreesToRadians(item.value("angle").toDouble());
                 const auto dx=QPointF::dotProduct(m_grabOffset,{std::cos(a),-std::sin(a)});
-                const auto n=inwardNormal(m_document.room(),wall)*(reverse?-1.:1.);
-                distance+=dx*QPointF::dotProduct(along,{n.y(),-n.x()});
+                distance+=dx*QPointF::dotProduct(along,tangent);
                 height+=item.value("y").toDouble()+item.value("h").toDouble()*.5-m_grabPoint.y();
+            }else if(!pad.isEmpty()){
+                distance-=pad.center().x()*QPointF::dotProduct(along,tangent);
+                height+=item.value("h").toDouble()*.5-pad.center().y();
             }
             if(!m_precision){
                 const auto step=preferenceNumber("snapping/furnitureStepMm",1,1000)/1000.;
@@ -73,6 +83,17 @@ QJsonObject Viewport::surfacePreview(QJsonObject item,QPointF screen) {
             }
             QString error;
             auto mounted=m_document.wallPlacement(item,wall,reverse,&error,QPointF(distance,height));
+            if(!pad.isEmpty()){
+                if(m_mountGap && !mounted.isEmpty())mounted=m_document.mountGap(mounted,*m_mountGap);
+                auto pin=hit->point;
+                if(!mounted.isEmpty()){
+                    const auto gap=mounted.value("wallAnchor").toObject()["gap"].toDouble(.004);
+                    const auto at=QPointF(mounted.value("x").toDouble(),mounted.value("z").toDouble())+
+                        tangent*pad.center().x()-n*(mounted.value("d").toDouble()*.5+gap);
+                    pin=position(at,float(mounted.value("y").toDouble()+pad.center().y()));
+                }
+                m_mountGuide=MountGuide{pin,position(n),pad.size()};
+            }
             if(mounted.isEmpty())emit notice(error.isEmpty()?tr("Point at the visible face of a wall."):error);
             else {
                 if(id.isEmpty())mounted.remove("floorPose");
@@ -80,7 +101,12 @@ QJsonObject Viewport::surfacePreview(QJsonObject item,QPointF screen) {
             }
             return mounted;
         }
-        if(mount=="wall" && (!textile || !hit || !hit->batch->object.isEmpty() || std::abs(hit->point.y())>.002f)){
+        if(mount=="wall" && item.value("kind")=="import" && !item.contains("behavior") &&
+           hit && m_vertices.at(hit->triangle).ny>.97f){
+            // An ordinary GLB can be taken off a face with the same drag.
+            // Declared wall fixtures retain their mount constraint.
+            item.remove("hung");item.remove("wallAnchor");item.remove("restsOn");
+        }else if(mount=="wall" && (!textile || !hit || !hit->batch->object.isEmpty() || std::abs(hit->point.y())>.002f)){
             emit notice(tr("Point at the visible face of a wall."));return {};
         }
         if(textile && item.value("hung").toBool()){
@@ -134,11 +160,15 @@ QJsonObject Viewport::surfacePreview(QJsonObject item,QPointF screen) {
             tr("%1, %2 mm").arg(m_supportName).arg(qRound(result["y"].toDouble()*1000)):reason);
         return result;
     };
-    if(direct && !oldId.isEmpty() && hit && hit->batch->paintWall<0 &&
-       (hit->batch->object==oldId || hit->batch->object.isEmpty())){
+    if(direct && !oldId.isEmpty()){
         if(const auto grip=floorPoint(screen,m_grabPoint.y())){
+            // Looking through the back of an open shelf must not release
+            // the load. A nearer wall or object still blocks the grip.
+            const auto ray=rayAt(screen);
+            const bool visible=ray && (!hit || hit->batch->object==oldId ||
+                QVector3D::dotProduct(hit->point-position(*grip,m_grabPoint.y()),ray->direction)>-.002f);
             const auto anchored=m_document.onSurface(m_document.atPosition(item,*grip+m_grabOffset,m_precision),oldId,m_support,.05);
-            if(!anchored.isEmpty()){
+            if(visible && !anchored.isEmpty()){
                 const QVector3D target(float(anchored["x"].toDouble()),m_support,float(anchored["z"].toDouble()));
                 const auto clip=editorClip();
                 if(QVector3D::dotProduct(clip.toVector3D(),target)<=clip.w()){

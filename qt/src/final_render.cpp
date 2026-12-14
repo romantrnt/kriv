@@ -166,13 +166,15 @@ FinalRenderDialog::FinalRenderDialog(Viewport &viewport,QWidget *parent,Document
     line->addWidget(m_info,1);
     auto *reset=new QToolButton(top);reset->setObjectName("photo-reset");
     reset->setText(tr("Reset camera"));line->addWidget(reset);
-    connect(reset,&QToolButton::clicked,this,[this,restore=m_viewport.workingCamera()]{
-        if(m_running)return;
-        restore();
+    const auto readCamera=[this] {
         const auto lens=m_viewport.photoCamera();
         m_fov->setValue(lens.fieldOfView);m_focus->setValue(lens.focusDistance*1000);
         m_aperture->setValue(lens.fStop>0?lens.fStop:2.8);m_dof->setChecked(lens.fStop>0);
         refreshPhoto();
+    };
+    connect(reset,&QToolButton::clicked,this,[this,readCamera,restore=m_viewport.workingCamera()]{
+        if(m_running)return;
+        restore();readCamera();
     });
     m_snapshot=new QPushButton(tr("Save preview…"),top);m_snapshot->setObjectName("save-quick-photo");
     m_snapshot->setToolTip(tr("Save a clean viewport PNG, without starting Cycles."));
@@ -267,6 +269,35 @@ FinalRenderDialog::FinalRenderDialog(Viewport &viewport,QWidget *parent,Document
     m_focus->setEnabled(m_dof->isChecked());m_aperture->setEnabled(m_dof->isChecked());
     layout->addWidget(m_advanced);m_advanced->hide();
     if(document) {
+        // This is the same undoable project camera as View > Save camera
+        // view. Render presets deliberately never change its position.
+        auto *views=new QHBoxLayout;
+        auto *storeView=new QPushButton(m_sidebar);storeView->setAutoDefault(false);
+        auto *useView=new QPushButton(tr("Use saved"),m_sidebar);useView->setAutoDefault(false);
+        storeView->setObjectName("photo-save-camera");useView->setObjectName("photo-use-camera");
+        storeView->setToolTip(tr("Store this framing and lens in the project, without moving the working view."));
+        useView->setToolTip(tr("Recall the project camera for this photo."));
+        views->addWidget(storeView);views->addWidget(useView);
+        form->addRow(views);
+        const auto syncCamera=[storeView,useView,document]{
+            const bool available=document->data().contains("photoView");
+            storeView->setText(available?tr("Update camera"):tr("Save camera"));
+            useView->setEnabled(available);
+        };
+        connect(document,&Document::changed,this,syncCamera);syncCamera();
+        connect(storeView,&QPushButton::clicked,this,[this,changed]{
+            if(m_running)return;
+            changed();
+            if(m_refresh->isActive())refreshPhoto();
+            m_status->setText(m_viewport.saveCameraView()
+                ?tr("Camera stored in the project. Save your file to keep it.")
+                :tr("Cannot store this camera view."));
+        });
+        connect(useView,&QPushButton::clicked,this,[this,readCamera]{
+            if(m_running)return;
+            if(m_viewport.recallCameraView())readCamera();
+            else m_status->setText(tr("The saved camera is no longer clear of the walls."));
+        });
         auto *presets=new QPushButton(tr("Render presets…"),this);
         presets->setObjectName("render-presets");
         presets->setAutoDefault(false);
@@ -284,8 +315,7 @@ FinalRenderDialog::FinalRenderDialog(Viewport &viewport,QWidget *parent,Document
                 m_style->setCurrentIndex(o["style"].toInt());m_fov->setValue(o["fov"].toDouble());
                 m_focus->setValue(o["focusMm"].toDouble());m_aperture->setValue(o["fStop"].toDouble());
                 m_dof->setChecked(o["dof"].toBool());changed();photoLook();
-            },m_time->currentIndex()-1,[this]{m_time->setCurrentIndex(0);});
-            refreshPhoto();
+            },m_time->currentIndex()-1,[this]{m_time->setCurrentIndex(0);refreshPhoto();});
         });
     }
     connect(m_advancedToggle,&QToolButton::toggled,this,[this](bool open){m_advanced->setVisible(open);m_advancedToggle->setArrowType(open?Qt::DownArrow:Qt::RightArrow);});
@@ -301,7 +331,7 @@ FinalRenderDialog::FinalRenderDialog(Viewport &viewport,QWidget *parent,Document
     m_preview->setWordWrap(true);
     m_preview->setFrameShape(QFrame::NoFrame);
     m_preview->setMinimumSize(320,180);
-    m_preview->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Expanding);
+    m_preview->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Ignored);
     view->addWidget(m_preview,1);
     m_status=new QLabel(tr("Choose a PNG destination, then render the current view."),this);
     m_status->setObjectName("render-status");
@@ -357,11 +387,11 @@ FinalRenderDialog::FinalRenderDialog(Viewport &viewport,QWidget *parent,Document
     for(auto *spin:{m_fov,m_compensation})connect(spin,&QDoubleSpinBox::valueChanged,this,schedule);
     connect(m_snapshot,&QPushButton::clicked,this,[this]{
         if(m_running)return;
-        if(m_refresh->isActive() || m_photo.isNull())refreshPhoto();
-        if(m_photo.isNull())return;
+        if(m_refresh->isActive() || (m_photo.isNull() && m_image.isNull()))refreshPhoto();
+        if(m_photo.isNull() && m_image.isNull())return;
         const auto dest=QFileInfo(m_output->text()).absoluteDir().filePath(
             QStringLiteral("kriv-")+QDateTime::currentDateTime().toString("yyyyMMdd-HHmmss")+".png");
-        auto path=QFileDialog::getSaveFileName(this,tr("Save preview"),dest,tr("PNG image (*.png)"));
+        auto path=QFileDialog::getSaveFileName(this,m_image.isNull()?tr("Save preview"):tr("Save copy…"),dest,tr("PNG image (*.png)"));
         if(path.isEmpty())return;
         if(QFileInfo(path).suffix().isEmpty()){
             path+=".png";
@@ -369,7 +399,7 @@ FinalRenderDialog::FinalRenderDialog(Viewport &viewport,QWidget *parent,Document
                 tr("Replace the existing PNG?"),QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
         }
         QString error;
-        m_status->setText(savePreview(path,&error)?tr("Preview saved: %1").arg(path):error);
+        m_status->setText(savePreview(path,&error)?tr("Saved PNG: %1").arg(path):error);
     });
     m_snapshot->setEnabled(false);
     QTimer::singleShot(0,this,&FinalRenderDialog::refreshPhoto);
@@ -397,7 +427,8 @@ FinalRenderDialog::~FinalRenderDialog() {
 
 bool FinalRenderDialog::savePreview(const QString &path,QString *error) {
     const QFileInfo file(path),source(m_viewport.documentPath());
-    if(m_running || m_photo.isNull() || file.isSymLink() || file.isDir() ||
+    const auto &frame=m_image.isNull()?m_photo:m_image;
+    if(m_running || frame.isNull() || file.isSymLink() || file.isDir() ||
        file.suffix().compare("png",Qt::CaseInsensitive)!=0 ||
        (!m_viewport.documentPath().isEmpty() && (file.absoluteFilePath()==source.absoluteFilePath() ||
         (!source.canonicalFilePath().isEmpty() && file.canonicalFilePath()==source.canonicalFilePath())))){
@@ -405,7 +436,7 @@ bool FinalRenderDialog::savePreview(const QString &path,QString *error) {
         return false;
     }
     QSaveFile out(path);out.setDirectWriteFallback(false);
-    if(!out.open(QIODevice::WriteOnly) || !m_photo.save(&out,"PNG") || !out.commit()){
+    if(!out.open(QIODevice::WriteOnly) || !frame.save(&out,"PNG") || !out.commit()){
         if(error)*error=tr("Could not save preview: %1").arg(out.errorString());
         return false;
     }
@@ -420,6 +451,8 @@ void FinalRenderDialog::refreshPhoto() {
     m_photo=m_viewport.quickPhoto({m_width->value(),m_height->value()},
         m_time->currentIndex()-1,m_style->currentIndex(),m_compensation->isEnabled()?m_compensation->value():0.);
     m_snapshot->setEnabled(!m_photo.isNull());
+    m_snapshot->setText(tr("Save preview…"));
+    m_snapshot->setToolTip(tr("Save a clean viewport PNG, without starting Cycles."));
     if(m_photo.isNull()){
         m_preview->setText(tr("Live preview is unavailable. Render is still available."));
         return;
@@ -431,6 +464,7 @@ void FinalRenderDialog::refreshPhoto() {
 }
 
 bool FinalRenderDialog::eventFilter(QObject *watched,QEvent *event) {
+    if(watched==m_preview && event->type()==QEvent::Resize)updatePreview();
     if(watched!=m_preview || m_running || m_photo.isNull())return QDialog::eventFilter(watched,event);
     if(event->type()==QEvent::MouseButtonPress){
         const auto *mouse=static_cast<QMouseEvent *>(event);
@@ -458,7 +492,13 @@ void FinalRenderDialog::setControlsEnabled(bool enabled) {
     m_dragPhoto=false;m_preview->setCursor(enabled?Qt::OpenHandCursor:Qt::ArrowCursor);
     if(auto *button=findChild<QToolButton *>("photo-reset"))button->setEnabled(enabled);
     m_sidebar->setEnabled(enabled);
-    m_snapshot->setEnabled(enabled && !m_photo.isNull());m_cancel->setVisible(!enabled);
+    m_snapshot->setEnabled(enabled && (!m_image.isNull() || !m_photo.isNull()));
+    if(enabled){
+        m_snapshot->setText(m_image.isNull()?tr("Save preview…"):tr("Save copy…"));
+        m_snapshot->setToolTip(m_image.isNull()?tr("Save a clean viewport PNG, without starting Cycles."):
+                                            tr("Save this Cycles result at full resolution."));
+    }
+    m_cancel->setVisible(!enabled);
     m_start->setVisible(enabled);
     m_style->setEnabled(enabled);m_advanced->setEnabled(enabled);m_advancedToggle->setEnabled(enabled);
     m_output->setEnabled(enabled);
@@ -736,7 +776,14 @@ void FinalRenderDialog::finish(bool success,const QString &message) {
     m_progress->setRange(0,1);
     m_progress->setValue(success?1:0);
     m_status->setText(message);
-    if (m_image.isNull()) m_preview->setText(m_cancelled?tr("Render cancelled."):tr("No rendered image."));
+    if(m_image.isNull()) {
+        if(m_photo.isNull())m_preview->setText(m_cancelled?tr("Render cancelled."):tr("No rendered image."));
+        else {
+            m_info->setText(tr("Photo preview  %1 × %2").arg(m_photo.width()).arg(m_photo.height()));
+            m_progress->hide();
+            updatePreview();
+        }
+    }
     if (!success && !m_cancelled && !m_log.trimmed().isEmpty()) {
         m_details->setPlainText(QString::fromLocal8Bit(m_log));
         m_details->moveCursor(QTextCursor::End);

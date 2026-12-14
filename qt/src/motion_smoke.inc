@@ -197,6 +197,9 @@ static void exerciseMotion(Window &w,const QDir &out){
             check(head && usable(shade) && usable(viewButton) && usable(mode) && usable(walls)
                   && strip && strip->isVisible() && usable(exact),"header, wall mode and exact input remain reachable");
             auto center=[head](QWidget *q){return q->mapTo(head,q->rect().center()).y();};
+            if(auto *label=w.findChild<QLabel *>("selected-dimensions");label && label->isVisible())
+                check(label->height()>=label->heightForWidth(label->width()),
+                      "the dimension label keeps every wrapped line at this width");
             qInfo()<<"Header at"<<w.size()<<head->size()<<center(viewButton)<<center(mode)<<center(shade);
             check(qAbs(center(mode)-center(shade))<7 && qAbs(center(walls)-center(shade))<7,
                   "shading never occupies an orphan row");
@@ -266,8 +269,31 @@ static void exerciseMotion(Window &w,const QDir &out){
         check(photo->savePreview(quick,&photoError) && !QImage(quick).isNull() &&
               !photo->savePreview(out.filePath("not-an-image.kriv"),&photoError) &&
               !QFile::exists(out.filePath("not-an-image.kriv")),"save viewport as a separate PNG; never replace a project");
+        auto *saveCamera=photo->findChild<QPushButton *>("photo-save-camera");
+        auto *useCamera=photo->findChild<QPushButton *>("photo-use-camera");
+        check(saveCamera && useCamera && saveCamera->isEnabled() &&
+              useCamera->isEnabled()==untouched.contains("photoView"),"project camera commands are available in Photo");
+        const auto targeted=v->cameraView();
+        QTest::mouseClick(saveCamera,Qt::LeftButton);QTest::qWait(130);
+        check(useCamera->isEnabled() && d.undo.index()==baseline+1 && d.selection()==selection &&
+              d.data()["objects"]==untouched["objects"] && d.room()==untouched["room"].toObject(),
+              "Save camera writes one undo step without storing the photo light or changing geometry");
+        QTemporaryDir cameraDir;Document reopened;
+        const auto savedPath=cameraDir.filePath("camera.kriv");
+        check(cameraDir.isValid() && reopened.recover(d.recoverySnapshot(),&photoError) &&
+              reopened.save(savedPath,&photoError) && reopened.load(savedPath,&photoError) && reopened.data()==d.data(),
+              "the project camera round-trips through a separate Kriv file");
         QTest::mouseClick(reset,Qt::LeftButton);QTest::qWait(180);
         check(v->cameraView()==camera,"reset photo framing without moving the user's eye");
+        QTest::mouseClick(useCamera,Qt::LeftButton);QTest::qWait(240);
+        const auto recalled=cameraDir.filePath("recalled.png");
+        check(v->cameraView()==targeted && photo->savePreview(recalled,&photoError) &&
+              QImage(recalled)==QImage(quick) && d.undo.index()==baseline+1,
+              "saved pose reproduces the original pixels, independent of label and panel dimensions");
+        d.undo.undo();QTest::qWait(100);
+        check(d.data()==untouched && useCamera->isEnabled()==untouched.contains("photoView"),
+              "one undo restores the original camera slot and document version");
+        QTest::mouseClick(reset,Qt::LeftButton);QTest::qWait(180);
         // Record an actual named preset, then import an independent JSON
         // derivative via the same dialog used by the Photo workspace.
         auto *presets=photo->findChild<QPushButton *>("render-presets");

@@ -871,7 +871,17 @@
     <message><source>Live preview is unavailable. Render is still available.</source><translation>Предпросмотр недоступен. Можно запустить рендер.</translation></message>
     <message><source>Photo preview  %1 × %2</source><translation>Предпросмотр  %1 × %2</translation></message>
     <message><source>Drag to aim   |   Scroll for lens   |   Depth of field, ceiling and grain reduction use Cycles.</source><translation>Перетаскивание: поворот   |   Колесо: угол обзора   |   Глубина резкости, потолок и подавление шума доступны в Cycles.</translation></message>
-</context>
+    <message><source>Use saved</source><translation>Вызвать камеру</translation></message>
+    <message><source>Store this framing and lens in the project, without moving the working view.</source><translation>Сохранить ракурс и объектив в проекте, не меняя рабочий вид.</translation></message>
+    <message><source>Recall the project camera for this photo.</source><translation>Взять сохранённый в проекте ракурс для этого снимка.</translation></message>
+    <message><source>Update camera</source><translation>Обновить камеру</translation></message>
+    <message><source>Save camera</source><translation>Сохранить камеру</translation></message>
+    <message><source>Camera stored in the project. Save your file to keep it.</source><translation>Ракурс записан в проект. Сохраните файл, чтобы не потерять его.</translation></message>
+    <message><source>Cannot store this camera view.</source><translation>Не удалось записать ракурс.</translation></message>
+    <message><source>The saved camera is no longer clear of the walls.</source><translation>Сохранённая камера оказалась в стене или за пределами комнаты.</translation></message>
+    <message><source>Save copy…</source><translation>Сохранить копию…</translation></message>
+        <message><source>Save this Cycles result at full resolution.</source><translation>Сохранить результат Cycles в полном разрешении.</translation></message>
+    </context>
     <context>
         <name>kriv::PreferencesDialog</name>
         <message><source>All commands</source><translation>Все команды</translation></message>
@@ -1190,6 +1200,10 @@
     </context>
     <context>
         <name>kriv::Viewport</name>
+        <message><source>Choose a clear, solid mounting face.</source><translation>Выберите свободный участок сплошной поверхности.</translation></message>
+        <message><source>Mount on %1 at %2 mm</source><translation>Крепление: %1, высота %2 мм</translation></message>
+        <message><source>    Wheel: gap %1 mm</source><translation>    Колесо: зазор %1 мм</translation></message>
+        <message><source>    Gap %1 mm</source><translation>    Зазор %1 мм</translation></message>
         <message><source>Select support</source><translation>Выбрать опору</translation></message>
         <message><source>Paint this side…</source><translation>Покрасить эту сторону…</translation></message>
         <message><source>Hang selected here</source><translation>Повесить выбранное здесь</translation></message>
@@ -1293,6 +1307,14 @@
 </context>
     <context>
         <name>kriv::Window</name>
+        <message><source>Along face</source><translation>По грани</translation></message>
+        <message><source>Pin height</source><translation>Высота точки</translation></message>
+        <message><source>Gap</source><translation>Зазор</translation></message>
+        <message><source>Bracket position from the support centre, along the face.</source><translation>Смещение крепления вдоль грани от центра опоры.</translation></message>
+        <message><source>Mounting point above the floor.</source><translation>Высота точки крепления над полом.</translation></message>
+        <message><source>Distance from the finished face. Wheel adjusts it while dragging; Shift for fine steps.</source><translation>Отступ от поверхности. При перетаскивании меняйте его колесом, с Shift точнее.</translation></message>
+        <message><source>Move to surface…</source><translation>Перенести на поверхность…</translation></message>
+        <message><source>Place on a surface or floor. Esc keeps the mount.</source><translation>Поставьте предмет на опору или пол. Esc сохранит крепление.</translation></message>
         <message><source>Reset perspective</source><translation>Сбросить перспективу</translation></message>
         <message><source>All rooms</source><translation>Все комнаты</translation></message>
         <message><source>Replace selected item</source><translation>Заменить выбранный предмет</translation></message>
@@ -2340,7 +2362,8 @@ Ceiling %2 m</source>
         <message><source>Finished area %L1 m²</source><translation>Чистая площадь %L1 м²</translation></message>
         <message><source>Start with a profile (G) or draw a room (D).</source><translation>Нарисуйте профиль (G) или комнату (D).</translation></message>
         <message><source>Create</source><translation>Создать</translation></message>
-</context>
+    <message><source>Finish placement or press Esc before opening Photo.</source><translation>Завершите расстановку или нажмите Esc перед переходом к фото.</translation></message>
+    </context>
     <context>
         <name>kriv::UiPreferences</name>
         <message>
@@ -2766,6 +2789,7 @@ Unclassified: %1 m²</source>
     </context>
     <context>
         <name>kriv::Document</name>
+        <message><source>Move the side-mounted items first.</source><translation>Сначала перенесите закреплённые сбоку предметы.</translation></message>
         <message><source>Unknown furniture model.</source><translation>Неизвестная модель мебели.</translation></message>
         <message><source>Wall %1</source><translation>Стена %1</translation></message>
         <message><source>Corner %1 / %2</source><translation>Угол %1 / %2</translation></message>
@@ -2826,6 +2850,7 @@ Unclassified: %1 m²</source>
             <source>Node object</source>
             <translation>Нодовый объект</translation>
         </message>
+        <message><source>Apply render preset</source><translation>Применить пресет рендера</translation></message>
     </context>
     <context>
         <name>kriv::Plan</name>
@@ -2861,5 +2886,29 @@ Unclassified: %1 m²</source>
     <context>
         <name>kriv::ViewNavigation</name>
         <message><source>Click an axis for an orthographic view. Drag to orbit. Double-click to reset perspective.</source><translation>Нажмите на ось для ортогонального вида. Перетащите для вращения. Двойной щелчок вернёт перспективу.</translation></message>
+    </context>
+    <context>
+        <name>QObject</name>
+        <message><source>Render presets</source><translation>Пресеты рендера</translation></message>
+        <message><source>A maximum of 100 presets may be saved.</source><translation>Можно сохранить не более 100 пресетов.</translation></message>
+        <message><source>Could not save presets to your profile.</source><translation>Не удалось сохранить пресеты в вашем профиле.</translation></message>
+        <message><source>Expected a valid Kriv render preset (JSON, version 1). Furniture manifests belong in the library.</source><translation>Нужен пресет рендера Kriv (JSON, версия 1). Файл каталога мебели перетащите в библиотеку.</translation></message>
+        <message><source>Drop a render preset here or use Import. Imported presets are not applied automatically.</source><translation>Перетащите сюда пресет или нажмите «Импорт». Для применения выберите его и нажмите «Применить».</translation></message>
+        <message><source>Save current…</source><translation>Сохранить текущие…</translation></message>
+        <message><source>Save render preset</source><translation>Сохранить пресет рендера</translation></message>
+        <message><source>Name</source><translation>Название</translation></message>
+        <message><source>Enter a preset name of 1–80 characters and check the current lighting values.</source><translation>Введите от 1 до 80 символов в названии и проверьте значения освещения.</translation></message>
+        <message><source>Apply</source><translation>Применить</translation></message>
+        <message><source>Open or create a room before applying a render preset.</source><translation>Откройте или создайте комнату, чтобы применить пресет рендера.</translation></message>
+        <message><source>Import…</source><translation>Импорт…</translation></message>
+        <message><source>Import render preset</source><translation>Импорт пресета рендера</translation></message>
+        <message><source>JSON (*.json)</source><translation>JSON (*.json)</translation></message>
+        <message><source>Export…</source><translation>Экспорт…</translation></message>
+        <message><source>Export render preset</source><translation>Экспорт пресета рендера</translation></message>
+        <message><source>The export filename must end in .json.</source><translation>Укажите имя файла с расширением .json.</translation></message>
+        <message><source>Remove…</source><translation>Удалить…</translation></message>
+        <message><source>Remove “%1” from this profile? The JSON file and project will not change.</source><translation>Удалить «%1» из этого профиля? Файл JSON и проект не изменятся.</translation></message>
+        <message><source>Applies scene lighting only.</source><translation>Только освещение сцены.</translation></message>
+        <message><source>Applies scene lighting, %1 × %2, %3 samples, exposure trim, field of view and depth of field.</source><translation>Свет сцены, %1 × %2, сэмплов: %3, поправка экспозиции, угол обзора и глубина резкости.</translation></message>
     </context>
 </TS>

@@ -12,6 +12,20 @@ def download(url,p,digest):
     with urllib.request.urlopen(url,timeout=90) as src,p.open("wb") as out: shutil.copyfileobj(src,out)
     if sha(p)!=digest:
         p.unlink(); raise RuntimeError("SHA-256 mismatch: "+url)
+def bundle_qt_notices(runtime):
+    # Arch stores these as absolute directory aliases. Never follow them to
+    # the build host. The matching, pinned qt6-base package is already here.
+    source=runtime/"qt6-base/licenses/qt6-base"
+    for package in ("qt6-svg","qt6-wayland"):
+        target=runtime/package/"licenses"/package
+        if not target.is_symlink(): continue
+        if target.readlink()!=Path("/usr/share/licenses/qt6-base") or source.is_symlink() or not source.is_dir():
+            raise SystemExit("Unknown Qt notice alias: "+str(target))
+        if any(p.is_symlink() for p in source.rglob("*")):
+            raise SystemExit("Unexpected link inside the Qt notice inventory")
+        target.unlink()
+        shutil.copytree(source,target)
+
 def write_sums(payload):
     with (payload/"SHA256SUMS").open("w") as sums:
         for p in sorted(payload.rglob("*")):
@@ -87,6 +101,7 @@ def build(a):
             provenance.append({"package":owner,"version":e["version"],"filename":name,"sha256":digest,
                 "archive":"https://archive.archlinux.org/packages/"+owner[0]+"/"+owner+"/"+name,
                 "source_recipe":"https://gitlab.archlinux.org/archlinux/packaging/packages/"+owner})
+        bundle_qt_notices(payload/"licenses/arch-runtime")
         common=Path("/usr/share/licenses/common")
         if common.is_dir(): shutil.copytree(common,payload/"licenses/arch-runtime/common",symlinks=True)
         (payload/"qt.conf").write_text("[Paths]\nPrefix=.\nPlugins=plugins\n")

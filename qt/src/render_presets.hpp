@@ -62,7 +62,16 @@ inline void openRenderPresets(QWidget *parent,Document &document,
         const auto row=list->currentRow();
         return row>=0 && row<entries.size()?readRenderPreset(entries[row].toByteArray()):std::nullopt;
     };
-    const auto append=[&](const QJsonObject &preset) {
+    const auto append=[&](QJsonObject preset) {
+        // Imports are copies. Never overwrite an existing profile merely
+        // because the sender happened to use the same display name.
+        const auto base=preset["name"].toString();
+        QString name=base;
+        for(int n=2;!list->findItems(name,Qt::MatchFixedString).isEmpty();++n){
+            const auto suffix=QString(" (%1)").arg(n);
+            name=base.left(80-suffix.size())+suffix;
+        }
+        preset["name"]=name;
         if(entries.size()>=100){presetWarning(QObject::tr("A maximum of 100 presets may be saved."));return;}
         entries.append(QJsonDocument(preset).toJson(QJsonDocument::Compact));
         settings.setValue(key,entries);
@@ -152,7 +161,21 @@ inline void openRenderPresets(QWidget *parent,Document &document,
         const auto bytes=QJsonDocument(*p).toJson();
         if(!file.open(QIODevice::WriteOnly)||file.write(bytes)!=bytes.size()||!file.commit())presetWarning(file.errorString());
     });
+    auto *remove=button(QObject::tr("Remove…"),"remove-render-preset",[&]{
+        const auto p=selected();if(!p)return;
+        auto question=QMessageBox(QMessageBox::Question,QObject::tr("Render presets"),
+            QObject::tr("Remove “%1” from this profile? The JSON file and project will not change.").arg((*p)["name"].toString()),
+            QMessageBox::Yes|QMessageBox::No,&dialog);
+        question.setTextFormat(Qt::PlainText);question.setDefaultButton(QMessageBox::No);
+        if(question.exec()!=QMessageBox::Yes)return;
+        const int row=list->currentRow();
+        entries.removeAt(row);settings.setValue(key,entries);settings.sync();
+        delete list->takeItem(row);
+        if(settings.status()!=QSettings::NoError)presetWarning(QObject::tr("Could not save presets to your profile."));
+    });
+    QObject::connect(list,&QListWidget::itemActivated,apply,&QPushButton::click);
     const auto update=[&](int row){
+        remove->setEnabled(row>=0);
         apply->setEnabled(row>=0);save->setEnabled(row>=0);
         const auto p=selected();
         if(!p){details->clear();return;}

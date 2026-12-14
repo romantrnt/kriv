@@ -74,7 +74,7 @@ int runRenderSmoke(Window &window,const QString &evidence) {
             require(finished.isEmpty() && preview->property("liveSample").toInt()>0 && preview->property("liveSample").toInt()<roomSamples && !preview->pixmap().isNull(),"No in-flight Combined pass");
             require(dialog->grab().save(QDir(evidence).filePath("in-flight.png")),"Could not capture live sample");
             const QSize before=preview->pixmap().size();
-            dialog->resize(dialog->width()+240,dialog->height()+160);
+            window.resize(window.width()+240,window.height()+160);
             require(until([&]{return !finished.isEmpty() || preview->pixmap().size()!=before;},1500),
                     "Resizing the render preview did not refit its in-flight image");
             require(!preview->pixmap().isNull(),"Resizing lost the in-flight image");
@@ -90,6 +90,10 @@ int runRenderSmoke(Window &window,const QString &evidence) {
         require(high-low>40,"The rendered room is blank or uniform.");
         require(!dialog->findChild<QLabel *>("render-preview")->pixmap().isNull(),"The image is not displayed inside kriv.");
         require(window.document().data()==original,"Rendering modified the room document.");
+        const auto repeat=QDir(evidence).filePath("Saved frame copy.png");
+        QString copyError;
+        require(dialog->savePreview(repeat,&copyError) && QImage(repeat)==QImage(output->text()),
+                "Save copy must match the full Cycles result, not the lower resolution viewport");
         require(dialog->grab().save(QDir(evidence).filePath("native-render-dialog.png")),"Could not capture render dialog.");
         require(window.grab().save(QDir(evidence).filePath("native-window.png")),"Could not capture native window.");
         const auto before=bytes(frame);
@@ -191,7 +195,7 @@ int runRenderSmoke(Window &window,const QString &evidence) {
         QFile receipt(QDir(evidence).filePath("render-acceptance.json"));require(receipt.open(QIODevice::WriteOnly),"Could not write acceptance receipt.");
         receipt.write(QJsonDocument(QJsonObject{{"engine","Standalone Cycles CPU"},{"source_room","public synthetic assets/demo.kriv"},
             {"image",frame},{"image_sha256",QString::fromLatin1(QCryptographicHash::hash(before,QCryptographicHash::Sha256).toHex())},
-            {"samples",roomSamples},{"native_menu_dialog",true},{"cpu_image_and_preview",true},{"cancel_preserves_previous_image",true},
+            {"samples",roomSamples},{"native_menu_dialog",false},{"embedded_photo_workspace",true},{"cpu_image_and_preview",true},{"cancel_preserves_previous_image",true},
             {"retry_after_cancel",true},{"missing_runtime_error",true},{"document_unchanged",window.document().data()==original}}).toJson());
         dialog->reject();QTest::qWait(30);
         qInfo("PASS: native render menu, real CPU room PNG and in-app preview, cancellation, retry, missing runtime, unchanged document.");

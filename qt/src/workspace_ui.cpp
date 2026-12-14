@@ -204,6 +204,20 @@ public:
         p.drawPixmap(0,1,action->icon().pixmap(QSize(17,17),devicePixelRatioF()));
     }
 };
+class DockCaption final : public QLabel {
+    QString full;
+    void resizeEvent(QResizeEvent *event) override {
+        QLabel::resizeEvent(event);
+        const auto label=fontMetrics().elidedText(full,Qt::ElideRight,contentsRect().width());
+        if(text()!=label)setText(label);
+    }
+public:
+    DockCaption(const QString &title,QWidget *parent):QLabel(title,parent),full(title) {
+        setAccessibleName(title);
+        setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+    }
+};
 void installDockHeader(QDockWidget *dock,QWidget *content) {
     auto *title=new QFrame(dock);title->setObjectName("editor-title");
     title->setAccessibleName(dock->windowTitle());
@@ -866,16 +880,13 @@ void Window::buildWorkspaceShell() {
     inspectorLayout->addWidget(m_propertiesTabs,1);m_properties->setWidget(inspector);
     // The catalogue can close, float or move without taking the editor tools with it.
     m_library->setWindowTitle(tr("Library"));
-    auto *libraryTitle=new QLabel(m_library->windowTitle(),m_library);
-    libraryTitle->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
-    libraryTitle->setAttribute(Qt::WA_TransparentForMouseEvents);
+    auto *libraryTitle=new DockCaption(m_library->windowTitle(),m_library);
     auto *browser=new QWidget(m_library);
     auto *browserRow=new QHBoxLayout(browser);
     browserRow->setContentsMargins(0,0,0,0);browserRow->setSpacing(2);
     browserRow->addWidget(libraryTitle,1);
     browserRow->addWidget(m_library->findChild<QToolButton *>("catalog-add-library"));
     browserRow->addWidget(m_library->findChild<QToolButton *>("catalog-tiles"));
-    browserRow->addSpacing(4);
     installDockHeader(m_library,browser);
     // Search and filtering are the Scene header, not a second toolbar.
     auto *sceneHeader=m_outliner->findChild<QLineEdit *>("scene-search")->parentWidget();

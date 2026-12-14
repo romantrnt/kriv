@@ -142,7 +142,9 @@ QWidget *section(QVBoxLayout *parent,const QString &title,const char *name) {
     // the header's rounded outline intact, including at narrow dock widths.
     auto *fold=new QFrame;
     fold->setObjectName("inspector-fold");
-    fold->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Maximum);
+    // A long dimension line can wrap after the inspector narrows. Maximum
+    // would cap its parent at the original two-line height and cut the text.
+    fold->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);
     auto *stack=new QVBoxLayout(fold);
     stack->setContentsMargins(0,0,0,0);
     stack->setSpacing(0);
@@ -243,6 +245,33 @@ void Window::buildProperties() {
         const auto id=m_document.selectedObject()["restsOn"].toObject()["id"].toString();
         if(!id.isEmpty())m_document.select(id);
     });
+    auto *mount=new QWidget(context);mount->setObjectName("item-mount");selected->addWidget(mount);
+    auto *mountForm=new QFormLayout(mount);mountForm->setContentsMargins(0,0,0,0);
+    auto anchorField=[&](QString key,QString title,QString hint){
+        auto *field=new QDoubleSpinBox(mount);
+        field->setObjectName("mount-"+key);field->setAlignment(Qt::AlignRight);
+        field->setKeyboardTracking(false);field->setToolTip(hint);field->setAccessibleName(title);
+        auto *label=new TransformLabel(title,field,mount);label->setToolTip(hint);
+        mountForm->addRow(label,field);
+        connect(field,&QDoubleSpinBox::valueChanged,this,[this,key](double value){
+            const auto original=m_document.selectedObject();
+            const auto metres=value/displayUnitScale();
+            QJsonObject item;
+            if(key=="gap")item=m_document.mountGap(original,metres);
+            else {
+                auto at=Viewport::mountAnchor(original);
+                if(key=="along")at.setX(metres);else at.setY(metres);
+                item=m_viewport->withMountAnchor(original,at);
+            }
+            QString reason;
+            if(!item.isEmpty() && m_document.canPlace(item,&reason) && m_document.move(item))return;
+            updateProperties();
+            statusBar()->showMessage(reason.isEmpty()?Viewport::tr("Choose a clear, solid mounting face."):reason,4500);
+        });
+    };
+    anchorField("along",tr("Along face"),tr("Bracket position from the support centre, along the face."));
+    anchorField("height",tr("Pin height"),tr("Mounting point above the floor."));
+    anchorField("gap",tr("Gap"),tr("Distance from the finished face. Wheel adjusts it while dragging; Shift for fine steps."));
     m_lightSwitch=new QCheckBox(tr("Light on"),context);
     m_lightSwitch->setObjectName("item-light-switch");
     m_lightSwitch->setToolTip(tr("In Planner, click a light to switch it. Alt-click selects it."));
@@ -301,7 +330,14 @@ void Window::buildProperties() {
     connect(release,&QPushButton::clicked,this,[this]{
         auto item=m_document.selectedObject();
         if(item.value("kind")!="import" || item.contains("behavior") || !item.value("hung").toBool())return;
-        item.remove("wallAnchor");item.remove("hung");m_document.move(item);
+        if(item.value("restsOn").toObject().contains("face") && m_document.plannerPlacement()){
+            // The detached model can overlap its former carrier's box.
+            // Let the user pick a real destination; Esc keeps the link.
+            setViewMode(m_last3D);m_viewport->startMove();
+            statusBar()->showMessage(tr("Place on a surface or floor. Esc keeps the mount."),4500);
+            return;
+        }
+        item.remove("restsOn");item.remove("wallAnchor");item.remove("hung");m_document.move(item);
     });
     auto *floor=new QPushButton(tr("Lay on floor"),context);floor->setObjectName("lay-rug");selected->addWidget(floor);
     connect(floor,&QPushButton::clicked,this,[this]{QString error;if(!m_document.layRug(&error))statusBar()->showMessage(error,6000);});
@@ -547,6 +583,25 @@ void Window::updateProperties() {
         !selected["restsOn"].toObject()["id"].toString().isEmpty());
     const auto kind=selected["kind"].toString();
     const bool picture=kind=="picture",rug=(kind=="rug" && selected["textile"]!="tablecloth") || flatTextile(selected);
+    const auto face=selected["restsOn"].toObject()["face"].toObject();
+    const bool fixed=m_document.plannerPlacement() && !face.isEmpty();
+    auto *mount=m_propertiesTabs->findChild<QWidget *>("item-mount");
+    const bool adjustable=fixed || (m_document.plannerPlacement() && !rug && selected.contains("wallAnchor"));
+    mount->setVisible(adjustable);
+    if(adjustable){
+        const auto at=Viewport::mountAnchor(selected);
+        auto *form=qobject_cast<QFormLayout *>(mount->layout());
+        for(const QString key:{"along","height","gap"}){
+            auto *field=mount->findChild<QDoubleSpinBox *>("mount-"+key);
+            const QSignalBlocker guard(field);
+            form->setRowVisible(field,fixed || key=="gap");
+            if(key=="gap"){
+                setupTransformInput(field,fixed?face["gap"].toDouble():selected["wallAnchor"].toObject()["gap"].toDouble(.004));
+                field->setRange(0,.025*displayUnitScale());
+                field->setSingleStep(.001*displayUnitScale());
+            }else setupTransformInput(field,key=="along"?at.x():at.y());
+        }
+    }
     auto *surfaces=m_propertiesTabs->findChild<QComboBox *>("hang-wall");
     const auto prev=surfaces->currentData();surfaces->clear();
     if(picture || rug || (canHangImport(selected) && (m_document.plannerPlacement() || placementHint(selected)=="wall"))) {
@@ -564,7 +619,9 @@ void Window::updateProperties() {
     }
     surfaces->setVisible(surfaces->count()>0);
     m_propertiesTabs->findChild<QPushButton *>("hang-item")->setVisible(surfaces->count()>0);
-    m_propertiesTabs->findChild<QPushButton *>("unhang-item")->setVisible(kind=="import" && !selected.contains("behavior") && selected.value("hung").toBool());
+    auto *release=m_propertiesTabs->findChild<QPushButton *>("unhang-item");
+    release->setText(fixed?tr("Move to surface…"):tr("Detach from wall"));
+    release->setVisible(kind=="import" && !selected.contains("behavior") && selected.value("hung").toBool());
     m_propertiesTabs->findChild<QPushButton *>("lay-rug")->setVisible(rug && selected["hung"].toBool());
     const bool looseImport=kind=="import" && !selected.value("hung").toBool() &&
         !selected.contains("behavior");
@@ -619,7 +676,7 @@ void Window::updateProperties() {
     }
     const auto draft=m_document.selectedDrafting();
     const auto id=draft.isEmpty()?selected.value("id").toString():draft.value("id").toString();
-    for (auto it=m_transformFields.begin();it!=m_transformFields.end();++it) it.value()->setEnabled(!selected.isEmpty() && (selected["kind"]!="procedural" || (it.key()!="w" && it.key()!="d" && it.key()!="h")));
+    for (auto it=m_transformFields.begin();it!=m_transformFields.end();++it) it.value()->setEnabled(!fixed && !selected.isEmpty() && (selected["kind"]!="procedural" || (it.key()!="w" && it.key()!="d" && it.key()!="h")));
     const bool hasRoom=!outline(room).isEmpty();
     const bool roomAppeared=hasRoom && !m_propertiesTabs->isTabVisible(0);
     // Hiding Item automatically selects its next sibling (Lighting) in Qt.

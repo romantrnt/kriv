@@ -94,6 +94,9 @@ public:
                           std::optional<double> contactY={},double edgeReach=0) const;
     QHash<QString,QJsonObject> placementGroup(QJsonObject item) const;
     QJsonObject onHighestSurface(QJsonObject item) const;
+    QJsonObject facePlacement(QJsonObject item,const QString &hostId,QPointF at,double height,
+                              QPointF normal,QPointF socket,double gap) const;
+    QJsonObject mountGap(QJsonObject item,double metres) const;
     QJsonObject cadRoomPlacement(QPointF position) const;
     bool releaseCadRoomPlacement();
     bool fits(const QJsonObject &item, QString *reason = nullptr) const;

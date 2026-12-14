@@ -40,7 +40,9 @@ QJsonObject Document::wallPlacement(QJsonObject item,int wall,bool reverse,QStri
     const auto h=item["h"].toDouble(),w=item["w"].toDouble(),d=item["d"].toDouble();
     const auto height=shell["height"].toDouble();
     const auto normal=inwardNormal(shell,wall)*(reverse?-1:1);
-    const double clearance=shell["thickness"].toDouble()*.5+walllayers::total(shell,wall,!reverse)+d*.5+.004;
+    const auto gap=item.value("wallAnchor").toObject()["gap"].toDouble(.004);
+    if(!(gap>=0. && gap<=.025))return {};
+    const double clearance=shell["thickness"].toDouble()*.5+walllayers::total(shell,wall,!reverse)+d*.5+gap;
     const auto along=unit(axis.p2()-axis.p1());
     if((height-h)*.5<.07 || w>axis.length()){
         fail(error,tr("The item is too large for this wall."));return {};
@@ -67,7 +69,9 @@ QJsonObject Document::wallPlacement(QJsonObject item,int wall,bool reverse,QStri
         if(blocked)continue;
         const auto center=axis.p1()+along*at+normal*clearance;
         item["x"]=center.x();item["z"]=center.y();
-        item["wallAnchor"]=QJsonObject{{"wall",wall},{"reverse",reverse},{"at",at}};
+        QJsonObject anchor{{"wall",wall},{"reverse",reverse},{"at",at}};
+        if(gap!=.004)anchor["gap"]=gap;
+        item["wallAnchor"]=anchor;
         if(!fits(item) || objectFootprint(item).intersects(partitionWalls(shell)))continue;
         return item;
     }
@@ -270,6 +274,7 @@ bool Document::changeCover(QJsonObject layer,bool adding) {
     QSet<QString> moved;
     for(const auto index:contents.values(from)){
         const auto child=original.at(index).toObject();
+        if(contact::onFace(child))continue;
         if(adding && (std::abs(child["y"].toDouble()-base)>.0041 ||
                       !footprint.intersects(objectFootprint(child))))continue;
         if(child["textile"]=="tablecloth" || child["kind"]=="mattress")return false;

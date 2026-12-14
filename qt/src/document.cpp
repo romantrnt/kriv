@@ -999,7 +999,7 @@ bool Document::checkRoomEdit(const QJsonObject &next,QString *reason,QJsonObject
     const auto addedWalls=partitionWalls(next).subtracted(partitionWalls(room()));
     for (const auto &value : objects()) {
         const auto item=value.toObject();
-        if (item.value("kind").toString()=="picture" || carried.contains(item["id"].toString())) continue;
+        if ((item.value("kind")=="picture" && !contact::onFace(item)) || carried.contains(item["id"].toString())) continue;
         const auto occupied=objectFootprint(item);
         if ((item.value("roomPlaced").toBool() || previousFloor.contains(occupied)) &&
             !updatedFloor.contains(occupied))
@@ -1062,6 +1062,7 @@ QJsonObject Document::atPosition(QJsonObject item,QPointF position,bool precisio
 QJsonObject Document::moved(QPointF position,bool precision) const {
     auto item=atPosition(selectedObject(),position,precision);
     if(!m_plannerPlacement || (isCad(item) && !item.value("roomPlaced").toBool()))return item;
+    if(contact::onFace(item))return {}; // a plan cannot hit a vertical triangle
     if(item.value("hung").toBool() && item.contains("wallAnchor")){
         // A plan drag can slide a hanging object along its wall; it must
         // not leave the item floating in the middle of the room.
@@ -1400,6 +1401,9 @@ std::optional<Replacement> Document::replacement(const PreparedFurniture &source
         for(const auto &raw:objects()){
             const auto child=raw.toObject();
             if(contact::parent(child)!=targetId)continue;
+            if(contact::onFace(child)){
+                fail(reason,tr("Move the side-mounted items first."));return {};
+            }
             const bool cloth=child["textile"]=="tablecloth",pad=child["kind"]=="mattress";
             if(kind=="import"){
                 // Do not infer a tabletop from the overall GLB bounding box.

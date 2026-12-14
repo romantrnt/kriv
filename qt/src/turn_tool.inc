@@ -67,7 +67,12 @@ class TransformWheel final:public QWidget {
     }
     void choose(int i){
         auto action=i>=0?choices[i].second:std::function<void()>{};
+        // Explicit dismissal belongs to the canvas. Otherwise Qt advances
+        // focus to the first dock control, swallowing the next scene shortcut.
+        // Do not do this on focusOut: a click into a field must keep focus.
+        auto *host=parentWidget();
         hide();deleteLater();
+        if(host && host->isVisible())host->setFocus(Qt::OtherFocusReason);
         if(action)action();
     }
 public:

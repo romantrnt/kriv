@@ -120,6 +120,15 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                 QTest::keyClick(v,Qt::Key_7,modifiers);QTest::qWait(110);
                 auto *wheel=v->findChild<QWidget *>("transform-wheel");
                 require(wheel && wheel->isVisible(),"saved transform shortcut opens the wheel");
+                QTest::keyClick(wheel,Qt::Key_Escape);QTest::qWait(100);
+                require(QApplication::focusWidget()==v,"Escape returns wheel input to the active 3D canvas");
+                QTest::keyClick(QApplication::focusWidget(),Qt::Key_6,modifiers);
+                require(doc.plannerPlacement()!=initial,"placement toggle works immediately after Escape");
+                QTest::keyClick(v,Qt::Key_6,modifiers);
+                require(doc.plannerPlacement()==initial,"second toggle returns to Free");
+                QTest::keyClick(v,Qt::Key_7,modifiers);QTest::qWait(110);
+                wheel=v->findChild<QWidget *>("transform-wheel");
+                require(wheel && wheel->isVisible(),"reopen wheel after mode swap");
                 QTest::keyClick(wheel,Qt::Key_J);QTest::qWait(100);
                 require(v->holdingItem() && moveAxisForKey(Qt::Key_J)==0 && moveAxisForKey(Qt::Key_X)<0,
                         "remapped key selects the X move constraint from the wheel");

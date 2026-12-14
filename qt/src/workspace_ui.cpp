@@ -496,10 +496,13 @@ void Window::buildWorkspaceShell() {
     actions->insertWidget(0,hint);
     // A selected light gets a real switch, distinct from scene lighting.
     // Let the same selection and undo path update both controls.
-    connect(m_library,&QDockWidget::visibilityChanged,this,&Window::syncPlannerActions);
-    connect(toggle,&QAction::toggled,this,&Window::syncPlannerActions);
-    connect(placement,&QAction::toggled,this,&Window::syncPlannerActions);
-    connect(paint,&QAction::toggled,this,&Window::syncPlannerActions);
+    // A dock also emits visibilityChanged from QWidget teardown, after
+    // Window's document member has gone. End all such callbacks with it.
+    const auto refreshStrip=[this]{syncPlannerActions();};
+    connect(m_library,&QDockWidget::visibilityChanged,&m_document,refreshStrip);
+    connect(toggle,&QAction::toggled,&m_document,refreshStrip);
+    connect(placement,&QAction::toggled,&m_document,refreshStrip);
+    connect(paint,&QAction::toggled,&m_document,refreshStrip);
     connect(&m_document,&Document::selectionChanged,this,&Window::syncPlannerActions);
     connect(&m_document,&Document::changed,this,&Window::syncPlannerActions);
     // Shortcuts belong to the canvas; plain typing belongs to native editors.
@@ -600,7 +603,7 @@ void Window::updateWorkspacePresentation() {
 }
 bool Window::eventFilter(QObject *watched,QEvent *event) {
     if(event->type()==QEvent::Resize && watched->objectName()=="gesture-help")
-        QTimer::singleShot(0,this,&Window::syncPlannerActions);
+        QTimer::singleShot(0,&m_document,[this]{syncPlannerActions();});
     if(watched==m_viewport && (event->type()==QEvent::Resize || event->type()==QEvent::Show))
         syncPlannerActions();
     if(watched==m_editorHeaderGroup&&event->type()==QEvent::Resize) {

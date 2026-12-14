@@ -25,6 +25,7 @@
 #include <QtMath>
 #include <algorithm>
 #include <array>
+#include <limits>
 
 namespace kriv {
 using namespace drafting;
@@ -1357,6 +1358,7 @@ static bool carryMotions(bool planner,QJsonObject &next,const QJsonObject &befor
 }
 
 #include "document_decor.inc"
+#include "document_row.inc"
 std::optional<Replacement> Document::replacement(const PreparedFurniture &source,const QString &targetId,QString *reason) const {
     auto model=source.item;
     const auto target=contact::find(objects(),targetId);

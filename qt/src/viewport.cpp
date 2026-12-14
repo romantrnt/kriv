@@ -11,6 +11,7 @@
 #include "viewport.hpp"
 #include "view_navigation.hpp"
 #include <QMenu>
+#include <QLocale>
 #include <QResizeEvent>
 #include "object_graph.hpp"
 #include "cycles_scene.hpp"
@@ -1593,13 +1594,23 @@ void Viewport::drawScene(bool shadow,const QString &marked,const QHash<QString,i
         program.setUniformValue("turnModel",turn);
         program.setUniformValue("modelOffset",offset);
         if (!marked.isEmpty()) glStencilFunc(GL_ALWAYS,batch.object==marked || covered.contains(batch.object)?1:0,0xff);
-        if (shadow) {
-            glDrawArrays(GL_TRIANGLES,batch.first,batch.count);
-            continue;
-        }
         if(receiverUniform>=0)
             program.setUniformValue(receiverUniform,batch.paintWall>=0?-1-batch.paintWall:receivers->value(batch.object,0));
-        materials(batch.runs,m_surfaces);
+        if(shadow)glDrawArrays(GL_TRIANGLES,batch.first,batch.count);
+        else materials(batch.runs,m_surfaces);
+        // Reuse the source material runs and shadow pass without adding
+        // any of the prospective copies to the picking/export mesh.
+        if(!m_rowCopies.isEmpty() && batch.object==m_rowSeed.value("id").toString()){
+            if(!shadow && !marked.isEmpty())glStencilFunc(GL_ALWAYS,0,0xff);
+            if(receiverUniform>=0)program.setUniformValue(receiverUniform,0);
+            for(const auto &copy:m_rowCopies){
+                const auto dx=copy["x"].toDouble()-m_rowSeed.value("x").toDouble();
+                const auto dz=copy["z"].toDouble()-m_rowSeed.value("z").toDouble();
+                program.setUniformValue("modelOffset",QVector3D(float(dx),0,float(dz)));
+                if(shadow)glDrawArrays(GL_TRIANGLES,batch.first,batch.count);
+                else materials(batch.runs,m_surfaces);
+            }
+        }
     }
     if(!m_carriedMesh.isEmpty() && !m_preview.isEmpty()){
         m_carriedArray.bind();
@@ -1791,6 +1802,7 @@ void Viewport::paintGL() {
     for(auto &t:tints)t={1.f,.64f,.29f};
     int index=0;
     auto litObjects=m_document.objects();
+    if(sceneLighting)for(const auto &copy:m_rowCopies)litObjects.append(copy);
     if(sceneLighting && !m_preview.isEmpty()){
         if(m_replacingId.isEmpty() && (!m_carriedMesh.isEmpty() || m_duplicate))litObjects.append(m_preview);
         else if(m_moving || !m_replacingId.isEmpty()){
@@ -1977,6 +1989,7 @@ QPointF Viewport::project(QVector3D v) const {
 #include "move_handles.inc"
 #include "turn_tool.inc"
 void Viewport::paintSelection(QPainter &painter) {
+    if(!m_rowCopies.isEmpty())paintRowGuide(painter);
     if(handlesAvailable())MoveHandles(*this,handlePivot()).paint(painter,m_handle);
     paintDial(painter);if(m_turning)return;
     if(m_wallMode==Section && m_showCutHandles)paintSection(painter);
@@ -2472,6 +2485,7 @@ void Viewport::contextAt(QPointF where) {
     const auto id=hit?hit->batch->object:QString{};
     objectContextAt(id,mapToGlobal(where.toPoint()));
 }
+#include "viewport_row.inc"
 void Viewport::objectContextAt(const QString &id,QPoint globalPoint) {
     auto *menu=new QMenu(this);menu->setObjectName("viewport-context");
     connect(menu,&QMenu::aboutToHide,menu,&QObject::deleteLater);
@@ -2483,6 +2497,7 @@ void Viewport::objectContextAt(const QString &id,QPoint globalPoint) {
         add("frame-selection");add("cut-to-selection");menu->addSeparator();
         add("grab-selection");add("tool-turn-object");add("exact-transform");
         if(wheelFurniture())add("duplicate-furniture");
+        addRowMenu(menu);
         const auto support=m_document.selectedObject().value("restsOn").toObject()["id"].toString();
         if(!support.isEmpty()){
             auto *select=menu->addAction(tr("Select support"),this,[this,support]{m_document.select(support);});

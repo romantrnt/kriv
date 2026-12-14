@@ -1313,6 +1313,10 @@
             <translation>Не удалось переключить этот свет.</translation>
         </message>
             <message><source>Brush presets</source><translation>Наборы кистей</translation></message>
+        <message><source>Row stops here: %1</source><translation>Ряд заканчивается: %1</translation></message>
+        <message><source>Continue row</source><translation>Продолжить ряд</translation></message>
+        <message><source>Spacing: %1</source><translation>Шаг: %1</translation></message>
+        <message><source>Add %1</source><translation>Добавить: %1</translation></message>
 </context>
     <context>
         <name>kriv::Window</name>
@@ -2863,6 +2867,13 @@ Unclassified: %1 m²</source>
             <translation>Нодовый объект</translation>
         </message>
         <message><source>Apply render preset</source><translation>Применить пресет рендера</translation></message>
+        <message><source>Wall or room edge</source><translation>Стена или граница помещения</translation></message>
+        <message><source>Door swing</source><translation>Зона открывания двери</translation></message>
+        <message><source>Wall opening</source><translation>Проём в стене</translation></message>
+        <message><source>Blocked by %1</source><translation>Мешает: %1</translation></message>
+        <message><source>Object limit</source><translation>Лимит объектов</translation></message>
+        <message><source>The row has changed. Preview it again.</source><translation>Ряд изменился. Откройте предпросмотр заново.</translation></message>
+        <message><source>Continue row</source><translation>Продолжить ряд</translation></message>
     </context>
     <context>
         <name>kriv::Plan</name>

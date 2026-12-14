@@ -452,4 +452,5 @@
     v->orbitBy({0,-14});
     frame("support-mounted-layout.png");
     #include "planner_mount_smoke.inc"
+    #include "planner_row_smoke.inc"
 }

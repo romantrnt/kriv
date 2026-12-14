@@ -5,6 +5,7 @@
 #include "view_mode.hpp"
 #include "wall_paint.hpp"
 #include <QElapsedTimer>
+#include <QMenu>
 #include <QMatrix4x4>
 #include <QOpenGLBuffer>
 #include <QOpenGLFunctions_3_3_Core>
@@ -71,6 +72,7 @@ public:
     bool holdingItem() const { return !m_grabbed.isEmpty(); }
     int moveAxis() const { return m_moveAxis; }
     QJsonObject placementPreview() const {return m_preview;}
+    const QVector<QJsonObject> &rowPreview() const {return m_rowCopies;}
     static QPointF mountAnchor(const QJsonObject &item);
     QJsonObject withMountAnchor(const QJsonObject &item,QPointF request) const;
     void fit();
@@ -158,6 +160,10 @@ private:
     void drawGrid();
     QJsonObject surfacePreview(QJsonObject item,QPointF screen);
     bool surfaceContact(const QJsonObject &item,const Batch &batch) const;
+    void addRowMenu(QMenu *menu);
+    void paintRowGuide(QPainter &painter) const;
+    QJsonObject m_rowSeed;
+    QVector<QJsonObject> m_rowCopies;
     void commitMove();
     bool m_turning=false,m_duplicate=false;
     QPointF m_turnCenter;

@@ -33,6 +33,13 @@ struct Replacement {
     QHash<QString,QJsonObject> poses;
 };
 
+struct FurnitureRow {
+    QJsonObject seed;
+    QPointF step;
+    QVector<QJsonObject> copies;
+    QString limit;
+};
+
 struct PreparedFurniture {
     QByteArray bytes;
     QJsonObject item;
@@ -105,6 +112,8 @@ public:
     void setPlannerPlacement(bool enabled) { m_plannerPlacement=enabled; }
     QJsonObject atPosition(QJsonObject item,QPointF position,bool precision=false) const;
     bool place(const QJsonObject &item);
+    FurnitureRow furnitureRow() const;
+    bool placeRow(const FurnitureRow &preview,int count,QString *reason);
     bool move(const QJsonObject &item);
     bool attachPicture(const QByteArray &source,bool crop,QString *error);
     QJsonObject wallPlacement(QJsonObject item,int wall,bool reverse,QString *error,

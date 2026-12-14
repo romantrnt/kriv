@@ -696,11 +696,43 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
             QTest::mouseClick(focus,Qt::LeftButton);QTest::qWait(100);
             require(tools->isVisible() && catalog->isVisible() && window.propertiesDock()->isVisible() && doc.data()==start && doc.selection()==selection,"focus restores layout and selection");
         }
+        auto exactByWheel=[&] {
+            if(!systemDark)return;
+            focusViewport();
+            auto *v=window.viewport();
+            const auto cursor=v->mapToGlobal(v->rect().center()+QPoint(12,-8));
+            QCursor::setPos(cursor);QTest::qWait(60);
+            QTest::keyClick(v,Qt::Key_T);QTest::qWait(80);
+            auto *wheel=v->findChild<QWidget *>("transform-wheel");
+            require(wheel && wheel->isVisible() &&
+                    QLineF(wheel->mapToGlobal(wheel->rect().center()),cursor).length()<=2,
+                    "T opens under the cursor away from viewport boundaries");
+            const auto toExact=wheel->rect().center()+QLineF::fromPolar(90.,330.).p2().toPoint();
+            QTest::mouseMove(wheel,toExact);QTest::qWait(180);
+            frame(doc.plannerPlacement()?"planner-wheel-exact.png":"free-wheel-exact.png");
+            bool opened=false;
+            QTimer dismiss;
+            dismiss.setSingleShot(true);
+            QObject::connect(&dismiss,&QTimer::timeout,&window,[&]{
+                auto *dialog=qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                if(!dialog)return;
+                opened=dialog->objectName()=="exact-transform-dialog" &&
+                       dialog->findChild<QDoubleSpinBox *>("transform-angle");
+                dialog->reject();
+            });
+            dismiss.start(220);
+            QTest::mouseClick(wheel,Qt::LeftButton,{},toExact);
+            require(opened && doc.data()==start && doc.selection()==selection && doc.undo.index()==index,
+                    "clicking Exact on T opens numeric transform without changing the selected item on cancel");
+            focusViewport();
+        };
+        exactByWheel();
         editHeight(false);
         require(doc.data()==start && doc.undo.index()==index,"Planner rejects an above-ceiling move without mutations");
         changeMode(false);
         require(wait(objectToolAvailable,1000) && railMove->isVisible() && !shelfMove->isVisible(),
                 "Free restores Move to the rail with no duplicate object shelf");
+        exactByWheel();
         auto expected=doc.selectedObject();
         expected.insert("y",7.1234);
         editHeight(true);

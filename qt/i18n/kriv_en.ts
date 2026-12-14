@@ -201,6 +201,14 @@ Temperature: %2 K</translation>
     </context>
     <context>
         <name>kriv::FinalRenderDialog</name>
+        <message><source>Pin A</source><translation>Pin A</translation></message>
+        <message><source>Keep this quick preview as frame A until you leave Photo.</source><translation>Keep this quick preview as frame A until you leave Photo.</translation></message>
+        <message><source>Compare A / B</source><translation>Compare A / B</translation></message>
+        <message><source>Clear A</source><translation>Clear A</translation></message>
+        <message><source>Replace A</source><translation>Replace A</translation></message>
+        <message><source>A on the left, B on the right. Save preview saves B only.</source><translation>A on the left, B on the right. Save preview saves B only.</translation></message>
+        <message><source>A pinned. Change the light to compare.</source><translation>A pinned. Change the light to compare.</translation></message>
+        <message><source>Match the camera, lens and image size to compare with A.</source><translation>Match the camera, lens and image size to compare with A.</translation></message>
         <message>
             <source>&amp;Height</source>
             <translation>&amp;Height</translation>

@@ -576,6 +576,14 @@
     </context>
     <context>
         <name>kriv::FinalRenderDialog</name>
+        <message><source>Pin A</source><translation>Закрепить A</translation></message>
+        <message><source>Keep this quick preview as frame A until you leave Photo.</source><translation>Запомнить этот кадр до выхода из режима фото.</translation></message>
+        <message><source>Compare A / B</source><translation>Сравнить A / B</translation></message>
+        <message><source>Clear A</source><translation>Убрать A</translation></message>
+        <message><source>Replace A</source><translation>Заменить A</translation></message>
+        <message><source>A on the left, B on the right. Save preview saves B only.</source><translation>Слева A, справа B. На снимок попадёт только B.</translation></message>
+        <message><source>A pinned. Change the light to compare.</source><translation>Кадр A закреплён. Измените свет для сравнения.</translation></message>
+        <message><source>Match the camera, lens and image size to compare with A.</source><translation>Для сравнения верните ракурс, угол обзора и размер кадра A.</translation></message>
         <message><source>Exposure trim</source><translation>Экспокоррекция</translation></message>
         <message><source>Reduce grain</source><translation>Убрать шум</translation></message>
         <message><source>Interior ceiling</source><translation>Потолок в кадре</translation></message>

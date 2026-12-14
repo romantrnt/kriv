@@ -2,6 +2,7 @@
 #include <QByteArray>
 #include <QDialog>
 #include <QImage>
+#include <QMatrix4x4>
 #include <QSize>
 #include <memory>
 
@@ -54,6 +55,7 @@ private:
     void finish(bool success,const QString &message);
     void setControlsEnabled(bool enabled);
     void updatePreview();
+    void syncPhotoCompare();
     Viewport &m_viewport;
     QLineEdit *m_output;
     QSpinBox *m_width,*m_height,*m_samples,*m_threads;
@@ -66,14 +68,17 @@ private:
     QTimer *m_refresh=nullptr;
     QPushButton *m_snapshot=nullptr;
     QLabel *m_info=nullptr;
-    QImage m_photo;
+    QImage m_photo,m_pinnedPhoto;
+    QMatrix4x4 m_photoView,m_pinnedView;
+    double m_photoFov=0.,m_pinnedFov=0.;
+    QPushButton *m_pinPhoto=nullptr,*m_comparePhoto=nullptr,*m_clearPhoto=nullptr;
     QPointF m_lastPhoto;
     bool m_dragPhoto=false;
     double m_exposure=1;
     QDoubleSpinBox *m_fov=nullptr,*m_focus=nullptr,*m_aperture=nullptr;
     QStackedWidget *m_command;
     QPushButton *m_browse,*m_start,*m_cancel;
-    QLabel *m_status,*m_preview;
+    QLabel *m_status=nullptr,*m_preview=nullptr;
     QProgressBar *m_progress;
     QPlainTextEdit *m_details;
     QProcess *m_process=nullptr;

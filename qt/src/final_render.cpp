@@ -24,6 +24,7 @@
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPointer>
+#include <QPainter>
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QProgressBar>
@@ -333,6 +334,37 @@ FinalRenderDialog::FinalRenderDialog(Viewport &viewport,QWidget *parent,Document
     m_preview->setMinimumSize(320,180);
     m_preview->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Ignored);
     view->addWidget(m_preview,1);
+    auto *compareStrip=new QHBoxLayout;
+    compareStrip->setContentsMargins(6,0,6,0);
+    m_pinPhoto=new QPushButton(tr("Pin A"),stage);m_pinPhoto->setObjectName("photo-pin-a");
+    m_pinPhoto->setToolTip(tr("Keep this quick preview as frame A until you leave Photo."));
+    m_comparePhoto=new QPushButton(tr("Compare A / B"),stage);m_comparePhoto->setObjectName("photo-compare-ab");
+    m_comparePhoto->setCheckable(true);
+    m_clearPhoto=new QPushButton(tr("Clear A"),stage);m_clearPhoto->setObjectName("photo-clear-a");
+    for(auto *button:{m_pinPhoto,m_comparePhoto,m_clearPhoto}){
+        button->setAutoDefault(false);compareStrip->addWidget(button);
+    }
+    compareStrip->addStretch();
+    view->addLayout(compareStrip);
+    connect(m_pinPhoto,&QPushButton::clicked,this,[this]{
+        if(m_running||!m_image.isNull())return;
+        if(m_refresh->isActive())refreshPhoto();
+        if(m_photo.isNull())return;
+        m_pinnedPhoto=m_photo;
+        m_pinnedView=m_photoView;
+        m_pinnedFov=m_photoFov;
+        syncPhotoCompare();updatePreview();
+    });
+    connect(m_comparePhoto,&QPushButton::toggled,this,[this](bool on){
+        if(on&&m_refresh->isActive())refreshPhoto();
+        m_dragPhoto=false;
+        syncPhotoCompare();updatePreview();
+    });
+    connect(m_clearPhoto,&QPushButton::clicked,this,[this]{
+        m_pinnedPhoto={};
+        syncPhotoCompare();updatePreview();
+    });
+    syncPhotoCompare();
     m_status=new QLabel(tr("Choose a PNG destination, then render the current view."),this);
     m_status->setObjectName("render-status");
     m_status->setTextFormat(Qt::PlainText);
@@ -452,22 +484,24 @@ void FinalRenderDialog::refreshPhoto() {
     if(!m_viewport.setPhotoCamera(lens))return;
     m_photo=m_viewport.quickPhoto({m_width->value(),m_height->value()},
         m_time->currentIndex()-1,m_style->currentIndex(),m_compensation->isEnabled()?m_compensation->value():0.);
+    m_photoView=m_viewport.cameraView();
+    m_photoFov=lens.fieldOfView;
     m_snapshot->setEnabled(!m_photo.isNull());
     m_snapshot->setText(tr("Save preview…"));
     m_snapshot->setToolTip(tr("Save a clean viewport PNG, without starting Cycles."));
     if(m_photo.isNull()){
+        syncPhotoCompare();
         m_preview->setText(tr("Live preview is unavailable. Render is still available."));
         return;
     }
     m_image={};m_livePreview={};
     m_info->setText(tr("Photo preview  %1 × %2").arg(m_photo.width()).arg(m_photo.height()));
-    m_status->setText(tr("Drag to aim   |   Scroll for lens   |   Depth of field, ceiling and grain reduction use Cycles."));
-    m_details->hide();m_progress->hide();updatePreview();
+    m_details->hide();m_progress->hide();syncPhotoCompare();updatePreview();
 }
 
 bool FinalRenderDialog::eventFilter(QObject *watched,QEvent *event) {
     if(watched==m_preview && event->type()==QEvent::Resize)updatePreview();
-    if(watched!=m_preview || m_running || m_photo.isNull())return QDialog::eventFilter(watched,event);
+    if(watched!=m_preview || m_running || m_photo.isNull() || !m_comparePhoto || m_comparePhoto->isChecked())return QDialog::eventFilter(watched,event);
     if(event->type()==QEvent::MouseButtonPress){
         const auto *mouse=static_cast<QMouseEvent *>(event);
         if(mouse->button()==Qt::LeftButton || mouse->button()==Qt::MiddleButton){
@@ -507,6 +541,7 @@ void FinalRenderDialog::setControlsEnabled(bool enabled) {
     for (auto *field:{m_width,m_height,m_samples,m_threads}) field->setEnabled(enabled);
     m_start->setEnabled(enabled);
     m_cancel->setEnabled(!enabled);
+    syncPhotoCompare();
 }
 
 void FinalRenderDialog::start() {
@@ -822,11 +857,43 @@ void FinalRenderDialog::resizeEvent(QResizeEvent *event) {
     updatePreview();
 }
 
+void FinalRenderDialog::syncPhotoCompare() {
+    if(!m_comparePhoto)return;
+    const bool pinned=!m_pinnedPhoto.isNull();
+    const bool quick=!m_running && m_image.isNull() && !m_photo.isNull();
+    const bool aligned=pinned && quick && m_photo.size()==m_pinnedPhoto.size()
+        && m_photoView==m_pinnedView && m_pinnedFov==m_photoFov;
+    if(!aligned && m_comparePhoto->isChecked())m_comparePhoto->setChecked(false);
+    m_pinPhoto->setEnabled(quick);
+    m_pinPhoto->setText(pinned?tr("Replace A"):tr("Pin A"));
+    m_clearPhoto->setEnabled(pinned && !m_running);
+    m_comparePhoto->setEnabled(aligned);
+    // Reuse the Quick status line rather than moving the camera canvas
+    // each time a reference is pinned, cleared or changed.
+    if(quick && m_status){
+        if(!pinned)m_status->setText(tr("Drag to aim   |   Scroll for lens   |   Depth of field, ceiling and grain reduction use Cycles."));
+        else m_status->setText(m_comparePhoto->isChecked()
+            ?tr("A on the left, B on the right. Save preview saves B only.")
+            :aligned?tr("A pinned. Change the light to compare.")
+            :tr("Match the camera, lens and image size to compare with A."));
+    }
+    if(!m_running)m_preview->setCursor(m_comparePhoto->isChecked()?Qt::ArrowCursor:Qt::OpenHandCursor);
+}
+
 void FinalRenderDialog::updatePreview() {
     if (!m_preview) return;
     const auto &display=m_image.isNull()?(m_running?m_livePreview:m_photo):m_image;
-    if (!display.isNull())
-        m_preview->setPixmap(QPixmap::fromImage(display.scaled(m_preview->contentsRect().size(),
-                                                             Qt::KeepAspectRatio,Qt::SmoothTransformation)));
+    if(display.isNull())return;
+    const auto size=display.size().scaled(m_preview->contentsRect().size(),Qt::KeepAspectRatio);
+    if(size.isEmpty())return;
+    auto shown=display.scaled(size,Qt::IgnoreAspectRatio,Qt::SmoothTransformation);
+    if(m_comparePhoto && m_comparePhoto->isChecked()){
+        const auto a=m_pinnedPhoto.scaled(size,Qt::IgnoreAspectRatio,Qt::SmoothTransformation);
+        const QRect left(0,0,size.width()/2,size.height());
+        QPainter painter(&shown);
+        painter.drawImage(left,a,left);
+        painter.fillRect(left.right()+1,0,1,size.height(),QColor(225,225,225));
+    }
+    m_preview->setPixmap(QPixmap::fromImage(shown));
 }
 }

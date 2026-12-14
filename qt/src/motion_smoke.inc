@@ -283,6 +283,12 @@ static void exerciseMotion(Window &w,const QDir &out){
               "opening frame is the existing camera before a CPU render");
         frame("photo-entry");
         time->setCurrentIndex(1);QTest::qWait(300);
+        auto *pinA=photo->findChild<QPushButton *>("photo-pin-a");
+        auto *compareAB=photo->findChild<QPushButton *>("photo-compare-ab");
+        auto *clearA=photo->findChild<QPushButton *>("photo-clear-a");
+        check(pinA && compareAB && clearA && pinA->isEnabled() && !compareAB->isEnabled(),
+              "the real Quick frame is ready to pin");
+        QTest::mouseClick(pinA,Qt::LeftButton);QTest::qWait(100);
         const auto day=preview->pixmap().toImage();
         time->setCurrentIndex(3);QTest::qWait(300);
         const auto dusk=preview->pixmap().toImage();
@@ -295,6 +301,24 @@ static void exerciseMotion(Window &w,const QDir &out){
         }
         check(distinct>15 && different>15 && d.data()==untouched && d.undo.index()==baseline,
               "photo time changes real GL pixels without changing room lighting");
+        check(compareAB->isEnabled(),"same camera and dimensions allow the Quick light comparison");
+        QTest::mouseClick(compareAB,Qt::LeftButton);QTest::qWait(140);
+        const auto split=sample(preview->pixmap().toImage());
+        const auto error=[](QColor a,QColor b){return qAbs(a.red()-b.red())+qAbs(a.green()-b.green())+qAbs(a.blue()-b.blue());};
+        int ownLeft=0,otherLeft=0,ownRight=0,otherRight=0;
+        if(!split.isNull())for(int y=3;y<21;++y)for(int x=4;x<28;++x) {
+            if(x<14){ownLeft+=error(split.pixelColor(x,y),am.pixelColor(x,y));otherLeft+=error(split.pixelColor(x,y),pm.pixelColor(x,y));}
+            if(x>17){ownRight+=error(split.pixelColor(x,y),pm.pixelColor(x,y));otherRight+=error(split.pixelColor(x,y),am.pixelColor(x,y));}
+        }
+        check(compareAB->isChecked() && ownLeft<otherLeft && ownRight<otherRight &&
+              v->cameraView()==camera && v->cameraPosition()==eye &&
+              d.data()==untouched && d.undo.index()==baseline && d.selection()==selection,
+              "the real viewport split displays pinned daylight at left, evening at right, without changing camera or project");
+        frame("photo-ab");
+        QTest::mouseClick(compareAB,Qt::LeftButton);QTest::qWait(80);
+        check(!compareAB->isChecked()&&sample(preview->pixmap().toImage())==pm,"turning comparison off restores the current full frame");
+        QTest::mouseClick(clearA,Qt::LeftButton);QTest::qWait(80);
+        check(!compareAB->isEnabled()&&!clearA->isEnabled()&&pinA->isEnabled(),"Clear A returns to the simple Quick path");
         QTest::mouseClick(advanced,Qt::LeftButton);QTest::qWait(130);
         const auto at=preview->rect().center();
         QTest::mousePress(preview,Qt::LeftButton,{},at);

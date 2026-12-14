@@ -449,4 +449,5 @@ static void exerciseMotion(Window &w,const QDir &out){
           "Light keeps neutral high-contrast controls without inheriting a blue selection");
     frame("light-ui");
     prefs.applyTheme(theme);
+#include "aperture_smoke.inc"
 }

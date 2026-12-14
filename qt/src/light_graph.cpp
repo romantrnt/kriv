@@ -98,7 +98,7 @@ QVector<QVector4D> windowEmitters(const QJsonObject &room,QVector<WindowOpening>
         const double power=area*look["windows"].toDouble()*(room["lighting"].toInt()==2?.08:1.);
         if(power>0) {
             emitters.append(QVector4D(centre.x(),y,centre.y(),power));
-            if(openings)openings->append(WindowOpening{{float(n.x()),0,float(n.y())},w["width"].toDouble(),h});
+            if(openings)openings->append(WindowOpening{{float(n.x()),0,float(n.y())},w["width"].toDouble(),h,w["crossbar"].toBool(true)});
         }
     }
     return emitters;

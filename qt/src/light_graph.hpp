@@ -30,7 +30,7 @@ inline double emitterPower(const QJsonObject &item) {
     return item["attachedLight"].toObject()["power"].toDouble(item["brightness"].toDouble(1.));
 }
 bool validWindowLook(const QJsonObject &look);
-struct WindowOpening { QVector3D inward; double width, height; };
+struct WindowOpening { QVector3D inward; double width, height; bool crossbar=true; };
 QVector<QVector4D> windowEmitters(const QJsonObject &room,QVector<WindowOpening> *openings=nullptr);
 struct LightSettings { double gain=1, kelvin=4700; QVector3D colour={1,.87f,.69f}; };
 QJsonObject defaultLightGraph();

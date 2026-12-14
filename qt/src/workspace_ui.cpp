@@ -374,11 +374,17 @@ protected:
 
 class PlacementSelector final : public HeaderChoice {
     QToolButton *parts[2]{};
-    bool expanded=false;
+    bool expanded=false,keyboardFocus=false;
+    void showKeyboardFocus(bool visible) {
+        if(keyboardFocus!=visible){keyboardFocus=visible;update();}
+    }
 public:
     PlacementSelector(QWidget *parent,QAction *placement,const QString &free,const QString &planner)
         :HeaderChoice(parent,{"arrows-move","sofa"}) {
         addItems({free,planner});
+        installEventFilter(this);
+        view()->installEventFilter(this);
+        view()->viewport()->installEventFilter(this);
         auto *group=new QButtonGroup(this);
         for(int i=0;i<2;++i) {
             auto *b=parts[i]=new QToolButton(this);
@@ -389,6 +395,7 @@ public:
             b->setIconSize({16,16});b->setCheckable(true);b->hide();
             b->setFocusPolicy(Qt::NoFocus); // One tab stop, native up/down selection.
             group->addButton(b,i);
+            b->installEventFilter(this);
             connect(b,&QToolButton::clicked,placement,[placement,i]{placement->setChecked(i==1);});
         }
         connect(this,&QComboBox::currentIndexChanged,this,[this](int i){
@@ -413,6 +420,28 @@ public:
     }
     QSize minimumSizeHint() const override {return HeaderChoice::minimumSizeHint();}
 protected:
+    // Closing a compact popup restores focus even when it was opened by
+    // mouse. Keep the input cue across resizing, not just the Qt focus bit.
+    bool eventFilter(QObject *target,QEvent *e) override {
+        if(target==this && e->type()==QEvent::FocusIn) {
+            const auto reason=static_cast<QFocusEvent *>(e)->reason();
+            if(reason!=Qt::PopupFocusReason && reason!=Qt::ActiveWindowFocusReason)
+                showKeyboardFocus(reason==Qt::TabFocusReason || reason==Qt::BacktabFocusReason ||
+                                  reason==Qt::ShortcutFocusReason);
+        } else if(e->type()==QEvent::MouseButtonPress)showKeyboardFocus(false);
+        else if(e->type()==QEvent::KeyPress) {
+            // Esc cancels the popup and preserves its entry method. The
+            // user can also open it with one device and choose with another.
+            const auto key=static_cast<QKeyEvent *>(e)->key();
+            if(key==Qt::Key_Return || key==Qt::Key_Enter || (target==this && key!=Qt::Key_Escape))
+                showKeyboardFocus(true);
+        }
+        return HeaderChoice::eventFilter(target,e);
+    }
+    void initStyleOption(QStyleOptionComboBox *option) const override {
+        HeaderChoice::initStyleOption(option);
+        if(!keyboardFocus)option->state&=~QStyle::State_HasFocus;
+    }
     void resizeEvent(QResizeEvent *e) override {
         QComboBox::resizeEvent(e);
         const int split=parts[0]->sizeHint().width()+3;
@@ -422,7 +451,7 @@ protected:
     void paintEvent(QPaintEvent *e) override {
         if(!expanded){HeaderChoice::paintEvent(e);return;}
         QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
-        p.setBrush(palette().base());p.setPen(hasFocus()?palette().text().color():palette().base().color());
+        p.setBrush(palette().base());p.setPen(keyboardFocus && hasFocus()?palette().text().color():palette().base().color());
         p.drawRoundedRect(rect().adjusted(0,0,-1,-1),3,3);
     }
 };

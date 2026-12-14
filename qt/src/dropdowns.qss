@@ -337,8 +337,29 @@ QDialog#interface-preferences QDialogButtonBox QPushButton:hover { background: @
 QDialog#interface-preferences QDialogButtonBox QPushButton:focus { border-color: palette(text); }
 QDialog#interface-preferences QDialogButtonBox QPushButton:pressed { background: @well@; }
 QDialog#interface-preferences QDialogButtonBox QPushButton:disabled { background: @panel@; color: palette(placeholder-text); }
-QDialog#interface-preferences QLineEdit#preferences-search { padding: 5px 8px; border-radius: 5px; }
-QDialog#interface-preferences QListWidget#preferences-categories { border: none; background: palette(base); }
+/* Shape the actual inset surfaces, not the native dialog window. Keep
+   the first and last interactive rows inside the same curve as Search. */
+QDialog#interface-preferences QLineEdit#preferences-search,
+QDialog#interface-preferences QListWidget#preferences-categories,
+QDialog#interface-preferences QListWidget#preferences-libraries,
+QDialog#interface-preferences QListWidget#pack-preview { border-radius: 5px; }
+QDialog#interface-preferences QLineEdit#preferences-search { padding: 5px 8px; }
+QDialog#interface-preferences QListWidget#preferences-categories,
+QDialog#interface-preferences QListWidget#preferences-libraries,
+QDialog#interface-preferences QListWidget#pack-preview {
+    border: none; padding: 3px; background: palette(base);
+}
+/* CategoryRows insets its highlight by (3, 1); leave 4px at each edge. */
+QDialog#interface-preferences QListWidget#preferences-categories { padding: 3px 1px; }
+QDialog#interface-preferences QListWidget#preferences-libraries::item,
+QDialog#interface-preferences QListWidget#pack-preview::item { padding: 3px; border-radius: 3px; }
+QDialog#interface-preferences QListWidget#preferences-libraries::item:selected,
+QDialog#interface-preferences QListWidget#pack-preview::item:selected {
+    background: palette(highlight); color: palette(highlighted-text);
+}
+/* Keep the page on the same uninterrupted dialog surface in either palette. */
+QDialog#interface-preferences QScrollArea#preferences-content QGroupBox { border: none; margin-top: 1.4em; }
+QDialog#interface-preferences QScrollArea#preferences-content QGroupBox::title { subcontrol-origin: margin; left: 0; padding: 0; }
 QDialog#interface-preferences QListWidget#preferences-categories::item { padding: 0 4px; border: none; }
 QDialog#interface-preferences QFrame#keymap-columns { background: palette(button); border-radius: 4px; }
 QDialog#interface-preferences QFrame#keymap-columns QLabel { font-weight: 600; }

@@ -127,7 +127,23 @@ int runPreferencesSmoke(Window &w,const QString &directory) {
                 auto combo=[&](const QString &key,int index){auto *field=d->findChild<QComboBox *>("preference-"+key);need(field,"preference choice exists");visible(field);field->setFocus();QTest::keyClick(field,Qt::Key_Home);for(int i=0;i<index;++i)QTest::keyClick(field,Qt::Key_Down);};
                 d->grab().save(out.filePath("preferences-interface.png"));
                 select(1);need(d->findChild<QDoubleSpinBox *>("preference-navigation/orbitSensitivity")->isVisible(),"navigation is a real visible preferences page");
-                d->grab().save(out.filePath("preferences-navigation.png"));
+                auto *content=d->findChild<QScrollArea *>("preferences-content");
+                need(content,"preferences content area exists");
+                const auto bounds=[d](QWidget *widget){return QRect(widget->mapTo(d,QPoint()),widget->size());};
+                const auto field=bounds(search),rail=bounds(categories),page=bounds(content);
+                need(field.left()==rail.left() && field.right()==page.right() &&
+                     rail.top()==page.top() && rail.bottom()==page.bottom() &&
+                     rail.top()>field.bottom()+1 && page.left()>rail.right()+1,
+                     "Search, category rail and preferences page are aligned with clear gutters");
+                const auto frame=d->grab().toImage();
+                frame.save(out.filePath("preferences-navigation.png"));
+                const auto pixel=[&frame](QPoint p){
+                    const auto scale=frame.devicePixelRatio();
+                    return frame.pixelColor(int((p.x()+0.5)*scale),int((p.y()+0.5)*scale));
+                };
+                const auto backdrop=pixel(rail.topLeft()-QPoint(0,1));
+                for(const auto corner:{rail.topLeft(),rail.topRight(),rail.bottomLeft(),rail.bottomRight()})
+                    need(pixel(corner)==backdrop,"inset category corners reveal the actual dialog background");
                 auto row=[&](int i){return categories->visualItemRect(categories->item(i));};
                 auto *viewport=categories->viewport();
                 const auto grid=categories->gridSize();

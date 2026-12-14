@@ -103,6 +103,13 @@ void exerciseLibrary(Window &window,const QDir &out){
                       place->mapTo(sheet,place->rect().bottomRight()).y()<preview->mapTo(sheet,QPoint()).y() &&
                       dims->mapTo(sheet,dims->rect().bottomRight()).y()<preview->mapTo(sheet,QPoint()).y(),
                       "size and placement stay together above the mesh");
+        auto *count=sheet->findChild<QLabel *>("studio-count");
+        auto *hint=sheet->findChild<QLabel *>("studio-hint");
+        requireStudio(count && count->isVisible() && count->text().endsWith("17") &&
+                      hint && hint->isVisible() && hint->text().contains("Enter") &&
+                      count->mapTo(sheet,QPoint()).y()>grid->mapTo(sheet,grid->rect().bottomLeft()).y() &&
+                      hint->width()>=hint->fontMetrics().horizontalAdvance(hint->text()),
+                      "model count and shortcuts fit below the browser");
         auto *last=sources->topLevelItem(sources->topLevelItemCount()-1);
         requireStudio(last && std::abs(sources->viewport()->height()-sources->visualItemRect(last).bottom()-1)<5,
                       "the source list ends after its last library");
@@ -115,12 +122,31 @@ void exerciseLibrary(Window &window,const QDir &out){
         requireStudio(sheet->isVisible() && doc.data()==starting && doc.undo.index()==undo,
                       "changing the selection cancels deferred placement");
         QTest::qWait(380);
-        capture(sheet,"library-browser");
+        const auto inspectGrid=[&](const QSize &size,int minimum,const QString &name){
+            sheet->resize(size);QTest::qWait(125);
+            grid->scrollToItem(woven,QAbstractItemView::EnsureVisible);
+            capture(sheet,name);
+            int columns=0;
+            const int first=grid->visualItemRect(grid->item(0)).top();
+            for(int i=0;i<grid->count();++i){
+                const auto r=grid->visualItemRect(grid->item(i));
+                if(r.top()!=first)break;
+                if(r.isValid() && r.left()>=0 && r.right()<grid->viewport()->width())++columns;
+            }
+            requireStudio(sheet->size()==size && columns>=minimum && grid->currentItem()==woven &&
+                          grid->viewport()->rect().contains(grid->visualItemRect(woven)) &&
+                          hint->width()>=hint->fontMetrics().horizontalAdvance(hint->text()),
+                          "columns, selection and keyboard hints fit the native browser at both widths");
+        };
+        inspectGrid({1260,820},4,"library-browser");
+        inspectGrid({816,680},2,"library-browser-narrow");
+        sheet->resize(1260,820);QTest::qWait(125);
         const auto category=categories->findItems("Seating",Qt::MatchExactly);
         requireStudio(category.size()==1,"discover Seating by category");
         categories->setCurrentItem(category.first());search->setText("indigo seating");
         button(sheet,"studio-list")->click();
         int visible=0;for(int i=0;i<grid->count();++i)if(!grid->item(i)->isHidden())++visible;
+        requireStudio(count->text().endsWith("1 / 17"),"footer follows filtered results");
         requireStudio(visible==1 && grid->currentItem() && grid->currentItem()->text()=="Woven chair" &&
                       shelf->currentItem()->text()=="Woven chair" && query->text()=="Woven chair",
                       "tag and category filter leave the quick shelf independent");

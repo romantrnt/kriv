@@ -320,12 +320,21 @@ protected:
 private:
     int m_width=154;
     void sizeCells() {
-        const int available=std::max(60,viewport()->width()-9);
+        // QListView may reserve scrollbar space before the bar appears.
+        // Deriving cell width from the live viewport can then make it
+        // appear and disappear every layout pass on wider native styles.
+        const int available=std::max(60,maximumViewportSize().width()-verticalScrollBar()->sizeHint().width()-2);
         // Use the nearest fit. Two 151 px cards beat a single 302 px card
         // when the preferred size is 154. The slider still controls density.
         const int columns=std::clamp(qRound(double(available)/m_width),1,std::max(1,available/103));
         const int width=available/columns;
-        const auto target=viewMode()==IconMode?QSize(width,int(width*.66)+fontMetrics().height()+15):QSize(available,53);
+        // If a caption only just misses the bottom edge, give the image
+        // a little less height rather than cutting through the label.
+        const int natural=int(width*.66)+fontMetrics().height()+15;
+        const int room=viewport()->height();
+        const int rows=std::max(1,qRound(double(room)/natural));
+        const int height=std::clamp(room/rows,natural-natural/12,natural);
+        const auto target=viewMode()==IconMode?QSize(width,height):QSize(available,53);
         if(gridSize()!=target)setGridSize(target);
     }
 };
@@ -357,6 +366,7 @@ public:
             QDialog#library-studio, QStackedWidget#studio-pages { background:@desktop@; }
             QWidget#studioPanel { background:@panel@; border-radius:4px; }
             QWidget#studioTop { background:@header@; border-radius:4px; }
+            QWidget#studioFoot { background:@row@; border-radius:4px; }
             QWidget#studioWell { background:@well@; border-radius:4px; }
             QSplitter::handle { background:@desktop@; }
             QSplitter::handle:hover { background:@highlight@; }
@@ -467,7 +477,7 @@ private:
     QLineEdit *m_search=nullptr,*m_name=nullptr;
     QComboBox *m_category=nullptr;
     BrowserLabel *m_title=nullptr,*m_sourceLine=nullptr;
-    QLabel *m_facts=nullptr,*m_status=nullptr,*m_count=nullptr;
+    QLabel *m_facts=nullptr,*m_status=nullptr,*m_count=nullptr,*m_hint=nullptr;
     Tiles *m_tiles=nullptr;
     Preview *m_sample=nullptr,*m_canvas=nullptr;
     QPushButton *m_edit=nullptr,*m_placeButton=nullptr;
@@ -532,9 +542,7 @@ private:
         auto *scene=action("studio-scene","arrow-back-up",label("Scene"));
         connect(scene,&QPushButton::clicked,this,&QDialog::reject);
         bar->addWidget(scene);bar->addSpacing(5);bar->addWidget(heading(label("Library")));
-        m_count=plain();m_count->setProperty("muted",true);
-        m_count->setMinimumWidth(fontMetrics().horizontalAdvance("000 / 000"));
-        bar->addWidget(m_count);bar->addStretch(1);
+        bar->addStretch(1);
         m_search=new QLineEdit;m_search->setObjectName("studio-search");
         m_search->setPlaceholderText(label("Search models, tags and categories"));
         m_search->setToolTip(label("Search models, tags and categories"));
@@ -589,6 +597,13 @@ private:
         for(const auto &entry:std::as_const(m_entries))if(!entry.kind.isEmpty())
             railWidth=std::max(railWidth,fontMetrics().horizontalAdvance(entry.asset.category)+62);
         body->setSizes({std::min(railWidth,220),676,336});
+        auto *foot=panel("studioFoot");auto *status=line(12);
+        foot->setLayout(status);status->setContentsMargins(10,3,10,3);
+        m_count=plain();m_count->setObjectName("studio-count");
+        m_hint=plain(label("Double-click to edit    |    Enter to place"));
+        m_hint->setObjectName("studio-hint");m_hint->setProperty("muted",true);
+        status->addWidget(m_count);status->addStretch();status->addWidget(m_hint);
+        layout->addWidget(foot);
         connect(m_search,&QLineEdit::textChanged,this,[this]{filter();});
         connect(m_sources,&QTreeWidget::currentItemChanged,this,[this]{categories();filter();});
         connect(m_categories,&QTreeWidget::currentItemChanged,this,[this]{filter();});
@@ -625,8 +640,7 @@ private:
                 ++counts[entry.manifest];libraries.insert(entry.manifest,entry.library);
                 auto *tile=new QListWidgetItem(entry.asset.name,m_grid);
                 tile->setData(Qt::UserRole,i);
-                tile->setToolTip(Qt::convertFromPlainText(entry.asset.name+"\n"+entry.library+" / "+entry.asset.category+
-                                                          "\n"+label("Double-click to edit    |    Enter to place")));
+                tile->setToolTip(Qt::convertFromPlainText(entry.asset.name+"\n"+entry.library+" / "+entry.asset.category));
             }
             auto *all=row(m_sources,label("All models"),"layout-grid",m_entries.size(),QString{});
             const auto local=Model::manifestPath();
@@ -675,14 +689,15 @@ private:
             if(target<0 || target>=m_grid->count() || m_grid->item(target)->isHidden())target=first;
             m_grid->setCurrentRow(target);m_grid->setUpdatesEnabled(true);
         }
-        m_count->setText(count==m_entries.size()?QString():QString("%1 / %2").arg(count).arg(m_entries.size()));
-        m_count->setAccessibleName(label("Models: %1").arg(count));
+        const auto tally=count==m_entries.size()?QString::number(count):QString("%1 / %2").arg(count).arg(m_entries.size());
+        m_count->setText(label("Models: %1").arg(tally));
         if(target>=0)m_grid->scrollToItem(m_grid->currentItem(),QAbstractItemView::EnsureVisible);
         // Keep the current orbit and ready actions when filtering the same item.
         if(target!=m_current || !m_placeButton->isEnabled())preview();
     }
     void feedback(const QString &text){
         m_status->setText(text);m_status->setVisible(!text.isEmpty());
+        m_hint->setVisible(text.isEmpty());
     }
     void request(BrowserAction action){
         if(editing() || m_current<0)return;

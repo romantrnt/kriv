@@ -493,6 +493,16 @@ void furniture(QVector<Vertex> &mesh,const QHash<QString,QVector<Vertex>> &catal
         mesh.append(placed);
     }
 }
+// Restrict the satin grain to the stock timber tops. Imported UVs,
+// paint overrides, custom materials and the exported mesh are untouched.
+QVector4D timberFrame(const QJsonObject &item,bool carried=false) {
+    const auto kind=item["kind"].toString();
+    if((kind!="desk" && kind!="table" && kind!="side_table" && kind!="cabinet") ||
+       item["override"].toBool() || item.contains("materialGraph"))return {};
+    if(carried)return {0,0,1,0};
+    const auto a=qDegreesToRadians(item["angle"].toDouble());
+    return {float(item["x"].toDouble()),float(item["z"].toDouble()),float(std::cos(a)),float(std::sin(a))};
+}
 constexpr auto meshVert=R"glsl(#version 330 core
 layout(location=0) in vec3 position;
 layout(location=1) in vec3 normal;
@@ -504,6 +514,7 @@ uniform mat4 lightSpace;
 uniform vec3 modelOffset;
 uniform mat4 turnModel;
 uniform vec2 screenShift;
+uniform vec4 timberFrame;
 out vec3 vPos;
 out vec3 vNormal;
 out vec3 vColor;
@@ -512,6 +523,11 @@ out vec4 vLight;
 flat out float vSurface;
 void main() {
  vPos=(turnModel*vec4(position,1.0)).xyz+modelOffset; vNormal=mat3(turnModel)*normal; vColor=color; vTexCoord=texCoord; vSurface=surface;
+ // Start from the resting pose, before turnModel and drag translation.
+ if(dot(timberFrame.zw,timberFrame.zw)>.5) {
+    vec2 p=position.xz-timberFrame.xy;
+    vTexCoord=mat2(timberFrame.z,timberFrame.w,-timberFrame.w,timberFrame.z)*p;
+ }
  vLight=lightSpace*vec4(vPos,1.0);
  gl_Position=viewProjection*vec4(vPos,1.0);
  gl_Position.xy+=screenShift*gl_Position.w;
@@ -528,6 +544,7 @@ out vec4 result;
 uniform sampler2D shadowDepth;
 uniform sampler2D baseColorTexture;
 uniform bool textured;
+uniform vec4 timberFrame;
 uniform vec3 materialColor;
 uniform float materialRoughness;
 uniform float materialMetallic;
@@ -547,6 +564,9 @@ uniform int windowCount;
 uniform vec4 windowLights[8];
 // Inward unit normal in XZ and half extents in metres.
 uniform vec4 windowFace[8];
+uniform int windowCrossbars;
+uniform int blockerCount;
+uniform vec3 parallelView;
 uniform int edgeCount;
 uniform vec4 roomEdges[32];
 uniform float halfShell;
@@ -568,6 +588,63 @@ uniform int mountReceiver;
 uniform vec4 mountOrigin[12]; // receiver xyz, wall stand-off
 uniform vec4 mountProfile[12]; // outward normal xz, half-width and half-height
 uniform int mountOwners[12];
+
+// Use the plan segments already bound for room contact and the partition
+// spans appended after them. Do not mirror an opening across a solid wall.
+float openingVisibility(vec2 path) {
+ vec2 perp=vec2(-path.y,path.x);
+ float visible=1.;
+ for(int j=0;j<blockerCount;++j) {
+    vec2 edge=roomEdges[j].zw, delta=roomEdges[j].xy-vPos.xz;
+    float det=dot(perp,edge);
+    if(abs(det)<.00001)continue;
+    float along=dot(vec2(-delta.y,delta.x),edge)/det;
+    if(along<=.001 || along>=.999)continue;
+    float across=-dot(perp,delta)/det;
+    // Ease over the reveal instead of popping when an edge crosses the ray.
+    float outside=max(-across,across-1.)*length(edge);
+    visible=min(visible,smoothstep(-.01,.025,outside));
+ }
+ return visible;
+}
+
+// Integrate the bright opening over a soft rectangular lobe, rather
+// than placing a point highlight at its centre. The coordinates stay
+// multiplied by the incidence cosine so tangential rays never divide
+// by zero. This is an area-light approximation, not a reflected scene.
+// A projected, long-tailed lobe has a soft shoulder at either reveal.
+// Integrate between the two edges, not a single threshold on the ray.
+vec2 footprint(vec2 distanceToCentre,vec2 radius,vec2 blur) {
+ vec2 lo=radius-distanceToCentre, hi=radius+distanceToCentre;
+ vec2 k=blur*blur;
+ return .5*(lo*inversesqrt(lo*lo+k)+hi*inversesqrt(hi*hi+k));
+}
+float paneLight(int i,vec2 ray,vec2 centre,float incidence,float depth,float roughness) {
+ vec2 at=ray*depth-centre*incidence;
+ vec2 limits=(windowFace[i].zw-vec2(.025,.028))*incidence;
+ // Keep narrow glints stable during camera motion. Grow the footprint
+ // with physical distance and squared roughness; filter the sash too.
+ vec2 blur=max(fwidth(at)*.5,vec2(max(.001,(.0016+.49*roughness*roughness)*depth)));
+ vec2 area=footprint(at,limits,blur);
+ vec2 bar=abs(at-vec2(0.,.24*windowFace[i].w*incidence));
+ vec2 cut=footprint(bar,vec2(.016*incidence),blur);
+ if((windowCrossbars & (1<<i))==0)cut.y=0.;
+ area=max(vec2(0.),area-cut);
+ return area.x*area.y;
+}
+
+// A tangential cut of curved growth rings in metres, not screen-space
+// noise. The pore and ring bands fade independently below a pixel.
+float veneer(vec2 uv) {
+ float g=uv.y+.013*sin(2.3*uv.x+.6*sin(9.*uv.y))+.0024*sin(8.2*uv.x+11.*uv.y);
+ float radius=length(vec2(g-.124,.058+.017*sin(1.7*uv.x+2.)));
+ float rings=radius*296.+2.3*sin(g*79.+uv.x*3.4)+.75*sin(uv.x*13.+g*43.);
+ float pores=rings*2.7+2.4*sin(uv.x*29.+g*47.);
+ float mid=sin(rings)*(1.-smoothstep(1.,3.,fwidth(rings)));
+ float fine=sin(pores)*(1.-smoothstep(.9,3.,fwidth(pores)));
+ float warm=sin(.314*rings+g*21.)*(1.-smoothstep(2.,6.,fwidth(rings)));
+ return .081*warm+.082*mid+.038*fine;
+}
 
 float sunlight(vec3 normal) {
  vec3 q=vLight.xyz/vLight.w*.5+.5;
@@ -607,6 +684,11 @@ void main() {
  if (vSurface==6.0) solid=mix(vec3(.44,.49,.53),vColor,.28);
  vec3 base=rendered?objectColor:solid;
  if (rendered && textured) base*=texture(baseColorTexture,vTexCoord).rgb;
+ float grain=0.;
+ if(windowExposure>0. && vSurface==5. && !textured && dot(timberFrame.zw,timberFrame.zw)>.5) {
+   grain=veneer(vTexCoord)*smoothstep(.66,.99,n.y);
+   base*=1.+grain;
+ }
  if (rendered && vSurface==4.0) {
    vec2 phase=(abs(n.y)>.6?vPos.xz:vec2(dot(vPos.xz,vec2(n.z,-n.x)),vPos.y))*vec2(102.0,108.0);
    float wave=sin(phase.x)*sin(phase.y);
@@ -689,10 +771,44 @@ void main() {
      if(lighting==2)sky=vec3(.24,.50,1.50);
      float areaPower=windowLights[i].w*lit*roomSide/(1.65+dot(delta,delta));
      illuminated+=base*sky*areaPower*(lighting==1?.68:.90);
-     vec3 reflection=reflect(normalize(vPos-cameraPosition),n);
-     float highlight=max(dot(reflection,normalize(delta)),0.);
-     illuminated+=f0*sky*areaPower*(1.-materialRoughness*.92)*
-         pow(highlight,mix(55.,3.,materialRoughness));
+     vec3 incident=normalize(vPos-cameraPosition);
+     // Keep the diffuse-only finish on the original, inexpensive broad
+     // lobe. Fade the structured return out before reaching matte.
+     float structured=(windowExposure>0. && blockerCount>=0 && (vSurface==1. || vSurface==5.))
+         ? 1.-smoothstep(.43,.74,materialRoughness) : 0.;
+     if(structured>0.) {
+        vec3 gaze=dot(parallelView,parallelView)>.5?parallelView:incident;
+        vec3 reflection=reflect(gaze,n);
+        float incidence=max(0.,-dot(inward,reflection.xz));
+        vec2 ray=vec2(dot(reflection.xz,along),reflection.y);
+        vec2 centre=vec2(dot(delta.xz,along),delta.y);
+        float polish=clamp(materialRoughness-.16*grain,.04,1.);
+        float aperture=paneLight(i,ray,centre,incidence,depth,polish);
+        float intensity=windowLights[i].w/max(.01,min(8.,4.*windowFace[i].z*windowFace[i].w));
+        float gloss=1.-polish;
+        float grazing=pow(1.-clamp(dot(-gaze,n),0.,1.),5.);
+        vec3 reflectance=mix(f0,vec3(1.),gloss*grazing);
+        if(aperture>.0005 && incidence>0. && roomSide>0.) {
+           float u=clamp(ray.x*depth/max(.001,incidence)-centre.x,-windowFace[i].z,windowFace[i].z);
+           vec2 path=delta.xz-.12*inward+along*u;
+           vec3 pane=lighting==2?sky:mix(vec3(.98,.88,.71),vec3(.41,.66,.96),
+               clamp(reflection.y*.76+.72,0.,1.));
+           // The window rig is calibrated to diffuse fill. Convert to a
+           // restrained sky return instead of reusing the full fill gain
+           // on a polished finish. Let broad highlights show the substrate.
+           float luminance=dot(pane,vec3(.2126,.7152,.0722));
+           pane=mix(vec3(luminance),pane,lighting==2?.85:.34);
+           float coat=.31831*structured*gloss*(1.+.54*grain)/(1.+2.*polish*polish);
+           illuminated+=pane*reflectance*aperture*intensity*coat*roomSide*openingVisibility(path)*
+               smoothstep(0.,.12,incidence)*smoothstep(0.,.15,lit);
+        }
+     }
+     if(structured<1.) {
+        vec3 reflection=reflect(incident,n);
+        float highlight=max(dot(reflection,normalize(delta)),0.);
+        illuminated+=(1.-structured)*f0*sky*areaPower*(1.-materialRoughness*.92)*
+            pow(highlight,mix(55.,3.,materialRoughness));
+     }
      // Project the opening along the actual sun. The depth map still tests
      // the sash, furniture and any intervening partitions.
      float facing=-dot(inward,lightDirection.xz);
@@ -1326,6 +1442,7 @@ void Viewport::rebuild() {
         if(item["kind"]=="picture" && item.contains("artwork"))
             appendPicture(m_vertices,m_surfaces,item,oldArt,m_artwork);
         m_batches.append({start,int(m_vertices.size())-start,{},false,item.value("id").toString()});
+        m_batches.last().timber=timberFrame(item);
     }
     auto previousPaint=std::move(m_wallMaterials);
     m_wallMaterials.clear();
@@ -1537,6 +1654,7 @@ GLuint Viewport::textureFor(const SurfaceTexture &texture) {
 void Viewport::drawScene(bool shadow,const QString &marked,const QHash<QString,int> *receivers) {
     auto &program=shadow?m_depth:m_program;
     const auto receiverUniform=receivers?program.uniformLocation("mountReceiver"):-1;
+    const auto timberUniform=shadow?-1:program.uniformLocation("timberFrame");
     auto materials=[&](const QVector<MaterialRun> &runs,const QVector<SurfaceMaterial> &surfaces){
         const bool shaded=m_shading==ViewMode::MaterialPreview || m_shading==ViewMode::Rendered;
         glActiveTexture(GL_TEXTURE1);
@@ -1597,6 +1715,7 @@ void Viewport::drawScene(bool shadow,const QString &marked,const QHash<QString,i
         if (!marked.isEmpty()) glStencilFunc(GL_ALWAYS,batch.object==marked || covered.contains(batch.object)?1:0,0xff);
         if(receiverUniform>=0)
             program.setUniformValue(receiverUniform,batch.paintWall>=0?-1-batch.paintWall:receivers->value(batch.object,0));
+        if(timberUniform>=0)program.setUniformValue(timberUniform,batch.timber);
         if(shadow)glDrawArrays(GL_TRIANGLES,batch.first,batch.count);
         else materials(batch.runs,m_surfaces);
         // Reuse the source material runs and shadow pass without adding
@@ -1627,6 +1746,7 @@ void Viewport::drawScene(bool shadow,const QString &marked,const QHash<QString,i
         if(shadow)glDrawArrays(GL_TRIANGLES,0,int(m_carriedMesh.size()));
         else {
             if(receiverUniform>=0)program.setUniformValue(receiverUniform,receivers->value(m_replacingId,0));
+            if(timberUniform>=0)program.setUniformValue(timberUniform,timberFrame(m_preview,true));
             materials(m_carriedRuns,m_carriedSurfaces);
         }
         m_array.bind();
@@ -1771,10 +1891,14 @@ void Viewport::paintGL() {
     QVector<WindowOpening> apertures;
     const auto emitters=look.isEmpty()?QVector<QVector4D>{}:windowEmitters(room,&apertures);
     QVector4D faces[8],edges[32];
+    int crossbars=0;
     for(int i=0;i<apertures.size();++i){
         const auto &op=apertures[i];
+        if(op.crossbar)crossbars|=1<<i;
         faces[i]={op.inward.x(),op.inward.z(),float(op.width*.5),float(op.height*.5)};
     }
+    m_program.setUniformValue("windowCrossbars",crossbars);
+    m_program.setUniformValue("parallelView",m_orthographic?(m_target-m_eye).normalized():QVector3D{});
     if(!apertures.isEmpty())m_program.setUniformValueArray("windowFace",faces,int(apertures.size()));
     int edgeCount=0;
     if(!look.isEmpty())for(int i=0;i<shell.size() && edgeCount<32;++i){
@@ -1782,7 +1906,30 @@ void Viewport::paintGL() {
         if(ab.manhattanLength()>.0001)edges[edgeCount++]={float(a.x()),float(a.y()),float(ab.x()),float(ab.y())};
     }
     m_program.setUniformValue("edgeCount",edgeCount);
-    if(edgeCount)m_program.setUniformValueArray("roomEdges",edges,edgeCount);
+    // The floor/contact loop still sees only the shell. Reuse the remaining
+    // uniform budget to block window glints through partitions, including
+    // the opening and swung door leaf. Complex plans retain the broad lobe.
+    int blockers=edgeCount;
+    bool full=shell.size()>32;
+    auto addBlocker=[&](QPointF a,QPointF b){
+        if(blockers>=32){full=true;return;}
+        edges[blockers++]={float(a.x()),float(a.y()),float(b.x()-a.x()),float(b.y()-a.y())};
+    };
+    const auto partitions=room["partitions"].toArray();
+    if(!apertures.isEmpty())for(int i=0;!full && i<partitions.size();++i){
+        const int wall=int(shell.size())+i;
+        const auto axis=wallAxis(room,wall);
+        const auto door=partitions[i].toObject()["door"].toObject();
+        if(door.isEmpty() || axis.length()<.001){addBlocker(axis.p1(),axis.p2());continue;}
+        const auto mid=door["offset"].toDouble(),radius=door["width"].toDouble()*.5;
+        addBlocker(axis.p1(),axis.pointAt((mid-radius)/axis.length()));
+        addBlocker(axis.pointAt((mid+radius)/axis.length()),axis.p2());
+        QPointF hinge;
+        const auto tip=doorTip(room,{{wall,0,false},door},door["angle"].toDouble(),&hinge);
+        addBlocker(hinge,tip);
+    }
+    m_program.setUniformValue("blockerCount",full?-1:blockers);
+    if(blockers)m_program.setUniformValueArray("roomEdges",edges,blockers);
     m_program.setUniformValue("halfShell",float(room["thickness"].toDouble()*.5));
     m_program.setUniformValue("windowCount",int(emitters.size()));
     if(!emitters.isEmpty())m_program.setUniformValueArray("windowLights",emitters.constData(),int(emitters.size()));

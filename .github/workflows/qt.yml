@@ -172,6 +172,7 @@ jobs:
             KRIV_RECORD_PUBLIC_GESTURE=1 KRIV_WINDOW_LIGHT_QA=1 scenario look --verify-workspace
             KRIV_PUBLIC_LIGHT_FIXTURE=1 scenario lamp --verify-workspace living-room.kriv
             KRIV_PUBLIC_LIGHT_FIXTURE=1 scenario binding --verify-workspace "$RUNNER_TEMP/light-control.kriv"
+            KRIV_FLY_CAMERA_QA=1 scenario fly --verify-workspace
             scenario navigation --verify-navigation
             scenario surface --verify-wall-paint
             scenario datums --verify-datums
@@ -181,6 +182,14 @@ jobs:
             scenario cadcraft-evidence --verify-cadcraft
             exit "$failed"
           SCENARIOS
+      - name: Retain the native Fly camera frame
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: kriv-fly-${{ github.sha }}
+          path: ${{ runner.temp }}/kriv-fly/fly-camera.png
+          if-no-files-found: ignore
+          retention-days: 5
       - name: Share the isolated T wheel recording before rendering
         if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name == 'push' && contains(github.event.head_commit.message, '[review-ui]') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -255,7 +264,9 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: kriv-light-${{ github.sha }}
-          path: ${{ runner.temp }}/kit-render/**/*.png
+          path: |
+            ${{ runner.temp }}/kit-render/**/*.png
+            ${{ runner.temp }}/kit-render/render-acceptance.json
           if-no-files-found: warn
           retention-days: 5
       - name: Wrap the same Arch kit and run the 0.8.0 AppImage on Arch without FUSE

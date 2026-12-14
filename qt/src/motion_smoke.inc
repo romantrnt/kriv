@@ -219,7 +219,45 @@ static void exerciseMotion(Window &w,const QDir &out){
         check(v->wallMode()==Viewport::Section && bar->isVisible(),"section tools only while cutting");
         v->showSectionHandles(false);section->trigger();
         w.resize(980,720);QTest::qWait(230);observe("header-narrow");
-        w.resize(620,680);QTest::qWait(230);observe("header-minimum");
+        w.resize(816,680);QTest::qWait(230);observe("header-minimum");
+        check(w.width()==816 && w.height()==680,"compact native editor fits 816 by 680 without widening");
+        {
+            auto *rail=props->tabBar();
+            check(rail && rail->count()==3 && rail->currentIndex()==1 && rail->isTabVisible(2),
+                  "the three inspector tabs are present with Item selected");
+            const auto last=rail->tabRect(2);
+            const auto corner=rail->mapTo(&w,last.bottomLeft());
+            auto inspectEdge=[&]{
+                // Read actual composited pixels, not the tab's opaque pixmap.
+                // The outside pixel belongs to the same gutter as the row below.
+                const auto shot=w.grab().toImage();
+                if(shot.devicePixelRatio()!=1.)return;
+                const auto shadeAt=[&](int dx,int dy){return qGray(shot.pixel(corner+QPoint(dx,dy)));};
+                const auto gutter=shadeAt(0,3),face=shadeAt(8,0);
+                check(qAbs(shadeAt(0,0)-gutter)<3 && qAbs(face-gutter)>5,
+                      "outer light tab corner returns to the surrounding editor surface");
+                bool blended=false;
+                for(int dx=0;dx<=8;++dx){
+                    const auto tone=shadeAt(dx,0);
+                    check(tone>=qMin(gutter,face)-1 && tone<=qMax(gutter,face)+1,
+                          "inspector corner has no second background outside the curve");
+                    if(qAbs(tone-face)>1 && qAbs(tone-gutter)>1)blended=true;
+                }
+                check(blended,"exposed inspector end has an antialiased edge");
+            };
+            inspectEdge();
+            QTest::mouseMove(rail,last.center());frame("inspector-light-hover");inspectEdge();
+            QTest::mouseClick(rail,Qt::LeftButton,{},last.center());
+            QTest::mouseMove(v,v->rect().center());v->setFocus();
+            frame("inspector-light-selected");
+            check(rail->currentIndex()==2,"light tab remains an interactive target");inspectEdge();
+            QTest::mouseClick(rail,Qt::LeftButton,{},rail->tabRect(1).center());
+            QTest::mouseMove(v,v->rect().center());v->setFocus();QTest::qWait(140);
+            check(rail->currentIndex()==1 && d.selection()==originalSelection && d.data()==before,
+                  "returning to Item keeps the selected object and the room intact");
+        }
+        w.resize(620,680);QTest::qWait(130);
+        check(w.width()<=816 && usable(shade) && usable(exact),"clamping to the minimum keeps tools available");
         for(int width:{1080,1210,1160,980,1280}){
             w.resize(width,780);QTest::qWait(90);
             check(head->height()==rowHeight && w.menuBar()->height()==menuHeight &&
@@ -299,7 +337,10 @@ static void exerciseMotion(Window &w,const QDir &out){
         auto *presets=photo->findChild<QPushButton *>("render-presets");
         auto *fov=photo->findChild<QDoubleSpinBox *>("photo-fov");
         check(presets && fov,"render profiles available on the main page");
-        bool savedNamed=false;
+        QTemporaryDir exchange;
+        check(exchange.isValid(),"isolated transfer folder");
+        const auto duskPath=exchange.filePath("Evening study.json");
+        bool savedNamed=false, exported=false;
         QTimer::singleShot(70,photo,[&]{
             auto *dialog=qobject_cast<QDialog *>(QApplication::activeModalWidget());
             if(!dialog)return;
@@ -311,8 +352,9 @@ static void exerciseMotion(Window &w,const QDir &out){
                         input->setTextValue("Dusk");input->accept();
                     }
                 });
-                button->click();
+                QTest::mouseClick(button,Qt::LeftButton);
                 savedNamed=list->currentItem() && list->currentItem()->text()=="Dusk";
+                exported=savedNamed && choosePresetFile(dialog->findChild<QPushButton *>("export-render-preset"),duskPath);
             }
             dialog->reject();
         });
@@ -321,9 +363,13 @@ static void exerciseMotion(Window &w,const QDir &out){
         check(savedNamed && !stored.isEmpty() && d.data()==untouched,"named photo preset saved without applying");
         auto preset=QJsonDocument::fromJson(stored.last().toByteArray()).object();
         check(preset["lighting"].toInt()==2,"saved preset includes the photo lighting override");
+        QFile exportedFile(duskPath);
+        check(exported && exportedFile.open(QIODevice::ReadOnly) &&
+              QJsonDocument::fromJson(exportedFile.readAll()).object()==preset,
+              "Export through the file chooser matches the saved profile");
+        exportedFile.close();
         preset["name"]="Late afternoon";preset["lighting"]=d.room()["lighting"].toInt()==1?0:1;
         auto settings=preset["render"].toObject();settings["fov"]=49.5;settings["samples"]=12;preset["render"]=settings;
-        QTemporaryDir exchange;
         QFile profile(exchange.filePath("afternoon.json"));
         const auto bytes=QJsonDocument(preset).toJson();
         check(exchange.isValid() && profile.open(QIODevice::WriteOnly) && profile.write(bytes)==bytes.size(),"prepare portable preset");
@@ -334,9 +380,10 @@ static void exerciseMotion(Window &w,const QDir &out){
             if(!dialog)return;
             auto *apply=dialog->findChild<QPushButton *>("apply-render-preset");
             auto *list=dialog->findChild<QListWidget *>("render-preset-list");
-            imported=list && apply && dropLocalJson(dialog,profile.fileName()) && list->currentItem() &&
+            imported=list && apply && dropLocalJson(list->viewport(),profile.fileName()) && list->currentItem() &&
                 list->currentItem()->text()=="Late afternoon" && d.data()==untouched && apply->isEnabled();
-            if(imported)apply->click();else dialog->reject();
+            imported=imported && dialog->grab().save(out.filePath("preset-drop.png"));
+            if(imported)QTest::mouseClick(apply,Qt::LeftButton);else dialog->reject();
         });
         presets->click();QTest::qWait(240);
         check(imported && photo->isVisible() && time->currentIndex()==0 && fov->value()==49.5 &&
@@ -346,6 +393,8 @@ static void exerciseMotion(Window &w,const QDir &out){
         d.undo.undo();QTest::qWait(150);
         check(d.data()==untouched,"one undo reverses imported project lighting");
         w.resize(980,720);QTest::qWait(180);frame("photo-narrow");
+        verifyPresetExchange(out,duskPath);
+        w.activateWindow();w.raise();QTest::qWait(180);
         photo->findChild<QDoubleSpinBox *>("photo-fov")->setValue(57);QTest::qWait(160);
         auto *back=photo->findChild<QToolButton *>("back-to-editor");
         QTest::mouseClick(back,Qt::LeftButton);QTest::qWait(300);

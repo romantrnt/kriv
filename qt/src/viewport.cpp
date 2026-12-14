@@ -867,6 +867,9 @@ Viewport::Viewport(Document &document,QWidget *parent)
     setMouseTracking(true);
     m_feedback=new ViewFeedback(this);
     m_navigation=new ViewNavigation(this);
+    connect(qApp,&QGuiApplication::applicationStateChanged,this,[this](Qt::ApplicationState state){
+        if(state!=Qt::ApplicationActive)finishFlyCamera();
+    });
     connect(&document,&Document::changed,this,[this] {
         // A pending move holds a snapshot. Never replay it over Undo or a new edit.
         if(!m_grabbed.isEmpty())clearGesture();
@@ -880,6 +883,7 @@ Viewport::Viewport(Document &document,QWidget *parent)
         update();
     });
     connect(&document,&Document::replaced,this,[this] {
+        finishFlyCamera();
         clearGesture();
         syncRoomView(true);
         m_flash.invalidate();cancelDot();m_wallFace={};
@@ -892,6 +896,7 @@ Viewport::Viewport(Document &document,QWidget *parent)
     });
 }
 Viewport::~Viewport() {
+    if(QWidget::mouseGrabber()==this)releaseMouse();
     if (!context() || !m_ready) return;
     makeCurrent();
     for (const auto handle : m_textures) glDeleteTextures(1,&handle);
@@ -914,14 +919,34 @@ QMatrix4x4 Viewport::cameraView() const {
     const QVector3D up=std::abs(direction.y())>.999f?QVector3D(0,0,direction.y()>0?-1:1):QVector3D(0,1,0);
     view.lookAt(m_eye,m_target,up);return view;
 }
+#include "fly_camera.inc"
+bool Viewport::event(QEvent *e) {
+    if(flyCameraActive()){
+        switch(e->type()) {
+        case QEvent::FocusOut: case QEvent::Hide: case QEvent::WindowDeactivate:
+            finishFlyCamera();break;
+        case QEvent::Resize: refreshFlyHint();break;
+        case QEvent::ShortcutOverride: {
+            const auto *key=static_cast<QKeyEvent *>(e);
+            if(flyOwnsKey(key->key()) && !(key->modifiers()&(Qt::ControlModifier|Qt::AltModifier|Qt::MetaModifier))){
+                e->accept();return true;
+            }
+            break;
+        }
+        default:break;
+        }
+    }
+    return QOpenGLWidget::event(e);
+}
 void Viewport::axisView(int axis,int sign) {
+    finishFlyCamera();
     if(axis<0||axis>2)return;
     QVector3D direction;direction[axis]=sign;
     if(m_orthographic && QVector3D::dotProduct(viewDirection(),direction)>.999f)direction=-direction;
     m_insideCamera=m_eyeLevel=false;m_orthographic=true;
     m_yaw=std::atan2(direction.x(),direction.z());m_pitch=std::asin(direction.y());update();setFocus();
 }
-void Viewport::isometricView() {m_insideCamera=m_eyeLevel=m_orthographic=false;m_yaw=.64;m_pitch=.54;update();setFocus();}
+void Viewport::isometricView() {finishFlyCamera();m_insideCamera=m_eyeLevel=m_orthographic=false;m_yaw=.64;m_pitch=.54;update();setFocus();}
 void Viewport::orbitBy(QPointF delta) {
     const auto sensitivity=preferenceNumber("navigation/orbitSensitivity",.1,4);
     if(m_insideCamera) {
@@ -2242,6 +2267,7 @@ bool Viewport::directLight(const QString &id) const {
     return m_document.plannerPlacement() && m_document.lightState(id).has_value();
 }
 void Viewport::mouseDoubleClickEvent(QMouseEvent *e) {
+    if(flyCameraActive()){e->accept();return;}
     if(m_wallPainting && e->button()==Qt::LeftButton){
         cancelDot();clearGesture();paletteAt(e->globalPosition().toPoint());e->accept();return;
     }
@@ -2384,6 +2410,7 @@ void Viewport::objectContextAt(const QString &id,QPoint globalPoint) {
     menu->popup(globalPoint);
 }
 void Viewport::mousePressEvent(QMouseEvent *e) {
+    if(flyCameraActive()){e->accept();return;}
     setFocus(Qt::MouseFocusReason);
     if(e->button()==Qt::RightButton){
         if(!m_grabbed.isEmpty() || m_turning || m_painting || m_dragCut || m_pressedDoor || !m_lightPress.isEmpty() || m_orbit || m_panning){
@@ -2475,6 +2502,20 @@ void Viewport::hoverThroughPartition(QPointF screen){
     if(id!=m_hoverSubject){m_hoverSubject=id;updateSightLines();update();}
 }
 void Viewport::mouseMoveEvent(QMouseEvent *e) {
+    if(flyCameraActive()){
+        const auto here=e->position();
+        const auto delta=here-m_flyPointer;
+        if(m_flyWarp){
+            if(!delta.isNull()){
+                orbitBy({delta.x(),-delta.y()});
+                QCursor::setPos(mapToGlobal(rect().center()));
+            }
+        }else{
+            if(!delta.isNull() && rect().contains(m_flyPointer.toPoint()))orbitBy({delta.x(),-delta.y()});
+            m_flyPointer=here;
+        }
+        e->accept();return;
+    }
     if(m_contextPending){
         if(length(e->position()-m_press)<QApplication::startDragDistance())return;
         m_contextPending=false;
@@ -2540,6 +2581,10 @@ void Viewport::mouseMoveEvent(QMouseEvent *e) {
     m_last=location;
 }
 void Viewport::mouseReleaseEvent(QMouseEvent *e) {
+    if(flyCameraActive()){
+        if(e->button()==Qt::LeftButton)finishFlyCamera();
+        e->accept();return;
+    }
     if(e->button()==Qt::RightButton && m_contextPending){
         const bool shortClick=length(e->position()-m_press)<QApplication::startDragDistance();
         clearGesture();if(shortClick)contextAt(e->position());e->accept();return;
@@ -2610,10 +2655,31 @@ bool Viewport::refreshPrecision(bool down) {
     update();return true;
 }
 void Viewport::keyReleaseEvent(QKeyEvent *e) {
+    if(flyCameraActive() && flyOwnsKey(e->key())){
+        if(!e->isAutoRepeat()){
+            // Account for elapsed time with this key still held, including
+            // releases delivered before the next timer tick.
+            tickFlyCamera();
+            m_flyKeys.remove(e->key());
+        }
+        e->accept();return;
+    }
     if(e->key()==Qt::Key_Control && !e->isAutoRepeat() && refreshPrecision(false)){e->accept();return;}
     QOpenGLWidget::keyReleaseEvent(e);
 }
 void Viewport::keyPressEvent(QKeyEvent *e) {
+    if(flyCameraActive() && flyOwnsKey(e->key()) &&
+       !(e->modifiers()&(Qt::ControlModifier|Qt::AltModifier|Qt::MetaModifier))){
+        if(!e->isAutoRepeat()){
+            if(e->key()==Qt::Key_Escape)finishFlyCamera(false);
+            else if(e->key()==Qt::Key_Return || e->key()==Qt::Key_Enter)finishFlyCamera();
+            else {
+                tickFlyCamera();
+                m_flyKeys.insert(e->key());
+            }
+        }
+        e->accept();return;
+    }
     if(e->key()==Qt::Key_Control && !e->isAutoRepeat() && refreshPrecision(true)){e->accept();return;}
     if (e->key()==Qt::Key_Escape){
         const bool idle=m_grabbed.isEmpty() && !m_dragCut && !m_painting && !m_dotPending &&
@@ -2640,6 +2706,11 @@ void Viewport::keyPressEvent(QKeyEvent *e) {
     else QOpenGLWidget::keyPressEvent(e);
 }
 void Viewport::wheelEvent(QWheelEvent *e) {
+    if(flyCameraActive()){
+        const auto delta=e->angleDelta().y()?e->angleDelta().y()/120.:e->pixelDelta().y()/80.;
+        m_flySpeed=std::clamp(float(m_flySpeed*std::pow(1.25,delta)),.15f,40.f);
+        refreshFlyHint();e->accept();return;
+    }
     if(m_mountGuide && m_document.plannerPlacement()){
         // The normal owns yaw on a face. Wheel controls only the stand-off.
         if(m_wheelRotate && !m_preview.isEmpty() && !(e->modifiers()&Qt::AltModifier) && e->angleDelta().y()){
@@ -2755,6 +2826,7 @@ void Viewport::previewFurniture(const QMimeData *mime,QPointF screen,Qt::Keyboar
     update();
 }
 void Viewport::dragEnterEvent(QDragEnterEvent *e) {
+    finishFlyCamera();
     if (e->mimeData()->hasFormat(FurnitureMime)) {prepareCarry(*e->mimeData());previewFurniture(e->mimeData(),e->position(),e->modifiers()); e->acceptProposedAction();}
 }
 void Viewport::dragMoveEvent(QDragMoveEvent *e) {

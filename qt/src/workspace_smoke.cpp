@@ -1,4 +1,5 @@
 #include <QDockWidget>
+#include <QFocusEvent>
 #include <QInputDialog>
 #include <QDragEnterEvent>
 #include <QMimeData>
@@ -43,6 +44,7 @@
 #include <QCursor>
 #include "asset_behavior.hpp"
 #include <QWheelEvent>
+#include <QWindow>
 #include <QCheckBox>
 #include <QKeySequenceEdit>
 #include <cmath>
@@ -62,17 +64,28 @@
 #include <stdexcept>
 namespace kriv {
 #include "wall_view_smoke.inc"
+#include "fly_camera_smoke.inc"
 #include "decor_smoke.inc"
-static bool dropLocalJson(QWidget *target,const QString &file){
+// Deliver at the centre of the visible list, through the native Qt window.
+// A child that unexpectedly accepts the drag must not mask a broken route.
+static bool dropLocalJson(QWidget *surface,const QString &file){
+    if(!surface || !surface->isVisible() || !surface->window()->windowHandle())return false;
+    auto *window=surface->window()->windowHandle();
+    const QPoint pos=surface->mapTo(surface->window(),surface->rect().center());
     QMimeData mime;
     mime.setUrls({QUrl::fromLocalFile(file)});
-    QDragEnterEvent enter(QPoint(5,5),Qt::CopyAction|Qt::MoveAction,&mime,Qt::NoButton,Qt::NoModifier);
-    QApplication::sendEvent(target,&enter);
+    constexpr auto allowed=Qt::CopyAction|Qt::MoveAction;
+    QDragEnterEvent enter(pos,allowed,&mime,Qt::LeftButton,Qt::NoModifier);
+    QApplication::sendEvent(window,&enter);
     if(!enter.isAccepted() || enter.dropAction()!=Qt::CopyAction)return false;
-    QDropEvent drop(QPointF(5,5),Qt::CopyAction|Qt::MoveAction,&mime,Qt::NoButton,Qt::NoModifier);
-    QApplication::sendEvent(target,&drop);
+    QDragMoveEvent move(pos,allowed,&mime,Qt::LeftButton,Qt::NoModifier);
+    QApplication::sendEvent(window,&move);
+    if(!move.isAccepted() || move.dropAction()!=Qt::CopyAction)return false;
+    QDropEvent drop(pos,allowed,&mime,Qt::NoButton,Qt::NoModifier);
+    QApplication::sendEvent(window,&drop);
     return drop.isAccepted() && drop.dropAction()==Qt::CopyAction;
 }
+#include "preset_exchange_smoke.inc"
 #include "motion_smoke.inc"
 #include "library_studio_smoke.inc"
 int runPreferencesSmoke(Window &,const QString &);
@@ -91,7 +104,9 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         if(qEnvironmentVariableIsSet("KRIV_PUBLIC_QUALITY_FRAME"))return runPublicQualityFrame(window,directory);
         if(qEnvironmentVariableIsSet("KRIV_PUBLIC_LIGHT_FIXTURE"))return runDirectLightSmoke(window,directory);
         auto frame=[&](const char *name){QTest::qWait(150);require(window.grab().save(out.filePath(name)),"actual Qt window captured");};
+        if(qEnvironmentVariableIsSet("KRIV_PHOTO_PROFILE_QA")){reloadPreset(window,out);return 0;}
         if(qEnvironmentVariableIsSet("KRIV_LIBRARY_QA")){exerciseLibrary(window,out);return 0;}
+        if(qEnvironmentVariableIsSet("KRIV_FLY_CAMERA_QA")){exerciseFlyCamera(window,out);return 0;}
         if(qEnvironmentVariableIsSet("KRIV_MOTION_QA")){exerciseMotion(window,out);runStudioProcesses(out);return 0;}
         if(qEnvironmentVariableIsSet("KRIV_WALL_VIEW_QA")){exerciseWallView(window,out);return 0;}
         if(qEnvironmentVariableIsSet("KRIV_CONTROL_QA")){

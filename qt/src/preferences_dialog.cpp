@@ -33,6 +33,7 @@
 #include <QScreen>
 #include <QScrollArea>
 #include <QSettings>
+#include <QStyle>
 #include <QSpinBox>
 #include <QStandardPaths>
 #include <QThread>
@@ -77,7 +78,8 @@ private:
         const auto hint=armed?tr("Press a shortcut. Esc cancels."):
             issue.isEmpty()?tr("Click or press Enter to record a shortcut."):issue;
         setAccessibleDescription(hint);
-        setToolTip(accessibleName()+"\n"+hint);
+        const auto value=shortcutText(keySequence());
+        setToolTip(accessibleName()+(value.isEmpty()?QString():"\n"+value)+"\n"+hint);
         entry->setToolTip(toolTip());
         const auto style=armed?QStringLiteral("QLineEdit { border-color:palette(text); background:palette(button); }"):
             issue.isEmpty()?QString{}:QStringLiteral("QLineEdit { border-color:#c7824f; }");
@@ -88,7 +90,20 @@ private:
         const QSignalBlocker guard(entry);
         entry->setPlaceholderText("+");
         const auto prompt=isClearButtonEnabled()?tr("Press keys…"):QStringLiteral("…");
-        entry->setText(armed && !pending?prompt:shortcutText(keySequence()));
+        const auto text=armed && !pending?prompt:shortcutText(keySequence());
+        // Align against the cell, not the space left over beside Qt's native
+        // clear button. Keep the whole hit area clear on both sides.
+        auto *button=text.isEmpty()?nullptr:entry->findChild<QToolButton *>();
+        int room=entry->width();
+        if(button){
+            const auto metric=[this](QStyle::PixelMetric m){return entry->style()->pixelMetric(m,nullptr,entry);};
+            const int gutter=button->width()+metric(QStyle::PM_LineEditIconMargin);
+            const int inset=metric(QStyle::PM_LineEditIconSize);
+            // Balance the built-in trailing gutter and the cursor allowance.
+            entry->setTextMargins(inset+2,0,inset-gutter,0);
+            room-=2*gutter;
+        }else entry->setTextMargins(0,0,0,0);
+        entry->setText(button && room>0?entry->fontMetrics().elidedText(text,Qt::ElideMiddle,room):text);
         entry->deselect();
     }
     void arm(){
@@ -100,6 +115,7 @@ private:
         armed=pending=false;setProperty("recording",false);display();feedback();
     }
     bool eventFilter(QObject *object,QEvent *event) override {
+        if(object==entry && event->type()==QEvent::Resize)display();
         if(object==entry && (event->type()==QEvent::MouseButtonPress || event->type()==QEvent::MouseButtonDblClick) &&
            static_cast<QMouseEvent *>(event)->button()==Qt::LeftButton){
             setFocus(Qt::MouseFocusReason);arm();return true;
@@ -157,6 +173,8 @@ class PreferencesDialog final : public QDialog {
     QComboBox *assignment=nullptr;
     QLabel *emptyBindings=nullptr;
     QMap<QWidget *,QAction *> commandsByRow;
+    static constexpr int keyGap=6, resetWidth=27;
+    int pairWidth=0;
     QFrame *keyHeader=nullptr;
     QLabel *gestureNotes=nullptr;
     QToolButton *guide=nullptr;
@@ -257,18 +275,26 @@ public:
             gestureNotes->setVisible(show);
         });
         keyHeader=new QFrame(controlPage);keyHeader->setObjectName("keymap-columns");
-        auto *header=new QHBoxLayout(keyHeader);
-        header->setContentsMargins(0,4,0,4);header->setSpacing(6);
+        // Match the command rows, including the reset track and the point
+        // where Qt puts the action name above the keys in a narrow dialog.
+        auto *columns=new QFormLayout(keyHeader);
+        columns->setContentsMargins(0,4,0,4);columns->setHorizontalSpacing(0);columns->setVerticalSpacing(2);
+        columns->setRowWrapPolicy(QFormLayout::WrapLongRows);
+        columns->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+        auto *header=new QHBoxLayout;header->setContentsMargins(keyGap,0,0,0);header->setSpacing(keyGap);
         assignment=new QComboBox(keyHeader);assignment->setObjectName("keymap-filter");
         assignment->addItems({tr("All commands"),tr("Assigned"),tr("Unassigned"),tr("Modified")});
         assignment->setAccessibleName(tr("Filter shortcuts"));
         assignment->setFixedWidth(180);
-        header->addWidget(assignment);
+        int keyWidth=std::max(130,fontMetrics().horizontalAdvance(tr("Press keys…"))+54);
         for(const auto &name:{tr("Primary"),tr("Alternative")}) {
             auto *title=new QLabel(name,keyHeader);title->setAlignment(Qt::AlignCenter);
-            header->addWidget(title,1);
+            keyWidth=std::max(keyWidth,title->sizeHint().width()+4);header->addWidget(title,1);
         }
-        header->addSpacing(27);
+        for(int i=0;i<2;++i)header->itemAt(i)->widget()->setMinimumWidth(keyWidth);
+        pairWidth=2*keyWidth+3*keyGap+resetWidth;
+        header->addSpacing(resetWidth+keyGap);
+        columns->addRow(assignment,header);
         groups[keys].layout->addWidget(keyHeader);
         emptyBindings=new QLabel(tr("No shortcuts match this filter."),controlPage);
         emptyBindings->setAlignment(Qt::AlignCenter);
@@ -293,7 +319,7 @@ public:
             };
             const QString label=QString(a->text()).remove('&');
             auto *pair=new QWidget(this);
-            auto *line=new QHBoxLayout(pair);line->setContentsMargins(0,0,0,0);
+            auto *line=new QHBoxLayout(pair);line->setContentsMargins(keyGap,0,0,0);
             auto *edit=new ShortcutCell(binding(0),label,2,pair);
             auto *alt=new ShortcutCell(binding(1),tr("Alternative for %1").arg(label),2,pair);
             edit->setObjectName("shortcut-"+a->objectName());
@@ -303,8 +329,9 @@ public:
             resetKey->setObjectName("reset-"+a->objectName());
             resetKey->setAccessibleName(tr("Reset %1").arg(label));
             resetKey->setToolTip(resetKey->accessibleName());
-            resetKey->setAutoDefault(false);resetKey->setFlat(true);resetKey->setFixedSize(27,26);
-            line->setSpacing(6);
+            resetKey->setAutoDefault(false);resetKey->setFlat(true);resetKey->setFixedSize(resetWidth,26);
+            pair->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+            pair->setMinimumWidth(pairWidth);line->setSpacing(keyGap);
             line->addWidget(edit,1);line->addWidget(alt,1);line->addWidget(resetKey);
             const auto defaults=a->property("factoryShortcuts").toStringList();
             connect(resetKey,&QPushButton::clicked,this,[edit,alt,defaults]{
@@ -316,7 +343,9 @@ public:
                        edit->keySequence().toString()+" "+alt->keySequence().toString();
             },[](QVariant){});
             auto *wrap=groups[keys].rows.last().widget;
-            wrap->layout()->setContentsMargins(0,1,0,1);
+            auto *form=static_cast<QFormLayout *>(wrap->layout());
+            form->setContentsMargins(0,1,0,1);form->setHorizontalSpacing(0);form->setVerticalSpacing(2);
+            form->itemAt(0,QFormLayout::LabelRole)->widget()->setFixedWidth(assignment->width());
             commandsByRow.insert(wrap,a);
             warningRow(wrap,{edit,alt});
             auto refreshReset=[this,resetKey,a] {resetKey->setEnabled(modified(a));};
@@ -429,6 +458,10 @@ private:
         auto *note=new QLabel(row);
         note->setObjectName("key-conflict");note->setTextFormat(Qt::PlainText);
         note->setWordWrap(true);note->hide();
+        if(fields.size()==2){
+            note->setMinimumWidth(pairWidth);note->setAlignment(Qt::AlignCenter);
+            note->setContentsMargins(keyGap,0,resetWidth+keyGap,0);
+        }
         static_cast<QFormLayout *>(row->layout())->setWidget(1,QFormLayout::FieldRole,note);
         for(auto *field:fields)keyWarnings.insert(field,note);
     }

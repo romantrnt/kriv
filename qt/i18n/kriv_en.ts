@@ -3,6 +3,9 @@
 <TS version="2.1" language="en_US" sourcelanguage="en_US">
     <context>
         <name>kriv::Window</name>
+        <message><source>Fly camera</source><translation>Fly camera</translation></message>
+        <message><source>WASD move, Q/E change height, mouse look, wheel changes speed and Shift boosts. Enter keeps the view; Esc restores it.</source><translation>WASD move, Q/E change height, mouse look, wheel changes speed and Shift boosts. Enter keeps the view; Esc restores it.</translation></message>
+        <message><source>Finish the current tool before entering Fly camera.</source><translation>Finish the current tool before entering Fly camera.</translation></message>
         <message numerus="yes">
             <source>%n object(s)</source>
             <translation>
@@ -693,6 +696,7 @@ Unclassified: %1 m²</translation>
     </context>
     <context>
         <name>kriv::Viewport</name>
+        <message><source>Fly  |  %1 m/s    Enter accept    Esc restore</source><translation>Fly  |  %1 m/s    Enter accept    Esc restore</translation></message>
         <message>
             <source> mm</source>
             <translation> mm</translation>

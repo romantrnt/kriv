@@ -1200,6 +1200,7 @@
     </context>
     <context>
         <name>kriv::Viewport</name>
+        <message><source>Fly  |  %1 m/s    Enter accept    Esc restore</source><translation>Полёт  |  %1 м/с    Enter принять    Esc назад</translation></message>
         <message><source>Choose a clear, solid mounting face.</source><translation>Выберите свободный участок сплошной поверхности.</translation></message>
         <message><source>Mount on %1 at %2 mm</source><translation>Крепление: %1, высота %2 мм</translation></message>
         <message><source>    Wheel: gap %1 mm</source><translation>    Колесо: зазор %1 мм</translation></message>
@@ -1307,6 +1308,9 @@
 </context>
     <context>
         <name>kriv::Window</name>
+        <message><source>Fly camera</source><translation>Свободный полёт</translation></message>
+        <message><source>WASD move, Q/E change height, mouse look, wheel changes speed and Shift boosts. Enter keeps the view; Esc restores it.</source><translation>WASD — перемещение, Q/E — высота, мышь — обзор. Колесо меняет скорость, Shift ускоряет. Enter оставит ракурс, Esc вернёт исходный.</translation></message>
+        <message><source>Finish the current tool before entering Fly camera.</source><translation>Завершите текущее действие, чтобы перейти в режим полёта.</translation></message>
         <message><source>Along face</source><translation>По грани</translation></message>
         <message><source>Pin height</source><translation>Высота точки</translation></message>
         <message><source>Gap</source><translation>Зазор</translation></message>

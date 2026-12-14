@@ -816,6 +816,18 @@ void Window::actions() {
             : tr("Cannot store this camera view."),4500);
     });
     remember->setObjectName("save-camera-view");
+    auto *fly=view->addAction(tr("Fly camera"),QKeySequence("Shift+F"));
+    fly->setObjectName("fly-camera");
+    fly->setAutoRepeat(false);fly->setCheckable(true);
+    fly->setShortcutContext(Qt::WidgetWithChildrenShortcut);m_viewport->addAction(fly);
+    fly->setEnabled(m_mode!=ViewMode::Plan);
+    fly->setToolTip(tr("WASD move, Q/E change height, mouse look, wheel changes speed and Shift boosts. Enter keeps the view; Esc restores it."));
+    connect(fly,&QAction::triggered,this,[this,fly](bool active){
+        if(active && m_mode!=ViewMode::Plan && m_viewport->startFlyCamera())return;
+        if(active)statusBar()->showMessage(tr("Finish the current tool before entering Fly camera."),2500);
+        m_viewport->finishFlyCamera();fly->setChecked(false);
+    });
+    connect(m_viewport,&Viewport::flyCameraChanged,fly,&QAction::setChecked);
     auto *recall=view->addAction(tr("Recall camera view"),this,[this]{
         if (!m_viewport->recallCameraView()) {
             statusBar()->showMessage(tr("The saved camera is no longer clear of the walls."),4500);
@@ -1585,7 +1597,9 @@ void Window::closeEvent(QCloseEvent *event) {
 void Window::setViewMode(ViewMode mode) {
     if(mode!=m_mode && m_viewport)m_viewport->cancelInteraction();
     if(mode==ViewMode::Rendered && m_mode!=mode)m_compareView=m_mode;
+    if(m_mode!=mode)m_viewport->finishFlyCamera();
     m_mode=mode;
+    if(auto *fly=findChild<QAction *>("fly-camera"))fly->setEnabled(mode!=ViewMode::Plan);
     if(mode==ViewMode::Plan || mode==ViewMode::Wireframe || mode==ViewMode::Solid)
         if(auto *paint=findChild<QAction *>("paint-wall-side")) paint->setChecked(false);
     if (auto *palette=findChild<QAction *>("open-wall-palette"))
@@ -1741,6 +1755,7 @@ void Window::updatePlacementWarning() {
     m_placementWarning->setVisible(!warning.isEmpty());
 }
 void Window::renderImage() {
+    m_viewport->finishFlyCamera();
     if(m_finalRender){m_finalRender->setFocus();return;}
     if(m_viewport->holdingItem() || !m_viewport->placementPreview().isEmpty()){
         statusBar()->showMessage(tr("Finish placement or press Esc before opening Photo."),3000);return;

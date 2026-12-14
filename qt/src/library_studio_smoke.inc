@@ -183,14 +183,20 @@ void exerciseLibrary(Window &window,const QDir &out){
         file.close();
         return file.fileName();
     };
-    auto *sidebar=window.findChild<QDockWidget *>("library")->widget();
-    requireStudio(dropLocalJson(sidebar,manifest("Willow")),"quick shelf accepts local JSON with copy semantics");
+    QTest::qWait(150);
+    const auto willow=manifest("Willow"),birch=manifest("Birch");
+    const auto a=studioBytes(willow),b=studioBytes(birch);
+    requireStudio(dropLocalJson(shelf->viewport(),willow),"drop on visible quick shelf copies a catalogue");
+    choose("Willow");
+    capture(&window,"library-drop-shelf");
     auto *browser=open("Willow");
-    requireStudio(dropLocalJson(browser,manifest("Birch")),"expanded browser accepts local JSON with copy semantics");
     auto *tiles=browser->findChild<QListWidget *>("studio-grid");
+    requireStudio(tiles && dropLocalJson(tiles->viewport(),birch),"drop on visible model grid copies a catalogue");
+    requireStudio(a==studioBytes(willow) && b==studioBytes(birch),"both external files remain intact");
     requireStudio(tiles && tiles->findItems("Birch",Qt::MatchExactly).size()==1 &&
                   shelf->findItems("Birch",Qt::MatchExactly).size()==1 && doc.data()==unchanged,
                   "both catalogues refresh without changing the project");
+    capture(browser,"library-drop-browser");
     browser->reject();
 }
 }

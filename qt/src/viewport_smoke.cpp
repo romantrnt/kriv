@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "viewport_smoke.hpp"
+#include "wall_roll.hpp"
 #include "window.hpp"
 #include "viewport.hpp"
 #include "view_navigation.hpp"
@@ -204,6 +205,41 @@ int runViewportSmoke(Window &window,const QString &destination) {
         const auto blockedIndex=d.undo.index();
         check(!d.toggleDoor({0,0,false},&error) && !error.isEmpty() && d.data()==blocked && d.undo.index()==blockedIndex,
               "blocked swing leaves the plan and history untouched");
+        // A turned wall textile keeps its own edges, not the axis-aligned
+        // extrusion of its plan footprint. Sample the actual front top seam.
+        check(d.newRectangle(12.,12.,3.4,.2,&error) && d.addPartition({-3.,0.},{3.,0.},&error),
+              "room with a second face for the textile");
+        auto hanging=d.wallPlacement(d.candidate("rug",{}),4,false,&error);
+        setToolRotation(hanging,true,45.);
+        check(d.place(hanging) && v->placeCamera({0,5.15},{0,0},1.7),"camera facing a tilted rug");wait();
+        const auto beforeSlide=d.data();
+        const auto grip=v->project({0,1.7f,float(hanging["z"].toDouble())}).toPoint()+QPoint(-22,7);
+        const auto slide=grip+QPoint(56,8);
+        QTest::mousePress(v,Qt::LeftButton,{},grip);
+        QMouseEvent dragTextile(QEvent::MouseMove,slide,v->mapToGlobal(slide),Qt::NoButton,Qt::LeftButton,Qt::ControlModifier);
+        QApplication::sendEvent(v,&dragTextile);wait();
+        const auto slidePose=v->placementPreview();
+        check(wallRoll(slidePose)==45. && slidePose["x"]!=hanging["x"] && d.data()==beforeSlide,"wall slide preserves roll until release");
+        const auto image=v->grabFramebuffer();
+        int covered=0;
+        for(int i=-12;i<=12;++i){
+            const auto along=i*slidePose["w"].toDouble()/28.,up=slidePose["h"].toDouble()*.5;
+            const auto edge=v->project({float(slidePose["x"].toDouble()+(along-up)/std::sqrt(2.)),
+                                        float(slidePose["y"].toDouble()+up+(along+up)/std::sqrt(2.)),
+                                        float(slidePose["z"].toDouble()+slidePose["d"].toDouble()*.5)});
+            const auto at=(edge*v->devicePixelRatioF()).toPoint();
+            bool hit=false;
+            for(int y=-1;y<=1;++y)for(int x=-1;x<=1;++x){
+                const auto pixel=at+QPoint(x,y);
+                if(!image.valid(pixel))continue;
+                const auto c=image.pixelColor(pixel);
+                if(c.green()>165 && c.green()-c.red()>24 && c.blue()-c.red()>16)hit=true;
+            }
+            if(hit)++covered;
+        }
+        check(covered>=19,"held wall guide tracks the actual rotated top edge in the GL frame");
+        QTest::keyClick(v,Qt::Key_Escape);QTest::mouseRelease(v,Qt::LeftButton,{},slide);
+        check(d.data()==beforeSlide,"cancelling a wall slide retains the exact rotated placement");
         QFile report(out.filePath("result.json"));check(report.open(QIODevice::WriteOnly),"native report opens");report.write(QJsonDocument(QJsonObject{{"passed",true},{"checks",passed},{"gpu",v->gpu()},{"scope","native viewport, no CPU rendering"}}).toJson());
         d.undo.setClean();qInfo()<<"PASS viewport navigation and surface placement";return 0;
     } catch(const std::exception &e){qCritical()<<"FAIL viewport:"<<e.what();return 1;}

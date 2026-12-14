@@ -2304,17 +2304,40 @@ void Viewport::paintSelection(QPainter &painter) {
         stroke(deck,canDrop?QColor(241,208,136,210):QColor("#ee866f"),false);
         break;
     }
-    stroke(m_preview,canDrop?QColor("#a8ceaa"):QColor("#ee866f"),true);
     if(!m_preview.isEmpty()) {
-        const float base=m_preview["y"].toDouble(),top=base+m_preview["h"].toDouble();
-        const auto corners=footprint(m_preview);QPolygonF upper,lower;
-        painter.setPen(QPen(canDrop?QColor("#9bcfc4"):QColor("#ee866f"),1.2));
-        for(const auto &corner:corners){
-            upper<<project(position(corner,top));lower<<project(position(corner,base));
-            painter.drawLine(lower.last(),upper.last());
+        const float x=m_preview["x"].toDouble(),y=m_preview["y"].toDouble(),z=m_preview["z"].toDouble();
+        const float h=m_preview["h"].toDouble();
+        const auto tint=canDrop?QColor("#a8ceaa"):QColor("#ee866f");
+        QPolygonF upper,lower;
+        QPointF anchor;
+        double base=y;
+        if(const auto roll=wallRoll(m_preview);roll!=0.) {
+            // footprint() is the conservative plan envelope. Its extrusion is
+            // not the tilted item: project the same local box as drawScene.
+            const float w=m_preview["w"].toDouble()*.5,d=m_preview["d"].toDouble()*.5;
+            QMatrix4x4 frame;
+            frame.translate(x,y+h*.5f,z);
+            frame.rotate(float(m_preview["angle"].toDouble()),0,1,0);
+            frame.rotate(float(roll),0,0,1);
+            for(const auto &corner:{QVector3D(-w,0,-d),QVector3D(w,0,-d),QVector3D(w,0,d),QVector3D(-w,0,d)}){
+                upper<<project(frame.map(corner+QVector3D(0,h*.5f,0)));
+                lower<<project(frame.map(corner-QVector3D(0,h*.5f,0)));
+            }
+            anchor=project({x,y+h*.5f,z});
+            base=wallBase(m_preview,wallSpan(m_preview).height());
+            painter.setBrush(Qt::NoBrush);
+            painter.setPen(QPen(tint,1.6,Qt::DashLine));
+            painter.drawPolygon(lower);
+        }else{
+            stroke(m_preview,tint,true);
+            for(const auto &corner:footprint(m_preview)){
+                upper<<project(position(corner,y+h));lower<<project(position(corner,y));
+            }
+            anchor=project({x,y+.006f,z});
         }
+        painter.setPen(QPen(canDrop?QColor("#9bcfc4"):QColor("#ee866f"),1.2));
+        for(qsizetype i=0;i<lower.size();++i)painter.drawLine(lower[i],upper[i]);
         painter.drawPolygon(upper);
-        const auto anchor=project({float(m_preview["x"].toDouble()),base+.006f,float(m_preview["z"].toDouble())});
         if(!m_mountGuide){painter.setBrush(QColor("#b1ddd2"));painter.drawEllipse(anchor,3,3);}
         QString label=m_supportName.isEmpty()?tr("Move"):m_supportName;
         if(m_duplicate)label=tr("Copy   ")+label;

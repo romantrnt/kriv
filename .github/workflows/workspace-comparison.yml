@@ -17,7 +17,7 @@ jobs:
       - run: pacman -Syu --noconfirm --needed git cmake ninja ccache qt6-base qt6-svg qt6-tools opencascade boost openimageio opencolorio mesa xorg-server-xvfb xorg-xauth xdotool ffmpeg ttf-dejavu zip unzip rust dbus python python-dbus python-gobject pugixml onetbb fmt
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 9af53fa07f27407c55f9ba0c4410b2ac1d499187
+          ref: e586158a729a7d7610266da0cb0e323cce174d66
           persist-credentials: false
       - name: Get the two exact Arch releases
         env:
@@ -41,11 +41,16 @@ jobs:
           unzip -p prior.zip '*kriv-qt-linux-x86_64.zip' > ccfa.zip
           unzip -q ccfa.zip -d prior
           test "$(cat prior/REVISION.txt)" = "ccfae77edbef46eda134b584d88c9e55f7d84a12"
-          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/romantrnt/kriv/actions/artifacts/16734070417/zip -o tested.zip
-          echo '6cb5f55f7ac837823dd84c6eafbb55574b16ba76486895b525d9f4b2f2000874  tested.zip' | sha256sum -c
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/romantrnt/kriv/actions/artifacts/16732849413/zip -o comparison.zip
+          echo '459af6122fa9d6202fd1d3e9849a0bb851e275139a48b7e56c636bc5567a65ab  comparison.zip' | sha256sum -c
+          mkdir -p frames
+          unzip -p comparison.zip next-nodes.png > frames/previous-nodes.png
+          unzip -p comparison.zip options.png > frames/previous-options.png
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/romantrnt/kriv/actions/artifacts/16735495856/zip -o tested.zip
+          echo 'f717057428458191f735a144e73b5bfa8c20a0a3618ed91ccde7c4029047e8cb  tested.zip' | sha256sum -c
           unzip -p tested.zip '*kriv-qt-linux-x86_64.zip' > app.zip
           unzip -q app.zip -d next
-          test "$(cat next/REVISION.txt)" = "9af53fa07f27407c55f9ba0c4410b2ac1d499187"
+          test "$(cat next/REVISION.txt)" = "e586158a729a7d7610266da0cb0e323cce174d66"
           sha256sum app.zip
           xvfb-run -a ./next/run.sh --revision
       - name: Same room and view
@@ -269,12 +274,19 @@ jobs:
             w=$(timeout 14 xdotool search --sync --onlyvisible --pid "$p" --class kriv | head -1)
             test -n "$w"
             xdotool windowsize "$w" $((1150*QT_SCALE_FACTOR)) $((790*QT_SCALE_FACTOR)) windowmove "$w" 0 0 windowfocus "$w"
-            sleep 1.5
+            sleep 2.5
             xdotool key Escape 3
-            sleep .6
-            xdotool key f alt+2
+            sleep 1.4
+            xdotool key f
             sleep 1
+            xdotool key alt+2
+            sleep 2.2
             ffmpeg -nostdin -loglevel error -y -f x11grab -window_id "$w" -i "$DISPLAY" -frames:v 1 "frames/$tag.png"
+            xdotool key shift+m
+            sleep 1.5
+            ffmpeg -nostdin -loglevel error -y -f x11grab -window_id "$w" -i "$DISPLAY" -frames:v 1 "frames/$tag-nodes.png"
+            xdotool key shift+m
+            sleep 1
             xdotool key ctrl+q
             timeout 8 tail --pid="$p" -f /dev/null
             wait "$p"
@@ -304,17 +316,17 @@ jobs:
           body{margin:14px auto;padding:0 12px;max-width:1440px;background:#181818;color:#eee;font:14px system-ui}
           nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}button{background:#373737;border:1px solid #555;border-radius:6px;color:white;padding:7px 14px;cursor:pointer}button[aria-pressed=true]{background:#eee;color:#161616}
           section{position:relative;margin:12px 0}img{width:100%;display:block}#after{position:absolute;top:0;clip-path:inset(0 0 0 50%)}input{width:100%;accent-color:#aaa}
-          </style><nav><b>kriv — Living room</b><button data-pair="v070-free,next-free">0.7.0 → workspace</button><button data-pair="v070-free,v080-free">0.7.0 → 2837d8e8</button><button data-pair="v080-free,next-free">Free</button><button data-pair="v080-planner,next-planner">Planner</button><button data-pair="v080-planner,next-grid">Library</button><button data-pair="prior-grid,next-grid">Viewport and inspector</button><button data-pair="prior-nodes,next-nodes">Node header</button><button data-pair="prior-menu,next-menu">View menu</button><button data-pair="v070-nodes,next-nodes">0.7.0 → nodes</button><button data-pair="next-free,next-planner">Free → Planner</button><button data-pair="next-lamp,next-lamp-changed">Lamp</button><button data-pair="day,evening">Day → Evening</button><button data-pair="sconce-off,sconce-ember">Sconce</button><button data-pair="next-section,next-section-off">Section</button><button data-pair="library-closed,library-open-1">Library toggle</button><button data-pair="middle,scrolled">Long library</button></nav>
+          </style><nav><b>kriv — Living room</b><button data-pair="v070-free,next-free">0.7.0 → workspace</button><button data-pair="v070-free,v080-free">0.7.0 → 2837d8e8</button><button data-pair="v080-free,next-free">Free</button><button data-pair="v080-planner,next-planner">Planner</button><button data-pair="v080-planner,next-grid">Library</button><button data-pair="prior-grid,next-grid">Viewport and inspector</button><button data-pair="prior-nodes,next-nodes">Node header</button><button data-pair="prior-menu,next-menu">View menu</button><button data-pair="v070-nodes,next-nodes">0.7.0 → nodes</button><button data-pair="next-free,next-planner">Free → Planner</button><button data-pair="next-lamp,next-lamp-changed">Lamp</button><button data-pair="day,evening">Day → Evening</button><button data-pair="sconce-off,sconce-ember">Sconce</button><button data-pair="next-section,next-section-off">Section</button><button data-pair="library-closed,library-open-1">Library toggle</button><button data-pair="middle,scrolled">Long library</button><button data-pair="previous-options,options">Options order</button><button data-pair="previous-nodes,next-nodes">Node selector</button></nav>
           <section><img id="before" alt="Earlier"><img id="after" alt="Later"></section>
           <input type="range" value="50" aria-label="Comparison wipe"><p id="label"></p>
-          <nav><b>PNG</b><a style="color:#e7e7e7;padding:4px" href="welcome.png">Start</a><a style="color:#e7e7e7;padding:4px" href="options.png">Toolbar options</a><a style="color:#e7e7e7;padding:4px" href="context-menu.png">Object menu</a><a style="color:#e7e7e7;padding:4px" href="next-free.png">Move</a><a style="color:#e7e7e7;padding:4px" href="restart-rotate.png">Rotate</a><a style="color:#e7e7e7;padding:4px" href="restart-wheel.png">Transform wheel</a><a style="color:#e7e7e7;padding:4px" href="restart-palette.png">Brush palette</a><a style="color:#e7e7e7;padding:4px" href="controls-overview.png">Controls</a><a style="color:#e7e7e7;padding:4px" href="controls-conflict.png">Shortcut conflict</a><a style="color:#e7e7e7;padding:4px" href="library-open-2.png">Library after restart</a><a style="color:#e7e7e7;padding:4px" href="grid-drag.png">Drag preview</a><a style="color:#e7e7e7;padding:4px" href="wall-print.png">Wall print</a><a style="color:#e7e7e7;padding:4px" href="light-ui.png">Light theme</a><a style="color:#e7e7e7;padding:4px" href="compact.png">Compact</a><a style="color:#e7e7e7;padding:4px" href="russian.png">Русский 200%</a></nav>
+          <nav><b>PNG</b><a style="color:#e7e7e7;padding:4px" href="welcome.png">Start</a><a style="color:#e7e7e7;padding:4px" href="options.png">Toolbar options</a><a style="color:#e7e7e7;padding:4px" href="context-menu.png">Object menu</a><a style="color:#e7e7e7;padding:4px" href="next-free.png">Move</a><a style="color:#e7e7e7;padding:4px" href="restart-rotate.png">Rotate</a><a style="color:#e7e7e7;padding:4px" href="restart-wheel.png">Transform wheel</a><a style="color:#e7e7e7;padding:4px" href="restart-palette.png">Brush palette</a><a style="color:#e7e7e7;padding:4px" href="controls-overview.png">Controls</a><a style="color:#e7e7e7;padding:4px" href="controls-conflict.png">Shortcut conflict</a><a style="color:#e7e7e7;padding:4px" href="library-open-2.png">Library after restart</a><a style="color:#e7e7e7;padding:4px" href="grid-drag.png">Drag preview</a><a style="color:#e7e7e7;padding:4px" href="wall-print.png">Wall print</a><a style="color:#e7e7e7;padding:4px" href="light-ui.png">Light theme</a><a style="color:#e7e7e7;padding:4px" href="compact.png">Compact</a><a style="color:#e7e7e7;padding:4px" href="russian-nodes.png">Узлы 200%</a><a style="color:#e7e7e7;padding:4px" href="russian.png">Русский 200%</a></nav>
           <script>
           const slider=document.querySelector('input'), buttons=[...document.querySelectorAll('button')];
           slider.oninput=()=>document.getElementById('after').style.clipPath="inset(0 0 0 "+slider.value+"%)";
           buttons.forEach(b=>b.onclick=()=>{
           const [a,c]=b.dataset.pair.split(',');
           document.getElementById('before').src=a+'.png';document.getElementById('after').src=c+'.png';
-          document.getElementById('label').textContent=a+'   /   '+c+'   —   Native Qt captures   |   prior = ccfae77e   |   next = 9af53fa07f27407c55f9ba0c4410b2ac1d499187';
+          document.getElementById('label').textContent=a+'   /   '+c+'   —   Native Qt captures   |   prior = ccfae77e   |   next = e586158a729a7d7610266da0cb0e323cce174d66';
           buttons.forEach(el=>el.setAttribute('aria-pressed',el===b))});buttons[0].click()
           </script></html>
           PAGE
@@ -369,4 +381,22 @@ jobs:
         with:
           archive: false
           path: frames/controls-overview.png
+          retention-days: 7
+      - name: Keep options as an individual capture
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          archive: false
+          path: frames/options.png
+          retention-days: 7
+      - name: Keep v080-free as an individual capture
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          archive: false
+          path: frames/v080-free.png
+          retention-days: 7
+      - name: Keep prior-nodes as an individual capture
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          archive: false
+          path: frames/prior-nodes.png
           retention-days: 7

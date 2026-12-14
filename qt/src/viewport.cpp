@@ -560,7 +560,12 @@ uniform vec4 lampCones[8]; // xyz world-space outgoing axis, w outer half-angle 
 uniform vec3 lampTints[8];
 uniform int contactCount;
 uniform vec4 contactFootprint[32];
-uniform vec2 contactAxis[32];
+uniform vec4 contactFrame[32]; // orientation xy, receiver height in metres, softness in metres
+uniform int mountContactCount;
+uniform int mountReceiver;
+uniform vec4 mountOrigin[12]; // receiver xyz, wall stand-off
+uniform vec4 mountProfile[12]; // outward normal xz, half-width and half-height
+uniform int mountOwners[12];
 
 float sunlight(vec3 normal) {
  vec3 q=vLight.xyz/vLight.w*.5+.5;
@@ -730,19 +735,43 @@ void main() {
        if(vSurface==0.)gap=min(gap,max(0.,vPos.y));
        illuminated*=1.-.30*exp(-gap*8.)-.21*exp(-gap*45.);
     }
-    // Soft occlusion for floor receivers, in metres. Final rendering gets
-    // its actual indirect shadows from Cycles, never from this preview.
-    if((vSurface==1.0 || vSurface==4.0) && n.y>.9 && vPos.y<.04){
+    // Ambient contact at actual floor/deck height. The preview follows the
+    // same placed/moving support group as local lights, not the saved pose.
+    // This is a bounded geometric approximation, not ray-traced AO.
+    if(n.y>.90 && vSurface!=0.0 && vSurface!=3.0 && vSurface!=6.0) {
        float occlusion=0.;
        for(int i=0;i<contactCount;++i){
+          vec4 frame=contactFrame[i];
+          float gap=abs(vPos.y-frame.z);
+          if(gap>.045)continue;
           vec2 d=vPos.xz-contactFootprint[i].xy;
-          vec2 a=contactAxis[i];
+          vec2 a=frame.xy;
           vec2 q=abs(vec2(dot(d,a),dot(d,vec2(-a.y,a.x))))-contactFootprint[i].zw;
-          if(max(q.x,q.y)>=.17)continue;
+          if(max(q.x,q.y)>=frame.w)continue;
           float sd=length(max(q,vec2(0.)))+min(max(q.x,q.y),0.);
-          occlusion=max(occlusion,.20*(1.-smoothstep(-.08,.17,sd))+.15*(1.-smoothstep(-.04,.035,sd)));
+          float receiver=1.-smoothstep(.012,.045,gap);
+          float shade=.20*(1.-smoothstep(-.45*frame.w,frame.w,sd))
+                     +.15*(1.-smoothstep(-.04,min(.035,frame.w*.52),sd));
+          occlusion=max(occlusion,shade*receiver);
        }
        illuminated*=1.-occlusion;
+    }
+    if(mountReceiver!=0 && abs(n.y)<.12 && vSurface!=3.0) {
+       float mountOcclusion=0.;
+       for(int i=0;i<mountContactCount;++i){
+          if(mountReceiver!=mountOwners[i])continue;
+          vec4 profile=mountProfile[i],origin=mountOrigin[i];
+          vec2 axis=profile.xy;
+          vec3 delta=vPos-origin.xyz;
+          if(dot(n.xz,axis)<.996 || abs(dot(delta.xz,axis))>.005)continue;
+          vec2 q=abs(vec2(dot(delta.xz,vec2(axis.y,-axis.x)),delta.y))-profile.zw;
+          const float blur=.045;
+          if(max(q.x,q.y)>blur)continue;
+          float sd=length(max(q,vec2(0.)))+min(max(q.x,q.y),0.);
+          float gapFade=1.-smoothstep(.004,.035,origin.w);
+          mountOcclusion=max(mountOcclusion,.27*gapFade*(1.-smoothstep(-.008,blur,sd)));
+       }
+       illuminated*=1.-mountOcclusion;
     }
     illuminated*=windowExposure*photoScale;
     // Compress luminance before individual channels to preserve lamp colour.
@@ -1503,8 +1532,9 @@ GLuint Viewport::textureFor(const SurfaceTexture &texture) {
     m_textures.insert(key,handle);
     return handle;
 }
-void Viewport::drawScene(bool shadow,const QString &marked) {
+void Viewport::drawScene(bool shadow,const QString &marked,const QHash<QString,int> *receivers) {
     auto &program=shadow?m_depth:m_program;
+    const auto receiverUniform=receivers?program.uniformLocation("mountReceiver"):-1;
     auto materials=[&](const QVector<MaterialRun> &runs,const QVector<SurfaceMaterial> &surfaces){
         const bool shaded=m_shading==ViewMode::MaterialPreview || m_shading==ViewMode::Rendered;
         glActiveTexture(GL_TEXTURE1);
@@ -1567,6 +1597,8 @@ void Viewport::drawScene(bool shadow,const QString &marked) {
             glDrawArrays(GL_TRIANGLES,batch.first,batch.count);
             continue;
         }
+        if(receiverUniform>=0)
+            program.setUniformValue(receiverUniform,batch.paintWall>=0?-1-batch.paintWall:receivers->value(batch.object,0));
         materials(batch.runs,m_surfaces);
     }
     if(!m_carriedMesh.isEmpty() && !m_preview.isEmpty()){
@@ -1581,7 +1613,10 @@ void Viewport::drawScene(bool shadow,const QString &marked) {
         program.setUniformValue("modelOffset",QVector3D(float(m_preview.value("x").toDouble()),
             float(m_preview.value("y").toDouble()),float(m_preview.value("z").toDouble())));
         if(shadow)glDrawArrays(GL_TRIANGLES,0,int(m_carriedMesh.size()));
-        else materials(m_carriedRuns,m_carriedSurfaces);
+        else {
+            if(receiverUniform>=0)program.setUniformValue(receiverUniform,receivers->value(m_replacingId,0));
+            materials(m_carriedRuns,m_carriedSurfaces);
+        }
         m_array.bind();
     }
 }
@@ -1744,24 +1779,6 @@ void Viewport::paintGL() {
     m_program.setUniformValue("photoScale",float(std::exp2(m_photoLight>=0 && interior?m_photoTrim:0.)));
     m_program.setUniformValue("windowExposure",look.isEmpty()?0.f:float(std::exp2(look["exposure"].toDouble())));
     m_program.setUniformValue("lampGain",float(look["lamps"].toDouble(1)));
-    QVector4D contacts[32];QVector2D axes[32];int count=0;
-    if(!look.isEmpty())for(const auto raw:m_document.objects()){
-        auto object=raw.toObject();
-        if(m_moving && !m_duplicate && object["id"]==m_grabbed && !m_preview.isEmpty())object=m_preview;
-        if(!object["solid"].toBool(true) || object["y"].toDouble()>.04 || object["y"].toDouble()<-.01 ||
-           isCad(object) || object["hung"].toBool() || object["h"].toDouble()<.08)continue;
-        const auto angle=qDegreesToRadians(object["angle"].toDouble());
-        const auto w=object["w"].toDouble(),depth=object["d"].toDouble();
-        if(w<.075 || depth<.075)continue;
-        contacts[count]={float(object["x"].toDouble()),float(object["z"].toDouble()),float(.43*w),float(.43*depth)};
-        axes[count]={float(std::cos(angle)),float(-std::sin(angle))};
-        if(++count==32)break;
-    }
-    m_program.setUniformValue("contactCount",count);
-    if(count){
-        m_program.setUniformValueArray("contactFootprint",contacts,count);
-        m_program.setUniformValueArray("contactAxis",axes,count);
-    }
     if(!look.isEmpty()){
         m_program.setUniformValue("environmentAmbient",float(environment.ambient*.62*look["sky"].toDouble(1)));
         m_program.setUniformValue("environmentKey",float(environment.key*.72*look["sun"].toDouble(1)));
@@ -1784,6 +1801,108 @@ void Viewport::paintGL() {
                 if(group.contains(id))litObjects.replace(i,group.value(id));
             }
         }
+    }
+    QVector4D contacts[32],contactFrames[32],mountOrigins[12],mountProfiles[12];
+    int mountOwners[12]{};
+    // Zero is unbound. Negative IDs address finished wall faces; positive
+    // IDs are assigned only to objects that actually carry a light.
+    QHash<QString,int> mountReceivers;
+    int contactCount=0,mountCount=0;
+    if(!look.isEmpty()){
+        // Give the active preview first claim on bounded contact slots, then
+        // the remainder of the scene, using the actual composited poses.
+        const auto activeId=m_replacingId.isEmpty()?m_grabbed:m_replacingId;
+        QHash<QString,QJsonObject> liveById;
+        const auto loadOwners=[&]{
+            if(!liveById.isEmpty())return;
+            for(const auto &raw:litObjects){
+                const auto object=raw.toObject();
+                const auto id=object["id"].toString();
+                // A duplicate appended later may still carry the source ID.
+                // A caster mounted on the original belongs to the first pose.
+                if(!liveById.contains(id))liveById.insert(id,object);
+            }
+        };
+        const auto rotateXZ=[](QPointF p,double degrees){
+            const auto a=qDegreesToRadians(degrees),c=std::cos(a),s=std::sin(a);
+            return QPointF(p.x()*c+p.y()*s,p.y()*c-p.x()*s);
+        };
+        const auto addMount=[&](const QJsonObject &lamp){
+            if(mountCount>=12 || !lamp["hung"].toBool() || !isLuminaire(lamp))return;
+            QPointF at,normal;
+            double y=lamp["y"].toDouble()+lamp["h"].toDouble()*.5,gap=.004;
+            int owner=0;
+            const auto anchor=lamp["wallAnchor"].toObject();
+            if(!anchor.isEmpty()){
+                const auto wall=anchor["wall"].toInt(-1);
+                if(wall<0)return;
+                const auto axis=wallAxis(room,wall);
+                if(axis.isNull())return;
+                const bool reverse=anchor["reverse"].toBool();
+                normal=inwardNormal(room,wall)*(reverse?-1:1);
+                at=axis.p1()+unit(axis.p2()-axis.p1())*anchor["at"].toDouble()+
+                    normal*(room["thickness"].toDouble()*.5+walllayers::total(room,wall,!reverse));
+                gap=anchor["gap"].toDouble(.004);owner=-1-wall;
+            }else{
+                const auto support=lamp["restsOn"].toObject();
+                const auto face=support["face"].toObject();
+                const auto hostId=support["id"].toString();
+                if(face.isEmpty() || hostId.isEmpty())return;
+                loadOwners();
+                const auto host=liveById.value(hostId);
+                if(host.isEmpty())return;
+                owner=mountReceivers.value(hostId,0);
+                if(!owner){owner=int(mountReceivers.size())+1;mountReceivers.insert(hostId,owner);}
+                const auto a=host["angle"].toDouble();
+                at=QPointF(host["x"].toDouble(),host["z"].toDouble())+rotateXZ(point(face["at"]),a);
+                normal=rotateXZ(point(face["normal"]),a);
+                y=host["y"].toDouble()+support["level"].toDouble()*host["h"].toDouble();
+                gap=face["gap"].toDouble(.004);
+            }
+            if(length(normal)<.999 || !std::isfinite(gap) || gap<0. || gap>.025)return;
+            const auto halfW=std::clamp(lamp["w"].toDouble()*.33,.022,.13);
+            const auto halfH=std::clamp(lamp["h"].toDouble()*.29,.022,.11);
+            mountOrigins[mountCount]={float(at.x()),float(y),float(at.y()),float(gap)};
+            mountProfiles[mountCount]={float(normal.x()),float(normal.y()),float(halfW),float(halfH)};
+            mountOwners[mountCount++]=owner;
+        };
+        const auto addContact=[&](const QJsonObject &object){
+            addMount(object);
+            if(contactCount>=32 || object.isEmpty() || !object["solid"].toBool(true) ||
+               isCad(object) || object["hung"].toBool() || object["h"].toDouble()<.065)return;
+            const auto y=object["y"].toDouble();
+            const auto support=object["restsOn"].toObject();
+            const bool elevated=y>.04;
+            if(y<-.01 || (elevated && (support.value("id").toString().isEmpty() || support.contains("face"))))return;
+            const auto w=object["w"].toDouble(),d=object["d"].toDouble();
+            if(w<.045 || d<.045)return;
+            const auto angle=qDegreesToRadians(object["angle"].toDouble());
+            const auto spread=elevated?std::clamp(.20*std::min(w,d),.024,.080):.17;
+            contacts[contactCount]={float(object["x"].toDouble()),float(object["z"].toDouble()),float(.43*w),float(.43*d)};
+            contactFrames[contactCount++]={float(std::cos(angle)),float(-std::sin(angle)),float(elevated?y:0.),float(spread)};
+        };
+        const bool hasPreview=!m_preview.isEmpty() && (m_moving || !m_carriedMesh.isEmpty() || m_duplicate || !m_replacingId.isEmpty());
+        if(hasPreview)addContact(m_preview);
+        // For a duplicated slot, keep the original caster in the scene; the
+        // final litObjects entry is the preview already considered above.
+        const bool appended=hasPreview && m_replacingId.isEmpty() && (!m_carriedMesh.isEmpty() || m_duplicate);
+        for(qsizetype i=0;i<litObjects.size() && (contactCount<32 || mountCount<12);++i){
+            const auto object=litObjects.at(i).toObject();
+            if(hasPreview && (appended?i==litObjects.size()-1:object["id"].toString()==activeId))continue;
+            addContact(object);
+        }
+    }
+    m_program.setUniformValue("contactCount",contactCount);
+    m_program.setUniformValue("mountContactCount",mountCount);
+    m_program.setUniformValue("mountReceiver",0);
+    if(mountCount){
+        m_program.setUniformValueArray("mountOrigin",mountOrigins,mountCount);
+        m_program.setUniformValueArray("mountProfile",mountProfiles,mountCount);
+        m_program.setUniformValueArray("mountOwners",mountOwners,mountCount);
+    }
+    if(contactCount){
+        m_program.setUniformValueArray("contactFootprint",contacts,contactCount);
+        m_program.setUniformValueArray("contactFrame",contactFrames,contactCount);
     }
     if (sceneLighting) for (const auto &raw : lightInstances(litObjects,m_document.data()["motions"].toArray())) {
         const auto item=raw.toObject();
@@ -1812,7 +1931,7 @@ void Viewport::paintGL() {
         glStencilOp(GL_KEEP,GL_KEEP,GL_REPLACE);
     }
     if (wireframe) glPolygonMode(GL_FRONT_AND_BACK,GL_LINE);
-    drawScene(false,marked);
+    drawScene(false,marked,mountCount?&mountReceivers:nullptr);
     if (!marked.isEmpty()) drawSelectionOutline(marked);
     if (wireframe) glPolygonMode(GL_FRONT_AND_BACK,GL_FILL);
     m_program.release();

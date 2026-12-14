@@ -23,6 +23,7 @@ public:
     std::function<void()> activated,orbited;
     void showHandles(bool on){m_handles=on;update();}
     void showGrid(bool on){m_grid=on;update();}
+    void showWidthGuides(int count){m_widthGuides=count;update();}
 private:
     void paintEvent(QPaintEvent *) override;
     void mousePressEvent(QMouseEvent *) override;
@@ -39,7 +40,7 @@ private:
     QVector3D m_centre,m_extent;
     double m_yaw=.56,m_pitch=.39,m_zoom=1;
     QPointF m_origin,m_last,m_pan;
-    int m_selection=-1,m_axis=-1;
+    int m_selection=-1,m_axis=-1,m_widthGuides=0;
     bool m_handles=false,m_grid=true,m_moved=false;
     QLineF m_axes[3];
     float m_scale=1;

@@ -71,6 +71,70 @@
     <context>
         <name>LibraryStudio</name>
         <message>
+            <source>Keep width</source>
+            <translation>Сохранять ширину</translation>
+        </message>
+        <message>
+            <source>Never stretch this part when fitting the whole model.</source>
+            <translation>Не растягивать эту деталь при подгонке ширины модели.</translation>
+        </message>
+        <message>
+            <source>Fixed</source>
+            <translation>Фикс.</translation>
+        </message>
+        <message>
+            <source>A fixed part limits this width. Turn off Keep width for that part.</source>
+            <translation>Ширину ограничивает деталь. Отключите «Сохранять ширину» для этой детали.</translation>
+        </message>
+        <message>
+            <source>Fit width</source>
+            <translation>Подгонка X</translation>
+        </message>
+        <message>
+            <source>Adjust X without scaling the side parts. Includes hidden parts.</source>
+            <translation>Изменить ширину без растягивания боковых деталей. Скрытые детали тоже учитываются.</translation>
+        </message>
+        <message>
+            <source>Width guides</source>
+            <translation>Направляющие по ширине</translation>
+        </message>
+        <message>
+            <source>Use one guide for a chair, two for a sofa with two cushions.</source>
+            <translation>Для кресла подойдёт одна линия, для дивана с двумя подушками — две.</translation>
+        </message>
+        <message>
+            <source>Guides: %1</source>
+            <translation>Линий: %1</translation>
+        </message>
+        <message>
+            <source>Change X to resize parts crossing a guide. Other parts keep their width.</source>
+            <translation>Меняйте X: ширина меняется только у деталей, которые пересекают направляющую.</translation>
+        </message>
+        <message>
+            <source>Fit width needs a model with separate parts.</source>
+            <translation>Для подгонки ширины нужны отдельные детали.</translation>
+        </message>
+        <message>
+            <source>Invalid model width.</source>
+            <translation>Недопустимая ширина модели.</translation>
+        </message>
+        <message>
+            <source>A guide touches a part edge. Change the guide count.</source>
+            <translation>Линия попала на край детали. Измените число линий.</translation>
+        </message>
+        <message>
+            <source>Too narrow for these parts. Increase the width or change the guide count.</source>
+            <translation>Детали не помещаются. Увеличьте ширину или измените число линий.</translation>
+        </message>
+        <message>
+            <source>A guide crosses a rotated part. Change the guide count or use regular scaling.</source>
+            <translation>Линия пересекает повёрнутую деталь. Измените число линий или используйте обычный масштаб.</translation>
+        </message>
+        <message>
+            <source>A guide misses all resizable parts. Change the guide count.</source>
+            <translation>Линия не пересекает растягиваемые детали. Измените число линий.</translation>
+        </message>
+        <message>
             <source>%1 to frame</source>
             <translation>%1: вписать</translation>
         </message>

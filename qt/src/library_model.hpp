@@ -4,6 +4,7 @@
 #include "document.hpp"
 #include "glb.hpp"
 #include <QColor>
+#include <QQuaternion>
 
 namespace kriv {
 std::optional<PreparedFurniture> prepareLibraryAsset(const Document &,const LibraryAsset &,QString &error);
@@ -21,7 +22,7 @@ struct Piece {
     int source=0;
     QString name;
     Transform transform;
-    bool visible=true;
+    bool visible=true,keepWidth=false;
     bool operator==(const Piece &) const=default;
 };
 struct Assembly {
@@ -37,7 +38,8 @@ struct Evaluation {
     QVector<Vertex> mesh;
     QVector<SurfaceMaterial> materials;
     QVector<int> owners; // one editable piece per triangle, in assembly order
-    QVector3D minimum,maximum,localSize;
+    QVector3D minimum,maximum,localSize,localMinimum;
+    QQuaternion frame;
     QVector3D extent() const {return maximum-minimum;}
     QVector3D centre() const {return (maximum+minimum)*.5f;}
 };
@@ -55,6 +57,12 @@ public:
     QVector3D size(int row) const;
     Evaluation evaluate() const;
     bool canAppend(int source) const;
+    // The enabled guides are an editor preference in a personal recipe, not
+    // scene constraints. The result remains plain, editable v1 transforms.
+    static constexpr int maxWidthGuides=16;
+    int widthGuides=0;
+    bool supportsWidthFit() const;
+    bool fitWidth(double metres,QString &error);
     // A new identity on every save. The managed catalogue is committed last.
     std::optional<LibraryAsset> saveCopy(const QString &name,const QString &category,
                                          const QImage &portrait,QString &error) const;

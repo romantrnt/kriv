@@ -108,6 +108,28 @@ void exerciseLibrary(Window &window,const QDir &out){
         button(sheet,"studio-edit")->click();
         auto *parts=sheet->findChild<QTreeWidget *>("studio-parts");
         requireStudio(parts && parts->topLevelItemCount()==14,"13 separately editable chair components plus whole model");
+        auto *width=sheet->findChild<QDoubleSpinBox *>("studio-size-x");
+        auto *fit=sheet->findChild<QCheckBox *>("studio-fit-width");
+        requireStudio(width && fit && !fit->isChecked() && width->value()==832,"chair starts in ordinary resize mode");
+        fit->click();
+        const auto enterWidth=[&](int mm){
+            width->setFocus();width->selectAll();QTest::keyClicks(width,QString::number(mm));
+            QTest::keyClick(width,Qt::Key_Return);
+        };
+        enterWidth(952);
+        requireStudio(width->value()==952,"fit full chair width through the numeric field");
+        capture(sheet,"library-chair-fit");
+        enterWidth(170);
+        requireStudio(width->value()==952,"width smaller than both armrests is rejected");
+        button(sheet,"studio-undo")->click();
+        requireStudio(width->value()==832,"one undo restores the entire assembly");
+        button(sheet,"studio-redo")->click();
+        parts->setCurrentItem(parts->topLevelItem(5));
+        auto *offset=sheet->findChild<QDoubleSpinBox *>("studio-move-x");
+        requireStudio(width->value()==48 && offset && offset->value()==-60,"left leg shifted intact by half the width change");
+        parts->setCurrentItem(parts->topLevelItem(1));
+        requireStudio(width->value()==820,"seat takes the entire width change");
+        button(sheet,"studio-keep-width")->click();
         parts->setCurrentItem(parts->topLevelItem(2));
         auto *tilt=sheet->findChild<QDoubleSpinBox *>("studio-rotate-x");
         auto *lift=sheet->findChild<QDoubleSpinBox *>("studio-move-y");
@@ -143,6 +165,8 @@ void exerciseLibrary(Window &window,const QDir &out){
     requireStudio(native && native->state.pieces.size()==13 && native->state.pieces[1].transform.finish==QColor("#c46b48") &&
                   native->state.pieces[1].transform.rotation.x()==-12.5f,"native edit state retained after process restart");
     const auto mesh=native->evaluate();
+    requireStudio(native->widthGuides==1 && native->state.pieces[0].keepWidth &&
+                  std::abs(mesh.localSize.x()-.952)<.000002,"guide, size and fixed part survive restart");
     requireStudio(furnitureGlb(copy.name,mesh.mesh,mesh.materials)==bytes,"editable source reproduces the exact object-only placement GLB");
     auto *original=open("Woven chair");button(original,"studio-place")->click();QTest::qWait(90);
     requireStudio(doc.objects().size()==1 && doc.selectedObject()["catalogId"]=="woven","place original chair after restart");
@@ -156,6 +180,15 @@ void exerciseLibrary(Window &window,const QDir &out){
     auto *again=open("Sienna chair");button(again,"studio-edit")->click();
     auto *parts=again->findChild<QTreeWidget *>("studio-parts");
     requireStudio(parts && parts->topLevelItemCount()==14,"reopen saved model for continued component editing");
+    auto *width=again->findChild<QDoubleSpinBox *>("studio-size-x");
+    auto *fit=again->findChild<QCheckBox *>("studio-fit-width");
+    requireStudio(width && fit && fit->isChecked() && width->value()==952,"saved width shown in the reopened editor");
+    width->setValue(1012);
+    parts->setCurrentItem(parts->topLevelItem(1));
+    requireStudio(width->value()==820 && button(again,"studio-keep-width")->isChecked(),
+                  "protected seat width stays fixed during the second fit");
+    button(again,"studio-undo")->click();
+    requireStudio(width->value()==952,"second fit undoes without touching the saved model");
     parts->setCurrentItem(parts->topLevelItem(2));
     auto *tilt=again->findChild<QDoubleSpinBox *>("studio-rotate-x");
     auto *lift=again->findChild<QDoubleSpinBox *>("studio-move-y");

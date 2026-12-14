@@ -10,6 +10,7 @@
 #include <QUuid>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numeric>
 
 namespace kriv {
@@ -211,6 +212,10 @@ bool Model::restore(const QJsonObject &native,QString &error) {
     // Never substitute a flattened GLB if the user asked to reopen an edit.
     auto reject=[&]{error=tr("This model's edit history is invalid.");return false;};
     const auto entries=native["pieces"].toArray();
+    if(native.contains("widthGuides")){
+        widthGuides=native["widthGuides"].toInt(-1);
+        if(widthGuides<0 || widthGuides>maxWidthGuides)return reject();
+    }
     Assembly result;
     if(entries.isEmpty() || entries.size()>maxPieces ||
        !decodeTransform(native["whole"].toObject(),result.world) ||
@@ -221,6 +226,8 @@ bool Model::restore(const QJsonObject &native,QString &error) {
         Piece p{o["source"].toInt(-1),o["name"].toString(),{},o["visible"].toBool()};
         if(p.source<0 || p.source>=sources.size() || p.name.trimmed().isEmpty() || p.name.size()>100 ||
            !o["visible"].isBool() || !decodeTransform(o["transform"].toObject(),p.transform))return reject();
+        if(o.contains("keepWidth") && !o["keepWidth"].isBool())return reject();
+        p.keepWidth=o["keepWidth"].toBool();
         budget+=sources.at(p.source).vertices.size();
         if(budget>1'200'000)return reject();
         result.pieces.append(p);
@@ -281,6 +288,104 @@ bool Model::canAppend(int sourceId) const {
     return n<=1'200'000;
 }
 
+bool Model::supportsWidthFit() const {
+    // Stretching light housings would also require re-solving their emitters.
+    return light.isEmpty() && behavior.value("type")!="light" &&
+        behavior.value("type")!="textile" &&
+        std::count_if(state.pieces.cbegin(),state.pieces.cend(),
+                      [](const Piece &p){return p.visible;})>1;
+}
+
+bool Model::fitWidth(double metres,QString &error) {
+    // Divide the width delta among evenly spaced guide planes in assembly X.
+    // Two ends on the same side of each guide move together (rigid leg).
+    // Only a piece spanning a guide changes size (seat, rail, door leaf).
+    // No pivot, angle, texture, hidden flag or source geometry is replaced.
+    const auto fail=[&](QString message){error=std::move(message);return false;};
+    const int count=widthGuides;
+    if(!supportsWidthFit() || count<1 || count>maxWidthGuides)
+        return fail(tr("Fit width needs a model with separate parts."));
+    const double scaleX=state.world.scale.x();
+    if(!std::isfinite(metres) || metres<.00001 || metres>30 || !(scaleX>0))
+        return fail(tr("Invalid model width."));
+    struct Span { double left,right; int axis; };
+    QVector<Span> spans;
+    double left=std::numeric_limits<double>::infinity(),right=-left;
+    for(const auto &part:std::as_const(state.pieces)){
+        const auto &g=geometry(part);
+        const auto &t=part.transform;
+        const auto x=QQuaternion::fromEulerAngles(t.rotation).conjugated().rotatedVector({1,0,0});
+        int axis=-1;
+        for(int i=0;i<3;i++)
+            if(std::abs(x[(i+1)%3])<1.e-6f && std::abs(x[(i+2)%3])<1.e-6f)axis=i;
+        const double centre=double(g.centre.x())+t.translation.x();
+        Span span{centre,centre,axis};
+        if(axis>=0){
+            const auto half=.5*g.extent[axis]*t.scale[axis];
+            span.left-=half;span.right+=half;
+        }else{
+            // A rotated leg can still travel intact; use its actual projection,
+            // not a rotated bounding box that might touch an unrelated guide.
+            span.left=std::numeric_limits<double>::infinity();span.right=-span.left;
+            for(const auto &v:g.vertices){
+                const double at=centre+QVector3D::dotProduct(pos(v)-g.centre,x*t.scale);
+                span.left=std::min(span.left,at);span.right=std::max(span.right,at);
+            }
+        }
+        spans.append(span);
+        if(part.visible){left=std::min(left,span.left);right=std::max(right,span.right);}
+    }
+    const double width=right-left,target=metres/scaleX,delta=target-width;
+    if(!(width>0))return fail(tr("Invalid model width."));
+    if(std::abs(delta)*scaleX<.000004)return true;
+    auto next=state.pieces;
+    QVector<bool> crossed(count,false);
+    double newLeft=std::numeric_limits<double>::infinity(),newRight=-newLeft;
+    for(int i=0;i<next.size();++i){
+        auto &part=next[i];
+        auto &t=part.transform;
+        const auto span=spans.at(i);
+        int before=0,through=0;
+        for(int k=0;k<count;++k){
+            const double plane=left+width*((k+.5)/count);
+            const double gap=std::min(std::abs(span.left-plane),std::abs(span.right-plane));
+            if(gap*scaleX<.000002)
+                return fail(tr("A guide touches a part edge. Change the guide count."));
+            if(plane<span.left)++before;
+            else if(plane<span.right){++through;if(part.visible && !part.keepWidth)crossed[k]=true;}
+        }
+        const double shift=delta*((before+.5*through)/count-.5);
+        const double growth=part.keepWidth?0:delta*through/count;
+        const double a=span.left+shift-growth*.5,b=span.right+shift+growth*.5;
+        if(part.visible){newLeft=std::min(newLeft,a);newRight=std::max(newRight,b);}
+        // Preserve the interval of each end, even on a protected part. Crossing
+        // a guide would make the next fit apply a different rule to this part.
+        for(int k=0;k<count;++k){
+            const auto plane=left-.5*delta+target*((k+.5)/count);
+            if((k<before?a-plane:plane-a)*scaleX<.000002 ||
+               (k<before+through?b-plane:plane-b)*scaleX<.000002)
+                return fail(tr("Too narrow for these parts. Increase the width or change the guide count."));
+        }
+        const double moved=t.translation.x()+shift;
+        if(std::abs(moved)>30)return fail(tr("Invalid model width."));
+        t.translation.setX(float(moved));
+        if(!through || part.keepWidth)continue;
+        if(span.axis<0)
+            return fail(tr("A guide crosses a rotated part. Change the guide count or use regular scaling."));
+        const double length=span.right-span.left;
+        const double stretch=t.scale[span.axis]*(1.+growth/length);
+        if(!std::isfinite(stretch) || stretch<.00001 || stretch>1.e6)
+            return fail(tr("Invalid model width."));
+        t.scale[span.axis]=float(stretch);
+    }
+    if(crossed.contains(false))
+        return fail(tr("A guide misses all resizable parts. Change the guide count."));
+    if((std::abs(newLeft-left+.5*delta)+std::abs(newRight-right-.5*delta))*scaleX>.000004)
+        return fail(tr("A fixed part limits this width. Turn off Keep width for that part."));
+    state.pieces=std::move(next);
+    return true;
+}
+
 Evaluation Model::evaluate() const {
     Evaluation result;
     result.materials=materials;
@@ -315,6 +420,8 @@ Evaluation Model::evaluate() const {
         }
     }
     result.localSize=localMax-localMin;
+    result.localMinimum=localMin;
+    result.frame=frame;
     return result;
 }
 
@@ -359,12 +466,17 @@ std::optional<LibraryAsset> Model::saveCopy(const QString &requested,const QStri
     if(!portrait.isNull())row["preview"]=png;
 
     QJsonArray pieces;
-    for(const auto &p:state.pieces)pieces.append(QJsonObject{{"source",p.source},{"name",p.name},
-        {"visible",p.visible},{"transform",encode(p.transform)}});
+    for(const auto &p:state.pieces){
+        QJsonObject piece{{"source",p.source},{"name",p.name},{"visible",p.visible},
+                          {"transform",encode(p.transform)}};
+        if(p.keepWidth)piece.insert("keepWidth",true);
+        pieces.append(piece);
+    }
     QJsonObject native{{"schema","kriv.object"},{"version",1},{"id",id},{"originId",originId},
         {"source",QString::fromLatin1(source.toBase64())},{"sourceHash",hash(source)},
         {"root",rootIndex},{"metresPerUnit",scale},{"whole",encode(state.world)},
         {"pieces",pieces},{"resultHash",checksum}};
+    if(widthGuides>0)native.insert("widthGuides",widthGuides);
     const auto nativeBytes=QJsonDocument(native).toJson(QJsonDocument::Compact);
     if(nativeBytes.size()>30'000'000)return reject(tr("The editable model is too large."));
     auto entries=index["assets"].toArray();

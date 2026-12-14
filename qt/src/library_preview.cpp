@@ -188,6 +188,26 @@ void Preview::paintEvent(QPaintEvent *) {
                        &m_ids,m_selection);
     }
     p.drawImage(rect(),m_frame);
+    if(m_handles && m_selection<0 && m_widthGuides>0){
+        // Draw the same assembly-space planes as the fitter, even after orbit
+        // or a whole-model rotation. Never put guides in portrait() or GLB.
+        const auto start=m_model.localMinimum,size=m_model.localSize;
+        const auto project=[&](float x,float y,float z){
+            return view.project(m_model.frame.rotatedVector(start+size*QVector3D(x,y,z)));
+        };
+        p.save();
+        for(int i=0;i<m_widthGuides;++i){
+            const auto x=(i+.5f)/m_widthGuides;
+            const QPolygonF rim{project(x,0,0),project(x,0,1),project(x,1,1),project(x,1,0)};
+            p.setBrush(Qt::NoBrush);
+            p.setPen(QPen(QColor(0,0,0,58),2.1,Qt::SolidLine,Qt::FlatCap,Qt::RoundJoin));
+            p.drawPolygon(rim);
+            p.setPen(QPen(dark?QColor(245,245,245,188):QColor(42,42,42,180),1.,
+                          Qt::DashLine,Qt::FlatCap,Qt::RoundJoin));
+            p.drawPolygon(rim);
+        }
+        p.restore();
+    }
     if(m_handles && m_selection>=0 && dragged){
         QVector3D min,max;bool found=false;
         for(int i=0;i<m_model.mesh.size();i++){

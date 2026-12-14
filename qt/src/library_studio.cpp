@@ -394,6 +394,16 @@ public:
         QDialog::reject();
     }
 protected:
+    void resizeEvent(QResizeEvent *event) override {
+        QDialog::resizeEvent(event);
+        // In a narrow window the title bar already identifies the editor.
+        // Leave the editable model name and both save actions on one line.
+        if(!m_editorTitle)return;
+        auto *bar=m_editorTitle->parentWidget()->layout();
+        const int room=bar->minimumSize().width()+
+            (m_editorTitle->isHidden()?m_editorTitle->sizeHint().width()+bar->spacing():0);
+        m_editorTitle->setVisible(width()>=room+80);
+    }
     void closeEvent(QCloseEvent *event) override {
         if(editing() && !discard()){event->ignore();return;}
         QDialog::reject();
@@ -427,7 +437,9 @@ private:
     QTreeWidget *m_parts=nullptr;
     QToolButton *m_undo=nullptr,*m_redo=nullptr,*m_duplicate=nullptr,*m_remove=nullptr;
     QLineEdit *m_partName=nullptr;
-    QCheckBox *m_visible=nullptr,*m_lock=nullptr;
+    QCheckBox *m_visible=nullptr,*m_lock=nullptr,*m_fitWidth=nullptr,*m_keepWidth=nullptr;
+    QComboBox *m_guides=nullptr;
+    QString m_editorHint;
     QDoubleSpinBox *m_values[3][3]{};
     QWidget *m_offset=nullptr;
     QLabel *m_extents=nullptr,*m_message=nullptr,*m_editorTitle=nullptr;
@@ -677,6 +689,30 @@ private:
             m_values[group][axis]=field;
             connect(field,&QDoubleSpinBox::valueChanged,this,[this,group,axis](double value){editValue(group,axis,value);});
         }
+        if(group==1){
+            auto *fit=line();
+            m_fitWidth=new QCheckBox(label("Fit width"));m_fitWidth->setObjectName("studio-fit-width");
+            m_fitWidth->setToolTip(label("Adjust X without scaling the side parts. Includes hidden parts."));
+            m_guides=new QComboBox;m_guides->setObjectName("studio-width-guides");
+            m_guides->setAccessibleName(label("Width guides"));
+            m_guides->setToolTip(label("Use one guide for a chair, two for a sofa with two cushions."));
+            for(int i=1;i<=Model::maxWidthGuides;++i)m_guides->addItem(label("Guides: %1").arg(i));
+            m_keepWidth=new QCheckBox(label("Keep width"));m_keepWidth->setObjectName("studio-keep-width");
+            m_keepWidth->setToolTip(label("Never stretch this part when fitting the whole model."));
+            fit->addWidget(m_fitWidth);fit->addWidget(m_keepWidth);
+            fit->addStretch(1);fit->addWidget(m_guides);fields->addLayout(fit);
+            connect(m_keepWidth,&QCheckBox::clicked,this,[this](bool on){
+                if(m_part>=0)change([&]{m_model->state.pieces[m_part].keepWidth=on;},true);
+            });
+            connect(m_fitWidth,&QCheckBox::toggled,this,[this](bool on){
+                if(on)m_lock->setChecked(false);
+                setWidthMode();
+            });
+            connect(m_lock,&QCheckBox::toggled,this,[this](bool on){
+                if(on && m_part<0)m_fitWidth->setChecked(false);
+            });
+            connect(m_guides,&QComboBox::currentIndexChanged,this,[this]{setWidthMode();});
+        }
         return block;
     }
     void buildEditor(){
@@ -686,7 +722,7 @@ private:
         auto *browser=action("studio-back","arrow-back-up",label("Library"));
         connect(browser,&QPushButton::clicked,this,[this]{back();});
         bar->addWidget(browser);bar->addSpacing(6);
-        m_editorTitle=heading(label("Object editor"));bar->addWidget(m_editorTitle);
+        m_editorTitle=heading(label("Object editor"));m_editorTitle->hide();bar->addWidget(m_editorTitle);
         bar->addSpacing(8);
         m_undo=tool("studio-undo","arrow-back-up",label("Undo"));
         m_redo=tool("studio-redo","arrow-forward-up",label("Redo"));
@@ -803,7 +839,12 @@ private:
             });
         });
         form->addWidget(reset);form->addStretch(1);
-        scroll->setWidget(content);right->addWidget(scroll,1);inspector->setMinimumWidth(188);
+        scroll->setWidget(content);right->addWidget(scroll,1);
+        // A short editor may also need a vertical scroll bar. Never clip
+        // the guide picker, including translated labels at fractional scale.
+        content->ensurePolished();
+        const int row=m_fitWidth->sizeHint().width()+m_guides->sizeHint().width()+26;
+        inspector->setMinimumWidth(std::max(188,row+scroll->verticalScrollBar()->sizeHint().width()));
         body->addWidget(inspector);distribute(body,220,650,244);
         m_message=plain();m_message->setWordWrap(true);m_message->setProperty("muted",true);
         layout->addWidget(m_message);
@@ -818,6 +859,11 @@ private:
         m_model=std::move(model);
         m_initial=m_model->state;m_past.clear();m_future.clear();m_beforeDrag.reset();
         m_part=-1;
+        {
+            const QSignalBlocker a(m_fitWidth),b(m_guides);
+            m_fitWidth->setChecked(m_model->widthGuides>0);
+            m_guides->setCurrentIndex(std::max(0,m_model->widthGuides-1));
+        }
         findChild<QComboBox *>("studio-view")->setCurrentIndex(0);
         m_defaultName=label("%1 copy").arg(entry.asset.name).left(120);
         m_defaultGroup=entry.asset.category.left(120);
@@ -831,7 +877,8 @@ private:
         m_canvas->display(m_model->evaluate());refreshParts();m_canvas->setFocus();
         auto hint=label("Click a part    |    Drag to orbit    |    Shift-drag to pan    |    Wheel to zoom");
         if(!m_frameKey.isEmpty())hint+="    |    "+label("%1 to frame").arg(m_frameKey);
-        m_message->setText(hint);
+        m_editorHint=hint;
+        widthHint();
     }
     bool discard(){
         if(!m_model || (m_model->state==m_initial && m_name->text()==m_defaultName &&
@@ -890,6 +937,9 @@ private:
                 if(!p.visible){
                     item->setForeground(0,m_parts->palette().placeholderText());
                     item->setText(1,label("Hidden"));
+                }else if(p.keepWidth){
+                    item->setText(1,label("Fixed"));
+                    item->setToolTip(1,m_keepWidth->toolTip());
                 }
             }
             m_parts->verticalScrollBar()->setValue(scroll);
@@ -901,7 +951,18 @@ private:
         m_part=std::clamp(index,-1,int(m_model->state.pieces.size())-1);
         QSignalBlocker lock(m_parts);
         m_parts->setCurrentItem(m_parts->topLevelItem(m_part+1));
-        m_canvas->select(m_part);refreshControls();
+        m_canvas->select(m_part);refreshControls();widthHint();
+    }
+    bool fitting() const {
+        return m_model && m_part<0 && m_model->widthGuides>0 && m_model->supportsWidthFit();
+    }
+    void widthHint(){
+        m_message->setText(fitting()?label("Change X to resize parts crossing a guide. Other parts keep their width."):m_editorHint);
+    }
+    void setWidthMode(){
+        if(!m_model || m_part>=0)return;
+        m_model->widthGuides=m_fitWidth->isChecked()?m_guides->currentIndex()+1:0;
+        refreshControls();widthHint();
     }
     void refreshControls() {
         if(!m_model)return;
@@ -914,6 +975,13 @@ private:
         m_partName->setText(piece?m_model->state.pieces.at(m_part).name:label("Whole model"));
         m_offset->setVisible(piece);
         m_visible->setVisible(piece);
+        const bool fit=fitting();
+        if(fit)m_lock->setChecked(false);
+        m_fitWidth->setVisible(!piece && m_model->supportsWidthFit());
+        m_keepWidth->setVisible(piece && m_model->supportsWidthFit());
+        if(piece)m_keepWidth->setChecked(m_model->state.pieces.at(m_part).keepWidth);
+        m_guides->setVisible(fit);
+        m_canvas->showWidthGuides(fit?m_model->widthGuides:0);
         if(piece)m_visible->setChecked(m_model->state.pieces.at(m_part).visible);
         const auto dims=selectedSize();
         const QVector3D values[]={t.translation*1000.f,dims*1000.f,t.rotation};
@@ -959,6 +1027,14 @@ private:
         auto &t=transform();
         if(group==0)t.translation[axis]=value*.001;
         if(group==1){
+            if(axis==0 && fitting()){
+                QString error;
+                if(!m_model->fitWidth(value*.001,error)){
+                    m_message->setText(error);
+                    refreshControls();
+                }else widthHint();
+                return;
+            }
             if(dimensions[axis]<=.000001f)return;
             const float ratio=value*.001/dimensions[axis];
             for(int j=0;j<3;++j)if(j==axis || m_lock->isChecked())

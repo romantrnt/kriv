@@ -42,6 +42,7 @@
 #include <QRegion>
 #include <QMouseEvent>
 #include <QPushButton>
+#include <QPointer>
 #include "user_settings.hpp"
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -227,6 +228,82 @@ protected:
         QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
         p.setBrush(palette().base());p.setPen(hasFocus()?palette().text().color():palette().base().color());
         p.drawRoundedRect(rect().adjusted(0,0,-1,-1),6,6);
+    }
+};
+
+// One quiet, contextual status line instead of repeating every binding.
+// Keep a plain accessible label; transient notices still take priority in QStatusBar.
+class GestureLine final : public QLabel {
+    using Hint=QPair<QString,QString>;
+    QList<Hint> all;
+    QPointer<QToolButton> hovered,focused;
+public:
+    explicit GestureLine(QWidget *parent):QLabel(parent) {
+        setObjectName("gesture-help");
+        setTextFormat(Qt::PlainText);
+        setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+    }
+    void showHints(const QList<Hint> &hints) {
+        if(all==hints)return;
+        all=hints;
+        QStringList descriptions;
+        for(const auto &h:all)descriptions<<h.first+"  "+h.second;
+        setText(descriptions.mid(0,2).join("      "));
+        setToolTip(descriptions.join("\n"));
+        setAccessibleName(descriptions.join(", "));
+        update();
+    }
+    QSize sizeHint() const override {return {1,fontMetrics().height()+8};}
+    QSize minimumSizeHint() const override {return sizeHint();}
+protected:
+    bool eventFilter(QObject *watched,QEvent *event) override {
+        auto *b=qobject_cast<QToolButton *>(watched);
+        if(!b)return false;
+        switch(event->type()) {
+        case QEvent::Enter: hovered=b;break;
+        case QEvent::Leave: if(hovered==b)hovered=nullptr;break;
+        case QEvent::FocusIn: focused=b;break;
+        case QEvent::FocusOut: if(focused==b)focused=nullptr;break;
+        case QEvent::Hide:
+            if(hovered==b)hovered=nullptr;
+            if(focused==b)focused=nullptr;
+            break;
+        default:return false;
+        }
+        update();return false;
+    }
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
+        auto hints=all;
+        const auto *control=hovered?hovered.data():focused.data();
+        if(control && control->isEnabled() && control->defaultAction()) {
+            const auto *a=control->defaultAction();
+            auto title=a->text().remove('&');
+            const auto tip=a->toolTip().section(". ",0,0);
+            if(!tip.isEmpty() && !tip.startsWith(title) && tip.size()<72 &&
+               a->objectName()!="tool-move-object")title+="   "+tip;
+            hints={{a->shortcut().toString(QKeySequence::NativeText),title}};
+        }
+        const auto fm=fontMetrics();
+        const int h=fm.height()+2,top=(height()-h)/2;
+        int x=9,count=0;
+        for(const auto &hint:hints) {
+            const int key=hint.first.isEmpty()?0:fm.horizontalAdvance(hint.first)+10;
+            const int space=width()-x-key-12;
+            if(count==2 || space<32 || (count && fm.horizontalAdvance(hint.second)>space))break;
+            if(key) {
+                p.setPen(Qt::NoPen);p.setBrush(palette().button());
+                p.drawRoundedRect(QRectF(x,top,key,h),3,3);
+                p.setPen(palette().buttonText().color());
+                p.drawText(QRect(x,top,key,h),Qt::AlignCenter,hint.first);
+                x+=key+6;
+            }
+            p.setPen(palette().windowText().color());
+            p.drawText(QRect(x,top,space,h),Qt::AlignLeft|Qt::AlignVCenter,
+                       fm.elidedText(hint.second,Qt::ElideRight,space));
+            x+=fm.horizontalAdvance(hint.second)+20;
+            ++count;
+        }
     }
 };
 
@@ -731,8 +808,11 @@ void Window::buildWorkspaceShell() {
     });
     add("fixture-switch",QString{});
 
-    auto *hint=new QLabel(strip);hint->setObjectName("placement-help");
-    actions->insertWidget(0,hint);
+    auto *keys=new GestureLine(this);
+    statusBar()->addWidget(keys,1);
+    for(auto *b:findChildren<QToolButton *>())
+        if(b->defaultAction() && (canvas->isAncestorOf(b) || m_toolbar->isAncestorOf(b)))
+            b->installEventFilter(keys);
     // A selected light gets a real switch, distinct from scene lighting.
     // Let the same selection and undo path update both controls.
     // A dock also emits visibilityChanged from QWidget teardown, after
@@ -755,11 +835,11 @@ void Window::syncPlannerActions() {
     const bool turn=userPreference("navigation/turnWheel").toBool();
     const bool selected=!m_document.selectedObject().isEmpty();
     if(auto *help=findChild<QLabel *>("gesture-help")) {
-        QStringList hints;
+        QList<QPair<QString,QString>> hints;
         auto key=[&](const char *id){
             const auto *a=findChild<QAction *>(id);
             if(!a || !a->isEnabled() || a->shortcut().isEmpty())return;
-            hints<<a->shortcut().toString(QKeySequence::NativeText)+"  "+a->text().remove('&').remove("…");
+            hints.append({a->shortcut().toString(QKeySequence::NativeText),a->text().remove('&').remove("…")});
         };
         if(m_mode==ViewMode::Plan) {
             key("tool-room");key("tool-partition");key("assign-measurement");
@@ -767,23 +847,20 @@ void Window::syncPlannerActions() {
             key("open-wall-palette");key("open-wall-canvas");
         } else {
             if(m_document.plannerPlacement()) {
-                hints<<tr("Ctrl   Move between grid lines");
-                if(turn)hints<<tr("Wheel   Rotate while dragging");
+                if(selected && !m_viewport->holdingItem())key("transform-wheel-action");
+                hints.append({QStringLiteral("Ctrl"),tr("Smooth placement")});
+                if(turn)hints.append({tr("Wheel"),tr("Rotate while dragging")});
             } else if(selected) {
                 key("grab-selection");key("tool-turn-object");
             } else key("frame-room");
-            key("transform-wheel-action");
+            if(!m_document.plannerPlacement())key("transform-wheel-action");
             if(selected)key("exact-transform");
         }
         if(const auto *a=findChild<QAction *>("placement-policy");a && a->isEnabled() && !a->shortcut().isEmpty())
-            hints<<a->shortcut().toString(QKeySequence::NativeText)+"  "+(m_document.plannerPlacement()?tr("Free"):tr("Planner"));
-        const auto full=hints.join("      ");
-        help->setToolTip(full);
-        while(!hints.isEmpty() && help->fontMetrics().horizontalAdvance(hints.join("      "))>help->width()-16)
-            hints.removeLast();
-        // Keep all bindings in the tooltip; the status line should not
-        // recite the objects and tools already visible directly above it.
-        help->setText(hints.mid(0,2).join("      "));
+            hints.append({a->shortcut().toString(QKeySequence::NativeText),m_document.plannerPlacement()?tr("Free"):tr("Planner")});
+        if(!selected && m_document.plannerPlacement() && m_mode!=ViewMode::Plan && !painting)
+            hints.prepend({QString(),tr("Drag furniture from the library")});
+        static_cast<GestureLine *>(help)->showHints(hints);
     }
     if(!m_document.plannerPlacement() || m_mode==ViewMode::Plan ||
        findChild<QAction *>("paint-wall-side")->isChecked() || !findChild<QAction *>("toggle-viewport-tools")->isChecked() ||
@@ -791,14 +868,11 @@ void Window::syncPlannerActions() {
     const auto item=m_document.selectedObject();
     const bool selection=!item.isEmpty();
     const auto buttons=bar->findChildren<QToolButton *>(QString{},Qt::FindDirectChildrenOnly);
-    auto *hint=bar->findChild<QLabel *>("placement-help");
     const auto light=m_document.lightState(item.value("id").toString());
     auto *lamp=bar->findChild<QAction *>("fixture-switch");
     lamp->setChecked(light.value_or(false));
     lamp->setText(lamp->isChecked()?tr("Light on"):tr("Light off"));
     lamp->setToolTip(lamp->isChecked()?tr("Turn off the selected light"):tr("Turn on the selected light"));
-    hint->setText(tr("Drag furniture from the library"));
-    hint->setVisible(false);
     bar->findChild<QFrame *>("action-divider")->setVisible(selection);
     int total=selection?15:10;
     for(auto *b:buttons) {
@@ -813,9 +887,7 @@ void Window::syncPlannerActions() {
         b->setToolButtonStyle(named?Qt::ToolButtonTextBesideIcon:Qt::ToolButtonIconOnly);
         if(show)total+=b->sizeHint().width()+2;
     }
-    const bool roomForHint=total+hint->sizeHint().width()+54<=m_viewport->width();
-    hint->setVisible(roomForHint && !selection && m_library->isVisible());
-    if(total<=10 && !hint->isVisible()){bar->hide();return;}
+    if(total<=10){bar->hide();return;}
     if(total>m_viewport->width()-24)for(auto *b:buttons)b->setToolButtonStyle(Qt::ToolButtonIconOnly);
     bar->layout()->activate();bar->adjustSize();bar->move((m_viewport->width()-bar->width())/2,m_viewport->height()-bar->height()-16);
     bar->show();
@@ -886,10 +958,15 @@ bool Window::eventFilter(QObject *watched,QEvent *event) {
             button->setVisible(x>(wall->isHidden()?54:wall->width()+60));
         }
     }
-    if(event->type()==QEvent::Resize && watched->objectName()=="gesture-help")
-        QTimer::singleShot(0,&m_document,[this]{syncPlannerActions();});
     if(watched==m_viewport && (event->type()==QEvent::Resize || event->type()==QEvent::Show))
         syncPlannerActions();
+    // The press handler chooses its object after the event filter. Refresh
+    // once on either edge of a drag, never while the pointer is moving.
+    if(watched==m_viewport &&
+       (event->type()==QEvent::MouseButtonPress || event->type()==QEvent::MouseButtonRelease ||
+        (event->type()==QEvent::KeyPress && static_cast<QKeyEvent *>(event)->key()==Qt::Key_Escape))
+        && m_document.plannerPlacement())
+        QTimer::singleShot(0,&m_document,[this]{syncPlannerActions();});
     if(watched==m_editorHeaderGroup&&event->type()==QEvent::Resize) {
         auto *layout=qobject_cast<QBoxLayout *>(m_editorHeaderGroup->layout());
         if(auto *mode=m_editorHeader->findChild<QComboBox *>("placement-mode"))

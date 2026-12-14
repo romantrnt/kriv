@@ -165,7 +165,6 @@ QFrame#inspector-context QToolButton:hover, QToolButton#catalog-tiles:hover { ba
 QFrame#inspector-context QToolButton:focus, QToolButton#catalog-tiles:focus { border-color: palette(text); }
 QToolButton#catalog-tiles:checked { background: palette(highlight); border-bottom: 2px solid palette(text); }
 QLabel#gesture-help { padding: 2px 6px; }
-QFrame#planner-actions QLabel#placement-help { padding: 3px 10px; border-right: 1px solid palette(mid); }
 QFrame#planner-actions QToolButton:checked { border-bottom: 2px solid palette(text); }
 QFrame#planner-actions QToolButton:focus { border-color: palette(text); }
 QToolBar#tools QToolButton:checked { border-bottom: 2px solid palette(window-text); }
@@ -311,4 +310,12 @@ QDialog#welcome QToolButton#welcome-new { background: palette(button); }
 QDialog#welcome QToolButton#welcome-new:hover { background: palette(midlight); }
 QDialog#welcome QToolButton#welcome-arrange:pressed, QDialog#welcome QToolButton#welcome-new:pressed {
     background: palette(base); color: palette(text);
+}
+
+QMainWindow#kriv QComboBox#placement-mode QToolButton:checked {
+    background: palette(highlight); border-bottom: 1px solid transparent;
+}
+QMainWindow#kriv QComboBox#placement-mode QToolButton:checked:hover { background: palette(mid); }
+QMainWindow#kriv QWidget#viewport-shading QToolButton#mode-show-grid:checked {
+    border-bottom-width: 1px; border-color: transparent;
 }

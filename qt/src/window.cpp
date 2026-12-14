@@ -461,7 +461,58 @@ protected:
         }
     }
 };
+// A single object in four states, rather than unrelated cube, light,
+// and mode symbols. The lighting switch keeps its distinct sun glyph.
+class ShadingGlyph final : public QIconEngine {
+    Glyph material;
+public:
+    explicit ShadingGlyph(Glyph mode):material(mode){}
+    QIconEngine *clone() const override {return new ShadingGlyph(material);}
+    QPixmap pixmap(const QSize &size,QIcon::Mode mode,QIcon::State state) override {
+        return scaledPixmap(size,mode,state,1.);
+    }
+    QPixmap scaledPixmap(const QSize &size,QIcon::Mode mode,QIcon::State state,qreal scale) override {
+        QPixmap icon(size*scale);icon.fill(Qt::transparent);icon.setDevicePixelRatio(scale);
+        QPainter painter(&icon);paint(&painter,QRect(QPoint(),size),mode,state);
+        return icon;
+    }
+    void paint(QPainter *p,const QRect &bounds,QIcon::Mode mode,QIcon::State) override {
+        const auto ink=QApplication::palette().color(mode==QIcon::Disabled?QPalette::Disabled:QPalette::Active,
+                                                     mode==QIcon::Selected?QPalette::HighlightedText:QPalette::ButtonText);
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing);
+        p->translate(QRectF(bounds).center());
+        const auto scale=qMin(bounds.width(),bounds.height())/18.;
+        p->scale(scale,scale);p->setPen(QPen(ink,1.25));p->setBrush(Qt::NoBrush);
+        constexpr qreal r=7.5;
+        const QRectF disc(-r,-r,2*r,2*r);
+        if(material==Glyph::Wireframe) {
+            p->drawEllipse(QRectF(-3.5,-r,7,2*r));
+            p->drawLine(QLineF(-r,0,r,0));
+            p->drawLine(QLineF(-6,-4.4,6,-4.4));
+            p->drawLine(QLineF(-6,4.4,6,4.4));
+        } else if(material==Glyph::Solid) {
+            p->setBrush(ink);
+        } else if(material==Glyph::Material) {
+            QPainterPath half;half.moveTo(0,0);half.arcTo(disc,90,180);half.closeSubpath();
+            p->fillPath(half,ink);
+            auto reflected=ink;reflected.setAlpha(80);
+            QPainterPath side;side.moveTo(0,0);side.arcTo(disc,-90,48);side.closeSubpath();
+            p->fillPath(side,reflected);
+        } else {
+            QRadialGradient gloss(-3,-3,12.);
+            auto mid=ink;mid.setAlpha(136);
+            auto dim=ink;dim.setAlpha(20);
+            gloss.setColorAt(0,ink);gloss.setColorAt(.26,mid);gloss.setColorAt(.8,dim);
+            gloss.setColorAt(1,mid);
+            p->setBrush(gloss);
+        }
+        p->drawEllipse(disc);
+        p->restore();
+    }
+};
 QIcon toolIcon(Glyph glyph) {
+    if(glyph>=Glyph::Wireframe && glyph<=Glyph::Rendered)return QIcon(new ShadingGlyph(glyph));
     static const char *const names[]={"pointer","polygon","wall","zoom-scan","sofa","adjustments-horizontal","layout-dashboard","cube","cube-3d-sphere","box","sphere","sun","cut","arrows-move","cube-3d-sphere","hand-stop","grid-4x4"};
     static_assert(std::size(names)==static_cast<int>(Glyph::Grid)+1);
     return outlineIcon(names[static_cast<int>(glyph)]);
@@ -490,12 +541,6 @@ Window::Window(QWidget *parent) : QMainWindow(parent),m_document(this) {
     buildOutliner();
     actions();
     buildWorkspaceShell();
-    // Normal status widgets automatically yield to tool feedback and errors.
-    auto *keys=new QLabel(this);
-    keys->setObjectName("gesture-help");
-    keys->setTextFormat(Qt::PlainText);
-    keys->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
-    statusBar()->addWidget(keys,1);
     m_summary=new QLabel(this);
     m_summary->setObjectName("finished-area-summary");
     m_summary->setContentsMargins(12,0,0,0);

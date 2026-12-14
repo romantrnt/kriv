@@ -136,15 +136,18 @@ int runRenderSmoke(Window &window,const QString &evidence) {
         {QFile marker(kept);require(marker.open(QIODevice::WriteOnly)&&marker.write("keep")==4,"Cannot place test marker.");}
         auto clean=[&]{return QDir(folder).entryList(QDir::AllEntries|QDir::Hidden|QDir::NoDotAndDotDot)==QStringList{"keep.txt"} &&
                               bytes(kept)=="keep";};
-        const auto rejected=QDir(evidence).absoluteFilePath("rejected-image.png");
-        output->setText(rejected);scratch->setText(kept);finished.clear();
+        // Keep the reference frame untouched for its hash receipt. Seed a
+        // second, already valid output and keep that same destination for
+        // rejection, cancellation and the successful retry in this workspace.
+        const auto retry=scratchHome.filePath("Retry frame.png");
+        require(QFile::copy(frame,retry) && bytes(retry)==before,"Could not seed an existing PNG target.");
+        output->setText(retry);scratch->setText(kept);finished.clear();
         render();
         require(finished.size()==1 && !finished[0][0].toBool() && !finished[0][1].toBool() &&
-                !QFile::exists(rejected) && bytes(frame)==before && clean() &&
+                output->text()==retry && bytes(retry)==before && clean() &&
                 !dialog->findChild<QLabel *>("render-status")->text().contains(kept),
                 "An invalid staging directory must fail without fallback, path disclosure or writes.");
         scratch->setText(folder);
-        output->setText(frame);
         finished.clear();samples->setValue(4096);threads->setValue(1);
         render();
         require(until([&]{
@@ -163,14 +166,15 @@ int runRenderSmoke(Window &window,const QString &evidence) {
         clickCommand(cancel);
         require(until([&]{return !finished.isEmpty();},10000),"Cancel did not stop the render.");
         require(finished.size()==1 && !finished[0][0].toBool() && finished[0][1].toBool(),"Cancellation was reported as a completed image.");
-        require(bytes(frame)==before && clean() && scratch->isEnabled(),
+        require(output->text()==retry && bytes(retry)==before && clean() && scratch->isEnabled(),
                 "Cancellation must preserve the previous image, release scratch and keep unrelated files.");
         for (auto *process:dialog->findChildren<QProcess *>()) require(process->state()==QProcess::NotRunning,"A render process survived cancellation.");
-        finished.clear();const auto retry=QDir(evidence).absoluteFilePath("Retry frame.png");
-        output->setText(retry);width->setValue(128);height->setValue(96);samples->setValue(4);threads->setValue(2);
+        finished.clear();width->setValue(128);height->setValue(96);samples->setValue(4);threads->setValue(2);
         render();
         require(until([&]{return !finished.isEmpty();}),"Retry did not finish.");
-        require(finished.size()==1 && finished[0][0].toBool() && QImage(retry).size()==QSize(128,96),"Retry after cancellation failed.");
+        require(finished.size()==1 && finished[0][0].toBool() && output->text()==retry &&
+                QImage(retry).size()==QSize(128,96) && bytes(retry)!=before && bytes(frame)==before,
+                "Only a successful render may replace the existing PNG.");
         require(until(clean,1800),"Successful retry left files in the scratch parent.");
         scratch->clear();QTest::mouseClick(toggle,Qt::LeftButton);
         qInfo("PASS: temporary folder override, private XML, invalid target, cancellation and success cleanup");
@@ -252,7 +256,7 @@ int runRenderSmoke(Window &window,const QString &evidence) {
         receipt.write(QJsonDocument(QJsonObject{{"engine","Standalone Cycles CPU"},{"source_room","public synthetic assets/demo.kriv"},
             {"image",frame},{"image_sha256",QString::fromLatin1(QCryptographicHash::hash(before,QCryptographicHash::Sha256).toHex())},
             {"samples",roomSamples},{"native_menu_dialog",false},{"embedded_photo_workspace",true},{"cpu_image_and_preview",true},{"cancel_preserves_previous_image",true},
-            {"retry_after_cancel",true},{"missing_runtime_error",true},{"document_unchanged",window.document().data()==original}}).toJson());
+            {"retry_after_cancel",true},{"same_output_preserved_until_retry",true},{"missing_runtime_error",true},{"document_unchanged",window.document().data()==original}}).toJson());
         dialog->reject();QTest::qWait(30);
         qInfo("PASS: native render menu, real CPU room PNG and in-app preview, cancellation, retry, missing runtime, unchanged document.");
         return 0;

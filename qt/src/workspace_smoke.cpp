@@ -455,6 +455,15 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         auto *search=window.findChild<QLineEdit *>("catalog-search");require(search,"library search remains available");
         const auto original=window.document().data();search->setFocus();QTest::keyClicks(search,"dvpq12345");
         require(search->text()=="dvpq12345"&&window.viewMode()==ViewMode::Plan&&window.document().data()==original,"plain typing does not fire canvas shortcuts");search->clear();QTest::qWait(100);
+        for(const auto &entry:kriv::catalog()) {
+            const auto portrait=Viewport::builtinPortrait(QString::fromLatin1(entry.kind));
+            int pixels=0;
+            for(int y=0;y<portrait.height();++y)
+                for(int x=0;x<portrait.width();++x)
+                    pixels+=portrait.pixelColor(x,y).alpha()>0;
+            require(pixels>100 && pixels<portrait.width()*portrait.height(),
+                    "built-in furniture including generated geometry has a model thumbnail");
+        }
         auto *catalog=window.findChild<QListWidget *>("catalog-list");
         auto *details=window.findChild<QLabel *>("catalog-details");
         require(catalog&&details&&catalog->count()>0,"catalogue preview controls available");

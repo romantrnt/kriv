@@ -779,12 +779,17 @@ private:
 // as the live preview. A tiny orthographic depth buffer avoids creating 16
 // OpenGL widgets and doesn't touch the working document, camera or undo stack.
 QImage Viewport::builtinPortrait(const QString &kind) {
-    const auto found=readCatalog().constFind(kind);
-    if(found==readCatalog().cend() || found->isEmpty())return {};
     const auto &entries=catalog();
     const auto item=std::find_if(entries.cbegin(),entries.cend(),[&](const CatalogItem &a){return kind==a.kind;});
     if(item==entries.cend())return {};
     const float w=item->width,h=item->height,d=item->depth;
+    // The bed is generated in code, and the rug takes its tint from the
+    // catalogue definition. Both must follow the live placement path.
+    QVector<Vertex> mesh;
+    mesh.reserve(readCatalog().value(kind).size());
+    furniture(mesh,readCatalog(),QJsonObject{{"kind",kind},{"w",w},{"h",h},{"d",d},
+                                             {"color",QString::fromLatin1(item->color)}});
+    if(mesh.isEmpty())return {};
     const QVector3D right(std::cos(.56),0,-std::sin(.56));
     const QVector3D eye(std::sin(.56)*std::cos(.41),std::sin(.41),std::cos(.56)*std::cos(.41));
     const auto up=QVector3D::crossProduct(eye,right);
@@ -796,13 +801,12 @@ QImage Viewport::builtinPortrait(const QString &kind) {
     QVector<float> z(W*H,-std::numeric_limits<float>::infinity());
     struct Corner {float x,y,depth,lum;};
     auto vertex=[&](const Vertex &v) {
-        const QVector3D p(v.x*w,(v.y-.5f)*h,v.z*d);
-        const auto n=QVector3D(v.nx/w,v.ny/h,v.nz/d).normalized();
-        const float light=.48f+.86f*std::max(0.f,QVector3D::dotProduct(n,key))+.14f*v.y;
+        const QVector3D p(v.x,v.y-.5f*h,v.z);
+        const QVector3D n(v.nx,v.ny,v.nz);
+        const float light=.48f+.86f*std::max(0.f,QVector3D::dotProduct(n,key))+.14f*v.y/h;
         return Corner{W*.5f+fit*QVector3D::dotProduct(p,right),H*.5f-fit*QVector3D::dotProduct(p,up),
                       QVector3D::dotProduct(p,eye),light};
     };
-    const auto &mesh=*found;
     for(qsizetype i=0;i+2<mesh.size();i+=3) {
         const auto &surface=mesh[i];
         const auto a=vertex(surface),b=vertex(mesh[i+1]),c=vertex(mesh[i+2]);

@@ -175,12 +175,14 @@ bool UiPreferences::eventFilter(QObject *object,QEvent *event) {
     if(event->type()==QEvent::Show || event->type()==QEvent::Resize) {
         auto *menu=qobject_cast<QMenu *>(object);
         auto *dock=qobject_cast<QDockWidget *>(object);
-        if(menu || dock) {
+        // EditorEdge owns clipping for its host including fractional DPI.
+        // Don't install a competing integer mask on the same resize event.
+        if(menu || (dock && !dock->findChild<QWidget *>("editor-edge",Qt::FindDirectChildrenOnly))) {
             QWidget *widget=menu?static_cast<QWidget *>(menu):static_cast<QWidget *>(dock);
             if(dock && dock->isFloating()) {
                 if(!dock->mask().isEmpty())dock->clearMask();
             } else if(widget->width()>20 && widget->height()>20) {
-                const int r=menu?8:6;
+                const int r=menu?4:6;
                 QPainterPath edge;
                 edge.addRoundedRect(QRectF(widget->rect()),r,r);
                 const QRegion shape(edge.toFillPolygon().toPolygon());

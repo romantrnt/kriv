@@ -351,8 +351,15 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
             require(d.room()["lighting"]==2 && d.undo.index()==edits+1 && window.viewMode()==ViewMode::Rendered &&
                     evening.size()==neutral.size() && evening!=neutral && v->cameraPosition()==eye,
                     "choosing Evening in Properties shows the actual room lighting without moving the camera");
-            window.findChild<QAction *>("swap-rendered")->trigger();
-            require(window.viewMode()==ViewMode::Solid,"Compare returns to the previous working view");
+            auto *compare=window.findChild<QAction *>("swap-rendered");
+            window.activateWindow();v->setFocus();
+            require(compare && wait([&]{return QApplication::activeWindow()==&window &&
+                                              QApplication::focusWidget()==v;},1500),
+                    "the 3D view owns keyboard focus before comparing");
+            QSignalSpy comparisons(compare,&QAction::triggered);
+            QTest::keyClick(v,Qt::Key_3,Qt::AltModifier);
+            require(comparisons.size()==1 && window.viewMode()==ViewMode::Solid && d.undo.index()==edits+1,
+                    "Alt+3 returns to the previous working view once without editing the scene");
             d.undo.undo();
             require(d.data()==original && window.viewMode()==ViewMode::Solid,"Undo restores the project without switching shading");
             window.setViewMode(ViewMode::MaterialPreview);

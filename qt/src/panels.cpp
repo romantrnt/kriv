@@ -32,6 +32,7 @@
 #include <QSignalBlocker>
 #include <QStatusBar>
 #include <QStyle>
+#include <QStyleOptionFrame>
 #include <QTabWidget>
 #include <QTabBar>
 #include <QToolButton>
@@ -884,7 +885,30 @@ void Window::buildOutliner() {
     auto *browser=new QWidget(m_outliner);
     auto *browserLayout=new QVBoxLayout(browser);browserLayout->setContentsMargins(0,0,0,0);browserLayout->setSpacing(0);
     auto *header=new QWidget(browser);auto *headerLayout=new QHBoxLayout(header);headerLayout->setContentsMargins(6,4,6,4);
-    auto *search=new QLineEdit(header);search->setObjectName("scene-search");search->addAction(outlineIcon("search"),QLineEdit::LeadingPosition);search->setPlaceholderText(tr("Search scene"));search->setClearButtonEnabled(true);
+    class SceneSearch final : public QLineEdit {
+        const QString full, compact;
+        void resizeEvent(QResizeEvent *event) override {
+            QLineEdit::resizeEvent(event);
+            QStyleOptionFrame option;
+            initStyleOption(&option);
+            const int contentWidth=style()->subElementRect(QStyle::SE_LineEditContents,&option,this).width();
+            // Reserve the leading search action and the line edit's text gutter.
+            const int room=contentWidth-style()->pixelMetric(QStyle::PM_SmallIconSize,&option,this)-12;
+            const auto &hint=fontMetrics().horizontalAdvance(full)<=room?full:compact;
+            if(placeholderText()!=hint)setPlaceholderText(hint);
+        }
+    public:
+        SceneSearch(const QString &expanded,const QString &shortHint,QWidget *parent)
+            : QLineEdit(parent),full(expanded),compact(shortHint) {
+            setPlaceholderText(full);
+            setAccessibleName(full);
+            setToolTip(full);
+        }
+    };
+    auto *search=new SceneSearch(tr("Search scene"),tr("Search"),header);
+    search->setObjectName("scene-search");
+    search->addAction(outlineIcon("search"),QLineEdit::LeadingPosition);
+    search->setClearButtonEnabled(true);
     headerLayout->addWidget(search,1);
     auto *filter=new QToolButton(header);filter->setText(tr("Filter"));filter->setObjectName("scene-filter");filter->setIcon(outlineIcon("filter"));filter->setToolTip(tr("Filter"));
     auto *menu=new QMenu(filter);

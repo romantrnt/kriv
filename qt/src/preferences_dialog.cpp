@@ -49,6 +49,7 @@ namespace {
 class ShortcutCell final : public QKeySequenceEdit {
     Q_DECLARE_TR_FUNCTIONS(kriv::PreferencesDialog)
     QLineEdit *entry;
+    QLabel *focusHint=nullptr;
     QKeySequence before;
     QString issue;
     bool armed=false,pending=false;
@@ -91,9 +92,23 @@ private:
         entry->setPlaceholderText("+");
         const auto prompt=isClearButtonEnabled()?tr("Press keys…"):QStringLiteral("…");
         const auto text=armed && !pending?prompt:shortcutText(keySequence());
-        // Align against the cell, not the space left over beside Qt's native
-        // clear button. Keep the whole hit area clear on both sides.
-        auto *button=text.isEmpty()?nullptr:entry->findChild<QToolButton *>();
+        // A centred QLineEdit hides its placeholder while focused. Keep the
+        // add affordance visible after Tab, Escape and Clear without putting
+        // a literal '+' in the editor (which is a valid binding itself).
+        const bool showHint=hasFocus() && text.isEmpty();
+        if(showHint && !focusHint){
+            focusHint=new QLabel(QStringLiteral("+"),entry);
+            focusHint->setAttribute(Qt::WA_TransparentForMouseEvents);
+            focusHint->setAlignment(Qt::AlignCenter);
+            focusHint->setForegroundRole(QPalette::PlaceholderText);
+        }
+        if(focusHint){
+            focusHint->setGeometry(entry->rect());
+            focusHint->setVisible(showHint);
+        }
+        // The prompt isn't a binding. On an empty slot Qt reserves no
+        // trailing clear-button gutter, even though the button exists.
+        auto *button=keySequence().isEmpty()?nullptr:entry->findChild<QToolButton *>();
         int room=entry->width();
         if(button){
             const auto metric=[this](QStyle::PixelMetric m){return entry->style()->pixelMetric(m,nullptr,entry);};
@@ -102,8 +117,21 @@ private:
             // Balance the built-in trailing gutter and the cursor allowance.
             entry->setTextMargins(inset+2,0,inset-gutter,0);
             room-=2*gutter;
-        }else entry->setTextMargins(0,0,0,0);
-        entry->setText(button && room>0?entry->fontMetrics().elidedText(text,Qt::ElideMiddle,room):text);
+        }else entry->setTextMargins(text.isEmpty()?0:2,0,0,0);
+        const auto metrics=entry->fontMetrics();
+        if(button && room>0 && (!armed || pending) && keySequence().count()==2 &&
+           metrics.horizontalAdvance(text)>room){
+            // A single middle ellipsis can erase the first key and separator.
+            // Share the budget between strokes, giving any spare width back.
+            const auto first=shortcutText(QKeySequence(keySequence()[0]));
+            const auto second=shortcutText(QKeySequence(keySequence()[1]));
+            const auto separator=QStringLiteral(", ");
+            const int available=std::max(0,room-metrics.horizontalAdvance(separator));
+            const int left=std::min(metrics.horizontalAdvance(first),
+                                    std::max(available/2,available-metrics.horizontalAdvance(second)));
+            entry->setText(metrics.elidedText(first,Qt::ElideMiddle,left)+separator+
+                           metrics.elidedText(second,Qt::ElideMiddle,available-left));
+        }else entry->setText(button && room>0?metrics.elidedText(text,Qt::ElideMiddle,room):text);
         entry->deselect();
     }
     void arm(){
@@ -113,6 +141,10 @@ private:
     }
     void finish(){
         armed=pending=false;setProperty("recording",false);display();feedback();
+    }
+    void focusInEvent(QFocusEvent *event) override {
+        QKeySequenceEdit::focusInEvent(event);
+        display();
     }
     bool eventFilter(QObject *object,QEvent *event) override {
         if(object==entry && event->type()==QEvent::Resize)display();
@@ -486,7 +518,12 @@ private:
                                      !alternates.value(a)->keySequence().isEmpty();
                     switch(assignment->currentIndex()) {
                     case 1:hit&=bound;break;
-                    case 2:hit&=!bound;break;
+                    case 2:
+                        // A rejected assignment is not bound. Keep its row
+                        // and the inline warning in place until corrected.
+                        hit&=!bound || (modified(a) && (invalidKeys.contains(shortcuts.value(a)) ||
+                                                        invalidKeys.contains(alternates.value(a))));
+                        break;
                     case 3:hit&=modified(a);break;
                     default:break;
                     }

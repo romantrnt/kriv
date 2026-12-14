@@ -228,6 +228,24 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                     guide->click();
                     filter->setCurrentIndex(2);
                     if(field("shortcut-transform-wheel-action")->isVisible()){dialog->reject();return;}
+                    auto *empty=field("shortcut-open-wall-canvas");
+                    auto *entry=empty?empty->findChild<QLineEdit *>():nullptr;
+                    if(!entry || !empty->isVisible() || !empty->keySequence().isEmpty()){dialog->reject();return;}
+                    QTest::mouseClick(entry,Qt::LeftButton);
+                    QTest::qWait(80);dialog->grab().save(out.filePath("controls-add.png"));
+                    QTest::keyClick(empty,Qt::Key_Escape);
+                    if(!empty->hasFocus() || empty->property("recording").toBool() ||
+                       !empty->keySequence().isEmpty() || !entry->text().isEmpty()){dialog->reject();return;}
+                    QTest::mouseClick(entry,Qt::LeftButton);
+                    QTest::keyClick(empty,Qt::Key_S,Qt::ControlModifier);
+                    QTest::keyClick(empty,Qt::Key_Return);
+                    const auto *invalid=empty->parentWidget()->parentWidget()->findChild<QLabel *>("key-conflict");
+                    if(!empty->isVisible() || !invalid || !invalid->isVisible() ||
+                       box->button(QDialogButtonBox::Apply)->isEnabled()){dialog->reject();return;}
+                    QTest::qWait(80);dialog->grab().save(out.filePath("controls-unassigned-conflict.png"));
+                    QTest::keyClick(empty,Qt::Key_Backspace);
+                    if(!empty->keySequence().isEmpty() || invalid->isVisible() ||
+                       !box->button(QDialogButtonBox::Apply)->isEnabled()){dialog->reject();return;}
                     filter->setCurrentIndex(0);
                     scheme->setCurrentIndex(scheme->findData("middle"));
                     scheme->setFocus();

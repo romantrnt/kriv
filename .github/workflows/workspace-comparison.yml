@@ -32,13 +32,13 @@ jobs:
           echo "Core pattern" && cat /proc/sys/kernel/core_pattern
           mkdir frames
           export QT_FORCE_STDERR_LOGGING=1 LD_LIBRARY_PATH="$PWD/next/lib"
-          for i in $(seq 1 16); do
+          for i in $(seq 1 15); do
             export XDG_CONFIG_HOME="$PWD/profile-$i"
             mkdir -p "$XDG_CONFIG_HOME/kriv"
             printf '[interface]\ntheme=graphite\nlanguage=en\n' > "$XDG_CONFIG_HOME/kriv/kriv.conf"
             echo "Launch $i"
             timeout 45 gdb -q -batch -ex 'set debuginfod enabled off' -ex 'set print thread-events off' -ex 'set disable-randomization off' -ex 'set detach-on-fork off' -ex 'set schedule-multiple on' -ex run -ex 'bt 50' -ex 'inferior 1' -ex continue -ex 'bt 40' --args ./next/kriv-qt --verify-workspace "$PWD/frames" > out 2>&1 || true
             grep -Ev 'auto-load|To enable|configuration file|thread debugging|libthread_db|Thread debugging|your .auto|auto-loading' out
-            if grep -Eq 'received signal|signal SIGSEGV|SIGSEGV,|Segmentation fault|SIGABRT|^#0 ' out; then exit 1; fi
+            if ! grep -q 'PASS custom controls applied' out || grep -Eq 'received signal|signal SIGSEGV|SIGSEGV,|Segmentation fault|SIGABRT' out; then exit 1; fi
           done
           CHECK

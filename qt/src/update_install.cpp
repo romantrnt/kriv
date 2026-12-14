@@ -21,6 +21,16 @@
 #endif
 namespace kriv {
 namespace {
+bool samePath(const QString &a,const QString &b) {
+    if(a.isEmpty()||b.isEmpty())return false;
+    const QFileInfo x(a),y(b);
+    if(x.exists()&&y.exists())return x==y;
+#ifdef Q_OS_WIN
+    return x.absoluteFilePath().compare(y.absoluteFilePath(),Qt::CaseInsensitive)==0;
+#else
+    return x.absoluteFilePath()==y.absoluteFilePath();
+#endif
+}
 bool privateDirectory(const QString &path,QString *error) {
     if(!QDir().mkpath(path)){if(error)*error="Cannot create the private update cache.";return false;}
     const QFileInfo f(path);
@@ -67,8 +77,8 @@ result=$8
 failed=$9
 closed=0
 write_result() {
-    printf '{"state":"%s","version":"%s","detail":"%s"}\n' "$1" "$version" "$2" > "$result.tmp.$" &&
-        mv -f -- "$result.tmp.$" "$result"
+    printf '{"state":"%s","version":"%s","detail":"%s"}\n' "$1" "$version" "$2" > "$result.tmp.$$" &&
+        mv -f -- "$result.tmp.$$" "$result"
 }
 digest() { sha256sum < "$1" | cut -c1-64; }
 error() {
@@ -164,6 +174,8 @@ QString selfUpdateUnavailable(const UpdateInstallContext &c) {
 #endif
 #ifdef Q_OS_LINUX
     if(c.platform==UpdatePlatform::LinuxAppImage) {
+        for(const auto &tool:{"sha256sum","cut","stat","mv","chmod","timeout","sleep","id","cat","mkdir","rmdir","rm"})
+            if(QStandardPaths::findExecutable(tool).isEmpty())return "Required update tools are unavailable. Save the verified AppImage copy instead.";
         QFileInfo file(c.appImage),parent(file.absolutePath());
         bool fixture=false;
 #ifdef KRIV_UPDATE_TESTING
@@ -205,6 +217,30 @@ bool markUpdateInternetZone(const QString &path,const UpdateInfo &info,QString *
     }
 #else
     Q_UNUSED(path);Q_UNUSED(info);Q_UNUSED(error);
+#endif
+    return true;
+}
+bool saveVerifiedUpdateCopy(const QString &sourcePath,const QString &path,const UpdateInfo &info,const UpdateInstallContext &c,QString *error) {
+    if(samePath(path,c.executable)||samePath(path,c.appImage)){
+        if(error)*error="Choose a new filename; a fallback copy cannot overwrite the running application.";return false;
+    }
+    if(!verifyUpdateFile(sourcePath,info,error))return false;
+    if(QFileInfo(path)==QFileInfo(sourcePath))return true;
+    QFile source(sourcePath);QSaveFile target(path);target.setDirectWriteFallback(false);
+    if(!source.open(QIODevice::ReadOnly)||!target.open(QIODevice::WriteOnly)){
+        if(error)*error=source.isOpen()?target.errorString():source.errorString();return false;
+    }
+    while(!source.atEnd()){
+        const auto chunk=source.read(1024*1024);
+        if(chunk.isEmpty()&&source.error()!=QFile::NoError){if(error)*error=source.errorString();target.cancelWriting();return false;}
+        if(target.write(chunk)!=chunk.size()){if(error)*error=target.errorString();target.cancelWriting();return false;}
+    }
+    if(!target.commit()){if(error)*error=target.errorString();return false;}
+    if(!verifyUpdateFile(path,info,error)||!markUpdateInternetZone(path,info,error))return false;
+#ifdef Q_OS_LINUX
+    if(c.platform==UpdatePlatform::LinuxAppImage&&!QFile::setPermissions(path,QFileInfo(path).permissions()|QFile::ExeOwner)){
+        if(error)*error="The copy is verified, but it could not be made executable.";return false;
+    }
 #endif
     return true;
 }

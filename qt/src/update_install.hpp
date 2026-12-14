@@ -22,6 +22,7 @@ bool prepareUpdateCache(const UpdateInstallContext &context,QString *error);
 QString selfUpdateUnavailable(const UpdateInstallContext &context);
 bool verifyUpdateFile(const QString &path,const UpdateInfo &info,QString *error);
 bool markUpdateInternetZone(const QString &path,const UpdateInfo &info,QString *error);
+bool saveVerifiedUpdateCopy(const QString &source,const QString &destination,const UpdateInfo &info,const UpdateInstallContext &context,QString *error);
 QString updatePublisherSignature(const QString &path,QString *error);
 UpdateInstallPlan prepareUpdateInstall(const UpdateInstallContext &context,const UpdateInfo &info,const QString &verifiedPackage);
 void abandonUpdateInstall(const UpdateInstallPlan &plan);

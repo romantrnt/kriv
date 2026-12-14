@@ -493,10 +493,7 @@ private:
         if(path.isEmpty())return;
         if(QFileInfo(path)==QFileInfo(destinationPath))return;
         if(QFileInfo(path)==QFileInfo(installContext.executable)||(!installContext.appImage.isEmpty()&&QFileInfo(path)==QFileInfo(installContext.appImage))){fail(text("Choose a new filename for the fallback copy.","Для запасной копии выберите новое имя файла.","请为备用副本选择新的文件名。"),"download-error");return;}
-        QFile source(destinationPath);QSaveFile target(path);target.setDirectWriteFallback(false);
-        if(!source.open(QIODevice::ReadOnly)||!target.open(QIODevice::WriteOnly)){fail(target.errorString(),"download-error");return;}
-        while(!source.atEnd()){const auto chunk=source.read(1024*1024);if(chunk.isEmpty()&&source.error()!=QFile::NoError){target.cancelWriting();fail(source.errorString(),"download-error");return;}if(target.write(chunk)!=chunk.size()){target.cancelWriting();fail(target.errorString(),"download-error");return;}}
-        if(!target.commit()||!markUpdateInternetZone(path,info,&problem)){fail(problem.isEmpty()?target.errorString():problem,"download-error");return;}
+        if(!saveVerifiedUpdateCopy(destinationPath,path,info,installContext,&problem)){fail(problem,"download-error");return;}
         setState("ready",text("Verified copy saved. The running installation was not replaced.","Проверенная копия сохранена. Работающая установка не заменялась.","已保存验证后的副本，未替换当前安装。"));
     }
     void acknowledgeStartup() {

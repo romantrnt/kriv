@@ -211,6 +211,21 @@ private slots:
         QFile::setPermissions(f.context.appImage,QFile::ReadOwner|QFile::WriteOwner|QFile::ExeOwner);
 #endif
     }
+    void verifiedCopyFallbackIsUsableAndProtectsCurrentApplication() {
+        Fixture f;f.check();QTRY_COMPARE(f.state(),QString("available"));f.button("download-update")->click();QTRY_COMPARE(f.state(),QString("ready"));
+        QString error;const auto destination=f.root.path()+"/new-copy/"+f.info.assetName;QDir().mkpath(QFileInfo(destination).absolutePath());
+        QVERIFY2(saveVerifiedUpdateCopy(f.downloadPath(),destination,f.info,f.context,&error),qPrintable(error));
+        QCOMPARE(digest(get(destination)),f.info.expectedSha256.toLatin1());
+#ifdef Q_OS_LINUX
+        QVERIFY(QFileInfo(destination).isExecutable());
+        const auto protectedPath=f.context.appImage;
+#else
+        const auto protectedPath=f.context.executable;
+#endif
+        const auto original=digest(get(protectedPath));
+        QVERIFY(!saveVerifiedUpdateCopy(f.downloadPath(),protectedPath,f.info,f.context,&error));
+        QCOMPARE(digest(get(protectedPath)),original);QCOMPARE(f.launches,0);
+    }
     void linuxAtomicReplacementAndRecovery_data() {
         QTest::addColumn<QString>("mode");
         QTest::newRow("successful-confirmed-start")<<"success";

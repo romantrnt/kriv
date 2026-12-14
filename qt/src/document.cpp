@@ -907,7 +907,8 @@ bool Document::addPartition(QPointF a,QPointF b,QString *error) {
     next.insert("partitions",parts);
     return editRoom(next,"Draw partition",error);
 }
-bool Document::checkRoomEdit(const QJsonObject &next,QString *reason) const {
+static bool carryMotions(bool planner,QJsonObject &next,const QJsonObject &before,const QJsonObject &after);
+bool Document::checkRoomEdit(const QJsonObject &next,QString *reason,QJsonObject *prepared) const {
     if (!validRoom(next,reason)) return false;
     const auto nextOutline=outline(next);
     if (next.value("points")!=room().value("points") || next.value("partitions")!=room().value("partitions")) {
@@ -921,13 +922,83 @@ bool Document::checkRoomEdit(const QJsonObject &next,QString *reason) const {
                 return fail(reason,"The edit would leave a door beyond its partition.");
         }
     }
-    if (!m_plannerPlacement) return true;
+    // A wall edit is one transaction, including decorations, supported
+    // objects and any explicit light/motion records. Resolve each mount
+    // against the proposed finished shell BEFORE checking scene collisions,
+    // so two items moving together never run into each other's old position.
+    auto state=data();
+    state["room"]=next;
+    // Validate moved motion records against the same schema the edit saves.
+    if(walllayers::enabled(next))state["version"]=std::max(5,state.value("version").toInt());
+    const auto current=room();
+    const auto oldItems=objects();
+    contact::Poses carried;
+    bool geometryChanged=false;
+    for(const auto *key:{"points","partitions","thickness","height","wallLayers","doors","windows"})
+        if(next[key]!=current[key])geometryChanged=true;
+    if(geometryChanged){
+        Document shell;
+        shell.m_data["room"]=next;
+        for(const auto &raw:oldItems){
+            const auto item=raw.toObject();
+            if(!item["hung"].toBool() || !item.contains("wallAnchor"))continue;
+            const auto anchor=item["wallAnchor"].toObject();
+            const int wall=anchor["wall"].toInt(-1);
+            const auto before=wallAxis(current,wall),after=wallAxis(next,wall);
+            const bool reverse=anchor["reverse"].toBool();
+            if(!m_plannerPlacement){
+                // In Free, the stationary object must not snap back onto a
+                // relocated wall the next time the user switches modes.
+                if(before!=after || current["thickness"]!=next["thickness"] ||
+                   walllayers::total(current,wall,!reverse)!=walllayers::total(next,wall,!reverse)){
+                    auto detached=item;
+                    detached.remove("wallAnchor");
+                    carried.insert(item["id"].toString(),detached);
+                }
+                continue;
+            }
+            if(before.isNull() || after.isNull())
+                return fail(reason,tr("No clear span here. Choose another wall."));
+            auto at=anchor["at"].toDouble();
+            // Keep the offset from an unchanged endpoint, or the relative
+            // location when moving both ends of a partition.
+            if(before.p1()!=after.p1()){
+                if(before.p2()==after.p2())at+=after.length()-before.length();
+                else at*=after.length()/before.length();
+            }
+            const QPointF grip(at,item["y"].toDouble()+item["h"].toDouble()*.5);
+            const auto mounted=shell.wallPlacement(item,wall,reverse,reason,grip);
+            if(mounted.isEmpty())return false;
+            carried.insert(placementGroup(mounted));
+        }
+    }
+    if(!carried.isEmpty()){
+        auto items=oldItems;
+        for(int i=0;i<items.size();++i){
+            const auto found=carried.constFind(items.at(i).toObject()["id"].toString());
+            if(found!=carried.cend())items[i]=found.value();
+        }
+        state["objects"]=items;
+        if(m_plannerPlacement){
+            Document placed;
+            placed.m_data=state;
+            for(const auto &item:carried)if(!placed.fitsAgainst(item,items,reason))return false;
+            if(!state.value("motions").toArray().isEmpty())for(const auto &raw:oldItems){
+                const auto item=raw.toObject();
+                const auto found=carried.constFind(item["id"].toString());
+                if(found!=carried.cend() && !carryMotions(true,state,item,found.value()))
+                    return fail(reason,tr("This item has linked parts."));
+            }
+        }
+    }
+    if(prepared)*prepared=state;
+    if(!m_plannerPlacement)return true;
     const auto updatedFloor=polygonPath(insideOutline(next));
     const auto previousFloor=polygonPath(insideOutline(room()));
     const auto addedWalls=partitionWalls(next).subtracted(partitionWalls(room()));
     for (const auto &value : objects()) {
         const auto item=value.toObject();
-        if (item.value("kind").toString()=="picture") continue;
+        if (item.value("kind").toString()=="picture" || carried.contains(item["id"].toString())) continue;
         const auto occupied=objectFootprint(item);
         if ((item.value("roomPlaced").toBool() || previousFloor.contains(occupied)) &&
             !updatedFloor.contains(occupied))
@@ -939,9 +1010,8 @@ bool Document::checkRoomEdit(const QJsonObject &next,QString *reason) const {
     return true;
 }
 bool Document::editRoom(QJsonObject next,const QString &label,QString *reason) {
-    if (!checkRoomEdit(next,reason)) return false;
-    auto state=data();
-    state.insert("room",next);
+    QJsonObject state;
+    if (!checkRoomEdit(next,reason,&state)) return false;
     edit(state,label,selection());
     return true;
 }
@@ -959,12 +1029,16 @@ void Document::select(const QString &id) {
 }
 QString Document::objectAt(QPointF world) const {
     const auto values=objects();
+    QString textile;
     for (qsizetype i=values.size(); i>0; --i) {
         const auto item=values[i-1].toObject();
-        if (item.value("kind").toString()!="rug" && objectFootprint(item).contains(world))
-            return item.value("id").toString();
+        if(!objectFootprint(item).contains(world))continue;
+        // Thin floor coverings should never swallow clicks on furniture.
+        // The exposed rug itself is still directly draggable in Plan.
+        if(item["kind"]!="rug" || item["hung"].toBool())return item["id"].toString();
+        if(textile.isEmpty())textile=item["id"].toString();
     }
-    return {};
+    return textile;
 }
 QJsonObject Document::candidate(const QString &kind,QPointF position,bool precision) const {
     for (const auto &entry : catalog()) {

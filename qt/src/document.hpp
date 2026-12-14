@@ -142,7 +142,7 @@ private:
     friend class Edit;
     bool editDatums(QJsonObject datums,const QString &label,QString *error);
     bool storeCad(QJsonObject item,const QString &operation,QString *error);
-    bool checkRoomEdit(const QJsonObject &next,QString *reason) const;
+    bool checkRoomEdit(const QJsonObject &next,QString *reason,QJsonObject *prepared=nullptr) const;
     bool editRoom(QJsonObject next, const QString &label, QString *reason);
     void edit(QJsonObject next, const QString &label, QString nextSelection);
     bool commitWallFinish(WallFace face,const QJsonObject &finish,const QString &command,QString *error);

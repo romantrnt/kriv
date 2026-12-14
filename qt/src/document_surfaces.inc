@@ -203,6 +203,7 @@ QHash<QString,QJsonObject> Document::placementGroup(QJsonObject item) const {
     }
     if(!m_plannerPlacement){
         item.remove("restsOn");
+        if(item.value("wallAnchor")==source.value("wallAnchor"))item.remove("wallAnchor");
         poses.insert(root,item);
         for(const auto &key:children.values(root)){
             auto child=original.value(key);

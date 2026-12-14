@@ -195,4 +195,76 @@
           "imported mattress uses the measured sleeping surface, not the highest vertex");
     v->fit();v->isometricView();d.select(host["id"].toString());v->frameSelection();
     frame("support-imported-bed.png");
+    // A fitted frame belongs to a finished face, not an old world point.
+    d.newModel();
+    check(d.newRoom({{0,0},{7,0},{7,5},{0,5}},&error),"mounted scene");
+    const auto portrait=d.wallPlacement(d.candidate("picture",{}),1,false,&error,QPointF(3.,1.55));
+    check(d.place(portrait),"frame on right-hand wall");
+    const auto pictureId=d.selection();
+    auto offset=[&](){return wallAxis(d.room(),1).x1()-object(pictureId)["x"].toDouble();};
+    const auto origin=offset();
+    check(d.setThickness(.24,&error) && near(offset(),origin+.02),"frame follows a thicker wall face");
+    const auto lining=[](const QString &id){return QJsonArray{QJsonObject{{"id",id},{"name","Cladding"},{"thickness",.02},
+        {"material",QJsonObject{{"name","Board"},{"color","#819685"},{"roughness",.8}}}}};};
+    check(d.setWallLayers(1,true,lining("frame-side"),&error) && near(offset(),origin+.04),
+          "a physical lining moves the frame onto the finished side");
+    const auto lined=d.data();
+    const auto beforeResize=d.undo.index();
+    check(!d.previewLength(0,7.66,&error).isEmpty() && d.data()==lined &&
+          d.resizeWall(0,7.66,&error) && d.undo.index()==beforeResize+1 &&
+          near(offset(),origin+.04) && near(d.selectedObject()["z"].toDouble(),3.),
+          "translated wall carries the frame in a single edit");
+    const auto expanded=d.data();
+    d.undo.undo();check(d.data()==lined,"undo wall and mounted frame together");
+    d.undo.redo();check(d.data()==expanded,"redo wall and mounted frame together");
+    check(!d.setOpening({1,-1,false},{{"offset",3.},{"width",.9},{"height",2.1}},&error) &&
+          d.undo.index()==beforeResize+1 && d.data()==expanded,"a new door cannot cut through a mounted frame");
+    const auto previousX=d.selectedObject()["x"].toDouble();
+    d.setPlannerPlacement(false);
+    auto detached=d.selectedObject();detached["x"]=3.;
+    check(d.move(detached) && !d.selectedObject().contains("wallAnchor") && near(d.selectedObject()["x"].toDouble(),3.),
+          "moving in Free releases the wall without changing the chosen pose");
+    d.undo.undo();
+    check(d.setThickness(.3,&error) && !d.selectedObject().contains("wallAnchor") &&
+          near(d.selectedObject()["x"].toDouble(),previousX),
+          "a Free wall edit releases the old attachment");
+    d.undo.undo();d.setPlannerPlacement(true);
+    check(d.data()==expanded,"undo restores the original wall attachment");
+    check(d.addPartition({3.8,0},{3.8,5},&error),"create two-sided carrier");
+    const auto reverse=d.wallPlacement(d.candidate("rug",{}),4,true,&error,QPointF(2.5,1.4));
+    check(d.place(reverse) && d.objectAt({reverse["x"].toDouble(),2.5})==d.selection(),
+          "the hanging rug can be picked directly in Plan");
+    check(d.setWallLayers(4,true,lining("reverse-side"),&error) && d.selectedObject()["x"]==reverse["x"] &&
+          d.setWallLayers(4,false,lining("rug-side"),&error) &&
+          near(std::abs(d.selectedObject()["x"].toDouble()-reverse["x"].toDouble()),.02),
+          "only the occupied partition face carries its rug");
+    check(d.place(d.candidate("rug",{6.3,3.},true)) && d.objectAt({6.3,3.})==d.selection(),
+          "exposed floor rug is draggable in Plan");
+    check(d.place(d.candidate("chair",{6.3,3.},true)) && d.objectAt({6.3,3.})==d.selection(),
+          "furniture takes precedence over the floor rug");
+    const auto mountedPath=out.filePath("mounted-layout.kriv");
+    const auto mountedLayout=d.data();
+    check(w.savePath(mountedPath) && w.openPath(mountedPath) && d.data()==mountedLayout &&
+          d.setThickness(.26,&error) && near(offset(),origin+.05),
+          "reopened frame follows subsequent edits to the shell");
+    // Confirm the mounted item remains usable as a frame and the measured
+    // face can still be painted. All geometry and artwork are built in.
+    d.select(pictureId);
+    QFile poster(out.filePath("portrait.bin"));
+    check(poster.open(QIODevice::ReadWrite|QIODevice::Truncate) &&
+          Viewport::builtinPortrait("sofa").save(&poster,"PNG") && poster.seek(0) &&
+          d.attachPicture(poster.readAll(),false,&error),"fit artwork to the moved frame");
+    check(d.setWallFill({1,1},QColor("#8c9d8b"),&error),"paint the finished side behind the artwork");
+    auto sideboard=d.candidate("cabinet",{7.43,3.},true);sideboard["angle"]=-90.;
+    check(d.place(sideboard),"sideboard below the mounted frame");
+    const auto cabinetId=d.selection();
+    check(d.place(d.onSurface(d.candidate("books",{7.45,2.5},true),cabinetId)) &&
+          d.place(d.onSurface(d.candidate("vase",{7.43,3.45},true),cabinetId)) &&
+          d.place(d.candidate("lamp",{7.3,1.73},true)) &&
+          d.place(d.candidate("plant",{7.25,4.3},true)),"furnish the wall with freestanding and supported items");
+    d.select({});
+    w.setViewMode(ViewMode::MaterialPreview);
+    check(v->placeCamera({4.5,1.65},{7.63,3.},1.4),"inspect wall-contact scene");
+    v->orbitBy({0,-14});
+    frame("support-mounted-layout.png");
 }

@@ -99,6 +99,49 @@ public:
         return size;
     }
 
+    void paint(QPainter *p,const QStyleOptionViewItem &option,const QModelIndex &index) const override {
+        const auto *list=qobject_cast<const QListView *>(parent());
+        if(!list || list->viewMode()!=QListView::IconMode) {
+            QStyledItemDelegate::paint(p,option,index);
+            return;
+        }
+        QStyleOptionViewItem item(option);
+        item.decorationPosition=QStyleOptionViewItem::Top;
+        initStyleOption(&item,index);
+        const auto selected=item.state.testFlag(QStyle::State_Selected);
+        const auto hovered=item.state.testFlag(QStyle::State_MouseOver);
+        const auto focused=item.state.testFlag(QStyle::State_HasFocus);
+        const auto &pal=item.palette;
+        const QRect tile=item.rect.adjusted(1,1,-1,-1);
+        const int h=item.fontMetrics.height()+7;
+        const QRect label=tile.adjusted(4,tile.height()-h,-4,-2);
+        const QRect art=tile.adjusted(3,3,-3,-h);
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing);
+        p->setRenderHint(QPainter::SmoothPixmapTransform);
+        p->setClipRect(item.rect,Qt::IntersectClip);
+        p->setPen(focused?QPen(pal.text(),1.):QPen(Qt::NoPen));
+        p->setBrush(selected?pal.highlight():hovered?pal.midlight():pal.alternateBase());
+        p->drawRoundedRect(QRectF(tile).adjusted(.5,.5,-.5,-.5),5,5);
+        if(!art.isEmpty()) {
+            const bool missing=item.icon.isNull();
+            const bool asset=index.data(AssetIndex).isValid();
+            const auto icon=missing?outlineIcon("cube"):item.icon;
+            auto bounds=art.size();
+            if(!asset)bounds=bounds.boundedTo(QSize(56,48));
+            if(missing){p->setOpacity(.52);bounds=bounds.boundedTo(QSize(26,26));}
+            const auto thumbnail=icon.pixmap(bounds,p->device()->devicePixelRatioF(),QIcon::Normal);
+            const auto size=thumbnail.deviceIndependentSize();
+            const QPointF centre=QRectF(art).center();
+            p->drawPixmap(centre-QPointF(size.width()/2,size.height()/2),thumbnail);
+            p->setOpacity(1.);
+        }
+        p->setFont(item.font);
+        p->setPen(selected?pal.highlightedText().color():pal.text().color());
+        const auto title=item.fontMetrics.elidedText(item.text,Qt::ElideRight,label.width());
+        p->drawText(label,Qt::AlignCenter|Qt::TextSingleLine,title);
+        p->restore();
+    }
 protected:
     void initStyleOption(QStyleOptionViewItem *option,const QModelIndex &index) const override {
         QStyledItemDelegate::initStyleOption(option,index);
@@ -142,6 +185,7 @@ public:
         // Keep a complete last row under the cursor during native drag.
         setVerticalScrollMode(QAbstractItemView::ScrollPerItem);
         setAutoScroll(false);
+        setMouseTracking(true);
         setItemDelegate(new CatalogThumbnails(this));
         for (const auto &entry : catalog()) {
             auto *item=new QListWidgetItem(furnitureIcon(entry.kind),catalogLabel(entry.label),this);
@@ -178,7 +222,8 @@ public:
         if(viewMode()!=QListView::IconMode) {setGridSize({});return;}
         const int w=std::max(1,viewport()->width()-2);
         const int columns=std::max(1,w/std::max(80,fontMetrics().horizontalAdvance("MMMMMM")));
-        const QSize cell(w/columns,60+fontMetrics().height());
+        const int cellWidth=w/columns;
+        const QSize cell(cellWidth,std::clamp(cellWidth*3/5,48,88)+fontMetrics().height()+13);
         if(gridSize()!=cell)setGridSize(cell);
     }
     void resizeEvent(QResizeEvent *e) override {
@@ -1184,7 +1229,7 @@ void Window::buildLibrary() {
         else details->setText(error);
     });
     showSelection(nullptr);
-    auto *addLibrary=new QPushButton(tr("Add…"),content);
+    auto *addLibrary=new QToolButton(content);
     addLibrary->setObjectName("catalog-add-library");
     addLibrary->setToolTip(tr("Open furniture library…"));
     connect(addLibrary,&QPushButton::clicked,this,&Window::openFurnitureLibrary);
@@ -1193,10 +1238,10 @@ void Window::buildLibrary() {
     addLibrary->setText(QString());
     addLibrary->setIcon(outlineIcon("folders"));
     addLibrary->setAccessibleName(tr("Open furniture library…"));
-    addLibrary->setFixedWidth(30);
+    addLibrary->setFixedSize(25,25);
     m_catalogCategory->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
     categories->addWidget(m_catalogCategory,1);
-    categories->addWidget(addLibrary);
+    // Library navigation lives in the dock header, filters stay with the list.
     layout->addLayout(categories);
     auto *searchRow=new QHBoxLayout;
     searchRow->setSpacing(4);
@@ -1205,10 +1250,10 @@ void Window::buildLibrary() {
     tiles->setCheckable(true);
     tiles->setAccessibleName(tr("Thumbnail grid"));
     tiles->setToolTip(tr("Thumbnail grid"));
-    tiles->setFixedWidth(30);
+    tiles->setFixedSize(25,25);
     tiles->setIcon(outlineIcon("layout-dashboard"));
     connect(tiles,&QToolButton::toggled,m_catalog,&CatalogList::setThumbnails);
-    searchRow->addWidget(search,1);searchRow->addWidget(tiles);
+    searchRow->addWidget(search,1);
     layout->addLayout(searchRow);
     layout->addWidget(m_catalog,1);
     layout->addWidget(variants);

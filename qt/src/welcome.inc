@@ -77,11 +77,12 @@ void Window::showWelcome() {
         connect(b,&QToolButton::clicked,box,[this,box,fn]{box->accept();QTimer::singleShot(0,this,fn);});
         return b;
     };
-    auto *arrange=action("arrange","armchair",tr("Arrange the example"),[this]{
+    auto *arrange=action("arrange","armchair",tr("Arrange furniture"),[this]{
         showWorkbench();findChild<QAction *>("placement-policy")->setChecked(true);
         m_viewport->setWallMode(Viewport::ByAngle);setViewMode(ViewMode::Rendered);m_viewport->fit();
     });
-    action("new","file-plus",tr("New project…"),[this]{newProject();});
+    auto *draw=action("new","polygon",tr("Start drawing…"),[this]{newProject();});
+    draw->setToolTip(tr("Create new project"));
     action("open","folder-open",tr("Open file…"),[this]{openDialog();});
     column->addSpacing(6);
     auto *recent=new QLabel(tr("Recent projects"),side);

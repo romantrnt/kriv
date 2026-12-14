@@ -110,12 +110,14 @@ public:
         setFixedSize(23,23);setAutoRaise(true);setFocusPolicy(Qt::StrongFocus);
         const auto sync=[this,dock] {
             const auto name=closing?QCoreApplication::translate("QDockWidget","Close"):
+                dock->isFloating()?QCoreApplication::translate("QDockWidget","Dock"):
                 QCoreApplication::translate("QDockWidget","Float");
             setAccessibleName(name+" "+dock->windowTitle());
             setToolTip(accessibleName());
             setVisible(dock->features().testFlag(closing?QDockWidget::DockWidgetClosable:QDockWidget::DockWidgetFloatable));
         };
         connect(dock,&QDockWidget::featuresChanged,this,sync);
+        connect(dock,&QDockWidget::topLevelChanged,this,sync);
         connect(dock,&QWidget::windowTitleChanged,this,sync);
         sync();
         connect(this,&QToolButton::clicked,dock,[this,dock]{
@@ -138,15 +140,24 @@ protected:
         }
     }
 };
+class DockSymbol final:public QWidget {
+    QAction *action;
+public:
+    DockSymbol(QAction *icon,QWidget *parent):QWidget(parent),action(icon) {
+        setFixedSize(22,20);
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+    }
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);
+        // Re-rasterise for the active theme and screen scale, not the startup one.
+        p.drawPixmap(0,1,action->icon().pixmap(QSize(17,17),devicePixelRatioF()));
+    }
+};
 void installDockHeader(QDockWidget *dock,QWidget *content) {
     auto *title=new QFrame(dock);title->setObjectName("editor-title");
     title->setAccessibleName(dock->windowTitle());
     auto *row=new QHBoxLayout(title);row->setContentsMargins(7,3,4,3);row->setSpacing(2);
-    auto *symbol=new QLabel(title);
-    symbol->setPixmap(dock->toggleViewAction()->icon().pixmap(QSize(17,17),title->devicePixelRatioF()));
-    symbol->setToolTip(dock->windowTitle());symbol->setMinimumWidth(22);
-    symbol->setAttribute(Qt::WA_TransparentForMouseEvents);
-    row->addWidget(symbol);
+    row->addWidget(new DockSymbol(dock->toggleViewAction(),title));
     row->addWidget(content,1);
     row->addWidget(new DockCommand(dock,false,title));
     row->addWidget(new DockCommand(dock,true,title));
@@ -601,7 +612,14 @@ void Window::buildWorkspaceShell() {
     auto *libraryTitle=new QLabel(m_library->windowTitle(),m_library);
     libraryTitle->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
     libraryTitle->setAttribute(Qt::WA_TransparentForMouseEvents);
-    installDockHeader(m_library,libraryTitle);
+    auto *browser=new QWidget(m_library);
+    auto *browserRow=new QHBoxLayout(browser);
+    browserRow->setContentsMargins(0,0,0,0);browserRow->setSpacing(2);
+    browserRow->addWidget(libraryTitle,1);
+    browserRow->addWidget(m_library->findChild<QToolButton *>("catalog-add-library"));
+    browserRow->addWidget(m_library->findChild<QToolButton *>("catalog-tiles"));
+    browserRow->addSpacing(4);
+    installDockHeader(m_library,browser);
     // Search and filtering are the Scene header, not a second toolbar.
     auto *sceneHeader=m_outliner->findChild<QLineEdit *>("scene-search")->parentWidget();
     sceneHeader->layout()->setContentsMargins(0,0,0,0);

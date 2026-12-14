@@ -21,6 +21,8 @@
 #include <QFileDialog>
 #include <QFile>
 #include <QLabel>
+#include <QMouseEvent>
+#include <QKeyEvent>
 #include <QLineEdit>
 #include <QMenu>
 #include <QPushButton>
@@ -37,6 +39,75 @@
 
 namespace kriv {
 namespace {
+
+// Drag a property label to scrub a coordinate, or click it to type.
+// Keep pointer motion local to the field; commit once on release through
+// the normal validation / undo path. The text editor and steppers remain native.
+class TransformLabel final : public QLabel {
+    QDoubleSpinBox *field;
+    double initial=0, delta=0;
+    QPointF last;
+    bool held=false, dragged=false;
+    void cancel() {
+        if(!held)return;
+        held=false;
+        const QSignalBlocker block(field);
+        field->setValue(initial);
+        update();
+    }
+public:
+    TransformLabel(QString title,QDoubleSpinBox *spin,QWidget *parent):QLabel(title,parent),field(spin) {
+        setBuddy(field);
+        setMinimumWidth(30);
+        setAlignment(Qt::AlignRight|Qt::AlignVCenter);
+        setCursor(Qt::SizeHorCursor);
+        setFocusPolicy(Qt::ClickFocus);
+        setAttribute(Qt::WA_Hover);
+        setObjectName("scrub-"+field->objectName());
+    }
+protected:
+    void paintEvent(QPaintEvent *event) override {
+        if(isEnabled() && (held || underMouse())) {
+            QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
+            p.setPen(Qt::NoPen);p.setBrush(held?palette().highlight():palette().midlight());
+            p.drawRoundedRect(rect(),3,3);
+        }
+        QLabel::paintEvent(event);
+    }
+    void mousePressEvent(QMouseEvent *e) override {
+        if(e->button()!=Qt::LeftButton){QLabel::mousePressEvent(e);return;}
+        initial=field->value();delta=0;last=e->globalPosition();held=true;dragged=false;
+        setFocus(Qt::MouseFocusReason);e->accept();update();
+    }
+    void mouseMoveEvent(QMouseEvent *e) override {
+        if(!held)return;
+        const double dx=e->globalPosition().x()-last.x();
+        if(!dragged && std::abs(dx)<3)return;
+        dragged=true;last=e->globalPosition();
+        delta+=dx*field->singleStep()*(e->modifiers().testFlag(Qt::ShiftModifier)?.02:.2);
+        const QSignalBlocker block(field);
+        field->setValue(initial+delta);
+        e->accept();
+    }
+    void mouseReleaseEvent(QMouseEvent *e) override {
+        if(!held || e->button()!=Qt::LeftButton)return;
+        const auto target=field->value();
+        cancel();
+        if(dragged)field->setValue(target);
+        else {field->setFocus(Qt::MouseFocusReason);field->selectAll();}
+        e->accept();
+    }
+    bool event(QEvent *e) override {
+        if(held && (e->type()==QEvent::KeyPress || e->type()==QEvent::ShortcutOverride)
+           && static_cast<QKeyEvent *>(e)->key()==Qt::Key_Escape) {
+            if(e->type()==QEvent::KeyPress)cancel();
+            e->accept();return true;
+        }
+        if(held && (e->type()==QEvent::FocusOut || e->type()==QEvent::Hide ||
+           e->type()==QEvent::UngrabMouse || e->type()==QEvent::WindowDeactivate))cancel();
+        return QLabel::event(e);
+    }
+};
 
 class IconContextBar final : public QTabBar {
 public:
@@ -347,12 +418,11 @@ void Window::buildProperties() {
         field->setSuffix(angle?QStringLiteral("°"):QCoreApplication::translate("Units"," mm"));
         field->setAlignment(Qt::AlignRight);
         if(angle)itemForm->addItem(new QSpacerItem(1,7,QSizePolicy::Fixed,QSizePolicy::Fixed));
-        itemForm->addRow(angle?tr("Rotation Y"):key=="y"?tr("Height Y"):key.toUpper(),field);
-        if(auto *label=qobject_cast<QLabel *>(itemForm->labelForField(field))) {
-            label->setBuddy(field);
-            label->setAlignment(Qt::AlignRight|Qt::AlignVCenter);
-            field->setAccessibleName(label->text());
-        }
+        const auto title=angle?tr("Rotation Y"):key=="y"?tr("Height Y"):key.toUpper();
+        auto *label=new TransformLabel(title,field,transform);
+        label->setToolTip(tr("Drag horizontally to adjust. Shift for finer steps. Esc cancels."));
+        field->setAccessibleName(title);
+        itemForm->addRow(label,field);
         m_transformFields.insert(key,field);
         connect(field,&QDoubleSpinBox::valueChanged,this,[this,key,angle](double value){
             auto item=m_document.selectedObject();
@@ -364,6 +434,9 @@ void Window::buildProperties() {
             statusBar()->showMessage(error.isEmpty()?tr("Cannot move the object and its linked parts."):error,6500);
         });
     }
+    // Primary manipulation deserves the first reachable fold below selection.
+    itemTab->removeWidget(m_materialPane);
+    itemTab->addWidget(m_materialPane);
     itemTab->addStretch();
 
     auto *lightTab=tab(m_propertiesTabs,tr("Lighting"));

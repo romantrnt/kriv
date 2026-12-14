@@ -297,3 +297,18 @@ QMainWindow#kriv QToolBar#tools QToolButton:checked {
 }
 QMainWindow#kriv QToolBar#tools QToolButton:checked:hover { background: palette(highlight); }
 QMainWindow#kriv QToolBar#tools QToolButton:focus { border-color: palette(text); }
+
+QMainWindow#kriv QFrame#editor-title QToolButton#catalog-tiles:checked {
+    background: palette(highlight); border-color: transparent;
+}
+QMainWindow#kriv QFrame#editor-title QToolButton#catalog-tiles:focus { border-color: palette(text); }
+QMainWindow#kriv QDockWidget#library QListWidget#catalog-list {
+    background: palette(window); border: 0; outline: none;
+}
+QMainWindow#kriv QDockWidget#library QLineEdit#catalog-search { padding: 3px 4px; }
+QMainWindow#kriv QDockWidget#library QComboBox#catalog-category { padding-top: 3px; padding-bottom: 3px; }
+QDialog#welcome QToolButton#welcome-new { background: palette(button); }
+QDialog#welcome QToolButton#welcome-new:hover { background: palette(midlight); }
+QDialog#welcome QToolButton#welcome-arrange:pressed, QDialog#welcome QToolButton#welcome-new:pressed {
+    background: palette(base); color: palette(text);
+}

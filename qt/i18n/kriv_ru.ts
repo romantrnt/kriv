@@ -889,7 +889,9 @@
         <message><source>Close</source><translation>Закрыть</translation></message>
         <message><source>Anomalous Move</source><translation>Аномальный переезд</translation></message>
         <message><source>Welcome</source><translation>Добро пожаловать</translation></message>
-        <message><source>Arrange the example</source><translation>Расставить мебель в примере</translation></message>
+        <message><source>Arrange furniture</source><translation>Расставить мебель</translation></message>
+        <message><source>Start drawing…</source><translation>Начать чертёж…</translation></message>
+        <message><source>Drag horizontally to adjust. Shift for finer steps. Esc cancels.</source><translation>Тяните по горизонтали для изменения. Shift уменьшает шаг. Esc отменяет.</translation></message>
         <message><source>Open file…</source><translation>Открыть файл…</translation></message>
         <message><source>Recent projects</source><translation>Недавние проекты</translation></message>
         <message><source>Saved projects will appear here.</source><translation>Здесь будут сохранённые проекты.</translation></message>

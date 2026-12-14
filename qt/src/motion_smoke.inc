@@ -153,7 +153,24 @@ static void exerciseMotion(Window &w,const QDir &out){
         d.undo.undo();QTest::qWait(80);check(before==d.data(),"handle undo restores all objects");
         d.select("demo-2");
     }
-    policy->setChecked(true);frame("planner");
+    auto *scrub=w.findChild<QLabel *>("scrub-item-transform-x");
+    check(scrub && scrub->isVisible() && scrub->buddy()==x,"scrub handle linked to X editor");
+    const auto from=scrub->rect().center(),to=from+QPoint(15,0);
+    const auto start=x->value();
+    for(bool cancel:{true,false}) {
+        QTest::mousePress(scrub,Qt::LeftButton,{},from);
+        QMouseEvent drag(QEvent::MouseMove,to,scrub->mapToGlobal(to),Qt::NoButton,Qt::LeftButton,{});
+        QApplication::sendEvent(scrub,&drag);
+        check(x->value()>start && d.data()==before,"scrub previews the field without committing motion");
+        if(cancel)QTest::keyClick(scrub,Qt::Key_Escape);
+        QTest::mouseRelease(scrub,Qt::LeftButton,{},to);
+        if(!cancel) {
+            check(x->value()>start && d.undo.index()==history+1,"release commits one coordinate edit");
+            d.undo.undo();d.select("demo-2");
+        }
+        check(x->value()==start && d.data()==before && d.undo.index()==history,"Esc or undo restores the coordinate");
+    }
+    policy->setChecked(true);v->setFocus();frame("planner");
     auto *preset=w.findChild<QComboBox *>("light-preset");
     props->setCurrentIndex(2);
     for(int i:{1,2,0}){

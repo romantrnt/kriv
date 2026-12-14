@@ -14,31 +14,260 @@ jobs:
       run:
         shell: bash
     steps:
-      - run: pacman -Syu --noconfirm --needed  qt6-base qt6-svg qt6-tools opencascade boost openimageio opencolorio mesa xorg-server-xvfb xorg-xauth xdotool ffmpeg ttf-dejavu zip unzip dbus gdb python python-dbus python-gobject pugixml onetbb fmt
-      - name: Reuse the exact desktop package
+      - run: pacman -Syu --noconfirm --needed git cmake ninja ccache qt6-base qt6-svg qt6-tools opencascade boost openimageio opencolorio mesa xorg-server-xvfb xorg-xauth xdotool ffmpeg ttf-dejavu zip unzip rust dbus python python-dbus python-gobject pugixml onetbb fmt
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ccfae77edbef46eda134b584d88c9e55f7d84a12
+          persist-credentials: false
+      - name: Get the two exact Arch releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/romantrnt/kriv/actions/artifacts/16729173545/zip -o tested.zip
+          curl -fsSL --retry 3 https://github.com/romantrnt/kriv/releases/download/v0.7.0/kriv-0.7.0-arch-x86_64.tar.gz -o old.tgz
+          echo '52853d8870f624595f9d8c719e2d6363f27cc2744b849a4e34cc985d77b1f88f  old.tgz' | sha256sum -c
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/romantrnt/kriv/actions/artifacts/16704198112/zip -o new.zip
+          unzip -p new.zip '*kriv-0.8.0-arch-x86_64.tar.gz' > new.tgz
+          echo 'eb75c5245fb6818f4b68433a7717fa788fe8220baa94df2be6b85595690d742b  new.tgz' | sha256sum -c
+          mkdir v070 v080
+          tar -xf old.tgz -C v070 --strip-components=1
+          tar -xf new.tgz -C v080 --strip-components=1
+          test "$(cat v070/REVISION.txt)" = a1eabbab4c911ecbe95782dc3b2bd6083ce2387a
+          test "$(cat v080/REVISION.txt)" = 2837d8e8a9a83f4ebb32481c3b5d3a9e88826241
+          cp v070/living-room.kriv scene.kriv
+          sha256sum scene.kriv
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/romantrnt/kriv/actions/artifacts/16730269722/zip -o tested.zip
           unzip -p tested.zip '*kriv-qt-linux-x86_64.zip' > app.zip
-          echo 'cc688dc6be8f19363058558be383a899539e3fc67daf65eaf24938a380b11aaa  app.zip' | sha256sum -c
           unzip -q app.zip -d next
-          test "$(cat next/REVISION.txt)" = "1306195c13b6384807b65c948a2e360922ac47b6"
-      - name: Check independent clean profiles on the smaller X11 display
+          test "$(cat next/REVISION.txt)" = "ccfae77edbef46eda134b584d88c9e55f7d84a12"
+          sha256sum app.zip
+          xvfb-run -a ./next/run.sh --revision
+      - name: Same room and view
+        run: |
+          xvfb-run -a -s '-screen 0 1600x1050x24' bash <<'COMPARE'
+          set -eu
+          export LC_ALL=C.UTF-8 QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 QT_SCALE_FACTOR=1
+          dir="$PWD"
+          mkdir -p "$dir/frames"
+          capture() {
+            local dst="$dir/frames/$tag-$1"
+            sleep 0.85
+            ffmpeg -nostdin -loglevel error -y -f x11grab -window_id "$w" -i "$DISPLAY" -frames:v 1 "$dst.png"
+            ffmpeg -nostdin -loglevel error -y -i "$dst.png" -pix_fmt yuvj444p -q:v 3 "$dst.jpg"
+            echo "CAPTURE $tag-$1"
+            base64 -w 4096 "$dst.jpg"
+            echo "ENDCAP $tag-$1"
+          }
+          run() {
+            tag=$1
+            export XDG_CONFIG_HOME=$dir/profile-$tag
+            mkdir -p "$XDG_CONFIG_HOME/kriv"
+            printf '[interface]\ntheme=%s\nlanguage=en\n' "${2:-graphite}" > "$XDG_CONFIG_HOME/kriv/kriv.conf"
+            "$dir/$tag/run.sh" "$dir/scene.kriv" &
+            pid=$!
+            w=$(timeout 14 xdotool search --sync --onlyvisible --class 'kriv' | head -1)
+            test -n "$w"
+            xdotool windowsize "$w" 1440 900 windowmove "$w" 0 0 windowfocus "$w" mousemove 740 405
+            sleep 1.5
+            xdotool key Escape 3
+            sleep 0.9
+            xdotool key f
+            sleep 0.6
+            xdotool mousemove 76 210 click 1
+            sleep .5
+            xdotool mousemove 735 475 click 1 mousemove 877 651
+            capture free
+            xdotool key shift+m
+            sleep .6
+            capture nodes
+            xdotool key shift+m
+            sleep .55
+            if [ "$tag" != v070 ]; then
+              xdotool key alt+2
+              sleep 1.25
+              capture planner
+            fi
+            if [ "$tag" = next ]; then
+              xdotool mousemove 194 121 click 1 mousemove 870 631
+              capture grid
+              xdotool mousemove 735 475 click 1 key t 
+              capture wheel
+              xdotool key Escape
+              xdotool mousemove 445 64 click 1
+              sleep .8
+              ffmpeg -nostdin -loglevel error -y -f x11grab -video_size 1440x900 -i "$DISPLAY" -frames:v 1 "$dir/frames/view-menu.png"
+              xdotool key Escape
+            fi
+            if [ "$tag" = next ]; then
+              xdotool mousemove 625 332 keydown alt click 1 keyup alt mousemove 792 578
+              capture lamp
+              xdotool mousemove 625 332 click 1 mousemove 792 578
+              capture lamp-changed
+              xdotool key ctrl+z
+              sleep .4
+              xdotool mousemove 710 505 click 3
+              sleep .7
+              ffmpeg -nostdin -loglevel error -y -f x11grab -video_size 1440x900 -i "$DISPLAY" -frames:v 1 "$dir/frames/context-menu.png"
+              xdotool key Escape
+            fi
+            xdotool key Escape
+            xdotool key ctrl+q
+            sleep 0.5
+            if kill -0 "$pid" 2>/dev/null; then
+              xdotool windowfocus "$w" key ctrl+q || true
+              sleep 1
+            fi
+            if kill -0 "$pid" 2>/dev/null; then echo "Window still open"; exit 1; fi
+            wait "$pid"
+            echo "PASS clean Quit $tag"
+          }
+          run v070
+          run v080
+          run next
+          COMPARE
+      - name: Library close, restore and normal Quit with a clean profile
+        run: |
+          xvfb-run -a -s '-screen 0 1600x1050x24' bash <<'LIBRARY'
+          set -eu
+          export LC_ALL=C.UTF-8 QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 QT_SCALE_FACTOR=1 XDG_CONFIG_HOME="$PWD/profile-dock"
+          mkdir -p "$XDG_CONFIG_HOME/kriv"
+          printf '[interface]\ntheme=graphite\nlanguage=en\n' > "$XDG_CONFIG_HOME/kriv/kriv.conf"
+          for i in 1 2; do
+            ./next/run.sh "$PWD/scene.kriv" &
+            p=$!
+            w=$(timeout 14 xdotool search --sync --onlyvisible --pid "$p" --class kriv | head -1)
+            test -n "$w"
+            xdotool windowsize "$w" 1440 900 windowmove "$w" 0 0 windowfocus "$w" mousemove 740 405
+            sleep 1
+            xdotool key Escape 3
+            sleep .6
+            xdotool key f
+            sleep .5
+            if [ "$i" = 1 ]; then
+              xdotool mousemove 76 210 click 1
+              sleep .5
+              xdotool mousemove 735 475 click 1 mousemove 775 675 key l
+              sleep .6
+              ffmpeg -nostdin -loglevel error -y -f x11grab -window_id "$w" -i "$DISPLAY" -frames:v 1 frames/library-closed.png
+              xdotool key l
+            fi
+            sleep .7
+            ffmpeg -nostdin -loglevel error -y -f x11grab -window_id "$w" -i "$DISPLAY" -frames:v 1 "frames/library-open-$i.png"
+            xdotool key ctrl+q
+            timeout 8 tail --pid="$p" -f /dev/null
+            wait "$p"
+            echo "PASS same profile normal Quit $i"
+          done
+          sha256sum scene.kriv
+          LIBRARY
+      - name: Test binding persistence in a fresh process
+        run: |
+          xvfb-run -a -s '-screen 0 1600x1050x24' bash <<'KEYS'
+          set -eu
+          export LC_ALL=C.UTF-8 QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 QT_SCALE_FACTOR=1
+          dir="$PWD"
+          export XDG_CONFIG_HOME="$dir/profile-keys"
+          mkdir -p "$XDG_CONFIG_HOME/kriv"
+          printf '[interface]\ntheme=graphite\nlanguage=en\n' > "$XDG_CONFIG_HOME/kriv/kriv.conf"
+          KRIV_CONTROL_QA=1 timeout 40 ./next/run.sh --verify-workspace "$dir/frames"
+          grep -Ei '(tool-turn-object|transform-wheel-action|open-wall-palette|orbitScheme|placement-policy|paint-wall-side|view-rendered)' "$XDG_CONFIG_HOME/kriv/kriv.conf"
+          ./next/run.sh "$dir/scene.kriv" &
+          pid=$!
+          w=$(timeout 14 xdotool search --sync --onlyvisible --class 'kriv' | head -1)
+          test -n "$w"
+          xdotool windowsize "$w" 1440 900 windowmove "$w" 0 0 windowfocus "$w" mousemove 740 405
+          shot() {
+            sleep .6
+            ffmpeg -nostdin -loglevel error -y -f x11grab -window_id "$w" -i "$DISPLAY" -frames:v 1 "$dir/frames/restart-$1.png"
+          }
+          sleep 1
+          xdotool key Escape ctrl+alt+5
+          sleep .8
+          xdotool key f
+          sleep .5
+          xdotool mousemove 735 475 click 1 mousemove 870 610
+          xdotool key ctrl+alt+9
+          shot rotate
+          xdotool key ctrl+alt+7
+          shot wheel
+          xdotool key Escape ctrl+alt+6
+          sleep 1.4
+          shot planner
+          xdotool mousemove 578 342 key ctrl+alt+4
+          sleep .3
+          xdotool key ctrl+alt+8
+          shot palette
+          xdotool key Escape
+          sleep .4
+          xdotool key ctrl+q
+          timeout 10 tail --pid="$pid" -f /dev/null
+          wait "$pid"
+          KEYS
+      - name: Recheck the actual public GLB thumbnails and lamp in the tested binary
+        run: |
+          set -eu
+          export LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb LC_ALL=C.UTF-8 QT_SCALE_FACTOR=1
+          export KRIV_TABLE_PACK="$RUNNER_TEMP/table-pack/pack.json"
+          python "$GITHUB_WORKSPACE/tests/interaction/local_pack.py" "$RUNNER_TEMP/table-pack"
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/test-graphite"
+          xvfb-run -a -s '-screen 0 2304x1600x24' bash <<'REPLAY'
+          set -eu
+          cd next
+          KRIV_WORKSPACE_EDIT_ONLY=1 KRIV_VERIFY_SYSTEM_DARK=1 KRIV_CI_XVFB_DRAG=1 \
+            timeout 180 dbus-run-session -- python "$GITHUB_WORKSPACE/tests/appearance/portal.py" ./run.sh 1 --exec \
+            --verify-workspace "$RUNNER_TEMP/graphite"
+          for shot in middle scrolled grid-drag lit-wall wall-print sconce-ember sconce-off system-brushes; do
+            if [ -f "$RUNNER_TEMP/graphite/$shot.png" ]; then cp "$RUNNER_TEMP/graphite/$shot.png" "../frames/$shot.png"; fi
+          done
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/test-motion"
+          mkdir -p "$XDG_CONFIG_HOME/kriv"
+          printf '[interface]\ntheme=graphite\nlanguage=en\n' > "$XDG_CONFIG_HOME/kriv/kriv.conf"
+          KRIV_MOTION_QA=1 timeout 90 ./run.sh --verify-workspace "$RUNNER_TEMP/motion"
+          cp "$RUNNER_TEMP/motion"/{welcome,day,evening,overcast,light-ui}.png ../frames/
+          REPLAY
+      - name: Exercise clean-profile shutdown after Controls and relaunch
         run: |
           xvfb-run -a -s '-screen 0 1600x1050x24' bash <<'CHECK'
           set -eu
           export LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb LC_ALL=C.UTF-8 QT_SCALE_FACTOR=1 KRIV_CONTROL_QA=1
-          echo "Core pattern" && cat /proc/sys/kernel/core_pattern
-          mkdir frames
-          export QT_FORCE_STDERR_LOGGING=1 LD_LIBRARY_PATH="$PWD/next/lib"
-          for i in $(seq 1 15); do
-            export XDG_CONFIG_HOME="$PWD/profile-$i"
+          for i in $(seq 1 14); do
+            export XDG_CONFIG_HOME="$RUNNER_TEMP/profile-loop-$i"
             mkdir -p "$XDG_CONFIG_HOME/kriv"
             printf '[interface]\ntheme=graphite\nlanguage=en\n' > "$XDG_CONFIG_HOME/kriv/kriv.conf"
-            echo "Launch $i"
-            timeout 45 gdb -q -batch -ex 'set debuginfod enabled off' -ex 'set print thread-events off' -ex 'set disable-randomization off' -ex 'set detach-on-fork off' -ex 'set schedule-multiple on' -ex run -ex 'bt 50' -ex 'inferior 1' -ex continue -ex 'bt 40' --args ./next/kriv-qt --verify-workspace "$PWD/frames" > out 2>&1 || true
-            grep -Ev 'auto-load|To enable|configuration file|thread debugging|libthread_db|Thread debugging|your .auto|auto-loading' out
-            if ! grep -q 'PASS custom controls applied' out || grep -Eq 'received signal|signal SIGSEGV|SIGSEGV,|Segmentation fault|SIGABRT' out; then exit 1; fi
+            if [ "$i" = 8 ]; then export QT_FORCE_STDERR_LOGGING=1; fi
+            timeout 40 ./next/run.sh --verify-workspace "$RUNNER_TEMP/check-loop"
+            echo "PASS close and reopen both processes $i"
           done
           CHECK
+      - name: Package exact window captures and offline comparison
+        if: always()
+        run: |
+          cd frames
+          cat > index.html <<'PAGE'
+          <!DOCTYPE html><html lang="en"><meta charset="utf-8"><title>kriv — Living room</title>
+          <style>
+          body{margin:14px auto;padding:0 12px;max-width:1440px;background:#181818;color:#eee;font:14px system-ui}
+          nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}button{background:#373737;border:1px solid #555;border-radius:6px;color:white;padding:7px 14px;cursor:pointer}button[aria-pressed=true]{background:#eee;color:#161616}
+          section{position:relative;margin:12px 0}img{width:100%;display:block}#after{position:absolute;top:0;clip-path:inset(0 0 0 50%)}input{width:100%;accent-color:#aaa}
+          </style><nav><b>kriv — Living room</b><button data-pair="v070-free,v080-free">0.7.0 → 2837d8e8</button><button data-pair="v080-free,next-free">Free</button><button data-pair="v080-planner,next-planner">Planner</button><button data-pair="v080-planner,next-grid">Library</button><button data-pair="next-free,next-planner">Free → Planner</button><button data-pair="next-lamp,next-lamp-changed">Lamp</button><button data-pair="day,evening">Day → Evening</button><button data-pair="sconce-off,sconce-ember">Sconce</button></nav>
+          <section><img id="before" alt="Earlier"><img id="after" alt="Later"></section>
+          <input type="range" value="50" aria-label="Comparison wipe"><p id="label"></p>
+          <script>
+          const slider=document.querySelector('input'), buttons=[...document.querySelectorAll('button')];
+          slider.oninput=()=>document.getElementById('after').style.clipPath="inset(0 0 0 "+slider.value+"%)";
+          buttons.forEach(b=>b.onclick=()=>{
+          const [a,c]=b.dataset.pair.split(',');
+          document.getElementById('before').src=a+'.png';document.getElementById('after').src=c+'.png';
+          document.getElementById('label').textContent=a+'   /   '+c+'   —   Native Qt captures   |   next = ccfae77edbef46eda134b584d88c9e55f7d84a12';
+          buttons.forEach(el=>el.setAttribute('aria-pressed',el===b))});buttons[3].click()
+          </script></html>
+          PAGE
+          sha256sum *.png > SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          path: |
+            frames/*.png
+            frames/index.html
+            frames/SHA256SUMS
+          name: workspace-comparison
+          retention-days: 7

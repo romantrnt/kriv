@@ -59,7 +59,7 @@ static void exerciseFlyCamera(Window &window,const QDir &out) {
 
     // Drive the real Controls editor and remap the native QAction. Do not rely
     // on changing just the hint text or a direct key handler in Viewport.
-    auto *prefs=window.findChild<QAction *>("preferences");
+    auto *prefs=window.findChild<QAction *>("interface-preferences-action");
     if(!prefs)for(auto *candidate:window.findChildren<QAction *>())
         if(candidate->shortcut()==QKeySequence("Ctrl+,")){prefs=candidate;break;}
     check(prefs,"real Preferences action available");
@@ -75,11 +75,22 @@ static void exerciseFlyCamera(Window &window,const QDir &out) {
             remapped=true;buttons->button(QDialogButtonBox::Ok)->click();
         }else dialog->reject();
     });
-    prefs->trigger();v->setFocus();
+    prefs->trigger();
+    // The native Preferences modal parks the parent; under Xvfb without a
+    // window manager, the application shortcut map can stay inactive until
+    // the editor explicitly reclaims activation. Verify this before firing
+    // either the retired or the newly assigned chord.
+    window.raise();window.activateWindow();
+    check(QTest::qWaitForWindowActive(&window,1800),"editor active again after closing Preferences");
+    v->setFocus(Qt::OtherFocusReason);QTest::qWait(140);
+    check(QApplication::focusWidget()==v,"3D canvas owns keyboard after closing Preferences");
     check(remapped && action->shortcut()==QKeySequence("Ctrl+Alt+F"),"Controls exposes and really remaps Fly");
     QTest::keyClick(v,Qt::Key_F,Qt::ShiftModifier);QTest::qWait(50);
     check(!v->flyCameraActive(),"old shortcut stops launching flight");
+    QSignalSpy actionDispatch(action,&QAction::triggered);
     QTest::keyClick(v,Qt::Key_F,Qt::ControlModifier|Qt::AltModifier);QTest::qWait(90);
+    check(actionDispatch.size()==1 && actionDispatch.first().first().toBool(),
+          "the remapped key reached the actual Fly QAction shortcut map");
     check(v->flyCameraActive(),"new shortcut starts flight");
     QTest::keyPress(v,Qt::Key_D);QTest::qWait(160);QTest::keyRelease(v,Qt::Key_D);
     const auto accepted=v->cameraPosition();const auto facing=v->viewDirection();

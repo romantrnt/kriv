@@ -36,6 +36,17 @@ static void exerciseMotion(Window &w,const QDir &out){
     auto *section=w.findChild<QAction *>("section-plane");section->trigger();QTest::qWait(120);
     swap(Qt::Key_4);check(v->wallMode()==Viewport::Section && !v->sectionHandlesVisible(),"hide handles only");
     swap(Qt::Key_4);check(v->sectionHandlesVisible(),"restore handles");
+    const double cutOffset=v->sectionOffset()+0.15;
+    v->shiftSection(cutOffset);
+    swap(Qt::Key_4);
+    check(!v->sectionHandlesVisible(),"hide handles to place furniture behind the fixed cut");
+    w.setViewMode(ViewMode::Plan);section->trigger();
+    check(w.viewMode()==ViewMode::Plan && v->wallMode()!=Viewport::Section && !section->isChecked(),
+          "closing an active cut in Plan neither opens 3D nor leaves the menu checked");
+    section->trigger();
+    check(w.viewMode()!=ViewMode::Plan && v->wallMode()==Viewport::Section && section->isChecked() &&
+          !v->sectionHandlesVisible() && std::abs(v->sectionOffset()-cutOffset)<1e-8,
+          "reopening the cut preserves offset and hidden handles");
     section->trigger();w.setViewMode(ViewMode::Rendered);
     check(d.data()==before && d.selection()==originalSelection && d.undo.index()==history,"quick switches preserve scene, selection and history");
     auto gesture=[&](Qt::MouseButton button,Qt::KeyboardModifiers mods,QPoint from,QPoint to){

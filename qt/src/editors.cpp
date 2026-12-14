@@ -178,9 +178,11 @@ void Window::showWalkable() {
         : QString("No exterior door connects to a %1 mm passage.").arg(mm),10000);
 }
 void Window::editSection() {
-    if(viewMode()==ViewMode::Plan)setViewMode(m_last3D);
+    const bool opening=m_viewport->wallMode()!=Viewport::Section;
+    if (viewMode()==ViewMode::Plan && opening) setViewMode(m_last3D);
     m_viewport->toggleSection();
-    m_viewport->setFocus();
+    // Closing an existing cut must not throw users out of their working Plan.
+    if (viewMode()!=ViewMode::Plan) m_viewport->setFocus();
 }
 void Window::transformFurniture() {
     auto item=m_document.selectedObject();

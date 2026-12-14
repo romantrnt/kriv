@@ -9,7 +9,7 @@ QRectF Viewport::sectionBounds() const {
 }
 void Viewport::setWallMode(WallMode mode) {
     clearGesture();
-    if(mode==Section && m_wallMode!=Section){m_beforeSection=m_wallMode;m_showCutHandles=true;}
+    if(mode==Section && m_wallMode!=Section) m_beforeSection=m_wallMode;
     m_wallMode=mode;
     if(mode==Section && !m_cutSet){resetSection(m_cutAxis);return;}
     emit wallViewChanged();update();

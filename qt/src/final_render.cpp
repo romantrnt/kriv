@@ -606,6 +606,7 @@ void FinalRenderDialog::resizeEvent(QResizeEvent *event) {
 }
 
 void FinalRenderDialog::updatePreview() {
+    if (m_image.isNull() && !m_running) return;
     const auto &display=m_image.isNull()?m_livePreview:m_image;
     if (!display.isNull())
         m_preview->setPixmap(QPixmap::fromImage(display.scaled(m_preview->contentsRect().size(),

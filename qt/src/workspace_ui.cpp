@@ -220,11 +220,11 @@ public:
         setAttribute(Qt::WA_TransparentForMouseEvents);
     }
 };
-void installDockHeader(QDockWidget *dock,QWidget *content) {
+void installDockHeader(QDockWidget *dock,QWidget *content,QWidget *leading=nullptr) {
     auto *title=new QFrame(dock);title->setObjectName("editor-title");
     title->setAccessibleName(dock->windowTitle());
-    auto *row=new QHBoxLayout(title);row->setContentsMargins(6,2,3,2);row->setSpacing(2);
-    row->addWidget(new DockSymbol(dock->toggleViewAction(),title));
+    auto *row=new QHBoxLayout(title);row->setContentsMargins(leading?2:6,2,3,2);row->setSpacing(2);
+    row->addWidget(leading?leading:new DockSymbol(dock->toggleViewAction(),title));
     row->addWidget(content,1);
     row->addWidget(new DockCommand(dock,false,title));
     row->addWidget(new DockCommand(dock,true,title));
@@ -976,13 +976,9 @@ void Window::buildWorkspaceShell() {
     // The catalogue can close, float or move without taking the editor tools with it.
     m_library->setWindowTitle(tr("Library"));
     auto *libraryTitle=new DockCaption(m_library->windowTitle(),m_library);
-    auto *browser=new QWidget(m_library);
-    auto *browserRow=new QHBoxLayout(browser);
-    browserRow->setContentsMargins(0,0,0,0);browserRow->setSpacing(2);
-    browserRow->addWidget(libraryTitle,1);
-    browserRow->addWidget(m_library->findChild<QToolButton *>("catalog-add-library"));
-    browserRow->addWidget(m_library->findChild<QToolButton *>("catalog-tiles"));
-    installDockHeader(m_library,browser);
+    // The folder opens a library directly in the leading icon slot. The
+    // title remains the dock drag handle, including on the narrow shelf.
+    installDockHeader(m_library,libraryTitle,m_library->findChild<QToolButton *>("catalog-add-library"));
     // Search and filtering are the Scene header, not a second toolbar.
     auto *sceneHeader=m_outliner->findChild<QLineEdit *>("scene-search")->parentWidget();
     sceneHeader->layout()->setContentsMargins(0,0,0,0);

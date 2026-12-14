@@ -27,6 +27,15 @@ static void exerciseEditorEdges(Window &w,const QDir &out) {
             const qreal dpr=shot.devicePixelRatio();
             const auto name=QString("edges-%1-%2-%3.png").arg(theme).arg(w.width()).arg(qRound(100*dpr));
             check(shot.save(out.filePath(name)),"editor edge capture");
+            auto *shelf=w.libraryDock();
+            auto *caption=shelf->titleBarWidget()->findChild<QLabel *>();
+            auto *open=shelf->findChild<QToolButton *>("catalog-add-library");
+            auto *browse=shelf->findChild<QToolButton *>("catalog-browse");
+            auto *grid=shelf->findChild<QToolButton *>("catalog-tiles");
+            check(caption && caption->isVisible() && caption->text()==shelf->windowTitle() &&
+                  open && open->isVisible() && browse && browse->isVisible() && grid && grid->isVisible() &&
+                  browse->mapTo(shelf,QPoint()).x()==grid->mapTo(shelf,QPoint()).x(),
+                  "readable Library title and aligned, reachable shelf actions");
             const int top=head->mapTo(&w,QPoint()).y(),end=w.statusBar()->y();
             const int middle=upper->y()+upper->height();
             const int available=top-commands->mapTo(&w,QPoint(0,commands->height())).y();

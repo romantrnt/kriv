@@ -213,7 +213,6 @@ FinalRenderDialog::FinalRenderDialog(Viewport &viewport,QWidget *parent,Document
     outputRow->addWidget(m_browse);
     auto *outputLabel=new QLabel(tr("&PNG output"),this);
     outputLabel->setBuddy(m_output);
-    form->addRow(outputLabel);form->addRow(outputRow);
     m_time=new QComboBox(this);m_time->setObjectName("photo-time");
     m_time->addItems({tr("From project"),tr("Daylight"),tr("Overcast"),tr("Evening")});
     m_time->setToolTip(tr("Change the light in this photo without editing the room."));
@@ -237,6 +236,12 @@ FinalRenderDialog::FinalRenderDialog(Viewport &viewport,QWidget *parent,Document
     const int threads=std::max(1,QThread::idealThreadCount());
     m_threads=spin("render-threads",1,threads,int(preferenceNumber("render/threads",1,threads)));
     layout->addLayout(form);
+    // Compose the picture before choosing its destination.
+    auto *outputPane=new QFrame(m_sidebar);outputPane->setObjectName("photo-output-pane");
+    auto *outputLayout=new QVBoxLayout(outputPane);
+    outputLayout->setContentsMargins(0,5,0,0);outputLayout->setSpacing(4);
+    outputLayout->addWidget(outputLabel);outputLayout->addLayout(outputRow);
+    layout->addWidget(outputPane);
     m_advancedToggle=new QToolButton(this);m_advancedToggle->setObjectName("render-advanced-toggle");
     m_advancedToggle->setText(tr("Advanced"));m_advancedToggle->setCheckable(true);m_advancedToggle->setArrowType(Qt::RightArrow);m_advancedToggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     layout->addWidget(m_advancedToggle,0,Qt::AlignLeft);
@@ -358,7 +363,7 @@ FinalRenderDialog::FinalRenderDialog(Viewport &viewport,QWidget *parent,Document
     auto *compareStrip=new QHBoxLayout;
     compareStrip->setContentsMargins(6,0,6,0);
     m_pinPhoto=new QPushButton(tr("Pin A"),stage);m_pinPhoto->setObjectName("photo-pin-a");
-    m_pinPhoto->setToolTip(tr("Keep this quick preview as frame A until you leave Photo."));
+    m_pinPhoto->setToolTip(tr("Compare against this quick preview until you leave Photo."));
     m_comparePhoto=new QPushButton(tr("Compare A / B"),stage);m_comparePhoto->setObjectName("photo-compare-ab");
     m_comparePhoto->setCheckable(true);
     m_clearPhoto=new QPushButton(tr("Clear A"),stage);m_clearPhoto->setObjectName("photo-clear-a");
@@ -374,7 +379,9 @@ FinalRenderDialog::FinalRenderDialog(Viewport &viewport,QWidget *parent,Document
         m_pinnedPhoto=m_photo;
         m_pinnedView=m_photoView;
         m_pinnedFov=m_photoFov;
-        syncPhotoCompare();updatePreview();
+        syncPhotoCompare();
+        m_comparePhoto->setChecked(true);
+        updatePreview();
     });
     connect(m_comparePhoto,&QPushButton::toggled,this,[this](bool on){
         if(on&&m_refresh->isActive())refreshPhoto();
@@ -427,8 +434,13 @@ FinalRenderDialog::FinalRenderDialog(Viewport &viewport,QWidget *parent,Document
         m_output->setText(path);
     });
     m_output->setAccessibleName(tr("PNG output"));
+    QWidget::setTabOrder(back,m_time);
+    QWidget::setTabOrder(m_time,m_style);
+    QWidget::setTabOrder(m_style,m_compensation);
+    QWidget::setTabOrder(m_compensation,m_fov);
     QWidget::setTabOrder(m_output,m_browse);
-    QWidget::setTabOrder(m_browse,m_width);
+    QWidget::setTabOrder(m_browse,m_advancedToggle);
+    QWidget::setTabOrder(m_advancedToggle,m_width);
     QWidget::setTabOrder(m_width,m_height);
     QWidget::setTabOrder(m_height,m_samples);
     QWidget::setTabOrder(m_samples,m_threads);
@@ -919,8 +931,8 @@ void FinalRenderDialog::syncPhotoCompare() {
     if(quick && m_status){
         if(!pinned)m_status->setText(tr("Drag to aim   |   Scroll for lens   |   Depth of field, ceiling and grain reduction use Cycles."));
         else m_status->setText(m_comparePhoto->isChecked()
-            ?tr("A on the left, B on the right. Save preview saves B only.")
-            :aligned?tr("A pinned. Change the light to compare.")
+            ?tr("Adjust the light to update B. Save preview saves B only.")
+            :aligned?tr("A pinned. Use Compare A / B to show the split again.")
             :tr("Match the camera, lens and image size to compare with A."));
     }
     if(!m_running)m_preview->setCursor(m_comparePhoto->isChecked()?Qt::ArrowCursor:Qt::OpenHandCursor);
@@ -938,7 +950,28 @@ void FinalRenderDialog::updatePreview() {
         const QRect left(0,0,size.width()/2,size.height());
         QPainter painter(&shown);
         painter.drawImage(left,a,left);
-        painter.fillRect(left.right()+1,0,1,size.height(),QColor(225,225,225));
+        painter.fillRect(left.right()+1,0,1,size.height(),QColor(225,225,225,195));
+        if(size.width()>=190 && size.height()>=60){
+            // Display overlay only; Save Preview still uses the original B.
+            painter.setRenderHint(QPainter::Antialiasing);
+            auto font=m_preview->font();
+            font.setBold(true);
+            painter.setFont(font);
+            const QFontMetrics fm(font);
+            const auto labelA=tr("A  Pinned"),labelB=tr("B  Current");
+            const int half=qMin(left.width(),size.width()-left.width());
+            const bool compact=qMax(fm.horizontalAdvance(labelA),fm.horizontalAdvance(labelB))+34>half;
+            const auto badge=[&](int x,const QString &text){
+                const QRect box(x,9,fm.horizontalAdvance(text)+16,fm.height()+8);
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(QColor(26,26,26,222));
+                painter.drawRoundedRect(box,3,3);
+                painter.setPen(QColor(242,242,242));
+                painter.drawText(box,Qt::AlignCenter,text);
+            };
+            badge(9,compact?QStringLiteral("A"):labelA);
+            badge(left.width()+9,compact?QStringLiteral("B"):labelB);
+        }
     }
     m_preview->setPixmap(QPixmap::fromImage(shown));
 }

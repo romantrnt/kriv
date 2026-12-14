@@ -292,7 +292,7 @@ public:
         const int count=assets.size();
         setAssets(std::move(assets));
         category.clear();
-        category.addItem(tr("All categories"));
+        category.addItem(QCoreApplication::translate("LibraryStudio","All models"));
         category.addItem(tr("Built-in"),QStringLiteral("Built-in"));
         for (const auto &label : labels) category.addItem(label,label);
         const int restore=category.findData(last);
@@ -1125,12 +1125,15 @@ void Window::buildLibrary() {
     layout->setSpacing(4);
     m_catalogCategory=new QComboBox(content);
     m_catalogCategory->setObjectName("catalog-category");
-    m_catalogCategory->addItem(tr("All categories"));
+    m_catalogCategory->setAccessibleName(tr("All categories"));
+    connect(m_catalogCategory,&QComboBox::currentTextChanged,m_catalogCategory,&QWidget::setToolTip);
+    m_catalogCategory->addItem(QCoreApplication::translate("LibraryStudio","All models"));
     m_catalogCategory->addItem(tr("Built-in"),QStringLiteral("Built-in"));
     auto *search=new QLineEdit(content);
     search->setObjectName("catalog-search");
     search->addAction(outlineIcon("search"),QLineEdit::LeadingPosition);
-    search->setPlaceholderText(tr("Find furniture"));
+    search->setAccessibleName(tr("Find furniture"));
+    search->setPlaceholderText(tr("Search"));
     search->setClearButtonEnabled(true);
     m_catalog=new CatalogList(m_document,content);
     m_catalog->setObjectName("catalog-list");
@@ -1326,7 +1329,7 @@ void Window::buildLibrary() {
         else details->setText(error);
     });
     showSelection(nullptr);
-    auto *addLibrary=new QToolButton(content);
+    auto *addLibrary=new ViewportTool(content,ViewportTool::Face::Rail);
     addLibrary->setObjectName("catalog-add-library");
     addLibrary->setToolTip(tr("Open furniture library…"));
     connect(addLibrary,&QPushButton::clicked,this,&Window::openFurnitureLibrary);
@@ -1338,18 +1341,18 @@ void Window::buildLibrary() {
     addLibrary->setFixedSize(25,25);
     m_catalogCategory->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
     categories->addWidget(m_catalogCategory,1);
-    auto *browse=new QToolButton(content);
+    auto *browse=new ViewportTool(content,ViewportTool::Face::Rail);
     browse->setObjectName("catalog-browse");browse->setFixedSize(25,25);
     browse->setIcon(outlineIcon("zoom-scan"));
     browse->setAccessibleName(QCoreApplication::translate("LibraryStudio","Browse models…"));
     browse->setToolTip(browse->accessibleName()+"  (Ctrl+Shift+L)");
     connect(browse,&QToolButton::clicked,this,&Window::openLibraryStudio);
     categories->addWidget(browse);
-    // Library navigation lives in the dock header, filters stay with the list.
+    // Align the list mode with Browse, directly above the results.
     layout->addLayout(categories);
     auto *searchRow=new QHBoxLayout;
     searchRow->setSpacing(4);
-    auto *tiles=new QToolButton(content);
+    auto *tiles=new ViewportTool(content,ViewportTool::Face::Rail);
     tiles->setObjectName("catalog-tiles");
     tiles->setCheckable(true);
     tiles->setAccessibleName(tr("Thumbnail grid"));
@@ -1358,6 +1361,7 @@ void Window::buildLibrary() {
     tiles->setIcon(outlineIcon("layout-dashboard"));
     connect(tiles,&QToolButton::toggled,m_catalog,&CatalogList::setThumbnails);
     searchRow->addWidget(search,1);
+    searchRow->addWidget(tiles);
     layout->addLayout(searchRow);
     layout->addWidget(m_catalog,1);
     layout->addWidget(variants);

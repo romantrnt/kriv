@@ -292,35 +292,43 @@ static void exerciseMotion(Window &w,const QDir &out){
         auto *clearA=photo->findChild<QPushButton *>("photo-clear-a");
         check(pinA && compareAB && clearA && pinA->isEnabled() && !compareAB->isEnabled(),
               "the real Quick frame is ready to pin");
-        QTest::mouseClick(pinA,Qt::LeftButton);QTest::qWait(100);
         const auto day=preview->pixmap().toImage();
+        auto *output=photo->findChild<QLineEdit *>("render-output");
+        check(output && time->mapTo(photo,QPoint{}).y()<output->mapTo(photo,QPoint{}).y(),
+              "Quick composition controls precede the visible output path");
+        QTest::mouseClick(pinA,Qt::LeftButton);QTest::qWait(100);
+        check(compareAB->isChecked(),"pinning the Quick reference enters comparison, no second click");
         time->setCurrentIndex(3);QTest::qWait(300);
+        const auto splitImage=preview->pixmap().toImage();
+        const auto comparedPath=out.filePath("photo-ab-export.png");
+        QString compareError;
+        check(photo->savePreview(comparedPath,&compareError),"export the clean current frame while comparing");
+        frame("photo-ab");
+        w.resize(980,720);QTest::qWait(175);
+        check(compareAB->isChecked() && time->isVisible() && output->isVisible(),"Quick comparison and output are reachable at 980");
+        frame("photo-ab-narrow");
+        w.resize(1260,820);QTest::qWait(175);
+        QTest::mouseClick(compareAB,Qt::LeftButton);QTest::qWait(80);
+        const auto eveningPath=out.filePath("photo-ab-full-b.png");
+        check(!compareAB->isChecked() && photo->savePreview(eveningPath,&compareError) &&
+              !QImage(comparedPath).isNull() && QImage(comparedPath)==QImage(eveningPath),
+              "export in comparison is pixel-identical to B in normal Preview, with no split or labels");
         const auto dusk=preview->pixmap().toImage();
         const auto sample=[](const QImage &image){return image.scaled(32,24,Qt::IgnoreAspectRatio,Qt::SmoothTransformation);};
-        const auto am=sample(day),pm=sample(dusk);
+        const auto am=sample(day),pm=sample(dusk),split=sample(splitImage);
         int distinct=0,different=0;
-        if(!am.isNull() && !pm.isNull())for(int y=3;y<21;++y)for(int x=4;x<28;++x){
-            distinct+=am.pixel(x,y)!=am.pixel(0,0);
-            different+=am.pixel(x,y)!=pm.pixel(x,y);
-        }
-        check(distinct>15 && different>15 && d.data()==untouched && d.undo.index()==baseline,
-              "photo time changes real GL pixels without changing room lighting");
-        check(compareAB->isEnabled(),"same camera and dimensions allow the Quick light comparison");
-        QTest::mouseClick(compareAB,Qt::LeftButton);QTest::qWait(140);
-        const auto split=sample(preview->pixmap().toImage());
         const auto error=[](QColor a,QColor b){return qAbs(a.red()-b.red())+qAbs(a.green()-b.green())+qAbs(a.blue()-b.blue());};
         int ownLeft=0,otherLeft=0,ownRight=0,otherRight=0;
-        if(!split.isNull())for(int y=3;y<21;++y)for(int x=4;x<28;++x) {
+        if(!am.isNull() && !pm.isNull() && !split.isNull())for(int y=4;y<21;++y)for(int x=4;x<28;++x) {
+            distinct+=am.pixel(x,y)!=am.pixel(0,0);
+            different+=am.pixel(x,y)!=pm.pixel(x,y);
             if(x<14){ownLeft+=error(split.pixelColor(x,y),am.pixelColor(x,y));otherLeft+=error(split.pixelColor(x,y),pm.pixelColor(x,y));}
             if(x>17){ownRight+=error(split.pixelColor(x,y),pm.pixelColor(x,y));otherRight+=error(split.pixelColor(x,y),am.pixelColor(x,y));}
         }
-        check(compareAB->isChecked() && ownLeft<otherLeft && ownRight<otherRight &&
+        check(distinct>15 && different>15 && ownLeft<otherLeft && ownRight<otherRight &&
               v->cameraView()==camera && v->cameraPosition()==eye &&
               d.data()==untouched && d.undo.index()==baseline && d.selection()==selection,
               "the real viewport split displays pinned daylight at left, evening at right, without changing camera or project");
-        frame("photo-ab");
-        QTest::mouseClick(compareAB,Qt::LeftButton);QTest::qWait(80);
-        check(!compareAB->isChecked()&&sample(preview->pixmap().toImage())==pm,"turning comparison off restores the current full frame");
         QTest::mouseClick(clearA,Qt::LeftButton);QTest::qWait(80);
         check(!compareAB->isEnabled()&&!clearA->isEnabled()&&pinA->isEnabled(),"Clear A returns to the simple Quick path");
         QTest::mouseClick(advanced,Qt::LeftButton);QTest::qWait(130);

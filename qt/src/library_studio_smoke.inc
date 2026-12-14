@@ -95,6 +95,25 @@ void exerciseLibrary(Window &window,const QDir &out){
         auto *search=sheet->findChild<QLineEdit *>("studio-search");
         requireStudio(grid && categories && search && grid->count()==17,"16 built-ins plus the public chair");
         button(sheet,"studio-edit");
+        auto *place=button(sheet,"studio-place");
+        auto *preview=sheet->findChild<QWidget *>("studio-preview");
+        auto *dims=sheet->findChild<QLabel *>("studio-dimensions");
+        auto *sources=sheet->findChild<QTreeWidget *>("studio-sources");
+        requireStudio(sources && preview && dims && dims->text().startsWith("832") &&
+                      place->mapTo(sheet,place->rect().bottomRight()).y()<preview->mapTo(sheet,QPoint()).y() &&
+                      dims->mapTo(sheet,dims->rect().bottomRight()).y()<preview->mapTo(sheet,QPoint()).y(),
+                      "size and placement stay together above the mesh");
+        auto *last=sources->topLevelItem(sources->topLevelItemCount()-1);
+        requireStudio(last && std::abs(sources->viewport()->height()-sources->visualItemRect(last).bottom()-1)<5,
+                      "the source list ends after its last library");
+        // A second selection must cancel any earlier Enter, even during
+        // preview debounce. Returning to the original must not inherit it.
+        auto *woven=grid->currentItem();
+        requireStudio(woven && woven->text()=="Woven chair" && grid->item(0)!=woven,"original chair initially selected");
+        grid->setCurrentRow(0);QTest::keyClick(grid,Qt::Key_Return);
+        grid->setCurrentItem(woven);button(sheet,"studio-place");
+        requireStudio(sheet->isVisible() && doc.data()==starting && doc.undo.index()==undo,
+                      "changing the selection cancels deferred placement");
         QTest::qWait(380);
         capture(sheet,"library-browser");
         const auto category=categories->findItems("Seating",Qt::MatchExactly);
@@ -168,8 +187,21 @@ void exerciseLibrary(Window &window,const QDir &out){
     requireStudio(native->widthGuides==1 && native->state.pieces[0].keepWidth &&
                   std::abs(mesh.localSize.x()-.952)<.000002,"guide, size and fixed part survive restart");
     requireStudio(furnitureGlb(copy.name,mesh.mesh,mesh.materials)==bytes,"editable source reproduces the exact object-only placement GLB");
-    auto *original=open("Woven chair");button(original,"studio-place")->click();QTest::qWait(90);
-    requireStudio(doc.objects().size()==1 && doc.selectedObject()["catalogId"]=="woven","place original chair after restart");
+    auto *original=open("Woven chair");
+    auto *grid=original->findChild<QListWidget *>("studio-grid");
+    requireStudio(grid && grid->currentItem() && grid->currentItem()->text()=="Woven chair",
+                  "original model is available for immediate placement");
+    auto *woven=grid->currentItem();
+    grid->setCurrentRow(0);grid->scrollToItem(woven,QAbstractItemView::PositionAtCenter);
+    const auto at=grid->visualItemRect(woven).center();
+    requireStudio(grid->itemAt(at)==woven,"original model is in view");
+    QTest::mouseClick(grid->viewport(),Qt::LeftButton,Qt::NoModifier,at);
+    QTest::keyClick(grid,Qt::Key_Return);
+    QElapsedTimer placed;placed.start();
+    while(doc.objects().isEmpty() && placed.elapsed()<5000)QTest::qWait(20);
+    QTest::qWait(90);
+    requireStudio(doc.objects().size()==1 && doc.selectedObject()["catalogId"]=="woven",
+                  "click then immediate Enter places the selected model exactly once");
     const auto first=doc.selectedObject();
     requireStudio(doc.move(doc.moved({-.72,0})),"position original to the left");
     auto *saved=open("Sienna chair");button(saved,"studio-place")->click();QTest::qWait(90);

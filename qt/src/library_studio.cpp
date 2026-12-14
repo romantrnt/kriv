@@ -66,6 +66,25 @@ QLabel *plain(const QString &text={}) {
     auto *title=new QLabel(text);title->setTextFormat(Qt::PlainText);
     return title;
 }
+// Imported names are unbounded. Keep the two lines and action targets
+// stationary while browsing, but expose the complete strings to hover and AT.
+class BrowserLabel final : public QLabel {
+public:
+    BrowserLabel(){
+        setTextFormat(Qt::PlainText);
+        setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+    }
+    void showText(const QString &value){
+        setText(value);setToolTip(Qt::convertFromPlainText(value));
+    }
+protected:
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);
+        p.setPen(palette().color(foregroundRole()));
+        p.drawText(rect(),Qt::AlignVCenter|Qt::AlignLeft|Qt::TextSingleLine,
+                   fontMetrics().elidedText(text(),Qt::ElideRight,width()));
+    }
+};
 QWidget *panel(const char *name="studioPanel") {
     auto *widget=new QWidget;widget->setObjectName(name);widget->setAttribute(Qt::WA_StyledBackground);return widget;
 }
@@ -146,6 +165,10 @@ public:
         m_cache.setMaxCost(160);m_workers.setMaxThreadCount(2);
     }
     ~Tiles() override {m_workers.clear();m_workers.waitForDone();}
+    void resetEntries(){
+        // Re-importing a manifest can give the same row a different model.
+        ++m_generation;m_cache.clear();m_waiting.clear();
+    }
     QSize sizeHint(const QStyleOptionViewItem &,const QModelIndex &) const override {
         return m_list->gridSize().shrunkBy({2,2,2,2});
     }
@@ -210,12 +233,13 @@ private:
                !m_list->visualRect(index).intersects(m_list->viewport()->rect()))continue;
             m_pending.insert(id);
             QPointer<Tiles> guard(const_cast<Tiles *>(this));
-            m_workers.start([guard,id,entry=m_entries.at(id),builtin=m_builtin] {
+            m_workers.start([guard,id,entry=m_entries.at(id),builtin=m_builtin,generation=m_generation] {
                 const auto image=thumbnail(entry,builtin);
-                QMetaObject::invokeMethod(qApp,[guard,id,image]{
+                QMetaObject::invokeMethod(qApp,[guard,id,image,generation]{
                     if(!guard)return;
                     guard->m_pending.remove(id);
-                    guard->m_cache.insert(id,new QPixmap(QPixmap::fromImage(image)));
+                    if(generation==guard->m_generation)
+                        guard->m_cache.insert(id,new QPixmap(QPixmap::fromImage(image)));
                     if(auto *item=guard->m_list->item(id);item && !item->isHidden()){
                         const auto dirty=guard->m_list->visualItemRect(item).intersected(guard->m_list->viewport()->rect());
                         if(!dirty.isEmpty())guard->m_list->viewport()->update(dirty);
@@ -228,6 +252,7 @@ private:
     QListWidget *m_list;
     const QVector<Entry> &m_entries;
     Builtin m_builtin;
+    int m_generation=0;
     mutable QCache<int,QPixmap> m_cache;
     mutable QSet<int> m_pending;
     mutable QMap<int,QPersistentModelIndex> m_waiting;
@@ -296,7 +321,10 @@ private:
     int m_width=154;
     void sizeCells() {
         const int available=std::max(60,viewport()->width()-9);
-        const int width=available/std::max(1,available/m_width);
+        // Use the nearest fit. Two 151 px cards beat a single 302 px card
+        // when the preferred size is 154. The slider still controls density.
+        const int columns=std::clamp(qRound(double(available)/m_width),1,std::max(1,available/103));
+        const int width=available/columns;
         const auto target=viewMode()==IconMode?QSize(width,int(width*.66)+fontMetrics().height()+15):QSize(available,53);
         if(gridSize()!=target)setGridSize(target);
     }
@@ -312,7 +340,8 @@ public:
             auto incoming=import(path);
             if(incoming.isEmpty())return;
             const auto manifest=incoming.first().manifest;
-            m_entries.removeIf([&](const Entry &entry){return entry.manifest==manifest;});
+            if(m_entries.removeIf([&](const Entry &entry){return entry.manifest==manifest;}))
+                m_tiles->resetEntries();
             const auto key=incoming.first().key();
             m_entries.append(incoming);
             populate(key);
@@ -337,6 +366,10 @@ public:
             QListWidget::item:selected, QTreeWidget::item:selected { background:@highlight@; color:@ink@; }
             QLineEdit, QComboBox, QDoubleSpinBox, QPushButton, QToolButton { border-radius:3px; min-height:16px; padding:2px 4px; }
             QPushButton { padding:2px 7px; border:1px solid transparent; background:@value@; }
+            QPushButton#studio-edit { padding:2px; background:transparent; }
+            QPushButton#studio-edit:hover { background:@highlight@; }
+            QPushButton#studio-edit:pressed { background:@input@; }
+            QPushButton#studio-place { font-weight:600; padding:3px 9px; }
             QPushButton:hover { background:@active@; }
             QPushButton:pressed, QPushButton[primary="true"]:pressed { background:@input@; }
             QPushButton:focus { border:1px solid palette(placeholder-text); }
@@ -375,7 +408,7 @@ public:
         bind("library-find",QKeySequence::Find,m_search,label("Search models, tags and categories"),
              [this]{if(!editing()){m_search->setFocus();m_search->selectAll();}});
         bind("library-edit-model",QKeySequence("Ctrl+E"),m_edit,label("Edit a copy without changing the source"),
-             [this]{if(!editing() && m_edit->isEnabled())openEditor();});
+             [this]{request(BrowserAction::Edit);});
         bind("file-save",QKeySequence::Save,findChild<QPushButton *>("studio-save"),label("Save to My models without replacing the original"),
              [this]{if(editing())saveCopy(false);});
         bind("library-save-place",QKeySequence("Ctrl+Return"),findChild<QPushButton *>("studio-save-place"),
@@ -392,6 +425,11 @@ public:
     void reject() override {
         if(editing()){back();return;}
         QDialog::reject();
+    }
+    void done(int result) override {
+        // A dismissed browser cannot place or edit a late worker result.
+        ++m_request;m_loading=false;m_pending=BrowserAction::None;
+        QDialog::done(result);
     }
 protected:
     void resizeEvent(QResizeEvent *event) override {
@@ -411,8 +449,9 @@ protected:
     }
     void keyPressEvent(QKeyEvent *event) override {
         if(event->key()==Qt::Key_Return || event->key()==Qt::Key_Enter){
-            if(!editing() && m_placeButton->isEnabled())placeCurrent();
-            else if(editing() && focusWidget())focusWidget()->clearFocus();
+            if(!editing()){
+                if(!event->isAutoRepeat())request(focusWidget()==m_edit?BrowserAction::Edit:BrowserAction::Place);
+            }else if(focusWidget())focusWidget()->clearFocus();
             event->accept();return;
         }
         QDialog::keyPressEvent(event);
@@ -427,11 +466,16 @@ private:
     Grid *m_grid=nullptr;
     QLineEdit *m_search=nullptr,*m_name=nullptr;
     QComboBox *m_category=nullptr;
-    QLabel *m_title=nullptr,*m_facts=nullptr,*m_status=nullptr,*m_count=nullptr;
+    BrowserLabel *m_title=nullptr,*m_sourceLine=nullptr;
+    QLabel *m_facts=nullptr,*m_status=nullptr,*m_count=nullptr;
+    Tiles *m_tiles=nullptr;
     Preview *m_sample=nullptr,*m_canvas=nullptr;
     QPushButton *m_edit=nullptr,*m_placeButton=nullptr;
     QThreadPool m_loader;
-    int m_request=0,m_current=-1,m_openRequest=-1;
+    enum class BrowserAction { None,Edit,Place };
+    BrowserAction m_pending=BrowserAction::None;
+    int m_request=0,m_current=-1;
+    bool m_loading=false;
     QByteArray m_bytes;
     std::optional<Model> m_model;
     QTreeWidget *m_parts=nullptr;
@@ -487,10 +531,14 @@ private:
         auto *top=panel("studioTop");auto *bar=line();top->setLayout(bar);bar->setContentsMargins(5,3,5,3);
         auto *scene=action("studio-scene","arrow-back-up",label("Scene"));
         connect(scene,&QPushButton::clicked,this,&QDialog::reject);
-        bar->addWidget(scene);bar->addSpacing(5);bar->addWidget(heading(label("Library")));bar->addStretch(1);
+        bar->addWidget(scene);bar->addSpacing(5);bar->addWidget(heading(label("Library")));
+        m_count=plain();m_count->setProperty("muted",true);
+        m_count->setMinimumWidth(fontMetrics().horizontalAdvance("000 / 000"));
+        bar->addWidget(m_count);bar->addStretch(1);
         m_search=new QLineEdit;m_search->setObjectName("studio-search");
         m_search->setPlaceholderText(label("Search models, tags and categories"));
         m_search->setToolTip(label("Search models, tags and categories"));
+        m_search->setMinimumWidth(fontMetrics().horizontalAdvance(m_search->placeholderText())+50);
         m_search->setClearButtonEnabled(true);m_search->addAction(outlineIcon("search"),QLineEdit::LeadingPosition);
         bar->addWidget(m_search,3);bar->addStretch(1);
         auto *scale=new QSlider(Qt::Horizontal);scale->setRange(103,220);scale->setValue(154);
@@ -503,42 +551,50 @@ private:
         auto *body=split(layout);
         auto *rail=panel();auto *sources=column(rail);rail->setMinimumWidth(134);
         sources->addWidget(heading(label("Libraries")));
-        m_sources=tree("studio-sources");sources->addWidget(m_sources,1);
+        m_sources=tree("studio-sources");sources->addWidget(m_sources);
+        sources->addSpacing(4);
         sources->addWidget(heading(label("Categories")));
         m_categories=tree("studio-categories");sources->addWidget(m_categories,3);
         body->addWidget(rail);
         auto *well=panel("studioWell");auto *cards=column(well,3);
         m_grid=new Grid;m_grid->setMinimumWidth(150);
-        m_grid->setItemDelegate(new Tiles(m_grid,m_entries,m_builtin));
+        m_tiles=new Tiles(m_grid,m_entries,m_builtin);m_grid->setItemDelegate(m_tiles);
         cards->addWidget(m_grid,1);body->addWidget(well);
         auto *details=panel();auto *info=column(details);
-        details->setMinimumWidth(203);
-        m_title=heading({});m_title->setObjectName("studio-title");m_title->setWordWrap(true);
-        info->addWidget(m_title);
-        m_sample=new Preview;m_sample->setObjectName("studio-preview");
-        m_sample->setToolTip(label("Drag to orbit. Shift-drag to pan. Double-click to edit."));
-        m_sample->activated=[this]{if(m_edit->isEnabled())openEditor();};
-        info->addWidget(m_sample,1);
-        m_facts=plain();m_facts->setWordWrap(true);m_facts->setMinimumHeight(50);info->addWidget(m_facts);
-        auto *actions=line();
-        m_edit=action("studio-edit","pencil",label("Edit model"));
-        m_edit->setToolTip(label("Edit a copy without changing the source"));
+        // Long catalogue strings elide within a stable header. Keep room
+        // for translated command labels and typical two-part breadcrumbs.
+        details->setMinimumWidth(286);
+        auto *commands=line(3);
+        m_title=new BrowserLabel;m_title->setProperty("heading",true);m_title->setObjectName("studio-title");
+        commands->addWidget(m_title,1);
+        m_edit=action("studio-edit","pencil",{});m_edit->setFixedWidth(26);
+        m_edit->setAccessibleName(label("Edit model"));
         m_placeButton=action("studio-place","cube-plus",label("Place"));
         m_placeButton->setToolTip(label("Place in the scene")+"  (Enter)");
         m_placeButton->setProperty("primary",true);
-        actions->addWidget(m_edit,1);actions->addWidget(m_placeButton,1);info->addLayout(actions);
-        body->addWidget(details);distribute(body,198,620,350);
-        auto *footer=line();m_count=plain();m_status=plain();
-        m_status->setProperty("muted",true);m_status->setWordWrap(true);
-        m_status->setAlignment(Qt::AlignRight|Qt::AlignVCenter);
-        footer->addWidget(m_count);footer->addWidget(m_status,1);
-        layout->addLayout(footer);
+        commands->addWidget(m_edit);commands->addWidget(m_placeButton);info->addLayout(commands);
+        m_facts=plain();m_facts->setObjectName("studio-dimensions");
+        m_facts->setToolTip(label("Overall width × depth × height"));info->addWidget(m_facts);
+        m_sourceLine=new BrowserLabel;m_sourceLine->setObjectName("studio-origin");
+        m_sourceLine->setForegroundRole(QPalette::PlaceholderText);info->addWidget(m_sourceLine);
+        m_status=plain();m_status->setObjectName("studio-feedback");
+        m_status->setWordWrap(true);m_status->hide();info->addWidget(m_status);
+        m_sample=new Preview;m_sample->setObjectName("studio-preview");
+        m_sample->setToolTip(label("Drag to orbit. Shift-drag to pan. Double-click to edit."));
+        m_sample->activated=[this]{request(BrowserAction::Edit);};
+        info->addWidget(m_sample,1);
+        body->addWidget(details);
+        body->setStretchFactor(0,0);body->setStretchFactor(1,1);body->setStretchFactor(2,1);
+        int railWidth=186;
+        for(const auto &entry:std::as_const(m_entries))if(!entry.kind.isEmpty())
+            railWidth=std::max(railWidth,fontMetrics().horizontalAdvance(entry.asset.category)+62);
+        body->setSizes({std::min(railWidth,220),676,336});
         connect(m_search,&QLineEdit::textChanged,this,[this]{filter();});
         connect(m_sources,&QTreeWidget::currentItemChanged,this,[this]{categories();filter();});
         connect(m_categories,&QTreeWidget::currentItemChanged,this,[this]{filter();});
         connect(m_grid,&QListWidget::currentItemChanged,this,[this]{preview();});
         connect(m_grid,&QListWidget::itemDoubleClicked,this,[this]{
-            if(m_edit->isEnabled())openEditor();else m_openRequest=m_request;
+            request(BrowserAction::Edit);
         });
         connect(m_edit,&QPushButton::clicked,this,[this]{openEditor();});
         connect(m_placeButton,&QPushButton::clicked,this,[this]{placeCurrent();});
@@ -557,6 +613,7 @@ private:
     }
     void populate(const QString &key){
         int target=0;
+        m_current=-1;
         QMap<QString,int> counts;
         QMap<QString,QString> libraries;
         {
@@ -568,13 +625,17 @@ private:
                 ++counts[entry.manifest];libraries.insert(entry.manifest,entry.library);
                 auto *tile=new QListWidgetItem(entry.asset.name,m_grid);
                 tile->setData(Qt::UserRole,i);
-                tile->setToolTip(Qt::convertFromPlainText(entry.asset.name+"\n"+entry.library+" / "+entry.asset.category));
+                tile->setToolTip(Qt::convertFromPlainText(entry.asset.name+"\n"+entry.library+" / "+entry.asset.category+
+                                                          "\n"+label("Double-click to edit    |    Enter to place")));
             }
             auto *all=row(m_sources,label("All models"),"layout-grid",m_entries.size(),QString{});
             const auto local=Model::manifestPath();
             auto *mine=row(m_sources,label("My models"),"archive",counts.value(local),local);
             for(auto it=libraries.cbegin();it!=libraries.cend();++it)if(it.key()!=local)
                 row(m_sources,it.value(),it.key()==":builtin"?"cube":"folders",counts.value(it.key()),it.key());
+            m_sources->ensurePolished();
+            const auto rows=std::min(m_sources->topLevelItemCount(),8);
+            m_sources->setMaximumHeight(rows*m_sources->sizeHintForRow(0)+2*m_sources->frameWidth());
             const bool personal=target<m_entries.size() && m_entries.at(target).manifest==local;
             m_sources->setCurrentItem(personal?mine:all);
         }
@@ -614,40 +675,56 @@ private:
             if(target<0 || target>=m_grid->count() || m_grid->item(target)->isHidden())target=first;
             m_grid->setCurrentRow(target);m_grid->setUpdatesEnabled(true);
         }
-        m_count->setText(label("Models: %1").arg(count));
+        m_count->setText(count==m_entries.size()?QString():QString("%1 / %2").arg(count).arg(m_entries.size()));
+        m_count->setAccessibleName(label("Models: %1").arg(count));
         if(target>=0)m_grid->scrollToItem(m_grid->currentItem(),QAbstractItemView::EnsureVisible);
-        preview();
+        // Keep the current orbit and ready actions when filtering the same item.
+        if(target!=m_current || !m_placeButton->isEnabled())preview();
+    }
+    void feedback(const QString &text){
+        m_status->setText(text);m_status->setVisible(!text.isEmpty());
+    }
+    void request(BrowserAction action){
+        if(editing() || m_current<0)return;
+        // Enter, Ctrl+E or a double click can arrive during the 35 ms debounce.
+        // Consume once, only for this selection, never on a later result.
+        if(m_loading){m_pending=action;return;}
+        if(action==BrowserAction::Edit && m_edit->isEnabled())openEditor();
+        else if(action==BrowserAction::Place)placeCurrent();
     }
     void preview(const QString &failure={}){
         m_current=m_grid->currentRow();m_loader.clear();m_bytes.clear();
         const int serial=++m_request;
+        m_pending=BrowserAction::None;m_loading=m_current>=0;
         m_placeButton->setEnabled(false);m_edit->setEnabled(false);
-        m_sample->display({});m_facts->clear();
+        m_sample->display({});feedback(failure);
         if(m_current<0){
-            m_title->setText(label("No models"));
-            m_status->setText(selectedValue(m_sources)==Model::manifestPath() && m_search->text().isEmpty()?
-                              label("Use Edit model to make your first copy."):label("Try a different search or category."));
+            m_title->showText(label("No models"));m_facts->clear();m_sourceLine->showText({});
+            feedback(selectedValue(m_sources)==Model::manifestPath() && m_search->text().isEmpty()?
+                     label("Use Edit model to make your first copy."):label("Try a different search or category."));
             return;
         }
         const auto entry=m_entries.at(m_current);
-        m_title->setText(entry.asset.name);m_status->setText(label("Preparing preview…"));
-        m_facts->setText(entry.library+"\n"+entry.asset.category);
+        m_title->showText(entry.asset.name);m_facts->setText(label("Preparing preview…"));
+        m_sourceLine->showText(entry.library+" / "+entry.asset.category);
         // A fast keyboard pass should not parse all the GLBs it crosses.
-        QTimer::singleShot(35,this,[this,serial,entry,failure]{
+        QTimer::singleShot(35,this,[this,serial,entry]{
             if(serial!=m_request)return;
             QPointer<Studio> owner(this);
-            m_loader.start([owner,serial,entry,failure,builtin=m_builtin]{
+            m_loader.start([owner,serial,entry,builtin=m_builtin]{
                 auto data=load(entry,builtin);
-                QMetaObject::invokeMethod(qApp,[owner,serial,entry,failure,data=std::move(data)]() mutable {
+                QMetaObject::invokeMethod(qApp,[owner,serial,data=std::move(data)]() mutable {
                     if(!owner || owner->m_request!=serial)return;
-                    if(!data.error.isEmpty()){owner->m_status->setText(data.error);return;}
+                    owner->m_loading=false;
+                    const auto action=owner->m_pending;owner->m_pending=BrowserAction::None;
+                    if(!data.error.isEmpty()){
+                        owner->m_facts->clear();owner->feedback(data.error);return;
+                    }
                     owner->m_bytes=std::move(data.bytes);
-                    owner->m_facts->setText(entry.library+" / "+entry.asset.category+"\n"+
-                                            dimensions(data.model.extent()));
+                    owner->m_facts->setText(dimensions(data.model.extent()));
                     owner->m_sample->display(std::move(data.model));
                     owner->m_edit->setEnabled(true);owner->m_placeButton->setEnabled(true);
-                    if(owner->m_openRequest==serial){owner->openEditor();return;}
-                    owner->m_status->setText(failure.isEmpty()?label("Double-click to edit    |    Enter to place"):failure);
+                    if(owner->isVisible())owner->request(action);
                 },Qt::QueuedConnection);
             },1);
         });
@@ -658,7 +735,7 @@ private:
         auto entry=m_entries.at(m_current);
         if(entry.kind.isEmpty())entry.asset.sha256=QString::fromLatin1(QCryptographicHash::hash(m_bytes,QCryptographicHash::Sha256).toHex());
         if(m_place(entry,error))accept();
-        else m_status->setText(error);
+        else feedback(error);
     }
     QWidget *transformFields(int group,const QString &text){
         auto *block=panel("studioWell");auto *fields=column(block,5);
@@ -855,7 +932,7 @@ private:
         const auto &entry=m_entries.at(m_current);
         QString error;
         auto model=Model::open(entry.asset,m_bytes,entry.manifest==Model::manifestPath(),error);
-        if(!model){m_status->setText(error);return;}
+        if(!model){feedback(error);return;}
         m_model=std::move(model);
         m_initial=m_model->state;m_past.clear();m_future.clear();m_beforeDrag.reset();
         m_part=-1;

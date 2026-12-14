@@ -87,6 +87,7 @@ protected:
         // The persistent tool and view have a non-colour cue. Hover and a
         // second independent switch can never impersonate the active mode.
         if(selected && rail)p.drawRoundedRect(QRectF(1.5,center.y()-5,1.5,10),.75,.75);
+        if(selected && face==Face::Toggle)p.drawEllipse(QPointF(width()-3.,height()-3.),1.25,1.25);
         if(selected && mode)p.drawRoundedRect(QRectF(center.x()-3,height()-2,6,1.25),.6,.6);
         if(focus) {
             p.setBrush(Qt::NoBrush);

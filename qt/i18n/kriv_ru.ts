@@ -648,12 +648,14 @@
         <message><source>Advanced → Temporary folder: choose an existing absolute folder or clear the field.</source><translation>Дополнительно → Временная папка: укажите полный путь к существующей папке или очистите поле.</translation></message>
         <message><source>Cannot create a render folder. Check space, quota and permissions, or change Advanced → Temporary folder.</source><translation>Не удалось создать папку рендера. Проверьте свободное место, квоту и права или измените настройку «Дополнительно → Временная папка».</translation></message>
         <message><source>Pin A</source><translation>Закрепить A</translation></message>
-        <message><source>Keep this quick preview as frame A until you leave Photo.</source><translation>Запомнить этот кадр до выхода из режима фото.</translation></message>
+        <message><source>Compare against this quick preview until you leave Photo.</source><translation>Сравнивать с этим кадром до выхода из режима фото.</translation></message>
+        <message><source>A  Pinned</source><translation>A  Закреплён</translation></message>
+        <message><source>B  Current</source><translation>B  Текущий</translation></message>
         <message><source>Compare A / B</source><translation>Сравнить A / B</translation></message>
         <message><source>Clear A</source><translation>Убрать A</translation></message>
         <message><source>Replace A</source><translation>Заменить A</translation></message>
-        <message><source>A on the left, B on the right. Save preview saves B only.</source><translation>Слева A, справа B. На снимок попадёт только B.</translation></message>
-        <message><source>A pinned. Change the light to compare.</source><translation>Кадр A закреплён. Измените свет для сравнения.</translation></message>
+        <message><source>Adjust the light to update B. Save preview saves B only.</source><translation>Измените свет, чтобы обновить B. Снимок сохранит только B.</translation></message>
+        <message><source>A pinned. Use Compare A / B to show the split again.</source><translation>Кадр A закреплён. Нажмите «Сравнить A / B», чтобы снова увидеть оба кадра.</translation></message>
         <message><source>Match the camera, lens and image size to compare with A.</source><translation>Для сравнения верните ракурс, угол обзора и размер кадра A.</translation></message>
         <message><source>Exposure trim</source><translation>Экспокоррекция</translation></message>
         <message><source>Reduce grain</source><translation>Убрать шум</translation></message>
@@ -1824,6 +1826,10 @@
         <message>
             <source>Built-in</source>
             <translation>Встроенная</translation>
+        </message>
+        <message>
+            <source>Search</source>
+            <translation>Поиск</translation>
         </message>
         <message>
             <source>Find furniture</source>

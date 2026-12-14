@@ -45,5 +45,32 @@ int main(int argc,char **argv) {
     QDropEvent drop(QPointF(5,5),Qt::CopyAction|Qt::MoveAction,&mime,Qt::NoButton,Qt::NoModifier);
     QApplication::sendEvent(&target,&drop);
     if(!drop.isAccepted()||drop.dropAction()!=Qt::CopyAction||dropped!=json.fileName())return 11;
+
+    const auto parse=[](const QJsonObject &o){return readRenderPreset(QJsonDocument(o).toJson());};
+    auto lighting=preset;lighting.remove("render");
+    if(parse(lighting)!=lighting)return 12;
+    lighting["version"]=2;
+    if(parse(lighting))return 13;
+    for(bool ceiling:{false,true})for(bool grain:{false,true}){
+        auto current=preset;current["version"]=2;
+        auto render=preset["render"].toObject();
+        render["interiorCeiling"]=ceiling;render["reduceGrain"]=grain;
+        current["render"]=render;
+        if(parse(current)!=current)return 14;
+        for(const auto *key:{"interiorCeiling","reduceGrain"}){
+            auto missing=render;missing.remove(key);current["render"]=missing;
+            if(parse(current))return 15;
+            auto numeric=render;numeric[key]=1;current["render"]=numeric;
+            if(parse(current))return 16;
+        }
+        current["render"]=render;
+        for(int version:{1,3}){
+            current["version"]=version;
+            if(parse(current))return 17;
+        }
+        current["version"]=2;
+        render["output"]="not-a-portable-setting";current["render"]=render;
+        if(parse(current))return 18;
+    }
     return 0;
 }

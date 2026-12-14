@@ -30,7 +30,9 @@ inline std::optional<QJsonObject> readRenderPreset(const QByteArray &bytes) {
     const auto name=p["name"].toString().trimmed();
     const auto lighting=p["lighting"].toInt(-1);
     const auto look=p["windowLook"].toObject();
-    if(p.size()!=(p.contains("render")?7:6) || p["schema"]!="kriv.render-preset" || p["version"]!=1
+    const int version=p["version"].toInt();
+    if((version!=1 && version!=2) || (version==2 && !p.contains("render"))
+        ||p.size()!=(p.contains("render")?7:6) || p["schema"]!="kriv.render-preset"
         ||name.isEmpty()||name.size()>80||lighting<0||lighting>2||!p["interior"].isBool()
         ||!validWindowLook(look))return {};
     for(auto it=look.begin();it!=look.end();++it)
@@ -41,7 +43,8 @@ inline std::optional<QJsonObject> readRenderPreset(const QByteArray &bytes) {
             const auto v=r[key];const auto n=v.toDouble();
             return v.isDouble()&&n>=min&&n<=max&&(!integer||v.toInt(-1)==n);
         };
-        if(r.size()!=9||!r["dof"].isBool()||!range("width",32,8192,true)
+        if(version==2 && (!r["interiorCeiling"].isBool() || !r["reduceGrain"].isBool()))return {};
+        if(r.size()!=(version==2?11:9)||!r["dof"].isBool()||!range("width",32,8192,true)
            ||!range("height",32,8192,true)||!range("samples",1,4096,true)||!range("style",0,2,true)
            ||!range("compensation",-3,3)||!range("fov",15,100)||!range("focusMm",50,1000000)
            ||!range("fStop",.7,32))return {};
@@ -72,23 +75,31 @@ inline void openRenderPresets(QWidget *parent,Document &document,
             name=base.left(80-suffix.size())+suffix;
         }
         preset["name"]=name;
-        if(entries.size()>=100){presetWarning(QObject::tr("A maximum of 100 presets may be saved."));return;}
+        if(entries.size()>=100){presetWarning(QObject::tr("A maximum of 100 presets may be saved."));return false;}
+        const auto previous=settings.value(key);
         entries.append(QJsonDocument(preset).toJson(QJsonDocument::Compact));
         settings.setValue(key,entries);
         settings.sync();
-        if(settings.status()!=QSettings::NoError)presetWarning(QObject::tr("Could not save presets to your profile."));
+        if(settings.status()!=QSettings::NoError){
+            entries.removeLast();
+            if(previous.isValid())settings.setValue(key,previous);
+            else settings.remove(key);
+            presetWarning(QObject::tr("Could not save presets to your profile."));
+            return false;
+        }
         list->addItem(preset["name"].toString());
         list->setCurrentRow(list->count()-1);
+        return true;
     };
     const auto import=[&](const QString &path) {
         QFile file(path);
-        if(!file.open(QIODevice::ReadOnly)){presetWarning(file.errorString());return;}
+        if(!file.open(QIODevice::ReadOnly)){presetWarning(file.errorString());return false;}
         const auto preset=readRenderPreset(file.read(65537));
         if(!preset || file.error()!=QFileDevice::NoError){
-            presetWarning(QObject::tr("Expected a valid Kriv render preset (JSON, version 1). Furniture manifests belong in the library."));
-            return;
+            presetWarning(QObject::tr("Expected a valid Kriv render preset (JSON, version 1 or 2). Furniture manifests belong in the library."));
+            return false;
         }
-        append(*preset);
+        return append(*preset);
     };
     LocalJsonDropTarget<QDialog> dialog(parent,import);
     dialog.setWindowTitle(QObject::tr("Render presets"));
@@ -128,7 +139,7 @@ inline void openRenderPresets(QWidget *parent,Document &document,
         auto look=current.isEmpty()?defaultWindowLook():QJsonObject{};
         const auto known=defaultWindowLook();
         for(auto it=current.begin();it!=current.end();++it)if(known.contains(it.key()))look.insert(it.key(),it.value());
-        const auto preset=readRenderPreset(QJsonDocument(QJsonObject{{"schema","kriv.render-preset"},{"version",1},
+        const auto preset=readRenderPreset(QJsonDocument(QJsonObject{{"schema","kriv.render-preset"},{"version",2},
             {"name",name},{"lighting",photoLighting<0?room["lighting"].toInt():photoLighting},{"interior",room["renderStyle"]=="interior"},
             {"windowLook",look},{"render",capture()}}).toJson(QJsonDocument::Compact));
         if(preset)append(*preset);
@@ -180,9 +191,15 @@ inline void openRenderPresets(QWidget *parent,Document &document,
         const auto p=selected();
         if(!p){details->clear();return;}
         const auto r=(*p)["render"].toObject();
-        details->setText(r.isEmpty()?QObject::tr("Applies scene lighting only."):
+        auto text=r.isEmpty()?QObject::tr("Applies scene lighting only."):
             QObject::tr("Applies scene lighting, %1 × %2, %3 samples, exposure trim, field of view and depth of field.")
-                .arg(r["width"].toInt()).arg(r["height"].toInt()).arg(r["samples"].toInt()));
+                .arg(r["width"].toInt()).arg(r["height"].toInt()).arg(r["samples"].toInt());
+        if((*p)["version"]==2){
+            const auto state=[](bool enabled){return enabled?QObject::tr("on"):QObject::tr("off");};
+            text+=QLatin1Char('\n')+QObject::tr("Interior ceiling: %1    Reduce grain: %2")
+                .arg(state(r["interiorCeiling"].toBool()),state(r["reduceGrain"].toBool()));
+        }
+        details->setText(text);
     };
     QObject::connect(list,&QListWidget::currentRowChanged,&dialog,update);
     list->setCurrentRow(0);

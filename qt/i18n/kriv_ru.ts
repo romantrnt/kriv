@@ -3004,7 +3004,10 @@ Unclassified: %1 m²</source>
         <message><source>Render presets</source><translation>Пресеты рендера</translation></message>
         <message><source>A maximum of 100 presets may be saved.</source><translation>Можно сохранить не более 100 пресетов.</translation></message>
         <message><source>Could not save presets to your profile.</source><translation>Не удалось сохранить пресеты в вашем профиле.</translation></message>
-        <message><source>Expected a valid Kriv render preset (JSON, version 1). Furniture manifests belong in the library.</source><translation>Нужен пресет рендера Kriv (JSON, версия 1). Файл каталога мебели перетащите в библиотеку.</translation></message>
+        <message><source>Expected a valid Kriv render preset (JSON, version 1 or 2). Furniture manifests belong in the library.</source><translation>Нужен пресет рендера Kriv (JSON, версия 1 или 2). Файл каталога мебели перетащите в библиотеку.</translation></message>
+        <message><source>Interior ceiling: %1    Reduce grain: %2</source><translation>Потолок в кадре: %1    Убрать шум: %2</translation></message>
+        <message><source>on</source><translation>вкл.</translation></message>
+        <message><source>off</source><translation>выкл.</translation></message>
         <message><source>Drop a render preset here or use Import. Imported presets are not applied automatically.</source><translation>Перетащите сюда пресет или нажмите «Импорт». Для применения выберите его и нажмите «Применить».</translation></message>
         <message><source>Save current…</source><translation>Сохранить текущие…</translation></message>
         <message><source>Save render preset</source><translation>Сохранить пресет рендера</translation></message>

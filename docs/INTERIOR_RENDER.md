@@ -38,6 +38,21 @@ it supports Undo. Use **View → Recall camera view** from Plan or 3D after open
 the file. Navigation alone never changes the bookmark. A wall edit can make an
 inside view inaccessible. Recalling it then leaves the current camera in place.
 
+## Photo presets
+
+Press **F12**, choose the time and lighting style and open **Advanced** for
+size, samples, ceiling, grain reduction and optics. **Render presets → Save
+current** creates a named copy without changing the room. **Export** writes a
+local JSON file. Use **Import** or drop a single JSON onto the preset list.
+Neither action applies it. A duplicate name gets a suffix.
+
+**Apply** changes project lighting in one undoable edit and recalls the saved
+Photo controls. It does not replace the lighting graph, move the camera or
+change the output path, temporary folder or CPU allocation. Version 2 includes
+**Interior ceiling** and **Reduce grain**. These are final-image settings,
+not live preview effects. Version 1 files leave both switches as they are;
+a lighting-only file also leaves the lens, samples and dimensions alone.
+
 ## Lighting and display
 
 The original standard preset parameters and corrected standard PNG transfer are

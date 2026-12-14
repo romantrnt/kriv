@@ -374,7 +374,13 @@ static void exerciseMotion(Window &w,const QDir &out){
         // derivative via the same dialog used by the Photo workspace.
         auto *presets=photo->findChild<QPushButton *>("render-presets");
         auto *fov=photo->findChild<QDoubleSpinBox *>("photo-fov");
-        check(presets && fov,"render profiles available on the main page");
+        auto *ceiling=photo->findChild<QCheckBox *>("photo-ceiling");
+        auto *grain=photo->findChild<QCheckBox *>("photo-smooth");
+        check(presets && fov && ceiling && grain && ceiling->isVisible() && grain->isEnabled(),
+              "render profiles and the Window light options are available");
+        QTest::keyClick(ceiling,Qt::Key_Space);
+        QTest::keyClick(grain,Qt::Key_Space);
+        check(ceiling->isChecked() && grain->isChecked(),"set both final-image options before saving");
         QTemporaryDir exchange;
         check(exchange.isValid(),"isolated transfer folder");
         const auto duskPath=exchange.filePath("Evening study.json");
@@ -400,7 +406,12 @@ static void exerciseMotion(Window &w,const QDir &out){
         const auto stored=QSettings().value("renderPresets/itemsV1").toList();
         check(savedNamed && !stored.isEmpty() && d.data()==untouched,"named photo preset saved without applying");
         auto preset=QJsonDocument::fromJson(stored.last().toByteArray()).object();
-        check(preset["lighting"].toInt()==2,"saved preset includes the photo lighting override");
+        const auto quality=preset["render"].toObject();
+        check(preset["lighting"].toInt()==2 && preset["version"]==2 &&
+              quality["interiorCeiling"]==true && quality["reduceGrain"]==true,
+              "saved preset includes the photo lighting override, ceiling and grain settings");
+        QTest::keyClick(ceiling,Qt::Key_Space);
+        QTest::keyClick(grain,Qt::Key_Space);
         QFile exportedFile(duskPath);
         check(exported && exportedFile.open(QIODevice::ReadOnly) &&
               QJsonDocument::fromJson(exportedFile.readAll()).object()==preset,
@@ -419,12 +430,14 @@ static void exerciseMotion(Window &w,const QDir &out){
             auto *apply=dialog->findChild<QPushButton *>("apply-render-preset");
             auto *list=dialog->findChild<QListWidget *>("render-preset-list");
             imported=list && apply && dropLocalJson(list->viewport(),profile.fileName()) && list->currentItem() &&
-                list->currentItem()->text()=="Late afternoon" && d.data()==untouched && apply->isEnabled();
+                list->currentItem()->text()=="Late afternoon" && d.data()==untouched && apply->isEnabled() &&
+                !ceiling->isChecked() && !grain->isChecked();
             imported=imported && dialog->grab().save(out.filePath("preset-drop.png"));
             if(imported)QTest::mouseClick(apply,Qt::LeftButton);else dialog->reject();
         });
         presets->click();QTest::qWait(240);
         check(imported && photo->isVisible() && time->currentIndex()==0 && fov->value()==49.5 &&
+              ceiling->isChecked() && grain->isChecked() &&
               d.room()["lighting"]==preset["lighting"] && d.data()["objects"]==untouched["objects"] &&
               v->cameraPosition()==eye && d.selection()==selection && d.undo.index()==baseline+1,
               "drop is inert until Apply, lighting is undoable, camera position and geometry stay put");

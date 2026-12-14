@@ -61,7 +61,9 @@ static void reloadPreset(Window &window, const QDir &out) {
     auto *open = page->findChild<QPushButton *>("render-presets");
     auto *fov = page->findChild<QDoubleSpinBox *>("photo-fov");
     auto *samples = page->findChild<QSpinBox *>("render-samples");
-    check(open && fov && samples, "manual Photo controls exposed to imported settings");
+    auto *ceiling = page->findChild<QCheckBox *>("photo-ceiling");
+    auto *grain = page->findChild<QCheckBox *>("photo-smooth");
+    check(open && fov && samples && ceiling && grain, "manual Photo controls exposed to imported settings");
     fov->setValue(83.); samples->setValue(8);
     bool ok = false;
     QTimer::singleShot(110,page,[&] {
@@ -76,7 +78,8 @@ static void reloadPreset(Window &window, const QDir &out) {
         const auto entries = QSettings().value(key).toList();
         ok = ok && entries.size()==1 && QJsonDocument::fromJson(entries.first().toByteArray()).object()==expected &&
              list->count()==1 && list->currentItem() && list->currentItem()->text()=="Dusk" &&
-             fov->value()==83. && samples->value()==8 && doc.data()==original && doc.undo.index()==history &&
+             fov->value()==83. && samples->value()==8 && !ceiling->isChecked() && !grain->isChecked() &&
+             doc.data()==original && doc.undo.index()==history &&
              apply->isEnabled() && dialog->grab().save(out.filePath("preset-"+mode+".png"));
         if (ok) QTest::mouseClick(apply,Qt::LeftButton); else dialog->reject();
     });
@@ -84,6 +87,7 @@ static void reloadPreset(Window &window, const QDir &out) {
     check(ok, fresh ? "Import file stays inert until Apply" : "Photo preset survives a full restart");
     const auto values = expected["render"].toObject();
     check(fov->value()==values["fov"].toDouble() && samples->value()==values["samples"].toInt() &&
+          ceiling->isChecked() && grain->isChecked() && grain->isEnabled() &&
           doc.data()["objects"]==original["objects"] && view->cameraPosition()==eye &&
           doc.selection()==selection && doc.room()["lighting"]==expected["lighting"] &&
           doc.undo.index()==history+1,"Apply restores rendering and lighting, not geometry or eye position");

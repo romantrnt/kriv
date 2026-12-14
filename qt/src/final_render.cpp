@@ -335,14 +335,22 @@ FinalRenderDialog::FinalRenderDialog(Viewport &viewport,QWidget *parent,Document
                 return QJsonObject{{"width",m_width->value()},{"height",m_height->value()},
                     {"samples",m_samples->value()},{"compensation",m_compensation->value()},
                     {"style",m_style->currentIndex()},{"fov",m_fov->value()},
+                    {"interiorCeiling",m_ceiling->isChecked()},{"reduceGrain",m_smooth->isChecked()},
                     {"dof",m_dof->isChecked()},{"focusMm",m_focus->value()},{"fStop",m_aperture->value()}};
-            },[this,photoLook,changed](const QJsonObject &o){
+            },[this,changed](const QJsonObject &o){
                 m_width->setValue(o["width"].toInt());m_height->setValue(o["height"].toInt());
                 m_samples->setValue(o["samples"].toInt());m_compensation->setValue(o["compensation"].toDouble());
                 m_style->setCurrentIndex(o["style"].toInt());m_fov->setValue(o["fov"].toDouble());
                 m_focus->setValue(o["focusMm"].toDouble());m_aperture->setValue(o["fStop"].toDouble());
-                m_dof->setChecked(o["dof"].toBool());changed();photoLook();
-            },m_time->currentIndex()-1,[this]{m_time->setCurrentIndex(0);refreshPhoto();});
+                // A v1 preset has no opinion on these two Photo-only choices.
+                if(o.contains("interiorCeiling"))m_ceiling->setChecked(o["interiorCeiling"].toBool());
+                if(o.contains("reduceGrain"))m_smooth->setChecked(o["reduceGrain"].toBool());
+                m_dof->setChecked(o["dof"].toBool());changed();
+            },m_time->currentIndex()-1,[this,photoLook]{
+                m_time->setCurrentIndex(0);
+                photoLook(); // Lighting-only presets can change the active scene style too.
+                refreshPhoto();
+            });
         });
     }
     connect(m_advancedToggle,&QToolButton::toggled,this,[this](bool open){m_advanced->setVisible(open);m_advancedToggle->setArrowType(open?Qt::DownArrow:Qt::RightArrow);});

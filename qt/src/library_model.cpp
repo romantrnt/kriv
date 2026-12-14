@@ -1,0 +1,393 @@
+// SPDX-License-Identifier: MIT
+#include "library_model.hpp"
+#include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QLockFile>
+#include <QQuaternion>
+#include <QSaveFile>
+#include <QScopeGuard>
+#include <QStandardPaths>
+#include <QUuid>
+#include <algorithm>
+#include <cmath>
+#include <numeric>
+
+namespace kriv {
+
+std::optional<PreparedFurniture> prepareLibraryAsset(const Document &document,const LibraryAsset &asset,QString &error) {
+    QFile file(asset.file);
+    if (!file.open(QIODevice::ReadOnly)) { error=file.errorString(); return {}; }
+    constexpr qint64 limit=20'000'000;
+    if (file.size()>limit) { error="The selected GLB exceeds 20 MB."; return {}; }
+    const auto bytes=file.read(limit+1);
+    if (file.error()!=QFileDevice::NoError) { error=file.errorString(); return {}; }
+    auto value=document.prepareFurniture(bytes,asset.root,asset.metresPerUnit,asset.name,&error);
+    if (!value) return {};
+    if(!asset.sha256.isEmpty() && asset.sha256!=value->item["asset"].toString()){
+        error=QCoreApplication::translate("LibraryStudio","This model does not match its catalogue checksum.");return {};
+    }
+    value->item["catalogId"]=asset.id;
+    if(!asset.behavior.isEmpty()){
+        auto &object=value->item;
+        object["behavior"]=asset.behavior;
+        if(asset.behavior["type"]=="textile")object["catalogSize"]=QJsonArray{object.value("w"),object.value("h"),object.value("d")};
+        if(catalogLight(object))object["on"]=asset.behavior["defaultOn"];
+        else object["on"]=false;
+        if(flatTextile(object)){
+            object["solid"]=false;
+            if(asset.behavior["placement"]=="wall")object["hung"]=true;
+        }
+    }
+    if(!asset.light.isEmpty()){
+        auto settings=asset.light;
+        value->item["on"]=settings.take("on").toBool(true);
+        if(settings.isEmpty())settings["height"]=1.08;
+        value->item["attachedLight"]=settings;
+    }
+    return value;
+}
+
+namespace studio {
+namespace {
+QString tr(const char *s){return QCoreApplication::translate("LibraryStudio",s);}
+QString hash(const QByteArray &bytes) {
+    return QString::fromLatin1(QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex());
+}
+QVector3D pos(const Vertex &v) {return {v.x,v.y,v.z};}
+QVector3D low(QVector3D a,QVector3D b){return {std::min(a.x(),b.x()),std::min(a.y(),b.y()),std::min(a.z(),b.z())};}
+QVector3D high(QVector3D a,QVector3D b){return {std::max(a.x(),b.x()),std::max(a.y(),b.y()),std::max(a.z(),b.z())};}
+Geometry finish(QVector<Vertex> vertices) {
+    auto min=pos(vertices.constFirst()),max=min;
+    for(const auto &v:std::as_const(vertices)){min=low(min,pos(v));max=high(max,pos(v));}
+    return {std::move(vertices),(min+max)*.5f,max-min};
+}
+// The primitives are part of the native model format. Their dimensions and
+// local pivot never depend on the current camera, insertion point or units.
+Geometry primitive(int sides) {
+    QVector<Vertex> mesh;
+    const auto triangle=[&](QVector3D a,QVector3D b,QVector3D c) {
+        const auto n=QVector3D::normal(a,b,c);
+        for(const auto p:{a,b,c})
+            mesh.append({p.x(),p.y(),p.z(),n.x(),n.y(),n.z(),.51f,.42f,.30f,5});
+    };
+    const auto at=[sides](int i) {
+        const double t=(sides==4?.125:0.)*2*std::acos(-1.)+i*2*std::acos(-1.)/sides;
+        const auto radius=sides==4?std::sqrt(.5):.5;
+        return QVector3D(float(std::cos(t)*radius),-.5f,float(std::sin(t)*radius));
+    };
+    const QVector3D up(0,1,0);
+    for(int i=0;i<sides;++i){
+        const auto a=at(i),b=at(i+1);
+        triangle(a,a+up,b);triangle(b,a+up,b+up);
+        triangle(a,b,up*-.5f);triangle(b+up,a+up,up*.5f);
+    }
+    return finish(std::move(mesh));
+}
+
+struct Corner {
+    float x,y,z;
+    int appearance;
+    bool operator==(const Corner &) const=default;
+    friend size_t qHash(const Corner &p,size_t seed=0) {
+        return qHashMulti(seed,p.x,p.y,p.z,p.appearance);
+    }
+};
+// Weld identical positions across UV/normal seams, but not across surface
+// boundaries. Deterministic first-triangle order is part of the v1 recipe.
+// Dense scans can contain thousands of fragments: keep the largest islands
+// independent and group the tiny remainder, without dropping a triangle.
+QVector<int> components(const QVector<Vertex> &mesh) {
+    QVector<int> group(mesh.size()/3);
+    std::iota(group.begin(),group.end(),0);
+    const auto root=[&group](int i){
+        while(group[i]!=i){group[i]=group[group[i]];i=group[i];}
+        return i;
+    };
+    QHash<Corner,int> joined;
+    for(int i=0;i<mesh.size();++i){
+        const auto &v=mesh[i];
+        const Corner key{v.x,v.y,v.z,v.appearance};
+        const auto it=joined.constFind(key);
+        if(it==joined.cend())joined.insert(key,i/3);
+        else {
+            const auto a=root(i/3),b=root(*it);
+            if(a!=b)group[std::max(a,b)]=std::min(a,b);
+        }
+    }
+    QVector<int> counts(group.size(),0),ids;
+    for(int i=0;i<group.size();++i)if(!counts[group[i]=root(i)]++)ids.append(group[i]);
+    constexpr int keep=255;
+    if(ids.size()>keep+1) {
+        std::stable_sort(ids.begin(),ids.end(),[&](int a,int b){return counts[a]>counts[b];});
+        ids.resize(keep);
+        std::sort(ids.begin(),ids.end());
+    }
+    counts.fill(ids.size());
+    for(int i=0;i<ids.size();++i)counts[ids[i]]=i;
+    for(auto &id:group)id=counts[id];
+    return group;
+}
+
+QJsonArray xyz(QVector3D v){return {v.x(),v.y(),v.z()};}
+QJsonObject encode(const Transform &t) {
+    QJsonObject o{{"offset",xyz(t.translation)},{"degrees",xyz(t.rotation)},{"scale",xyz(t.scale)}};
+    if(t.finish.isValid())o.insert("finish",t.finish.name());
+    return o;
+}
+bool decodeTransform(const QJsonObject &o,Transform &t) {
+    const auto read=[](QJsonArray a,QVector3D &v,double min,double max) {
+        if(a.size()!=3)return false;
+        for(int i=0;i<3;i++){
+            if(!a[i].isDouble())return false;
+            const auto d=a[i].toDouble();
+            if(!std::isfinite(d) || d<min || d>max)return false;
+            v[i]=float(d);
+        }
+        return true;
+    };
+    if(o.contains("finish")){
+        t.finish=QColor(o["finish"].toString());
+        if(!t.finish.isValid() || t.finish.alpha()!=255)return false;
+    }
+    return read(o["offset"].toArray(),t.translation,-30,30) &&
+           read(o["degrees"].toArray(),t.rotation,-3600,3600) &&
+           read(o["scale"].toArray(),t.scale,.000001,1.e6);
+}
+bool writeBytes(const QString &path,const QByteArray &data,QString &error) {
+    QSaveFile file(path);
+    if(!file.open(QIODevice::WriteOnly) || file.write(data)!=data.size() || !file.commit()){
+        error=file.errorString();return false;
+    }
+    return true;
+}
+}
+
+QString Model::manifestPath() {
+    return QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation))
+        .filePath("models/library.json");
+}
+
+std::optional<Model> Model::decode(QByteArray bytes,int root,double unit,QString &error) {
+    if(!std::isfinite(unit) || unit<.001 || unit>1000){error=tr("Invalid source scale.");return {};}
+    const auto roots=readGlb(bytes,&error);
+    if(roots.isEmpty())return {};
+    if(root<0 || root>=roots.size() || roots[root].architecture || roots[root].mesh.isEmpty()){
+        error=tr("Select a furniture mesh.");return {};
+    }
+    const auto &original=roots.at(root);
+    Model model;
+    model.source=std::move(bytes);
+    model.rootIndex=root;
+    model.scale=unit;
+    model.materials=original.materials;
+    model.sourceSize=(original.maximum-original.minimum)*float(unit);
+    const auto centre=original.minimum+(original.maximum-original.minimum)*.5f;
+    for(int axis=0;axis<3;++axis)
+        if(!std::isfinite(model.sourceSize[axis]) || model.sourceSize[axis]>30){
+            error=tr("The model exceeds 30 m.");return {};
+        }
+    const auto groups=components(original.mesh);
+    QVector<QVector<Vertex>> chunks(*std::max_element(groups.begin(),groups.end())+1);
+    for(int i=0;i<original.mesh.size();++i){
+        auto v=original.mesh[i];
+        const auto p=(pos(v)-centre)*float(unit);
+        v.x=p.x();v.y=p.y();v.z=p.z();
+        chunks[groups[i/3]].append(v);
+    }
+    model.sources={primitive(4),primitive(32)};
+    for(int i=0;i<chunks.size();++i){
+        const auto appearance=chunks[i].constFirst().appearance;
+        auto label=appearance>=0?model.materials.at(appearance).name.trimmed():QString();
+        if(label.isEmpty() || label=="Matte surfaces")label=tr("Part");
+        const auto name=QStringLiteral("%1 %2").arg(label.left(60)).arg(i+1,2,10,QChar('0'));
+        model.state.pieces.append({int(model.sources.size()),name,{},true});
+        model.sources.append(finish(std::move(chunks[i])));
+    }
+    return model;
+}
+
+bool Model::restore(const QJsonObject &native,QString &error) {
+    // Validate the whole recipe, including invisible parts, before evaluating.
+    // Never substitute a flattened GLB if the user asked to reopen an edit.
+    auto reject=[&]{error=tr("This model's edit history is invalid.");return false;};
+    const auto entries=native["pieces"].toArray();
+    Assembly result;
+    if(entries.isEmpty() || entries.size()>maxPieces ||
+       !decodeTransform(native["whole"].toObject(),result.world) ||
+       !result.world.translation.isNull())return reject();
+    qint64 budget=0;
+    for(const auto &entry:entries){
+        const auto o=entry.toObject();
+        Piece p{o["source"].toInt(-1),o["name"].toString(),{},o["visible"].toBool()};
+        if(p.source<0 || p.source>=sources.size() || p.name.trimmed().isEmpty() || p.name.size()>100 ||
+           !o["visible"].isBool() || !decodeTransform(o["transform"].toObject(),p.transform))return reject();
+        budget+=sources.at(p.source).vertices.size();
+        if(budget>1'200'000)return reject();
+        result.pieces.append(p);
+    }
+    state=std::move(result);
+    return true;
+}
+
+std::optional<Model> Model::open(const LibraryAsset &asset,const QByteArray &bytes,
+                                 bool personal,QString &error) {
+    if(!asset.sha256.isEmpty() && asset.sha256!=hash(bytes)){
+        error=tr("This model does not match its catalogue checksum.");return {};
+    }
+    QJsonObject native;
+    QByteArray original=bytes;
+    int root=asset.root;
+    double unit=asset.metresPerUnit;
+    if(personal) {
+        const auto dir=QFileInfo(manifestPath()).absoluteDir();
+        if(QUuid(asset.id).isNull() || QUuid(asset.id).toString(QUuid::WithoutBraces)!=asset.id ||
+           QFileInfo(asset.file).canonicalFilePath()!=QFileInfo(dir.filePath(asset.id+".glb")).canonicalFilePath()){
+            error=tr("Unknown local model identity.");return {};
+        }
+        QFile recipe(dir.filePath(asset.id+".krmodel"));
+        if(QFileInfo(recipe).isSymLink() || !recipe.open(QIODevice::ReadOnly) || recipe.size()>30'000'000){
+            error=tr("The editable source is missing or unreadable.");return {};
+        }
+        native=QJsonDocument::fromJson(recipe.read(30'000'001)).object();
+        if(native["schema"]!="kriv.object" || native["version"].toInt()!=1 ||
+           native["id"]!=asset.id || native["resultHash"]!=hash(bytes)){
+            error=tr("The editable source does not match this model.");return {};
+        }
+        original=QByteArray::fromBase64(native["source"].toString().toLatin1(),QByteArray::AbortOnBase64DecodingErrors);
+        if(original.isEmpty() || native["sourceHash"]!=hash(original)){
+            error=tr("The original mesh is damaged.");return {};
+        }
+        root=native["root"].toInt(-1);
+        unit=native["metresPerUnit"].toDouble();
+    }
+    auto model=decode(std::move(original),root,unit,error);
+    if(!model || (personal && !model->restore(native,error)))return {};
+    model->originId=personal?native["originId"].toString():asset.id;
+    model->tags=asset.tags;
+    model->light=asset.light;
+    model->behavior=asset.behavior;
+    return model;
+}
+
+QVector3D Model::size(int row) const {
+    if(row<0)return sourceSize*state.world.scale;
+    const auto &piece=state.pieces.at(row);
+    return geometry(piece).extent*piece.transform.scale;
+}
+bool Model::canAppend(int sourceId) const {
+    if(state.pieces.size()>=maxPieces || sourceId<0 || sourceId>=sources.size())return false;
+    qint64 n=sources[sourceId].vertices.size();
+    for(const auto &piece:state.pieces)n+=geometry(piece).vertices.size();
+    return n<=1'200'000;
+}
+
+Evaluation Model::evaluate() const {
+    Evaluation result;
+    result.materials=materials;
+    const auto &whole=state.world;
+    const auto frame=QQuaternion::fromEulerAngles(whole.rotation);
+    for(int i=0;i<state.pieces.size();++i){
+        const auto &piece=state.pieces[i];
+        if(!piece.visible)continue;
+        const auto &part=geometry(piece);
+        const auto &t=piece.transform;
+        const auto local=QQuaternion::fromEulerAngles(t.rotation);
+        const auto paint=t.finish.isValid()?t.finish:whole.finish;
+        const auto linear=[](float c){
+            return c<.04045f?c/12.92f:std::pow((c+.055f)/1.055f,2.4f);
+        };
+        const QVector3D rgb(linear(paint.redF()),linear(paint.greenF()),linear(paint.blueF()));
+        result.owners.append(QVector<int>(part.vertices.size()/3,i));
+        for(auto v:part.vertices){
+            const auto p=frame.rotatedVector(whole.scale*(t.translation+part.centre+
+                local.rotatedVector((pos(v)-part.centre)*t.scale)));
+            // Non-uniform scale requires an inverse transpose for normals.
+            const auto n=frame.rotatedVector(local.rotatedVector(QVector3D(v.nx,v.ny,v.nz)/t.scale)/whole.scale).normalized();
+            v.x=p.x();v.y=p.y();v.z=p.z();v.nx=n.x();v.ny=n.y();v.nz=n.z();
+            if(paint.isValid()){v.r=rgb.x();v.g=rgb.y();v.b=rgb.z();v.appearance=-1;v.material=5;}
+            if(result.mesh.isEmpty())result.minimum=result.maximum=p;
+            else {result.minimum=low(result.minimum,p);result.maximum=high(result.maximum,p);}
+            result.mesh.append(v);
+        }
+    }
+    return result;
+}
+
+std::optional<LibraryAsset> Model::saveCopy(const QString &requested,const QString &group,
+                                          const QImage &portrait,QString &error) const {
+    const auto reject=[&](QString reason)->std::optional<LibraryAsset>{error=std::move(reason);return {};};
+    const auto name=requested.simplified(),category=group.simplified();
+    if(name.isEmpty() || category.isEmpty() || name.size()>120 || category.size()>120)
+        return reject(tr("Choose a name and category of up to 120 characters."));
+    const auto result=evaluate();
+    if(result.mesh.isEmpty())return reject(tr("Keep at least one visible part."));
+    for(int i=0;i<3;i++)if(!std::isfinite(result.extent()[i]) || result.extent()[i]>30)
+        return reject(tr("The model exceeds 30 m."));
+    const auto data=furnitureGlb(name,result.mesh,result.materials);
+    if(data.isEmpty() || data.size()>20'000'000)
+        return reject(tr("The evaluated object exceeds the 20 MB GLB limit."));
+    const auto check=readGlb(data,&error);
+    if(check.size()!=1 || check.first().mesh.size()!=result.mesh.size())return reject(tr("Model validation failed."));
+
+    const QFileInfo manifest(manifestPath());
+    const auto dir=manifest.absoluteDir();
+    if(!dir.mkpath(".") || manifest.isSymLink())return reject(tr("Cannot write to My models."));
+    QLockFile lock(manifest.filePath()+".lock");
+    if(!lock.tryLock(250))return reject(tr("My models is busy. Try again in a moment."));
+    QJsonObject index{{"name","My models"},{"schema","kriv.asset-library"},{"version",1},{"assets",QJsonArray{}}};
+    if(manifest.exists()){
+        if(!loadAssetLibrary(manifest.filePath(),error))return {};
+        QFile file(manifest.filePath());
+        if(!file.open(QIODevice::ReadOnly))return reject(file.errorString());
+        index=QJsonDocument::fromJson(file.read(16'000'001)).object();
+    }
+    const auto id=QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const auto glb=id+".glb",png=id+".png",recipe=id+".krmodel";
+    const auto checksum=hash(data);
+    QJsonObject row{{"id",id},{"name",name},{"category",category},{"file",glb},{"root",0},
+        {"metresPerUnit",1},{"sha256",checksum},{"tags",QJsonArray::fromStringList(tags)}};
+    auto ownBehavior=behavior;
+    // This is a separate design; other copies are not textile variants.
+    if(ownBehavior.value("type")=="textile")ownBehavior["familyId"]=id;
+    if(!ownBehavior.isEmpty())row.insert("behavior",ownBehavior);
+    if(!light.isEmpty())row.insert("light",light);
+    if(!portrait.isNull())row["preview"]=png;
+
+    QJsonArray pieces;
+    for(const auto &p:state.pieces)pieces.append(QJsonObject{{"source",p.source},{"name",p.name},
+        {"visible",p.visible},{"transform",encode(p.transform)}});
+    QJsonObject native{{"schema","kriv.object"},{"version",1},{"id",id},{"originId",originId},
+        {"source",QString::fromLatin1(source.toBase64())},{"sourceHash",hash(source)},
+        {"root",rootIndex},{"metresPerUnit",scale},{"whole",encode(state.world)},
+        {"pieces",pieces},{"resultHash",checksum}};
+    const auto nativeBytes=QJsonDocument(native).toJson(QJsonDocument::Compact);
+    if(nativeBytes.size()>30'000'000)return reject(tr("The editable model is too large."));
+    auto entries=index["assets"].toArray();
+    entries.append(row);index["assets"]=entries;
+    const auto updated=QJsonDocument(index).toJson(QJsonDocument::Indented);
+    if(updated.size()>16'000'000)return reject(tr("My models has reached its catalogue size limit."));
+
+    QStringList staged;
+    const auto rollback=qScopeGuard([&]{for(const auto &file:staged)QFile::remove(file);});
+    for(const auto &file:{glb,recipe,png}) {
+        const QFileInfo candidate(dir.filePath(file));
+        if(candidate.exists() || candidate.isSymLink())return reject(tr("Model identity collision. Try again."));
+    }
+    if(!writeBytes(dir.filePath(glb),data,error))return {};
+    staged.append(dir.filePath(glb));
+    if(!writeBytes(dir.filePath(recipe),nativeBytes,error))return {};
+    staged.append(dir.filePath(recipe));
+    if(!portrait.isNull()){
+        QSaveFile file(dir.filePath(png));
+        if(!file.open(QIODevice::WriteOnly) || !portrait.save(&file,"PNG") || !file.commit())
+            return reject(tr("Could not save the model preview."));
+        staged.append(dir.filePath(png));
+    }
+    LibraryAsset asset{id,name,category,dir.filePath(glb),portrait.isNull()?QString{}:dir.filePath(png),
+                       tags,1.,0,light,ownBehavior,checksum};
+    if(!writeBytes(manifest.filePath(),updated,error))return {};
+    staged.clear();
+    return asset;
+}
+}
+}

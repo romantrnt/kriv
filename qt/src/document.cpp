@@ -1368,13 +1368,8 @@ bool Document::replaceTextile(const PreparedFurniture &prepared,QString *reason)
     if(QJsonDocument(next).toJson().size()>40'000'000)return fail(reason,tr("This variant is too large."));
     edit(next,tr("Change textile variant"),m_selected);return true;
 }
-bool Document::placeFurniture(const PreparedFurniture &prepared,std::optional<QPointF> position,QString *reason,bool fromPreview) {
-    if (objects().size()>=300) return fail(reason,"The document already contains 300 objects.");
-    auto furniture=prepared.item;
-    if(m_plannerPlacement && placementHint(furniture)=="wall" && !flatTextile(furniture) && !furniture.value("hung").toBool())
-        return fail(reason,tr("Drag this model onto a visible wall in 3D."));
-    const auto id=QUuid::createUuid().toString(QUuid::WithoutBraces);
-    furniture.insert("id",id);
+bool Document::resolveFurniturePosition(QJsonObject &furniture,std::optional<QPointF> position,
+                                        QString *reason,bool fromPreview) const {
     auto bounds=insideOutline(room()).boundingRect();
     if (bounds.isEmpty()) bounds=QRectF(-3,-3,6,6);
     const auto centre=bounds.center();
@@ -1394,6 +1389,22 @@ bool Document::placeFurniture(const PreparedFurniture &prepared,std::optional<QP
         }
     }
     if (!found) return fail(reason,"No clear position for this model. Try a smaller scale or use Free placement.");
+    return true;
+}
+bool Document::placeBuiltin(const QString &kind,QString *reason) {
+    if(objects().size()>=300)return fail(reason,"The document already contains 300 objects.");
+    auto item=candidate(kind,{});
+    if(item.isEmpty())return fail(reason,tr("Unknown furniture model."));
+    return resolveFurniturePosition(item,{},reason,false) && place(item);
+}
+bool Document::placeFurniture(const PreparedFurniture &prepared,std::optional<QPointF> position,QString *reason,bool fromPreview) {
+    if (objects().size()>=300) return fail(reason,"The document already contains 300 objects.");
+    auto furniture=prepared.item;
+    if(m_plannerPlacement && placementHint(furniture)=="wall" && !flatTextile(furniture) && !furniture.value("hung").toBool())
+        return fail(reason,tr("Drag this model onto a visible wall in 3D."));
+    const auto id=QUuid::createUuid().toString(QUuid::WithoutBraces);
+    furniture.insert("id",id);
+    if(!resolveFurniturePosition(furniture,position,reason,fromPreview))return false;
     auto next=data();
     auto assets=next.value("assets").toObject();
     const auto key=furniture.value("asset").toString();

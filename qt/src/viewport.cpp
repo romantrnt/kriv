@@ -779,7 +779,7 @@ private:
 // the same normalized geometry, scale, authored colours and view direction
 // as the live preview. A tiny orthographic depth buffer avoids creating 16
 // OpenGL widgets and doesn't touch the working document, camera or undo stack.
-QImage Viewport::builtinPortrait(const QString &kind) {
+QVector<Vertex> Viewport::builtinGeometry(const QString &kind) {
     const auto &entries=catalog();
     const auto item=std::find_if(entries.cbegin(),entries.cend(),[&](const CatalogItem &a){return kind==a.kind;});
     if(item==entries.cend())return {};
@@ -790,6 +790,15 @@ QImage Viewport::builtinPortrait(const QString &kind) {
     mesh.reserve(readCatalog().value(kind).size());
     furniture(mesh,readCatalog(),QJsonObject{{"kind",kind},{"w",w},{"h",h},{"d",d},
                                              {"color",QString::fromLatin1(item->color)}});
+    return mesh;
+}
+
+QImage Viewport::builtinPortrait(const QString &kind) {
+    const auto &entries=catalog();
+    const auto item=std::find_if(entries.cbegin(),entries.cend(),[&](const CatalogItem &a){return kind==a.kind;});
+    if(item==entries.cend())return {};
+    const float w=item->width,h=item->height,d=item->depth;
+    const auto mesh=builtinGeometry(kind);
     if(mesh.isEmpty())return {};
     const QVector3D right(std::cos(.56),0,-std::sin(.56));
     const QVector3D eye(std::sin(.56)*std::cos(.41),std::sin(.41),std::cos(.56)*std::cos(.41));

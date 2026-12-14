@@ -76,6 +76,8 @@ if(NOT KRIV_CADCRAFT_PREBUILT)
 endif()
 
 qt_add_executable(kriv-qt
+    src/library_model.cpp src/library_model.hpp
+    src/library_preview.cpp src/library_preview.hpp src/library_studio.cpp src/library_studio.hpp
     src/update_service.cpp src/update_service.hpp src/update_install.cpp src/update_install.hpp
     src/viewport_smoke.cpp src/viewport_smoke.hpp src/view_navigation.cpp src/view_navigation.hpp src/photo_smoke.cpp src/photo_smoke.hpp src/user_settings.cpp src/preferences_dialog.cpp src/preferences_smoke.cpp src/workspace_release_smoke.cpp src/workspace_smoke.cpp src/workspace_ui.cpp src/ui_preferences.cpp src/ui_preferences.hpp src/ui_icons.cpp src/ui_icons.hpp src/ui_smoke.cpp src/ui_smoke.hpp
     src/area_zones.cpp src/document_area_zones.cpp src/area_zones_smoke.cpp src/area_zones.hpp

@@ -78,6 +78,7 @@ private:
     void syncPlannerActions();
     void buildLibrary();
     void openFurnitureLibrary();
+    void openLibraryStudio();
     void updatePlacementWarning();
     void buildProperties();
     void buildOutliner();

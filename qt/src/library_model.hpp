@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+#include "asset_library.hpp"
+#include "document.hpp"
+#include "glb.hpp"
+#include <QColor>
+
+namespace kriv {
+std::optional<PreparedFurniture> prepareLibraryAsset(const Document &,const LibraryAsset &,QString &error);
+
+namespace studio {
+
+// The source is immutable. The editable object is an assembly, not a room
+// document and not the evaluated GLB that will travel with a placed instance.
+struct Transform {
+    QVector3D translation,rotation,scale{1,1,1};
+    QColor finish;
+    bool operator==(const Transform &) const=default;
+};
+struct Piece {
+    int source=0;
+    QString name;
+    Transform transform;
+    bool visible=true;
+    bool operator==(const Piece &) const=default;
+};
+struct Assembly {
+    Transform world;
+    QVector<Piece> pieces;
+    bool operator==(const Assembly &) const=default;
+};
+struct Geometry {
+    QVector<Vertex> vertices;
+    QVector3D centre,extent;
+};
+struct Evaluation {
+    QVector<Vertex> mesh;
+    QVector<SurfaceMaterial> materials;
+    QVector<int> owners; // one editable piece per triangle, in assembly order
+    QVector3D minimum,maximum;
+    QVector3D extent() const {return maximum-minimum;}
+    QVector3D centre() const {return (maximum+minimum)*.5f;}
+};
+
+class Model {
+public:
+    static constexpr int maxPieces=512;
+    static constexpr int boxSource=0,cylinderSource=1;
+    // Geometry and distances are in metres. The source root and unit scale
+    // are kept so a saved object can reopen without the original catalogue.
+    static std::optional<Model> open(const LibraryAsset &,const QByteArray &bytes,
+                                    bool personal,QString &error);
+    static QString manifestPath();
+    const Geometry &geometry(const Piece &piece) const {return sources[piece.source];}
+    QVector3D size(int row) const;
+    Evaluation evaluate() const;
+    bool canAppend(int source) const;
+    // A new identity on every save. The managed catalogue is committed last.
+    std::optional<LibraryAsset> saveCopy(const QString &name,const QString &category,
+                                         const QImage &portrait,QString &error) const;
+    Assembly state;
+    QString originId;
+private:
+    static std::optional<Model> decode(QByteArray bytes,int root,double unit,QString &error);
+    bool restore(const QJsonObject &native,QString &error);
+    QByteArray source;
+    int rootIndex=0;
+    double scale=1.;
+    QVector<Geometry> sources;
+    QVector3D sourceSize;
+    QVector<SurfaceMaterial> materials;
+    QJsonObject behavior,light;
+    QStringList tags;
+};
+}
+}

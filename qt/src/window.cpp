@@ -11,6 +11,7 @@
 #include <initializer_list>
 #include "ui_preferences.hpp"
 #include "asset_library.hpp"
+#include "library_studio.hpp"
 #include "pack_browser.hpp"
 #include "cad.hpp"
 #include "final_render.hpp"
@@ -261,6 +262,7 @@ public:
     }
     void detachLibrary(const QString &manifest) { m_libraries.remove(manifest); }
     QStringList libraries() const { return m_libraries.keys(); }
+    const auto &attached() const {return m_libraries;}
     int refreshLibraries(QComboBox &category) {
         for(int i=0;i<m_builtInCount;++i){const auto &entry=catalog()[i];item(i)->setToolTip(tr("%1 × %2 × %3  (W × D × H)").arg(displayLength(entry.width),displayLength(entry.depth),displayLength(entry.height)));}
         const auto last=category.currentData().toString();
@@ -364,35 +366,8 @@ public:
         const auto index=item->data(AssetIndex).toInt();
         if (m_prepared && m_preparedIndex==index) return &*m_prepared;
         const auto &asset=m_assets[index];
-        QFile file(asset.file);
-        if (!file.open(QIODevice::ReadOnly)) { error=file.errorString(); return nullptr; }
-        constexpr qint64 limit=20'000'000;
-        if (file.size()>limit) { error="The selected GLB exceeds 20 MB."; return nullptr; }
-        const auto bytes=file.read(limit+1);
-        if (file.error()!=QFileDevice::NoError) { error=file.errorString(); return nullptr; }
-        auto value=m_document.prepareFurniture(bytes,asset.root,asset.metresPerUnit,asset.name,&error);
-        if (!value) return nullptr;
-        if(!asset.sha256.isEmpty() && asset.sha256!=value->item["asset"].toString()){
-            error=tr("This model does not match its catalogue checksum.");return nullptr;
-        }
-        value->item["catalogId"]=asset.id;
-        if(!asset.behavior.isEmpty()){
-            auto &object=value->item;
-            object["behavior"]=asset.behavior;
-            if(asset.behavior["type"]=="textile")object["catalogSize"]=QJsonArray{object.value("w"),object.value("h"),object.value("d")};
-            if(catalogLight(object))object["on"]=asset.behavior["defaultOn"];
-            else object["on"]=false;
-            if(flatTextile(object)){
-                object["solid"]=false;
-                if(asset.behavior["placement"]=="wall")object["hung"]=true;
-            }
-        }
-        if(!asset.light.isEmpty()){
-            auto settings=asset.light;
-            value->item["on"]=settings.take("on").toBool(true);
-            if(settings.isEmpty())settings["height"]=1.08;
-            value->item["attachedLight"]=settings;
-        }
+        auto value=prepareLibraryAsset(m_document,asset,error);
+        if(!value)return nullptr;
         m_prepared=std::move(value);
         m_preparedIndex=index;
         return &*m_prepared;
@@ -605,6 +580,8 @@ void Window::applyUserPreferences() {
     hint(m_editorMode,"swap-plan-3d",tr("Plan / 3D"));
     hint(findChild<QComboBox *>("placement-mode"),"placement-policy",tr("Planner uses snapping and checks fit. Free allows overlaps."));
     hint(findChild<QToolButton *>("section-handles"),"toggle-section-handles",tr("Show or hide handles while keeping the cut active"));
+    hint(findChild<QToolButton *>("catalog-browse"),"browse-furniture-library",
+         QCoreApplication::translate("LibraryStudio","Browse models…"));
     m_viewport->setPlannerGestures(userPreference("navigation/reveal").toBool(),
         userPreference("navigation/turnWheel").toBool(),preferenceNumber("navigation/turnDegrees",1,90));
     updateProperties();setSummary();
@@ -613,7 +590,7 @@ void Window::applyUserPreferences() {
     if(m_recoveryTimer)m_recoveryTimer->setInterval(int(preferenceNumber("recovery/idleMs",250,60000)));
     if(m_rememberWorkspace){
         const auto wanted=enabledManifests(QSettings());
-        for(const auto &path:m_catalog->libraries())if(!wanted.contains(path))m_catalog->detachLibrary(path);
+        for(const auto &path:m_catalog->libraries())if(path!=studio::Model::manifestPath() && !wanted.contains(path))m_catalog->detachLibrary(path);
         for(const auto &path:wanted.first(std::min<qsizetype>(32,wanted.size())))if(!m_catalog->libraries().contains(path)){QString error;auto library=loadAssetLibrary(path,error);if(library)m_catalog->attachLibrary(path,std::move(*library));}
         m_catalog->refreshLibraries(*m_catalogCategory);
     }
@@ -677,13 +654,16 @@ void Window::actions() {
     file->addAction(tr("&Save"),QKeySequence::Save,this,[this]{save();})->setObjectName("file-save");
     file->addAction(tr("Save &As…"),QKeySequence::SaveAs,this,[this]{save(true);})->setObjectName("file-save-as");
     file->addSeparator();
+    auto *browse=file->addAction(outlineIcon("layout-grid"),QCoreApplication::translate("LibraryStudio","Browse models…"),
+                                 QKeySequence("Ctrl+Shift+L"),this,&Window::openLibraryStudio);
+    browse->setObjectName("browse-furniture-library");
     auto *openLibrary=file->addAction(tr("Open furniture library…"),this,&Window::openFurnitureLibrary);
     openLibrary->setObjectName("open-furniture-library");
     auto *forgetLibrary=file->addAction(tr("Remove a furniture library…"),this,[this]{
         QSettings settings;
         auto paths=settings.value("catalog/manifests").toStringList();
         for (const auto &path : m_catalog->libraries())
-            if (!paths.contains(path)) paths.append(path);
+            if (path!=studio::Model::manifestPath() && !paths.contains(path)) paths.append(path);
         if (paths.isEmpty()) {
             statusBar()->showMessage(tr("No added libraries to remove."),3500);
             return;
@@ -1306,6 +1286,13 @@ void Window::buildLibrary() {
     addLibrary->setFixedSize(25,25);
     m_catalogCategory->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
     categories->addWidget(m_catalogCategory,1);
+    auto *browse=new QToolButton(content);
+    browse->setObjectName("catalog-browse");browse->setFixedSize(25,25);
+    browse->setIcon(outlineIcon("zoom-scan"));
+    browse->setAccessibleName(QCoreApplication::translate("LibraryStudio","Browse models…"));
+    browse->setToolTip(browse->accessibleName()+"  (Ctrl+Shift+L)");
+    connect(browse,&QToolButton::clicked,this,&Window::openLibraryStudio);
+    categories->addWidget(browse);
     // Library navigation lives in the dock header, filters stay with the list.
     layout->addLayout(categories);
     auto *searchRow=new QHBoxLayout;
@@ -1333,6 +1320,56 @@ void Window::buildLibrary() {
     addDockWidget(Qt::LeftDockWidgetArea,m_library);
     content->setMinimumWidth(172);
     m_library->hide();
+}
+void Window::openLibraryStudio(){
+    if(auto *existing=findChild<QDialog *>("library-studio");existing && existing->isVisible()){
+        existing->raise();existing->activateWindow();return;
+    }
+    QVector<studio::Entry> entries;
+    for(const auto &item:catalog()){
+        const auto kind=QString::fromLatin1(item.kind);
+        LibraryAsset asset{kind,catalogLabel(item.label),studio::builtinCategory(kind),{},{},{},1.,0};
+        if(kind=="lamp")asset.light={{"height",.83},{"on",true}};
+        if(kind=="rug")asset.behavior={{"type","textile"},{"state","flat"},{"placement","floor"},
+                                      {"turn",0},{"familyId","rug"}};
+        entries.append({":builtin",tr("Built-in"),kind,asset});
+    }
+    const auto path=studio::Model::manifestPath();
+    for(auto i=m_catalog->attached().cbegin();i!=m_catalog->attached().cend();++i){
+        const auto title=i.key()==path?QCoreApplication::translate("LibraryStudio","My models"):i->name;
+        for(const auto &asset:i->assets)entries.append({i.key(),title,{},asset});
+    }
+    auto *selected=m_catalog->currentItem();
+    const auto initial=selected?selected->data(PreviewKey).toString():QString{};
+    const auto kind=selected?selected->data(BuiltInKind).toString():QString{};
+    const auto key=kind.isEmpty()?initial:QString(":builtin")+QChar(0)+kind;
+    auto place=[this](const studio::Entry &entry,QString &error){
+        if(entry.kind.isEmpty()){
+            auto prepared=prepareLibraryAsset(m_document,entry.asset,error);
+            if(!prepared || !m_document.placeFurniture(*prepared,{},&error))return false;
+        } else if(!m_document.placeBuiltin(entry.kind,&error))return false;
+        statusBar()->showMessage(tr("Placed %1.").arg(entry.asset.name),5000);
+        return true;
+    };
+    auto saved=[this,path](const AssetLibrary &library){
+        const auto *selected=m_catalog->currentItem();
+        const auto key=selected?selected->data(PreviewKey).toString():QString{};
+        const auto kind=selected?selected->data(BuiltInKind).toString():QString{};
+        auto *bar=m_catalog->verticalScrollBar();
+        const auto scroll=bar->value();
+        m_catalog->attachLibrary(path,library);
+        m_catalog->refreshLibraries(*m_catalogCategory);
+        for(int i=0;i<m_catalog->count();++i){
+            auto *item=m_catalog->item(i);
+            if((!key.isEmpty() && item->data(PreviewKey).toString()==key) ||
+               (!kind.isEmpty() && item->data(BuiltInKind).toString()==kind)){
+                m_catalog->setCurrentRow(i);break;
+            }
+        }
+        bar->setValue(scroll);
+    };
+    auto *dialog=studio::createLibraryStudio(this,std::move(entries),key,Viewport::builtinGeometry,place,saved);
+    dialog->open();
 }
 void Window::openFurnitureLibrary() {
     const auto path=QFileDialog::getOpenFileName(this,tr("Open furniture library"),{},tr("Asset library (*.json)"));
@@ -1425,7 +1462,13 @@ void Window::restoreWorkspace() {
         if (library) m_catalog->attachLibrary(path,std::move(*library));
         else ++unavailable;
     }
-    if (!manifests.isEmpty()) m_catalog->refreshLibraries(*m_catalogCategory);
+    const auto local=studio::Model::manifestPath();
+    if(QFileInfo::exists(local)){
+        QString error;
+        if(auto library=loadAssetLibrary(local,error))m_catalog->attachLibrary(local,std::move(*library));
+        else ++unavailable;
+    }
+    if (!m_catalog->libraries().isEmpty()) m_catalog->refreshLibraries(*m_catalogCategory);
     if (unavailable) statusBar()->showMessage(tr("%1 furniture libraries unavailable. Already placed items are safe.").arg(unavailable),6000);
     const auto key=wide?"workspace/wide":"workspace/compact";
     const auto state=settings.value(key).toByteArray();

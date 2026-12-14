@@ -65,6 +65,7 @@ public:
     void frameSelection();
     void objectContextAt(const QString &id,QPoint globalPoint);
     void frameCatalogueItem();
+    static QVector<Vertex> builtinGeometry(const QString &kind);
     static QImage builtinPortrait(const QString &kind);
     enum WallMode { ByAngle, AllWalls, Section };
     WallMode wallMode() const { return m_wallMode; }

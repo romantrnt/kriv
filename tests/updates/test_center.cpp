@@ -137,6 +137,14 @@ private slots:
         QSettings::setDefaultFormat(QSettings::IniFormat);QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,profile.path());
     }
     void init(){QSettings().clear();}
+    void disablingStartupNotificationsCancelsTheScheduledCheck() {
+        QSettings().setValue("updates/notifyOnStartup",true);
+        Fixture f;
+        f.window.findChild<QAction *>("notify-about-updates")->setChecked(false);
+        QTest::qWait(8100);
+        QCOMPARE(f.network.requested.size(),0);
+        QVERIFY(!QSettings().value("updates/notifyOnStartup").toBool());
+    }
     void oneWindowShowsVersionsAndNotes() {
         Fixture f;f.check();QTRY_COMPARE(f.state(),QString("available"));
         QVERIFY(f.window.findChild<QLabel *>("installed-version")->text().contains("0.8.0"));

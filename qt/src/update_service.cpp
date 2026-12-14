@@ -197,7 +197,11 @@ public:
         if(notify->isChecked()) {
             const auto last=QSettings().value("updates/lastCheck").toDateTime();
             if(!last.isValid()||last.secsTo(QDateTime::currentDateTimeUtc())>=24*60*60)
-                QTimer::singleShot(8000,this,[this]{checkRelease(false);});
+                QTimer::singleShot(8000,this,[this]{
+                    if(!notify->isChecked()||dialog)return;
+                    const auto recent=QSettings().value("updates/lastCheck").toDateTime();
+                    if(!recent.isValid()||recent.secsTo(QDateTime::currentDateTimeUtc())>=24*60*60)checkRelease(false);
+                });
         }
     }
 private:

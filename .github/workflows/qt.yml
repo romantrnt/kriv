@@ -172,6 +172,7 @@ jobs:
             KRIV_RECORD_PUBLIC_GESTURE=1 KRIV_WINDOW_LIGHT_QA=1 scenario look --verify-workspace
             KRIV_PUBLIC_LIGHT_FIXTURE=1 scenario lamp --verify-workspace living-room.kriv
             KRIV_PUBLIC_LIGHT_FIXTURE=1 scenario binding --verify-workspace "$RUNNER_TEMP/light-control.kriv"
+            KRIV_FLY_CAMERA_QA=1 scenario fly --verify-workspace
             scenario navigation --verify-navigation
             scenario surface --verify-wall-paint
             scenario datums --verify-datums

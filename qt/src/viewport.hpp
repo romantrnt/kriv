@@ -15,6 +15,8 @@
 #include <functional>
 #include <QSet>
 
+class QLabel;
+class QTimer;
 class QMimeData;
 class QPainter;
 namespace kriv {
@@ -44,6 +46,9 @@ public:
     // A temporary shoot may move the eye or lens. Returning to the editor
     // restores the entire working view without adding a document edit.
     std::function<void()> workingCamera();
+    bool flyCameraActive() const {return bool(m_flyRestore);}
+    bool startFlyCamera();
+    void finishFlyCamera(bool accept=true);
     QImage quickPhoto(QSize target,int lighting,int style,double exposureTrim);
     void axisView(int axis,int sign);
     void isometricView();
@@ -124,10 +129,12 @@ public:
     QWidget *createWallPresets(QWidget *parent);
 signals:
     void wallViewChanged();
+    void flyCameraChanged(bool active);
     void paintHint(const QString &message);
     void supportHint(const QString &message);
     void notice(const QString &message);
 protected:
+    bool event(QEvent *) override;
     void initializeGL() override;
     void resizeEvent(QResizeEvent *) override;
     void paintGL() override;
@@ -258,6 +265,16 @@ private:
     int m_photoLight=-1,m_photoStyle=0;
     double m_photoAspect=0,m_photoTrim=0;
     bool m_eyeLevel=false,m_insideCamera=false;
+    std::function<void()> m_flyRestore;
+    QElapsedTimer m_flyClock;
+    QSet<int> m_flyKeys;
+    QPointF m_flyPointer;
+    QTimer *m_flyTimer=nullptr;
+    QLabel *m_flyHint=nullptr;
+    float m_flySpeed=1.8;
+    bool m_flyWarp=false;
+    void tickFlyCamera();
+    void refreshFlyHint();
     QVector3D m_insidePosition;
     QPointF m_last,m_press,m_grabOffset;
     QString m_grabbed,m_lightPress;

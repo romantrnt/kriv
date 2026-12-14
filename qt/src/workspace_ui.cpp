@@ -581,7 +581,7 @@ void Window::buildWorkspaceShell() {
     if(auto *a=findChild<QAction *>("place-camera"))nav->addAction(a);
     if(auto *a=findChild<QAction *>("eye-level"))nav->addAction(a);
     nav->addSeparator();
-    for(auto *id:{"save-camera-view","recall-camera-view","remove-camera-view"})
+    for(auto *id:{"save-camera-view","fly-camera","recall-camera-view","remove-camera-view"})
         if(auto *a=findChild<QAction *>(id))nav->addAction(a);
     auto *viewMenu=popupButton(tr("View"),nav,m_editorHeader);
     viewMenu->setObjectName("view-menu-button");

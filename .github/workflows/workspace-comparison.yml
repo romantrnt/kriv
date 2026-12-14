@@ -148,6 +148,26 @@ jobs:
               xdotool key Escape
             fi
             if [ "$tag" = next ]; then
+              ffmpeg -nostdin -loglevel error -y -f x11grab -video_size 1440x900 -i "$DISPLAY" -frames:v 1 -pix_fmt rgb24 -f rawvideo "$dir/bar.rgb"
+              read -r shade head_y < <(python - "$dir/bar.rgb" <<'FIND'
+          from pathlib import Path
+          import sys
+          buf=Path(sys.argv[1]).read_bytes()
+          def bright(x,y):
+              i=3*(1440*y+x)
+              return min(buf[i:i+3])>208
+          def best(v):
+              scan=[]
+              for x in v:
+                  if not scan or scan[-1][-1]!=x-1: scan.append([])
+                  scan[-1].append(x)
+              return max(scan,key=len)
+          rows=best([y for y in range(30,83) if sum(bright(x,y) for x in range(1050,1160))>=14])
+          cols=best([x for x in range(1050,1160) if sum(bright(x,y) for y in rows)>len(rows)*.52])
+          print(cols[len(cols)//2],rows[len(rows)//2])
+          FIND
+          )
+              echo "Active Rendered control at $shade $head_y"
               xdotool mousemove $((shade-24)) "$head_y"
               capture hover
               xdotool mousedown 1
@@ -166,9 +186,9 @@ jobs:
               sleep .65
               ffmpeg -nostdin -loglevel error -y -f x11grab -video_size 1440x900 -i "$DISPLAY" -frames:v 1 "$dir/frames/view-options.png"
               xdotool key Escape
-              xdotool mousemove 600 $((330+dy/2)) keydown alt click 1 keyup alt mousemove 792 578
+              xdotool mousemove 615 326 keydown alt click 1 keyup alt mousemove 792 578
               capture lamp
-              xdotool mousemove 600 $((330+dy/2)) click 1 mousemove 792 578
+              xdotool mousemove 615 326 click 1 mousemove 792 578
               capture lamp-changed
               xdotool key ctrl+z
               sleep .4

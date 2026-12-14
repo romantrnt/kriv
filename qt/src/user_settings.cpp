@@ -15,6 +15,7 @@ const QMap<QString,QVariant> &preferenceDefaults() {
     static const QMap<QString,QVariant> values{
         {"navigation/reveal",true},{"navigation/turnWheel",true},{"navigation/turnDegrees",15},
         {"interface/welcome",true},{"interface/reduceMotion",false},{"navigation/orbitScheme","middle"},{"navigation/orbitSensitivity",1.0},
+        {"controls/axisX","X"},{"controls/axisY","Y"},{"controls/axisZ","Z"},
         {"navigation/invertX",false},{"navigation/invertY",false},
         {"navigation/zoomSensitivity",1.0},{"navigation/invertZoom",false},{"navigation/planZoomAnchor","cursor"},
         {"display/units","m"},{"display/precision",2},
@@ -29,6 +30,16 @@ double preferenceNumber(const QString &key,double minimum,double maximum) {
     bool ok=false;double n=userPreference(key).toDouble(&ok);
     if(!ok||!std::isfinite(n))n=preferenceDefaults().value(key).toDouble();
     return std::clamp(n,minimum,maximum);
+}
+int moveAxisForKey(int key) {
+    if(key<Qt::Key_A || key>Qt::Key_Z)return -1;
+    const QSettings s;
+    for(int i=0;i<3;++i) {
+        const auto name=QStringLiteral("preferences/controls/axis")+QStringLiteral("XYZ").at(i);
+        const auto bound=s.value(name,QStringLiteral("XYZ").mid(i,1)).toString();
+        if(bound.size()==1 && bound.at(0).toUpper().unicode()==key)return i;
+    }
+    return -1;
 }
 double displayUnitScale(){return userPreference("display/units")==QStringLiteral("mm")?1000.:1.;}
 int displayPrecision(){return int(preferenceNumber("display/precision",0,4));}

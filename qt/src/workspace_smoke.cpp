@@ -79,6 +79,63 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
             auto *notify=window.findChild<QAction *>("notify-about-updates");
             require(updates && checkUpdates && checkUpdates->isEnabled() && updates->actions().contains(checkUpdates) &&
                 notify && notify->isCheckable() && !notify->isChecked(),"Updates is accessible and startup notifications are opt-in");
+            if(qEnvironmentVariableIsSet("KRIV_CONTROL_RESTART")){
+                auto &doc=window.document();
+                const auto before=doc.data();
+                const auto count=doc.undo.index();
+                auto *v=window.viewport();
+                const auto modifiers=Qt::ControlModifier|Qt::AltModifier;
+                auto *search=window.findChild<QLineEdit *>("catalog-search");
+                search->setFocus();
+                const auto oldMode=window.viewMode();
+                QTest::keyClick(search,Qt::Key_5,modifiers);
+                require(window.viewMode()==oldMode,"custom view shortcut does not steal text entry");
+                search->clear();window.plan()->setFocus();
+                QTest::keyClick(&window,Qt::Key_5,modifiers);
+                require(wait([&]{return window.viewMode()==ViewMode::Rendered && v->ready();},4500),
+                        "saved rendering shortcut changes the view after restart");
+                v->setFocus();QTest::qWait(120);
+                const auto initial=doc.plannerPlacement();
+                QTest::keyClick(v,Qt::Key_6,modifiers);
+                require(doc.plannerPlacement()!=initial,"saved placement alternative toggles Planner");
+                QTest::keyClick(v,Qt::Key_2,Qt::AltModifier);
+                require(doc.plannerPlacement()==initial,"original placement shortcut remains available");
+                const auto c=v->rect().center();
+                auto drag=[&](Qt::KeyboardModifiers mods){
+                    const auto dest=c+QPoint(52,18);
+                    QTest::mousePress(v,Qt::MiddleButton,mods,c);
+                    QMouseEvent motion(QEvent::MouseMove,dest,v->mapToGlobal(dest),Qt::NoButton,Qt::MiddleButton,mods);
+                    QApplication::sendEvent(v,&motion);
+                    QTest::mouseRelease(v,Qt::MiddleButton,mods,dest);QTest::qWait(100);
+                };
+                const auto start=v->cameraPosition(),dir=v->viewDirection();
+                drag({});
+                require(start!=v->cameraPosition() && (dir-v->viewDirection()).length()<.001,
+                        "remapped middle drag pans without orbit after restart");
+                drag(Qt::ShiftModifier);
+                require((dir-v->viewDirection()).length()>.01,"remapped Shift middle orbits after restart");
+                doc.select("demo-2");v->setFocus();QCursor::setPos(v->mapToGlobal(c));
+                QTest::keyClick(v,Qt::Key_T);
+                require(!v->findChild<QWidget *>("transform-wheel"),"old wheel key is released");
+                QTest::keyClick(v,Qt::Key_7,modifiers);QTest::qWait(110);
+                auto *wheel=v->findChild<QWidget *>("transform-wheel");
+                require(wheel && wheel->isVisible(),"saved transform shortcut opens the wheel");
+                QTest::keyClick(wheel,Qt::Key_J);QTest::qWait(100);
+                require(v->holdingItem() && moveAxisForKey(Qt::Key_J)==0 && moveAxisForKey(Qt::Key_X)<0,
+                        "remapped key selects the X move constraint from the wheel");
+                QTest::keyClick(v,Qt::Key_Escape);QTest::qWait(100);
+                QTest::keyClick(v,Qt::Key_4,modifiers);
+                require(window.findChild<QAction *>("paint-wall-side")->isChecked(),"assigned paint shortcut enters painting");
+                QTest::keyClick(v,Qt::Key_Q);
+                auto *oldPalette=v->findChild<QWidget *>("wall-palette");
+                require(!oldPalette || !oldPalette->isVisible(),"old paint key is released");
+                QTest::keyClick(v,Qt::Key_8,modifiers);QTest::qWait(110);
+                auto *palette=v->findChild<QWidget *>("wall-palette");
+                require(palette && palette->isVisible(),"saved palette shortcut opens paint controls");
+                QTest::keyClick(palette,Qt::Key_Escape);
+                require(before==doc.data() && count==doc.undo.index(),"shortcut rehearsal does not edit the scene");
+                return 0;
+            }
             bool conflict=false,reset=false,applied=false;
             QTimer::singleShot(220,&window,[&]{
                 auto *dialog=qobject_cast<QDialog *>(QApplication::activeModalWidget());
@@ -88,11 +145,36 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                 auto *box=dialog->findChild<QDialogButtonBox *>();
                 auto *restore=dialog->findChild<QPushButton *>("reset-tool-turn-object");
                 if(edit && search && box && restore && edit->isVisible()){
+                    auto field=[dialog](const char *name){return dialog->findChild<QKeySequenceEdit *>(name);};
+                    auto *scheme=dialog->findChild<QComboBox *>("controls-camera");
+                    auto *axis=field("preference-controls/axisX");
+                    if(!scheme || !axis || !field("shortcut-transform-wheel-action") ||
+                       !field("shortcut-open-wall-palette") || !field("alternate-placement-policy") ||
+                       !field("alternate-view-rendered") || !field("shortcut-paint-wall-side")){
+                        dialog->reject();return;
+                    }
+                    dialog->grab().save(out.filePath("controls-overview.png"));
+                    scheme->setCurrentIndex(scheme->findData("middle"));
+                    scheme->setFocus();
+                    QTest::keyClick(scheme,Qt::Key_Down);
+                    if(scheme->currentData()!="pan-first"){dialog->reject();return;}
+                    axis->setKeySequence(QKeySequence("Y"));
+                    if(box->button(QDialogButtonBox::Ok)->isEnabled()){dialog->reject();return;}
+                    axis->clear();axis->setFocus();QTest::keyClick(axis,Qt::Key_J);search->setFocus();
+                    if(axis->keySequence()!=QKeySequence("J")){dialog->reject();return;}
+                    field("shortcut-transform-wheel-action")->setKeySequence(QKeySequence("Ctrl+Alt+7"));
+                    field("shortcut-open-wall-palette")->setKeySequence(QKeySequence("Ctrl+Alt+8"));
+                    field("alternate-placement-policy")->setKeySequence(QKeySequence("Ctrl+Alt+6"));
+                    field("alternate-view-rendered")->setKeySequence(QKeySequence("Ctrl+Alt+5"));
+                    field("shortcut-paint-wall-side")->setKeySequence(QKeySequence("Ctrl+Alt+4"));
                     search->setText("Rotate object");edit->setKeySequence(QKeySequence("Ctrl+S"));
                     conflict=!box->button(QDialogButtonBox::Ok)->isEnabled();
+                    QTest::qWait(90);dialog->grab().save(out.filePath("controls-conflict.png"));
                     restore->click();reset=edit->keySequence().isEmpty();
                     edit->setKeySequence(QKeySequence("Ctrl+Alt+9"));
-                    QTest::qWait(80);dialog->grab().save(out.filePath("controls.png"));
+                    search->clear();search->setFocus();
+                    if(auto *area=dialog->findChild<QScrollArea *>("preferences-content"))area->verticalScrollBar()->setValue(0);
+                    QTest::qWait(120);dialog->grab().save(out.filePath("controls.png"));
                     if(box->button(QDialogButtonBox::Ok)->isEnabled()){
                         box->button(QDialogButtonBox::Ok)->click();applied=true;return;
                     }
@@ -107,6 +189,14 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
             window.activateWindow();window.raise();QTest::qWait(100);
             QTest::keyClick(&window,Qt::Key_9,Qt::ControlModifier|Qt::AltModifier);
             require(turn->isChecked(),"alternative shortcut activates rotation tool");
+            QProcess restart;
+            auto env=QProcessEnvironment::systemEnvironment();
+            env.insert("KRIV_CONTROL_RESTART","1");
+            restart.setProcessEnvironment(env);
+            restart.setProcessChannelMode(QProcess::ForwardedChannels);
+            restart.start(QCoreApplication::applicationFilePath(),QStringList{"--verify-workspace",out.absoluteFilePath("restart")});
+            require(restart.waitForFinished(24000) && restart.exitStatus()==QProcess::NormalExit && restart.exitCode()==0,
+                    "custom controls applied by a fresh process in the same profile");
             return 0;
         }
         if(qEnvironmentVariableIsSet("KRIV_DECOR_QA")){exerciseDecor(window,out);return 0;}

@@ -1790,6 +1790,11 @@ std::optional<Viewport::SurfaceHit> Viewport::pick(QPointF screen,const QString 
     return result;
 }
 #include "wall_canvas.inc"
+static QString paintKeyHint(QWidget *view) {
+    auto *a=view->window()->findChild<QAction *>("open-wall-palette");
+    const auto key=a?a->shortcut().toString(QKeySequence::NativeText):QString();
+    return key.isEmpty()?Viewport::tr("Double-click for the palette."):Viewport::tr("%1 opens the palette.").arg(key);
+}
 void Viewport::setWallPainting(bool enabled) {
     if(!enabled){cancelDot();if(auto *c=findChild<QWidget *>("wall-canvas"))c->close();}
     clearGesture();
@@ -1797,7 +1802,7 @@ void Viewport::setWallPainting(bool enabled) {
     if (!enabled && m_wallPalette) m_wallPalette->hide();
     if (enabled) {
         setFocus();
-        emit notice("Select a wall side. Q opens the palette; drag on the selected side to paint.");
+        emit notice(tr("Select a wall side, then drag to paint.")+" "+paintKeyHint(this));
     }
 }
 // Colour swatches and preset controls are native Qt widgets.
@@ -2213,9 +2218,20 @@ void Viewport::mousePressEvent(QMouseEvent *e) {
     m_lightPress.clear();
     m_pressedDoor.reset();
     m_press=m_last=e->position();
-    const bool middle=userPreference("navigation/orbitScheme")==QStringLiteral("middle");
-    m_orbit=middle?(e->button()==Qt::MiddleButton&&!(e->modifiers()&Qt::ShiftModifier)):e->button()==Qt::RightButton;
-    m_panning=e->button()==Qt::MiddleButton&&(!middle||(e->modifiers()&Qt::ShiftModifier));
+    const auto scheme=userPreference("navigation/orbitScheme").toString();
+    const bool middle=e->button()==Qt::MiddleButton;
+    const bool shifted=e->modifiers().testFlag(Qt::ShiftModifier);
+    // A short right click remains contextual. The legacy right-button
+    // scheme only starts orbiting once it crosses the drag threshold.
+    if(scheme=="right"){
+        m_orbit=e->button()==Qt::RightButton;
+        m_panning=middle;
+    }else{
+        const bool pan=scheme=="pan-first"?!shifted:
+                       scheme=="alt-pan"?e->modifiers().testFlag(Qt::AltModifier):shifted;
+        m_orbit=middle && !pan;
+        m_panning=middle && pan;
+    }
     if(e->button()==Qt::LeftButton && !e->modifiers() && beginHandle(m_press))return;
     if(e->button()==Qt::LeftButton && m_interactionTool==3 && startTurn(e->position()))return;
     if(e->button()==Qt::LeftButton && (m_interactionTool==1 || m_interactionTool==2)){m_orbit=m_interactionTool==1;m_panning=m_interactionTool==2;setCursor(Qt::ClosedHandCursor);return;}
@@ -2228,8 +2244,7 @@ void Viewport::mousePressEvent(QMouseEvent *e) {
         const WallFace target{hit->batch->paintWall,side};
         if (target!=m_wallFace) {
             m_wallFace=target;
-            emit notice(QString("Wall %1, side %2. Q opens the palette.").arg(target.wall+1)
-                         .arg(target.side==1?"A":"B"));
+            emit notice(tr("Wall %1, side %2").arg(target.wall+1).arg(target.side==1?"A":"B")+"   "+paintKeyHint(this));
         } else {
             m_painting=true;
             sampleWallStroke(m_press);
@@ -2423,6 +2438,9 @@ void Viewport::keyPressEvent(QKeyEvent *e) {
         if(idle && m_interactionTool!=0)
             if(auto *move=window()->findChild<QAction *>("tool-move-object"))move->trigger();
     }
+    else if(const int axis=moveAxisForKey(e->key());axis>=0 && !m_quarterTurn && !m_surfaceMove && !m_grabbed.isEmpty() && !e->modifiers()){
+        m_moveAxis=axis;update();
+    }
     else if(m_wallPainting && e->key()==Qt::Key_Q && e->modifiers()==Qt::NoModifier){
         auto *palette=window()->findChild<QAction *>("open-wall-palette");
         if(palette && palette->isEnabled() && palette->shortcuts().contains(QKeySequence("Q")))palette->trigger();
@@ -2432,7 +2450,6 @@ void Viewport::keyPressEvent(QKeyEvent *e) {
         if(auto *grab=window()->findChild<QAction *>("grab-selection");grab && grab->shortcuts().contains(QKeySequence("G")))grab->trigger();
         else QOpenGLWidget::keyPressEvent(e);
     }
-    else if(!m_quarterTurn && !m_surfaceMove && !m_grabbed.isEmpty() && (e->key()==Qt::Key_X || e->key()==Qt::Key_Y || e->key()==Qt::Key_Z)){m_moveAxis=e->key()-Qt::Key_X;update();}
     else if(m_modalMove && (e->key()==Qt::Key_Return || e->key()==Qt::Key_Enter))commitMove();
     else QOpenGLWidget::keyPressEvent(e);
 }

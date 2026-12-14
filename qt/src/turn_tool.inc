@@ -125,7 +125,7 @@ public:
         else if(k==Qt::Key_Return||k==Qt::Key_Enter)choose(active);
         else if(k==Qt::Key_Right||k==Qt::Key_Down)highlight((active+1)%int(choices.size()));
         else if(k==Qt::Key_Left||k==Qt::Key_Up)highlight(active<=0?int(choices.size())-1:active-1);
-        else if(axes && k>=Qt::Key_X&&k<=Qt::Key_Z)choose(k==Qt::Key_X?1:k==Qt::Key_Y?5:3);
+        else if(const int axis=moveAxisForKey(k);axes && axis>=0 && !e->modifiers())choose(axis==0?1:axis==1?5:3);
         else {QWidget::keyPressEvent(e);return;}
         update();
     }

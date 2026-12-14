@@ -8,6 +8,8 @@ namespace kriv {
 const QMap<QString,QVariant> &preferenceDefaults();
 QVariant userPreference(const QString &key);
 double preferenceNumber(const QString &key,double minimum,double maximum);
+// Movement constraints are contextual, never window-global shortcuts.
+int moveAxisForKey(int key);
 double displayUnitScale();
 void setupTransformInput(QDoubleSpinBox *input,double metres);
 int displayPrecision();

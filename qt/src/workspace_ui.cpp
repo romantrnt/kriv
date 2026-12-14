@@ -194,7 +194,10 @@ void Window::buildWorkspaceShell() {
         auto *switcher=actionButton(toggle,m_toolbar);
         switcher->setObjectName("switch-"+dock->objectName());
         switcher->setAccessibleName(dock->windowTitle());
-        switcher->setToolTip(dock->windowTitle()+"  "+toggle->shortcut().toString(QKeySequence::NativeText));
+        const auto panelTip=[switcher,dock,toggle]{
+            switcher->setToolTip((dock->windowTitle()+"  "+toggle->shortcut().toString(QKeySequence::NativeText)).trimmed());
+        };
+        connect(toggle,&QAction::changed,switcher,panelTip);panelTip();
         m_toolbar->addWidget(switcher);
     }
     m_toolbar->addSeparator();
@@ -622,8 +625,8 @@ bool Window::eventFilter(QObject *watched,QEvent *event) {
                     key->accept();return true;
                 }
             }
-            if(m_viewport->holdingItem() && (key->key()==Qt::Key_X || key->key()==Qt::Key_Y ||
-                key->key()==Qt::Key_Z || key->key()==Qt::Key_Return || key->key()==Qt::Key_Escape)){
+            if(m_viewport->holdingItem() && (moveAxisForKey(key->key())>=0 ||
+                key->key()==Qt::Key_Return || key->key()==Qt::Key_Enter || key->key()==Qt::Key_Escape)){
                 key->accept();return true;
             }
         }
@@ -636,8 +639,12 @@ bool Window::eventFilter(QObject *watched,QEvent *event) {
             if(!(key->modifiers()&(Qt::ControlModifier|Qt::AltModifier|Qt::MetaModifier))){key->accept();return true;}
             const QKeySequence chord(key->keyCombination());
             for(const char *id:{"swap-plan-3d","placement-policy","swap-rendered","toggle-section-handles",
-                                "open-light-graph","open-geometry-graph","open-material-graph","section-plane"})
-                if(auto *a=findChild<QAction *>(id);a && a->shortcuts().contains(chord)){key->accept();return true;}
+                                "open-light-graph","open-geometry-graph","open-material-graph","section-plane",
+                                "view-plan","view-solid","view-rendered","view-wireframe","view-material","return-to-3d",
+                                "open-wall-palette","paint-wall-side","open-wall-canvas","transform-wheel-action",
+                                "tool-orbit-camera","tool-pan-camera","tool-move-object","tool-turn-object","exact-transform"})
+                if(auto *a=findChild<QAction *>(id))
+                    for(const auto &binding:a->shortcuts())if(chord.matches(binding)!=QKeySequence::NoMatch){key->accept();return true;}
         }
     }
     return QMainWindow::eventFilter(watched,event);

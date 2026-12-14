@@ -31,6 +31,7 @@
 #include <QThread>
 #include <QVBoxLayout>
 #include <functional>
+#include <algorithm>
 namespace kriv {
 namespace {
 class PreferencesDialog final : public QDialog {
@@ -42,6 +43,7 @@ class PreferencesDialog final : public QDialog {
     QComboBox *theme,*language;QListWidget *libraries;
     QVector<Group> groups;
     QMap<QAction *,QKeySequenceEdit *> shortcuts,alternates;
+    QKeySequenceEdit *axisEdits[3]{};
     QString originalTheme;
 public:
     PreferencesDialog(UiPreferences &p,QWidget *parent):QDialog(parent),prefs(p),originalTheme(p.theme()) {
@@ -71,7 +73,10 @@ public:
         language=combo(appearance,tr("Language"),{},{{tr("System language"),"system"},{"English","en"},{QString::fromUtf8("Русский"),"ru"}});language->setObjectName("interface-language");language->setCurrentIndex(language->findData(p.language()));
         auto *notice=new QLabel(tr("Restart kriv to apply a different interface language. Advanced editing dialogs may still use English."),this);notice->setObjectName("interface-language-notice");notice->setWordWrap(true);groups[appearance].layout->addWidget(notice);
         const int navigation=group(tr("Navigation"),tr("Mouse navigation in the current and future windows. Selection and object dragging stay on the left button."));
-        combo(navigation,tr("3D orbit"),"navigation/orbitScheme",{{tr("Right button; middle button pans"),"right"},{tr("Middle button; Shift + middle pans"),"middle"}});
+        const QList<QPair<QString,QString>> cameraGestures{
+            {tr("Right orbits, middle pans"),"right"},{tr("Middle orbits, Shift + middle pans"),"middle"},
+            {tr("Middle pans, Shift + middle orbits"),"pan-first"},{tr("Middle orbits, Alt + middle pans"),"alt-pan"}};
+        auto *orbit=combo(navigation,tr("3D orbit"),"navigation/orbitScheme",cameraGestures);
         number(navigation,tr("Orbit sensitivity"),"navigation/orbitSensitivity",.1,4,2,.1);
         check(navigation,tr("Invert horizontal orbit"),"navigation/invertX");check(navigation,tr("Invert vertical orbit"),"navigation/invertY");
         number(navigation,tr("Zoom sensitivity"),"navigation/zoomSensitivity",.1,4,2,.1);check(navigation,tr("Invert wheel zoom"),"navigation/invertZoom");
@@ -79,17 +84,66 @@ public:
         check(navigation,tr("Reveal furniture behind walls in Planner (By angle)"),"navigation/reveal");
         check(navigation,tr("Rotate held items with the wheel in Planner"),"navigation/turnWheel");
         number(navigation,tr("Rotation per notch (°), Shift for 1°"),"navigation/turnDegrees",1,90,0,1);
-        const int keys=group(tr("Controls"),tr("Search by command or key. Record a primary or alternative shortcut, clear it or restore a single command. Esc cancels gestures. X, Y and Z constrain a move."));
-        if(parent)for(auto *a:parent->findChildren<QAction *>())if(!a->objectName().isEmpty()&&!a->isSeparator()&&!a->menu()&&!a->text().isEmpty()) {
+        const int keys=group(tr("Controls"),tr("Search by name or key. Shortcuts can have a primary and an alternative. During a move or in the transform wheel, use one letter per axis."));
+        // Both pages stage the same value. Only Navigation persists it.
+        auto *scheme=combo(keys,tr("Orbit / pan in 3D"),{},cameraGestures);
+        scheme->setObjectName("controls-camera");
+        scheme->setCurrentIndex(orbit->currentIndex());
+        connect(scheme,&QComboBox::currentIndexChanged,orbit,&QComboBox::setCurrentIndex);
+        connect(orbit,&QComboBox::currentIndexChanged,scheme,&QComboBox::setCurrentIndex);
+        groups[keys].rows.last().words+=" "+tr("3D orbit").toCaseFolded();
+        auto *axes=new QWidget(this);
+        auto *axisLine=new QHBoxLayout(axes);axisLine->setContentsMargins(0,0,0,0);
+        for(int i=0;i<3;++i){
+            const auto axis=QStringLiteral("XYZ").mid(i,1);
+            const auto key="controls/axis"+axis;
+            auto *edit=axisEdits[i]=new QKeySequenceEdit(axes);
+            edit->setObjectName("preference-"+key);
+            edit->setAccessibleName(tr("Move axis %1").arg(axis));
+            edit->setKeySequence(QKeySequence(userPreference(key).toString(),QKeySequence::PortableText));
+#if QT_VERSION >= QT_VERSION_CHECK(6,5,0)
+            edit->setMaximumSequenceLength(1);
+#endif
+            connect(edit,&QKeySequenceEdit::keySequenceChanged,this,[this]{validate();});
+            auto *marker=new QLabel(axis,axes);marker->setBuddy(edit);
+            axisLine->addWidget(marker);axisLine->addWidget(edit,1);
+        }
+        auto *restoreAxes=new QPushButton(tr("Reset"),axes);
+        axisLine->addWidget(restoreAxes);
+        connect(restoreAxes,&QPushButton::clicked,this,[this]{resetAxes();});
+        row(keys,tr("Move axis %1").arg("XYZ"),axes,{},[this]{
+            QStringList chords;
+            for(auto *item:axisEdits)chords.append(item->keySequence().toString());
+            return chords.join(" ");
+        },[](QVariant){});
+        auto *fixed=new QLabel(tr("Esc cancels, Enter confirms, Ctrl moves smoothly. Left drag selects or moves. Right click opens actions or cancels. Double-click opens the paint palette. System shortcuts stay with the OS."),this);
+        fixed->setWordWrap(true);
+        row(keys,tr("Fixed gestures"),fixed,{},[fixed]{return fixed->text();},[](QVariant){});
+
+        const QStringList first={"transform-wheel-action","open-wall-palette","open-wall-canvas",
+            "placement-policy","swap-plan-3d","swap-rendered","section-plane","toggle-section-handles",
+            "exact-transform","grab-selection","tool-turn-object","tool-move-object","tool-orbit-camera",
+            "tool-pan-camera","view-plan","view-solid","view-material","view-rendered","view-wireframe"};
+        if(parent){
+        const QSettings config;
+        auto commands=parent->findChildren<QAction *>();
+        auto weight=[&](QAction *a){const auto pos=first.indexOf(a->objectName());return pos<0?first.size():pos;};
+        std::stable_sort(commands.begin(),commands.end(),[&](QAction *a,QAction *b){return weight(a)<weight(b);});
+        for(auto *a:commands)if(!a->objectName().isEmpty()&&!a->isSeparator()&&!a->menu()&&!a->text().isEmpty()) {
             if(!a->property("factoryShortcut").isValid())a->setProperty("factoryShortcut",a->shortcut().toString(QKeySequence::PortableText));
-            auto *edit=new QKeySequenceEdit(a->shortcut(),this);edit->setObjectName("shortcut-"+a->objectName());edit->setClearButtonEnabled(true);
+            const auto path="preferences/shortcuts/"+a->objectName();
+            const auto binding=[&](int slot){
+                const auto stored=path+(slot?"-alt":"");
+                return config.contains(path)?QKeySequence(config.value(stored).toString(),QKeySequence::PortableText):a->shortcuts().value(slot);
+            };
+            auto *edit=new QKeySequenceEdit(binding(0),this);edit->setObjectName("shortcut-"+a->objectName());edit->setClearButtonEnabled(true);
 #if QT_VERSION >= QT_VERSION_CHECK(6,5,0)
             edit->setMaximumSequenceLength(2);
 #endif
             shortcuts.insert(a,edit);
             auto *pair=new QWidget(this);
             auto *line=new QHBoxLayout(pair);line->setContentsMargins(0,0,0,0);
-            auto *alt=new QKeySequenceEdit(a->shortcuts().value(1),pair);
+            auto *alt=new QKeySequenceEdit(binding(1),pair);
             alt->setObjectName("alternate-"+a->objectName());alt->setClearButtonEnabled(true);
 #if QT_VERSION >= QT_VERSION_CHECK(6,5,0)
             alt->setMaximumSequenceLength(2);
@@ -107,6 +161,7 @@ public:
             });
             row(keys,label,pair,{},[edit,alt]{return edit->keySequence().toString()+" "+alt->keySequence().toString();},[](QVariant){});
             for(auto *key:{edit,alt})connect(key,&QKeySequenceEdit::keySequenceChanged,this,[this]{validate();});
+        }
         }
         const int units=group(tr("Units and snapping"),tr("Display units never rescale a model. Exact CAD drawing input stays in millimetres. Free placement still bypasses planner furniture snapping."));
         combo(units,tr("Property and preview units"),"display/units",{{tr("Metres"),"m"},{tr("Millimetres"),"mm"}});
@@ -198,7 +253,10 @@ public:
     ~PreferencesDialog(){prefs.applyTheme(originalTheme);}
 private:
     void filter(){int matches=0;const auto query=search->text().simplified().toCaseFolded();for(int i=0;i<groups.size();++i){auto &g=groups[i];bool any=query.isEmpty()?categories->currentRow()==i:g.title.toCaseFolded().contains(query);for(auto &r:g.rows){const bool hit=query.isEmpty()||g.title.toCaseFolded().contains(query)||r.words.contains(query)||(g.title==tr("Controls") && r.get().toString().toCaseFolded().contains(query));r.widget->setVisible(hit);if(hit&&!query.isEmpty())any=true;}g.widget->setVisible(any);if(any)++matches;}noResults->setVisible(matches==0); }
-    void reset(int index,int keys,int library){if(index<0||index>=groups.size())return;for(auto &r:groups[index].rows)if(!r.key.isEmpty())r.set(preferenceDefaults().value(r.key));if(index==0){theme->setCurrentIndex(0);language->setCurrentIndex(0);}if(index==keys)for(auto i=shortcuts.begin();i!=shortcuts.end();++i){
+    void resetAxes(){
+        for(int i=0;i<3;++i)axisEdits[i]->setKeySequence(QKeySequence(QStringLiteral("XYZ").mid(i,1)));
+    }
+    void reset(int index,int keys,int library){if(index<0||index>=groups.size())return;for(auto &r:groups[index].rows)if(!r.key.isEmpty())r.set(preferenceDefaults().value(r.key));if(index==0){theme->setCurrentIndex(0);language->setCurrentIndex(0);}if(index==keys){resetAxes();findChild<QComboBox *>("controls-camera")->setCurrentIndex(1);}if(index==keys)for(auto i=shortcuts.begin();i!=shortcuts.end();++i){
         const auto defaults=i.key()->property("factoryShortcuts").toStringList();
         i.value()->setKeySequence(QKeySequence(defaults.value(0),QKeySequence::PortableText));
         alternates[i.key()]->setKeySequence(QKeySequence(defaults.value(1),QKeySequence::PortableText));
@@ -213,6 +271,23 @@ private:
             values.append({i.key(),primary});values.append({i.key(),alternate});
         }
         if(parentWidget())for(auto *a:parentWidget()->findChildren<QAction *>())if(!shortcuts.contains(a)&&!a->shortcut().isEmpty())for(const auto &sequence:a->shortcuts())values.append({a,sequence});
+        for(int i=0;i<3;++i) {
+            const auto seq=axisEdits[i]->keySequence();
+            if(seq.count()!=1 || seq[0].keyboardModifiers() || seq[0].key()<Qt::Key_A || seq[0].key()>Qt::Key_Z)
+                return tr("Use a single letter A–Z for each movement axis.");
+            for(int j=0;j<i;++j)if(axisEdits[j]->keySequence()==seq)
+                return tr("Shortcut conflict: %1 / %2").arg(axisEdits[j]->accessibleName(),axisEdits[i]->accessibleName());
+            for(const auto &[action,binding]:values)if(!binding.isEmpty() && seq.matches(binding)!=QKeySequence::NoMatch)
+                return tr("Shortcut conflict: %1 / %2").arg(axisEdits[i]->accessibleName(),action->text());
+        }
+        for(const auto &[a,seq]:values)if(!seq.isEmpty()){
+            if(!shortcuts.contains(a) || a->property("factoryShortcuts").toStringList().contains(seq.toString(QKeySequence::PortableText)))continue;
+            const auto chord=seq[0];
+            if((!chord.keyboardModifiers() && (chord.key()==Qt::Key_Escape || chord.key()==Qt::Key_Enter ||
+                chord.key()==Qt::Key_Return || chord.key()==Qt::Key_Tab || chord.key()==Qt::Key_Backtab)) ||
+                (chord.key()==Qt::Key_F4 && chord.keyboardModifiers()==Qt::AltModifier))
+                return tr("Reserved shortcut %1").arg(seq.toString(QKeySequence::NativeText));
+        }
         for(int i=0;i<values.size();++i)for(int j=i+1;j<values.size();++j){
             const auto &[a,first]=values.at(i);const auto &[b,second]=values.at(j);
             if(a==b || first.isEmpty() || second.isEmpty())continue;
@@ -230,6 +305,10 @@ private:
         const auto defaults=i.key()->property("factoryShortcuts").toStringList();
         if(value==defaults.value(0) && second==defaults.value(1)){s.remove(key);s.remove(key+"-alt");}
         else{s.setValue(key,value);s.setValue(key+"-alt",second);}}
+        for(int i=0;i<3;++i) {
+            const auto key=QStringLiteral("preferences/controls/axis")+QStringLiteral("XYZ").at(i);
+            s.setValue(key,axisEdits[i]->keySequence().toString(QKeySequence::PortableText));
+        }
         QStringList manifests,disabled;
         for(int i=0;i<libraries->count();++i){
             const auto *entry=libraries->item(i);

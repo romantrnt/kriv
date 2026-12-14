@@ -467,7 +467,17 @@
         <message><source>Rotate held items with the wheel in Planner</source><translation>Вращать предмет колесом при переносе в Планировщике</translation></message>
         <message><source>Rotation per notch (°), Shift for 1°</source><translation>Шаг поворота (°), с Shift — 1°</translation></message>
         <message><source>Controls</source><translation>Управление</translation></message>
-        <message><source>Search by command or key. Record a primary or alternative shortcut, clear it or restore a single command. Esc cancels gestures. X, Y and Z constrain a move.</source><translation>Ищите команду по имени или клавишам. Назначьте основное и запасное сочетания, очистите или сбросьте одну команду. Esc отменяет действие. X, Y и Z задают ось перемещения.</translation></message>
+        <message><source>Search by name or key. Shortcuts can have a primary and an alternative. During a move or in the transform wheel, use one letter per axis.</source><translation>Ищите по имени или клавише. Можно назначить основное и дополнительное сочетания. Для каждой оси при переносе и в колесе трансформаций задайте одну букву.</translation></message>
+        <message><source>Orbit / pan in 3D</source><translation>Вращение / сдвиг в 3D</translation></message>
+        <message><source>Middle pans, Shift + middle orbits</source><translation>Средняя сдвигает, Shift + средняя вращает</translation></message>
+        <message><source>Middle orbits, Alt + middle pans</source><translation>Средняя вращает, Alt + средняя сдвигает</translation></message>
+        <message><source>Move axis %1</source><translation>Ось перемещения %1</translation></message>
+        <message><source>Fixed gestures</source><translation>Фиксированные жесты</translation></message>
+        <message><source>Esc cancels, Enter confirms, Ctrl moves smoothly. Left drag selects or moves. Right click opens actions or cancels. Double-click opens the paint palette. System shortcuts stay with the OS.</source><translation>Esc отменяет, Enter подтверждает, Ctrl даёт плавный ход. Левой кнопкой выбирают и перетаскивают, правой открывают меню или отменяют операцию. Двойной щелчок при рисовании открывает палитру. Системные сочетания остаются за ОС.</translation></message>
+        <message><source>Use a single letter A–Z for each movement axis.</source><translation>Выберите для каждой оси движения одну букву от A до Z.</translation></message>
+        <message><source>Reserved shortcut %1</source><translation>Сочетание %1 зарезервировано</translation></message>
+        <message><source>Middle orbits, Shift + middle pans</source><translation>Средняя вращает, Shift + средняя сдвигает</translation></message>
+        <message><source>Right orbits, middle pans</source><translation>Правая вращает, средняя сдвигает</translation></message>
         <message><source>Alternative for %1</source><translation>Дополнительные клавиши для %1</translation></message>
         <message><source>Reset</source><translation>Сброс</translation></message>
         <message>
@@ -753,6 +763,9 @@
     </context>
     <context>
         <name>kriv::Viewport</name>
+        <message><source>Double-click for the palette.</source><translation>Откройте палитру двойным щелчком.</translation></message>
+        <message><source>%1 opens the palette.</source><translation>%1 открывает палитру.</translation></message>
+        <message><source>Select a wall side, then drag to paint.</source><translation>Выберите сторону стены и рисуйте с зажатой кнопкой.</translation></message>
         <message><source>    Smooth</source><translation>    Без шага</translation></message>
         <message><source>    Ctrl  Smooth</source><translation>    Ctrl — плавно</translation></message>
         <message><source>Turn light off</source><translation>Выключить свет</translation></message>

@@ -263,6 +263,36 @@ void Window::buildWorkspaceShell() {
     });
     m_editorHeader->addSeparator();
     m_editorHeader->addWidget(policy);
+    // Keep the current catalog model and selection. Planner starts as a
+    // visual shelf and Free as a compact list. Respect each workspace's
+    // explicit choice without imposing it on the other one.
+    if (auto *tiles=m_library->findChild<QToolButton *>("catalog-tiles")) {
+        const auto preference=[](bool planner) {
+            return planner?QStringLiteral("catalog/tilesPlanner"):QStringLiteral("catalog/tilesFree");
+        };
+        const auto restoreLayout=[tiles,preference](bool planner) {
+            tiles->setChecked(QSettings().value(preference(planner),planner).toBool());
+        };
+        connect(tiles,&QToolButton::clicked,placement,[placement,preference](bool checked){
+            QSettings().setValue(preference(placement->isChecked()),checked);
+        });
+        connect(placement,&QAction::toggled,tiles,restoreLayout);
+        restoreLayout(placement->isChecked());
+    }
+    // Move the intact fold in its own layout, preserving its expansion,
+    // numeric editors, precision and signal connections.
+    if (auto *fields=m_properties->findChild<QWidget *>("position-controls")) {
+        auto *fold=fields->parentWidget();
+        auto *stack=qobject_cast<QVBoxLayout *>(fold->parentWidget()->layout());
+        if (stack && stack->indexOf(m_materialPane)>=0 && stack->indexOf(fold)>=0) {
+            const auto prioritize=[stack,fold,material=m_materialPane](bool planner){
+                stack->removeWidget(fold);
+                stack->insertWidget(stack->indexOf(material)+(planner?1:0),fold);
+            };
+            connect(placement,&QAction::toggled,fold,prioritize);
+            prioritize(placement->isChecked());
+        }
+    }
     for(auto *choice:policy->findChildren<QToolButton *>()) {
         connect(choice,&QToolButton::clicked,this,[this]{
             if(m_mode==ViewMode::Plan)m_plan->setFocus();else m_viewport->setFocus();
@@ -486,6 +516,7 @@ void Window::buildWorkspaceShell() {
         connect(action,&QAction::changed,button,refresh);refresh();
         connect(button,&QToolButton::clicked,button,[this]{m_viewport->setFocus();});
     };
+    add("toggle-library",tr("Library"));
     add("tool-move-object",tr("Move"));add("tool-turn-object",tr("Rotate"));
     add("duplicate-furniture",tr("Duplicate"));add("exact-transform",tr("Exact…"));
     auto *lamp=new QAction(outlineIcon("bulb"),tr("Light on"),strip);
@@ -548,7 +579,7 @@ void Window::syncPlannerActions() {
             hints.removeLast();
         help->setText(hints.join("      "));
     }
-    if(!m_document.plannerPlacement() || (m_mode!=ViewMode::Rendered && m_mode!=ViewMode::MaterialPreview) ||
+    if(!m_document.plannerPlacement() || m_mode==ViewMode::Plan ||
        findChild<QAction *>("paint-wall-side")->isChecked() || !findChild<QAction *>("toggle-viewport-tools")->isChecked() ||
        m_viewport->height()<285 || m_viewport->width()<245) {bar->hide();return;}
     const auto item=m_document.selectedObject();
@@ -565,7 +596,8 @@ void Window::syncPlannerActions() {
     int total=10;
     for(auto *b:buttons) {
         const auto id=b->defaultAction()->objectName();
-        const bool show=id=="fixture-switch"?light.has_value():id=="window-light"?b->defaultAction()->isEnabled():
+        const bool show=id=="toggle-library"?!m_library->isVisible():
+            id=="fixture-switch"?light.has_value():id=="window-light"?b->defaultAction()->isEnabled():
             selection && (id!="duplicate-furniture" || (!item.contains("cad") && !item.contains("parent")));
         b->setVisible(show);
         b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);

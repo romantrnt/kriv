@@ -483,8 +483,19 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
             auto *free=mode->findChild<QToolButton *>("choose-free");
             auto *planner=mode->findChild<QToolButton *>("choose-planner");
             require(planner && free && planner->isVisible() && free->isChecked(),"wide header exposes both policies");
+            const auto libraryChoice=catalog->currentItem();
+            const auto freeStyle=catalog->viewMode();
             QTest::mouseClick(planner,Qt::LeftButton);
             require(planner->isChecked() && doc.plannerPlacement(),"one click enables surface placement");
+            require(tiles->isChecked()==QSettings().value("catalog/tilesPlanner",true).toBool()
+                    && catalog->currentItem()==libraryChoice,"Planner opens its preferred shelf without losing the library selection");
+            const bool preferred=tiles->isChecked();
+            QTest::mouseClick(tiles,Qt::LeftButton);
+            QTest::mouseClick(free,Qt::LeftButton);
+            require(catalog->viewMode()==freeStyle,"Free restores its independent library layout");
+            QTest::mouseClick(planner,Qt::LeftButton);
+            require(tiles->isChecked()!=preferred,"Planner remembers a manual catalog layout choice");
+            QTest::mouseClick(tiles,Qt::LeftButton);
             QTest::mouseClick(free,Qt::LeftButton);
             require(free->isChecked() && !doc.plannerPlacement() && doc.data()==start &&
                     doc.selection()==selection && doc.undo.index()==index,"one click restores Free without editing");

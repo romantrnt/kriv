@@ -262,9 +262,16 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
             auto *copyButton=window.findChild<QToolButton *>("direct-duplicate-furniture");
             auto *strip=move->parentWidget();
             require(exact && copyButton && strip!=light->parentWidget() &&
-                    light->parentWidget()->objectName()=="view-tray" &&
+                    light->parentWidget()->objectName()=="viewport-shading" &&
                     exact->toolButtonStyle()==Qt::ToolButtonTextBesideIcon,
                     "precision remains labelled and global lighting stays with the viewport");
+            auto *inset=v->findChild<QFrame *>("view-tray");
+            auto *options=v->findChild<QToolButton *>("viewport-options");
+            require(inset && options && options->isVisible() && options->parentWidget()==inset &&
+                    inset->geometry().right()==v->rect().right() && inset->y()==0 &&
+                    inset->mask().contains(inset->rect().center()) &&
+                    !inset->mask().contains(QPoint(0,inset->height()-1)),
+                    "Options continues the header into the viewport with a cut-away shoulder");
             for(auto *b:{move,rotate,copyButton})
                 require(b->isVisible() && b->toolButtonStyle()==Qt::ToolButtonIconOnly &&
                         !b->icon().isNull() && !b->toolTip().isEmpty() && !b->accessibleName().isEmpty(),

@@ -1,3 +1,4 @@
+#include "editor_colors.hpp"
 #include "ui_preferences.hpp"
 #include <QApplication>
 #include <QCoreApplication>
@@ -58,15 +59,15 @@ QPalette light(const QPalette &native) {
 QPalette graphite() {
     QPalette p;
     p.setColor(QPalette::Window,QColor("#2c2c2c"));
-    p.setColor(QPalette::WindowText,QColor("#e8e8e8"));
+    p.setColor(QPalette::WindowText,QColor(editor::ink));
     p.setColor(QPalette::Base,QColor("#242424"));
     p.setColor(QPalette::AlternateBase,QColor("#303030"));
-    p.setColor(QPalette::Text,QColor("#e8e8e8"));
+    p.setColor(QPalette::Text,QColor(editor::ink));
     p.setColor(QPalette::Button,QColor("#383838"));
-    p.setColor(QPalette::ButtonText,QColor("#e8e8e8"));
-    p.setColor(QPalette::ToolTipBase,QColor("#e8e8e8"));
+    p.setColor(QPalette::ButtonText,QColor(editor::ink));
+    p.setColor(QPalette::ToolTipBase,QColor(editor::ink));
     p.setColor(QPalette::ToolTipText,QColor("#242424"));
-    p.setColor(QPalette::Highlight,QColor("#515151"));
+    p.setColor(QPalette::Highlight,QColor(editor::highlight));
 #if QT_VERSION >= QT_VERSION_CHECK(6,6,0)
     p.setColor(QPalette::Accent,QColor("#a0a0a0"));
 #endif
@@ -76,7 +77,7 @@ QPalette graphite() {
     p.setColor(QPalette::Midlight,QColor("#444444"));
     p.setColor(QPalette::Mid,QColor("#606060"));
     p.setColor(QPalette::Dark,QColor("#222222"));
-    p.setColor(QPalette::Shadow,QColor("#181818"));
+    p.setColor(QPalette::Shadow,QColor(editor::desktop));
     p.setColor(QPalette::Link,QColor("#d0d0d0"));
     p.setColor(QPalette::LinkVisited,QColor("#b5b5b5"));
     for (const auto role : {QPalette::WindowText,QPalette::Text,QPalette::ButtonText})
@@ -219,8 +220,7 @@ void UiPreferences::applyTheme(const QString &value) {
         return file.open(QIODevice::ReadOnly)?QString::fromUtf8(file.readAll()):QString();
     };
     auto rules=dark?sheet(":/interface/graphite.qss"):QString();
-    rules+=sheet(":/interface/dropdowns.qss").replace("@chevron@",dark?"graphite-chevron-down":"chevron-down")
-        .replace("@seam@",dark?"#181818":"palette(mid)");
+    rules+=editor::style(sheet(":/interface/dropdowns.qss"),dark);
     if(m_application.styleSheet()!=rules)m_application.setStyleSheet(rules);
     m_installedPalette=m_application.palette();
     m_applying=false;

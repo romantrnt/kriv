@@ -1,3 +1,4 @@
+#include "editor_colors.hpp"
 #include "ui_icons.hpp"
 #include "window.hpp"
 #include "plan.hpp"
@@ -50,12 +51,20 @@
 
 namespace kriv {
 namespace {
+// QRegion is integer-only. Keep one logical pixel of coverage beyond
+// the curve so that it never eats the antialiased edge, also at 2x.
+QRegion coverage(const QPainterPath &path,const QRect &bounds) {
+    const QRegion shape(path.toFillPolygon().toPolygon());
+    return (shape|shape.translated(1,0)|shape.translated(-1,0)|
+            shape.translated(0,1)|shape.translated(0,-1)) & QRegion(bounds);
+}
+
 // A dock contains opaque widgets (including a GL viewport). A radius on the
 // title stylesheet alone cannot clip them. Clip the host as one hit region
 // and composite its antialiased inner edge above the children. Only the
 // perimeter participates in repaint; the 3D surface remains a native child.
 class EditorEdge final : public QWidget {
-    static constexpr int radius=8;
+    static constexpr int radius=6;
 public:
     explicit EditorEdge(QWidget *host):QWidget(host) {
         setObjectName("editor-edge");
@@ -71,8 +80,8 @@ public:
         }
         const auto r=host->rect();
         QPainterPath clip;
-        clip.addRoundedRect(QRectF(r),radius-1,radius-1);
-        host->setMask(QRegion(clip.toFillPolygon().toPolygon()));
+        clip.addRoundedRect(QRectF(r),radius,radius);
+        host->setMask(coverage(clip,r));
         setGeometry(r);
         const auto inset=r.adjusted(1,1,-1,-1);
         QRegion trim=QRegion(r)-QRegion(inset);
@@ -88,15 +97,50 @@ protected:
     }
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
-        const auto dark=palette().window().color().lightness()<128;
-        const auto seam=dark?QColor("#181818"):palette().mid().color();
-        const QRectF outline=QRectF(rect()).adjusted(.5,.5,-.5,-.5);
-        QPainterPath edge;edge.addRect(QRectF(rect()));
-        edge.addRoundedRect(outline,radius-.5,radius-.5);
-        p.fillPath(edge,seam);
-        p.setPen(dark?QColor(255,255,255,30):QColor(0,0,0,40));
-        p.setBrush(Qt::NoBrush);
-        p.drawRoundedRect(outline,radius-.5,radius-.5);
+        // One inverse path, one backing colour. No dark underlay and
+        // second inset outline behind the corner of a translucent child.
+        const QRectF bounds(rect());
+        QPainterPath edge;
+        edge.setFillRule(Qt::OddEvenFill);
+        edge.addRect(bounds);
+        edge.addRoundedRect(bounds,radius,radius);
+        p.fillPath(edge,editor::gutter(palette()));
+    }
+};
+
+// A return of the viewport header, not a floating palette. Start flush
+// against the full-width header, transition into the left edge with a
+// concave shoulder and ease the exposed lower corner. The same contour
+// defines the hit area, so a click in the cutout goes to the 3D canvas.
+class ViewportReturn final : public QFrame {
+    QPainterPath profile() const {
+        QPainterPath path;
+        const qreal bottom=height(),end=width();
+        path.moveTo(0,0);
+        path.lineTo(end,0);
+        path.lineTo(end,bottom);
+        path.lineTo(10,bottom);
+        path.quadTo(5,bottom,5,bottom-5);
+        path.lineTo(5,5);
+        path.quadTo(5,0,0,0);
+        path.closeSubpath();
+        return path;
+    }
+public:
+    explicit ViewportReturn(QWidget *host):QFrame(host) {
+        setObjectName("view-tray");
+        setFrameShape(QFrame::NoFrame);
+        setAutoFillBackground(false);
+    }
+protected:
+    void resizeEvent(QResizeEvent *event) override {
+        QFrame::resizeEvent(event);
+        setMask(coverage(profile(),rect()));
+    }
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.fillPath(profile(),editor::toolbar(palette()));
     }
 };
 
@@ -108,7 +152,7 @@ public:
     DockCommand(QDockWidget *dock,bool closeButton,QWidget *parent)
         :QToolButton(parent),closing(closeButton) {
         setObjectName(closing?"editor-close":"editor-float");
-        setFixedSize(23,23);setAutoRaise(true);setFocusPolicy(Qt::StrongFocus);
+        setFixedSize(21,21);setAutoRaise(true);setFocusPolicy(Qt::StrongFocus);
         const auto sync=[this,dock] {
             const auto name=closing?QCoreApplication::translate("QDockWidget","Close"):
                 dock->isFloating()?QCoreApplication::translate("QDockWidget","Dock"):
@@ -131,7 +175,8 @@ protected:
         QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
         auto color=palette().windowText().color();
         color.setAlpha(underMouse()||hasFocus()?255:185);
-        p.setPen(QPen(color,1.35,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+        p.translate((width()-23.)*.5,(height()-23.)*.5);
+        p.setPen(QPen(color,1.25,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
         if(closing) {
             p.drawLine(QLineF(7.5,7.5,15.5,15.5));p.drawLine(QLineF(7.5,15.5,15.5,7.5));
         } else {
@@ -157,7 +202,7 @@ public:
 void installDockHeader(QDockWidget *dock,QWidget *content) {
     auto *title=new QFrame(dock);title->setObjectName("editor-title");
     title->setAccessibleName(dock->windowTitle());
-    auto *row=new QHBoxLayout(title);row->setContentsMargins(7,3,4,3);row->setSpacing(2);
+    auto *row=new QHBoxLayout(title);row->setContentsMargins(6,2,3,2);row->setSpacing(2);
     row->addWidget(new DockSymbol(dock->toggleViewAction(),title));
     row->addWidget(content,1);
     row->addWidget(new DockCommand(dock,false,title));
@@ -227,7 +272,7 @@ protected:
         if(!expanded){QComboBox::paintEvent(e);return;}
         QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
         p.setBrush(palette().base());p.setPen(hasFocus()?palette().text().color():palette().base().color());
-        p.drawRoundedRect(rect().adjusted(0,0,-1,-1),6,6);
+        p.drawRoundedRect(rect().adjusted(0,0,-1,-1),3,3);
     }
 };
 
@@ -310,7 +355,7 @@ protected:
 QToolButton *actionButton(QAction *action,QWidget *parent,bool label=false) {
     auto *b=new QToolButton(parent);b->setDefaultAction(action);
     b->setToolButtonStyle(label?Qt::ToolButtonTextBesideIcon:Qt::ToolButtonIconOnly);
-    b->setIconSize({18,18});b->setAutoRaise(true);b->setFocusPolicy(Qt::StrongFocus);
+    b->setIconSize({16,16});b->setAutoRaise(true);b->setFocusPolicy(Qt::StrongFocus);
     return b;
 }
 QToolButton *popupButton(const QString &title,QMenu *menu,QWidget *parent) {
@@ -590,13 +635,13 @@ void Window::buildWorkspaceShell() {
     auto *stretch=new QWidget(m_editorHeader);stretch->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);m_editorHeader->addWidget(stretch);
     m_shadingControls->setParent(m_editorHeaderGroup);
     auto *shadingRow=static_cast<QHBoxLayout *>(m_shadingControls->layout());
-    shadingRow->setContentsMargins(2,3,9,3);
+    shadingRow->setContentsMargins(2,3,8,4);
     shadingRow->setSpacing(0);
     shadingRow->insertSpacing(1,8); // The grid toggles independently of shading.
     for(auto *b:m_shadingControls->findChildren<QToolButton *>()) {
         if(auto *action=b->defaultAction()) {
             b->setToolButtonStyle(Qt::ToolButtonIconOnly);
-            b->setIconSize({17,17});b->setFixedSize(24,24);
+            b->setIconSize({16,16});b->setFixedSize(20,20);
             b->setObjectName("mode-"+action->objectName());
             const auto hint=[b,action]{
                 const auto key=action->shortcut().toString(QKeySequence::NativeText);
@@ -605,7 +650,7 @@ void Window::buildWorkspaceShell() {
             };
             connect(action,&QAction::changed,b,hint);hint();
         }
-        b->setMinimumHeight(24);b->setFocusPolicy(Qt::StrongFocus);
+        b->setMinimumHeight(20);b->setFocusPolicy(Qt::StrongFocus);
     }
     headerLayout->addWidget(m_editorHeader,1);headerLayout->addWidget(m_shadingControls,0,Qt::AlignRight);
     if(auto *options=m_shadingControls->findChild<QToolButton *>("viewport-shading-settings")) {
@@ -632,24 +677,25 @@ void Window::buildWorkspaceShell() {
         if(auto *a=findChild<QAction *>(id))viewOptions->addAction(a);
     // Environmental commands travel with the viewport, never with the
     // selection. A lamp's own switch remains on the object shelf.
-    auto *tray=new QFrame(m_viewport);tray->setObjectName("view-tray");
-    auto *trayRow=new QHBoxLayout(tray);trayRow->setContentsMargins(5,3,7,5);trayRow->setSpacing(4);
+    auto *tray=new ViewportReturn(m_viewport);
+    auto *trayRow=new QHBoxLayout(tray);trayRow->setContentsMargins(13,1,8,3);trayRow->setSpacing(0);
     auto *daylight=findChild<QAction *>("window-light");
-    auto *windowLight=actionButton(daylight,tray);
+    auto *windowLight=actionButton(daylight,m_shadingControls);
     windowLight->setObjectName("direct-window-light");
-    windowLight->setFixedSize(25,24);
+    windowLight->setFixedSize(20,20);
     const auto lightTip=[windowLight,daylight]{
         const auto name=daylight->text().remove('&');
         windowLight->setAccessibleName(name);
         windowLight->setToolTip((name+"  "+daylight->shortcut().toString(QKeySequence::NativeText)).trimmed());
     };
     connect(daylight,&QAction::changed,windowLight,lightTip);lightTip();
-    trayRow->addWidget(windowLight);
+    shadingRow->insertWidget(0,windowLight);
+    shadingRow->insertSpacing(1,5);
     auto *corner=popupButton(tr("Options"),viewOptions,tray);
     trayRow->addWidget(corner);
     corner->setObjectName("viewport-options");
     corner->setToolTip(tr("Options"));
-    corner->setFixedSize(corner->fontMetrics().horizontalAdvance(corner->text())+33,24);
+    corner->setFixedSize(corner->fontMetrics().horizontalAdvance(corner->text())+23,qMax(20,corner->fontMetrics().height()+3));
     tray->adjustSize();tray->raise();
 
     auto *editor=new QGridLayout;
@@ -712,22 +758,22 @@ void Window::buildWorkspaceShell() {
     auto *tools=new QWidget;
     tools->setObjectName("open-tools");
     auto *column=new QVBoxLayout(tools);
-    column->setContentsMargins(4,6,2,4);
-    column->setSpacing(6);
+    column->setContentsMargins(6,7,3,4);
+    column->setSpacing(3);
     auto group=[&](const char *name, std::initializer_list<const char *> commands) {
         auto *box=new QWidget(tools);
         box->setObjectName(name);box->setProperty("commandGroup",true);box->setAttribute(Qt::WA_StyledBackground);
         auto *row=new QVBoxLayout(box);
         row->setSpacing(1);
-        row->setContentsMargins(1,2,1,2);
+        row->setContentsMargins(0,0,0,0);
         for(auto *id:commands) {
             auto *a=findChild<QAction *>(id);
             if(!a)continue;
             auto *b=actionButton(a,box);
             b->setObjectName("quick-"+QString::fromLatin1(id));
             b->setAccessibleName(a->text());
-            b->setFixedSize(29,28);
-            b->setIconSize({19,19});
+            b->setFixedSize(31,29);
+            b->setIconSize({18,18});
             const auto tip=[a,b]{
                 const auto key=a->shortcut().toString(QKeySequence::NativeText);
                 b->setToolTip(a->toolTip()+(key.isEmpty()?QString():"  "+key));
@@ -779,7 +825,7 @@ void Window::buildWorkspaceShell() {
     // The strip reuses the same actions (including custom shortcuts) as the rail.
     auto *strip=new QFrame(m_viewport);
     strip->setObjectName("planner-actions");strip->setAutoFillBackground(true);
-    auto *actions=new QHBoxLayout(strip);actions->setContentsMargins(5,4,5,4);actions->setSpacing(2);
+    auto *actions=new QHBoxLayout(strip);actions->setContentsMargins(3,3,3,3);actions->setSpacing(1);
     auto add=[this,strip,actions](const char *id,QString label) {
         auto *action=findChild<QAction *>(id);
         if(!action)return;
@@ -791,6 +837,7 @@ void Window::buildWorkspaceShell() {
             button->setText(name);button->setAccessibleName(name);
             const auto key=action->shortcut().toString(QKeySequence::NativeText);
             button->setToolTip(action->toolTip()+(key.isEmpty()?QString():"   "+key));
+            button->setAccessibleDescription(button->toolTip());
         };
         connect(action,&QAction::changed,button,refresh);refresh();
         connect(button,&QToolButton::clicked,button,[this]{m_viewport->setFocus();});
@@ -933,8 +980,7 @@ void Window::updateWorkspacePresentation() {
 void Window::paintEvent(QPaintEvent *event) {
     {
         QPainter p(this);
-        const bool dark=palette().window().color().lightness()<128;
-        p.fillRect(rect(),dark?QColor("#181818"):palette().mid().color());
+        p.fillRect(rect(),editor::gutter(palette()));
     }
     QMainWindow::paintEvent(event);
 }

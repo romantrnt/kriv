@@ -178,7 +178,7 @@ void Viewport::syncRoomView(bool replaced) {
     if(m_rooms.isEmpty() && !parts.isEmpty()){
         for(auto poly:floor.toSubpathPolygons()) {
             const auto path=polygonPath(poly);
-            add(path.intersected(floor),tr("Room %1 (%2 m²)").arg(m_rooms.size()+1).arg(walllayers::pathArea(path),'f',1));
+            add(path.intersected(floor),tr("Room %1 (%2 m²)").arg(m_rooms.size()+1).arg(walllayers::pathArea(path),0,'f',1));
         }
         if(m_rooms.size()<2)m_rooms.clear();
     }

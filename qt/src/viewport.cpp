@@ -1,3 +1,4 @@
+#include "editor_colors.hpp"
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QCloseEvent>
@@ -376,7 +377,7 @@ QVector<Opening> openingsFor(const QJsonObject &room,int wall) {
     }
     return result;
 }
-QHash<QString,QVector<Vertex>> readCatalog() {
+QHash<QString,QVector<Vertex>> loadCatalog() {
     QFile file(":/assets/catalog.mesh");
     QHash<QString,QVector<Vertex>> result;
     if (!file.open(QIODevice::ReadOnly)) return result;
@@ -406,6 +407,11 @@ QHash<QString,QVector<Vertex>> readCatalog() {
         result.insert(kind,std::move(mesh));
     }
     return result;
+}
+const QHash<QString,QVector<Vertex>> &readCatalog() {
+    // A viewport and the browser share one immutable set of packaged meshes.
+    static const auto meshes=loadCatalog();
+    return meshes;
 }
 #include "picture_surface.inc"
 QVector<Vertex> normalizedMesh(const GlbRoot &part,int surfaceOffset){
@@ -768,6 +774,67 @@ protected:
 private:
     Viewport *m_viewport;
 };
+// The library shows the object that will actually land in the room. Use
+// the same normalized geometry, scale, authored colours and view direction
+// as the live preview. A tiny orthographic depth buffer avoids creating 16
+// OpenGL widgets and doesn't touch the working document, camera or undo stack.
+QImage Viewport::builtinPortrait(const QString &kind) {
+    const auto found=readCatalog().constFind(kind);
+    if(found==readCatalog().cend() || found->isEmpty())return {};
+    const auto &entries=catalog();
+    const auto item=std::find_if(entries.cbegin(),entries.cend(),[&](const CatalogItem &a){return kind==a.kind;});
+    if(item==entries.cend())return {};
+    const float w=item->width,h=item->height,d=item->depth;
+    const QVector3D right(std::cos(.56),0,-std::sin(.56));
+    const QVector3D eye(std::sin(.56)*std::cos(.41),std::sin(.41),std::cos(.56)*std::cos(.41));
+    const auto up=QVector3D::crossProduct(eye,right);
+    const auto key=QVector3D(-.44f,.81f,.5f).normalized();
+    constexpr int W=248,H=164;
+    const float fit=std::min((W-8)/(w*right.x()-d*right.z()),(H-8)/(h*up.y()-w*up.x()-d*up.z()));
+    QImage image(W,H,QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    QVector<float> z(W*H,-std::numeric_limits<float>::infinity());
+    struct Corner {float x,y,depth,lum;};
+    auto vertex=[&](const Vertex &v) {
+        const QVector3D p(v.x*w,(v.y-.5f)*h,v.z*d);
+        const auto n=QVector3D(v.nx/w,v.ny/h,v.nz/d).normalized();
+        const float light=.48f+.86f*std::max(0.f,QVector3D::dotProduct(n,key))+.14f*v.y;
+        return Corner{W*.5f+fit*QVector3D::dotProduct(p,right),H*.5f-fit*QVector3D::dotProduct(p,up),
+                      QVector3D::dotProduct(p,eye),light};
+    };
+    const auto &mesh=*found;
+    for(qsizetype i=0;i+2<mesh.size();i+=3) {
+        const auto &surface=mesh[i];
+        const auto a=vertex(surface),b=vertex(mesh[i+1]),c=vertex(mesh[i+2]);
+        const float det=(b.x-a.x)*(c.y-a.y)-(c.x-a.x)*(b.y-a.y);
+        if(std::abs(det)<1e-5f)continue;
+        const int left=std::max(0,int(std::floor(std::min({a.x,b.x,c.x}))));
+        const int rightEdge=std::min(W-1,int(std::ceil(std::max({a.x,b.x,c.x}))));
+        const int top=std::max(0,int(std::floor(std::min({a.y,b.y,c.y}))));
+        const int bottom=std::min(H-1,int(std::ceil(std::max({a.y,b.y,c.y}))));
+        for(int y=top;y<=bottom;++y) {
+            auto *row=reinterpret_cast<QRgb *>(image.scanLine(y));
+            for(int x=left;x<=rightEdge;++x) {
+                const float dx=x+.5f-a.x,dy=y+.5f-a.y;
+                const float u=(dx*(c.y-a.y)-dy*(c.x-a.x))/det;
+                const float v=(dy*(b.x-a.x)-dx*(b.y-a.y))/det;
+                if(u<0 || v<0 || u+v>1.f)continue;
+                const float t=1.f-u-v,depth=t*a.depth+u*b.depth+v*c.depth;
+                auto &stored=z[y*W+x];
+                if(depth<=stored)continue;
+                stored=depth;
+                const float light=t*a.lum+u*b.lum+v*c.lum;
+                auto channel=[light](float linear) {
+                    const float value=std::clamp(linear*light,0.f,1.f);
+                    return qRound(255.f*(value<=.0031308f?12.92f*value:1.055f*std::pow(value,1.f/2.4f)-.055f));
+                };
+                row[x]=qRgb(channel(surface.r),channel(surface.g),channel(surface.b));
+            }
+        }
+    }
+    return image;
+}
+
 Viewport::Viewport(Document &document,QWidget *parent)
     : QOpenGLWidget(parent),m_document(document),m_catalog(readCatalog()),m_buffer(QOpenGLBuffer::VertexBuffer),m_gridBuffer(QOpenGLBuffer::VertexBuffer) {
     setObjectName("viewport");
@@ -1514,6 +1581,10 @@ void Viewport::paintGL() {
         background=QColor::fromRgbF(display(environment.backdrop.x()),display(environment.backdrop.y()),display(environment.backdrop.z()));
     }
     if(interior && room.contains("windowLook"))background=lighting==2?QColor("#24242d"):lighting==1?QColor("#807f7b"):QColor("#383837");
+    // The neutral editing surface isn't part of the light rig. Leave
+    // twilight, overcast and photo/render output entirely scene-driven.
+    if(editor::graphite(palette()) && (!sceneLighting || lighting==0))
+        background=QColor(editor::canvas);
     glClearColor(background.redF(),background.greenF(),background.blueF(),1.0f);
     glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_STENCIL_BUFFER_BIT);
     m_program.bind();

@@ -159,11 +159,13 @@ QVBoxLayout *tab(QTabWidget *tabs,const QString &label) {
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setWidgetResizable(true);
     auto *body=new QWidget(scroll);
+    body->setObjectName("property-sheet");
+    body->setAttribute(Qt::WA_StyledBackground);
     body->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
     auto *layout=new QVBoxLayout(body);
     layout->setSizeConstraint(QLayout::SetNoConstraint);
-    layout->setContentsMargins(5,5,5,6);
-    layout->setSpacing(5);
+    layout->setContentsMargins(3,3,5,5);
+    layout->setSpacing(2);
     scroll->setWidget(body);
     tabs->addTab(scroll,label);
     return layout;
@@ -652,7 +654,8 @@ void Window::buildOutliner() {
     m_sceneTree=new QTreeWidget(m_outliner);
     m_sceneTree->setObjectName("scene-tree");
     m_sceneTree->setHeaderHidden(true);
-    m_sceneTree->setIndentation(16);
+    m_sceneTree->setIndentation(17);
+    m_sceneTree->setAlternatingRowColors(true);
     m_sceneTree->setIconSize({16,16});
     connect(m_viewport,&Viewport::wallViewChanged,this,[this]{rebuildOutliner();});
     m_sceneTree->setUniformRowHeights(true);
@@ -666,7 +669,7 @@ void Window::buildOutliner() {
     m_draftBranch=new QTreeWidgetItem(model,{tr("Exact drafting")});
     m_draftBranch->setExpanded(true);
     auto groupFont=m_sceneTree->font();
-    groupFont.setWeight(QFont::DemiBold);
+    groupFont.setWeight(QFont::Medium);
     for(auto *group:{model,m_roomBranch,m_furnitureBranch,m_bodyBranch,m_draftBranch,m_viewsBranch})
         group->setFont(0,groupFont);
     model->setIcon(0,outlineIcon("folders"));

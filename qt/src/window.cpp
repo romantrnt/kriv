@@ -1,3 +1,4 @@
+#include "editor_colors.hpp"
 #include <QDialogButtonBox>
 #include <QCheckBox>
 #include <QPainterPath>
@@ -121,14 +122,14 @@ public:
         p->setRenderHint(QPainter::SmoothPixmapTransform);
         p->setClipRect(item.rect,Qt::IntersectClip);
         p->setPen(focused?QPen(pal.text(),1.):QPen(Qt::NoPen));
-        p->setBrush(selected?pal.highlight():hovered?pal.midlight():pal.alternateBase());
-        p->drawRoundedRect(QRectF(tile).adjusted(.5,.5,-.5,-.5),5,5);
+        p->setBrush(selected?pal.highlight():hovered?pal.midlight():QBrush(Qt::NoBrush));
+        if(selected||hovered||focused)p->drawRoundedRect(QRectF(tile).adjusted(.5,.5,-.5,-.5),3,3);
         if(!art.isEmpty()) {
             const bool missing=item.icon.isNull();
             const bool asset=index.data(AssetIndex).isValid();
             const auto icon=missing?outlineIcon("cube"):item.icon;
             auto bounds=art.size();
-            if(!asset)bounds=bounds.boundedTo(QSize(56,48));
+            if(!asset)bounds=bounds.boundedTo(QSize(120,80));
             if(missing){p->setOpacity(.52);bounds=bounds.boundedTo(QSize(26,26));}
             const auto thumbnail=icon.pixmap(bounds,p->device()->devicePixelRatioF(),QIcon::Normal);
             const auto size=thumbnail.deviceIndependentSize();
@@ -151,7 +152,16 @@ protected:
             option->decorationAlignment=Qt::AlignCenter;
             option->decorationSize={64,46};
         }
-        if(!index.data(AssetIndex).isValid())return;
+        if(!index.data(AssetIndex).isValid()) {
+            // Leave the compact list's small, authored SVGs alone.
+            if(grid) {
+                const auto kind=index.data(BuiltInKind).toString();
+                if(!m_builtin.contains(kind))
+                    m_builtin.insert(kind,colourIcon(QPixmap::fromImage(Viewport::builtinPortrait(kind))));
+                if(!m_builtin.value(kind).isNull())option->icon=m_builtin.value(kind);
+            }
+            return;
+        }
         if(!grid)option->decorationSize={52,39};
         option->features|=QStyleOptionViewItem::HasDecoration;
         const auto path=index.data(Thumbnail).toString();
@@ -168,6 +178,7 @@ protected:
     }
 
 private:
+    mutable QHash<QString,QIcon> m_builtin;
     mutable QCache<QString,QIcon> m_cache{160};
     mutable QCache<QString,QIcon> m_models{128};
 };
@@ -437,7 +448,7 @@ protected:
         painter.setRenderHint(QPainter::Antialiasing);
         const auto ink=palette().color(QPalette::HighlightedText);
         const bool dark=palette().window().color().lightness()<128;
-        const auto fill=dark ? QColor(underMouse()?"#828282":"#686868") : palette().color(QPalette::Highlight);
+        const auto fill=dark ? QColor(underMouse()?"#828282":editor::active) : palette().color(QPalette::Highlight);
         painter.setPen(Qt::NoPen);
         painter.setBrush(isDown()?fill.darker(130):fill);
         if (objectName()=="mode-view-wireframe") {
@@ -652,7 +663,7 @@ void Window::actions() {
     m_toolbar->setObjectName("tools");
     m_toolbar->setMovable(false);
     m_toolbar->setFloatable(false);
-    m_toolbar->setIconSize(QSize(19,19));
+    m_toolbar->setIconSize(QSize(16,16));
     auto *wordmark=new QLabel("kriv",m_toolbar);
     wordmark->setObjectName("wordmark");
     m_toolbar->addWidget(wordmark);
@@ -884,7 +895,7 @@ void Window::actions() {
     optionsButton->setIcon(outlineIcon("chevron-down"));
     optionsButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
     optionsButton->setIconSize({16,16});
-    optionsButton->setFixedSize(22,24);
+    optionsButton->setFixedSize(20,20);
     optionsButton->setStyleSheet("QToolButton { padding:0; } QToolButton::menu-indicator { image:none; width:0; }");
     row->addWidget(optionsButton);
     auto *viewportLayout=static_cast<QGridLayout *>(m_viewportPage->layout());

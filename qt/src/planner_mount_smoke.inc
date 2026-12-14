@@ -152,6 +152,15 @@
     QTest::mouseClick(windowLight,Qt::LeftButton);
     check(d.room().contains("windowLook") && v->interiorLighting(),"window light applies in the working viewport");
     d.setLighting(2);
+    // Exercise the ninth emitter in the actual drag/release path. The
+    // other eight lamps are behind the chosen view; they may not suppress
+    // the beam on the visible wall, during placement or after deselection.
+    for(int i=0;i<8;++i){
+        auto dim=d.candidate("lamp",{.54+i*.73,4.56});
+        dim["w"]=.24;dim["d"]=.24;dim["h"]=.33;
+        dim["on"]=true;dim["brightness"]=.08;
+        check(d.place(dim),"preceding switched-on lamp");
+    }
     panel(light,{0,.09f,.01f},{.11f,.18f,.02f},ink);
     panel(light,{0,.095f,.085f},{.026f,.028f,.145f},brass);
     panel(light,{0,.17f,.14f},{.13f,.16f,.1f},{.84f,.65f,.31f});
@@ -185,6 +194,9 @@
     }
     const auto lampKey=d.selection();
     const auto lampRoom=d.data();
+    const auto sources=lightInstances(d.objects(),lampRoom["motions"].toArray());
+    check(sources.size()==9 && sources.last().toObject().contains("direction"),
+          "the sconce is outside the former first-eight budget");
     check(d.setThickness(.24,&error) && near(object(lampKey)["wallAnchor"].toObject()["gap"].toDouble(),.005),
           "wall changes retain the exact sconce offset");
     d.undo.undo();check(d.data()==lampRoom,"undo the wall and its spaced sconce together");

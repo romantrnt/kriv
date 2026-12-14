@@ -21,6 +21,7 @@
 #include "drafting.hpp"
 #include "plan.hpp"
 #include "light_graph.hpp"
+#include "viewport_lights.hpp"
 #include "KoTriangleColorSelector.h"
 #include "kis_popup_palette.h"
 #include "radial_motion.hpp"
@@ -1916,14 +1917,20 @@ void Viewport::paintGL() {
         m_program.setUniformValueArray("contactFootprint",contacts,contactCount);
         m_program.setUniformValueArray("contactFrame",contactFrames,contactCount);
     }
-    if (sceneLighting) for (const auto &raw : lightInstances(litObjects,m_document.data()["motions"].toArray())) {
-        const auto item=raw.toObject();
-        if (index>=8) break;
-        if (isLuminaire(item) && item.value("on").toBool()) {
-            if(item.contains("attachedLight") || item.contains("sourceTint") || item["lightProfile"]=="ember")tints[index]=emitterTint(item);
-            const auto beam=emitterBeam(item);
-            cones[index]=QVector4D(beam.axis,beam.radians>0?std::cos(beam.radians*.5f):-1.f);
-            lamps[index++]=QVector4D(emitterPosition(item),float(emitterPower(item)*1.1));
+    if(sceneLighting){
+        const auto all=lightInstances(litObjects,m_document.data()["motions"].toArray());
+        const auto active=all.size()<=8 || m_photoLight>=0?QJsonObject{}:
+            !m_preview.isEmpty()?m_preview:m_document.selectedObject();
+        const auto lights=viewportLights(all,m_projection,m_eye,active);
+        for(const auto &raw:lights){
+            const auto item=raw.toObject();
+            if (index>=8) break;
+            if (isLuminaire(item) && item.value("on").toBool()) {
+                if(item.contains("attachedLight") || item.contains("sourceTint") || item["lightProfile"]=="ember")tints[index]=emitterTint(item);
+                const auto beam=emitterBeam(item);
+                cones[index]=QVector4D(beam.axis,beam.radians>0?std::cos(beam.radians*.5f):-1.f);
+                lamps[index++]=QVector4D(emitterPosition(item),float(emitterPower(item)*1.1));
+            }
         }
     }
     m_program.setUniformValue("lamps",index);

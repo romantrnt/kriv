@@ -290,11 +290,18 @@ void Window::buildWorkspaceShell() {
         const auto restoreLayout=[tiles,preference](bool planner) {
             tiles->setChecked(QSettings().value(preference(planner),planner).toBool());
         };
-        connect(tiles,&QToolButton::clicked,placement,[placement,preference](bool checked){
-            QSettings().setValue(preference(placement->isChecked()),checked);
+        // A Plan drop can enable collision checks while the user scrolls
+        // a filtered list. Only enter the shelf when the 3D page is live.
+        const auto useShelf=[placement,pages=m_stack]{
+            return pages->currentIndex()==1 && placement->isChecked();
+        };
+        connect(tiles,&QToolButton::clicked,placement,[useShelf,preference](bool checked){
+            QSettings().setValue(preference(useShelf()),checked);
         });
-        connect(placement,&QAction::toggled,tiles,restoreLayout);
-        restoreLayout(placement->isChecked());
+        const auto syncLayout=[restoreLayout,useShelf]{restoreLayout(useShelf());};
+        connect(placement,&QAction::toggled,tiles,syncLayout);
+        connect(m_stack,&QStackedWidget::currentChanged,tiles,syncLayout);
+        syncLayout();
     }
     // Move the intact fold in its own layout, preserving its expansion,
     // numeric editors, precision and signal connections.
@@ -377,21 +384,20 @@ void Window::buildWorkspaceShell() {
         axis->setCurrentIndex(yaw->value()==(a==1?90:0) && tilt->value()==(a==2?90:0)?a:-1);
         axis->setVisible(cut);flip->setVisible(cut);reset->setVisible(cut);focus->setVisible(!cut);
         bar->setVisible(cut || (!rooms.isEmpty() && m_viewport->wallMode()==Viewport::ByAngle));
-        bar->adjustSize();bar->move(8,6);bar->raise();
+        bar->adjustSize();bar->move(51,6);bar->raise();
     };
     connect(m_viewport,&Viewport::wallViewChanged,this,syncWallControls);
     syncWallControls();
     auto *stretch=new QWidget(m_editorHeader);stretch->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);m_editorHeader->addWidget(stretch);
     m_shadingControls->setParent(m_editorHeaderGroup);
     auto *shadingRow=static_cast<QHBoxLayout *>(m_shadingControls->layout());
-    shadingRow->setContentsMargins(3,2,3,2);
+    shadingRow->setContentsMargins(2,3,9,3);
     shadingRow->setSpacing(0);
-    shadingRow->insertSpacing(shadingRow->count()-1,6);
-    shadingRow->insertSpacing(1,5); // The grid toggles independently of shading.
+    shadingRow->insertSpacing(1,8); // The grid toggles independently of shading.
     for(auto *b:m_shadingControls->findChildren<QToolButton *>()) {
         if(auto *action=b->defaultAction()) {
             b->setToolButtonStyle(Qt::ToolButtonIconOnly);
-            b->setIconSize({18,18});b->setFixedSize(28,26);
+            b->setIconSize({17,17});b->setFixedSize(24,24);
             b->setObjectName("mode-"+action->objectName());
             const auto hint=[b,action]{
                 const auto key=action->shortcut().toString(QKeySequence::NativeText);
@@ -417,6 +423,20 @@ void Window::buildWorkspaceShell() {
     }
     layout->addWidget(m_editorHeaderGroup);
     takeCentralWidget();
+    // The upper chevron belongs to shading. The lower corner opens
+    // existing spatial view commands without duplicating tool state.
+    auto *viewOptions=new QMenu(m_viewport);
+    for(const char *id:{"toggle-viewport-tools","focus-canvas","show-grid"})
+        if(auto *a=findChild<QAction *>(id))viewOptions->addAction(a);
+    viewOptions->addSeparator();
+    for(const char *id:{"section-plane","toggle-section-handles","frame-room","frame-selection"})
+        if(auto *a=findChild<QAction *>(id))viewOptions->addAction(a);
+    auto *corner=popupButton(tr("Options"),viewOptions,m_viewport);
+    corner->setObjectName("viewport-options");
+    corner->setToolTip(tr("Options"));
+    corner->setFixedSize(corner->fontMetrics().horizontalAdvance(corner->text())+33,24);
+    corner->raise();
+
     auto *editor=new QGridLayout;
     editor->setContentsMargins(0,0,0,0);
     editor->setSpacing(0);
@@ -698,6 +718,16 @@ bool Window::eventFilter(QObject *watched,QEvent *event) {
             QPainterPath frame;
             frame.addRoundedRect(QRectF(host->rect()),7,7);
             host->setMask(QRegion(frame.toFillPolygon().toPolygon()));
+        }
+    }
+    if((event->type()==QEvent::Resize || event->type()==QEvent::Show || event->type()==QEvent::Hide)
+        && (watched==m_viewport || watched->objectName()=="wall-view-controls")) {
+        auto *button=m_viewport->findChild<QToolButton *>("viewport-options");
+        auto *wall=m_viewport->findChild<QWidget *>("wall-view-controls");
+        if(button && wall) {
+            const int x=m_viewport->width()-button->width()-9;
+            button->move(x,5);
+            button->setVisible(x>(wall->isHidden()?54:wall->width()+60));
         }
     }
     if(event->type()==QEvent::Resize && watched->objectName()=="gesture-help")

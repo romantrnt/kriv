@@ -175,3 +175,16 @@ QDockWidget#properties QWidget#position-controls QDoubleSpinBox {
 QDockWidget#properties QWidget#position-controls QDoubleSpinBox:disabled { background: #333333; color: #aaa; }
 QDockWidget#properties QWidget#position-controls QDoubleSpinBox:hover:enabled { background: #686868; color: white; }
 QDockWidget#properties QWidget#position-controls QDoubleSpinBox:focus:enabled { background: #202020; border-color: white; color: white; }
+
+QMainWindow QMenuBar QToolBar#tools { background: #191919; border: none; padding: 1px 4px; }
+QMainWindow QWidget#editor-header-group { border: 1px solid #555; border-bottom-color: #202020; background: #353535; }
+QMainWindow QDockWidget::title { border: 1px solid #4a4a4a; border-bottom-color: #222; }
+QMainWindow QToolButton#viewport-options { background: #262626; color: #eee; border: 1px solid #4c4c4c; }
+QMainWindow QToolButton#viewport-options:hover { background: #484848; }
+QMainWindow QToolButton#viewport-options:open, QMainWindow QToolButton#viewport-options:pressed { background: #171717; border-color: #929292; }
+QMainWindow QToolButton#viewport-options:focus { border-color: white; }
+QMainWindow QWidget#viewport-shading QToolButton { background: #242424; }
+QMainWindow QWidget#viewport-shading QToolButton:hover { background: #525252; }
+QMainWindow QWidget#viewport-shading QToolButton:pressed, QMainWindow QWidget#viewport-shading QToolButton:open { background: #111; border-color: #adadad; }
+QMainWindow QWidget#viewport-shading QToolButton:checked { background: #515151; border-bottom: 2px solid #eee; }
+QMainWindow QWidget#viewport-shading QToolButton:focus { border-color: #eee; }

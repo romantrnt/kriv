@@ -394,7 +394,12 @@ protected:
         const auto fill=palette().color(QPalette::WindowText);
         painter.setPen(Qt::NoPen);
         painter.setBrush(isDown()?palette().color(QPalette::Midlight):fill);
-        painter.drawRoundedRect(QRectF(rect()),4,4);
+        if (objectName()=="mode-view-wireframe") {
+            painter.drawRoundedRect(QRectF(rect()),3,3);
+            painter.fillRect(rect().adjusted(4,0,0,0),painter.brush());
+        } else {
+            painter.drawRect(rect());
+        }
         auto glyph=icon().pixmap(iconSize(),devicePixelRatioF(),QIcon::Normal,QIcon::On);
         if (!glyph.isNull()) {
             QPainter tint(&glyph);
@@ -785,10 +790,11 @@ void Window::actions() {
     // mirrors its popup, putting shortcuts before commands in LTR languages.
     optionsButton->setPopupMode(QToolButton::InstantPopup);
     optionsButton->setMenu(shadingOptions);
-    optionsButton->setText(tr("Options"));
-    optionsButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
-    optionsButton->setFixedSize(optionsButton->fontMetrics().horizontalAdvance(optionsButton->text())+34,26);
-    optionsButton->setStyleSheet("QToolButton { padding: 0 18px 0 4px; }");
+    optionsButton->setIcon(outlineIcon("chevron-down"));
+    optionsButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    optionsButton->setIconSize({16,16});
+    optionsButton->setFixedSize(22,24);
+    optionsButton->setStyleSheet("QToolButton { padding:0; } QToolButton::menu-indicator { image:none; width:0; }");
     row->addWidget(optionsButton);
     auto *viewportLayout=static_cast<QGridLayout *>(m_viewportPage->layout());
     viewportLayout->addWidget(m_shadingControls,0,0,Qt::AlignRight|Qt::AlignTop);

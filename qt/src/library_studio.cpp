@@ -32,6 +32,7 @@
 #include <QPainter>
 #include <QPointer>
 #include <QPushButton>
+#include <QResizeEvent>
 #include <QScreen>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -316,7 +317,14 @@ public:
         if(anchor)scrollToItem(anchor,EnsureVisible);
     }
 protected:
-    void resizeEvent(QResizeEvent *e) override {QListWidget::resizeEvent(e);sizeCells();}
+    void resizeEvent(QResizeEvent *e) override {
+        // Keep a visible selection in view as cards wrap. If the user
+        // scrolled away from it, do not pull them back to that selection.
+        const auto selected=currentIndex();
+        const bool keep=selected.isValid() && QRect(QPoint(),e->oldSize()).contains(visualRect(selected));
+        QListWidget::resizeEvent(e);sizeCells();
+        if(keep && !viewport()->rect().contains(visualRect(selected)))scrollTo(selected,EnsureVisible);
+    }
 private:
     int m_width=154;
     void sizeCells() {

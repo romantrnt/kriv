@@ -191,8 +191,11 @@ qt_add_resources(kriv-qt "defaults" PREFIX "/" BASE ".." FILES
     ../assets/icons/tabler/stack-2.svg
     ../assets/icons/tabler/sun.svg
     ../assets/icons/tabler/chevron-down.svg
+    ../assets/icons/tabler/chevron-up.svg
     ../assets/icons/tabler/graphite-chevron-down.svg
     ../assets/icons/tabler/graphite-chevron-up.svg
+    ../assets/icons/tabler/muted-chevron-down.svg
+    ../assets/icons/tabler/muted-chevron-up.svg
     ../assets/icons/tabler/transform.svg
     ../assets/icons/tabler/trash.svg
     ../assets/icons/tabler/vector-spline.svg

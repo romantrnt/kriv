@@ -124,7 +124,6 @@ void exerciseLibrary(Window &window,const QDir &out){
         QTest::qWait(380);
         const auto inspectGrid=[&](const QSize &size,int minimum,const QString &name){
             sheet->resize(size);QTest::qWait(125);
-            grid->scrollToItem(woven,QAbstractItemView::EnsureVisible);
             capture(sheet,name);
             int columns=0;
             const int first=grid->visualItemRect(grid->item(0)).top();

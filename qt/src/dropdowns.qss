@@ -221,6 +221,29 @@ QWidget#wall-palette-controls QDoubleSpinBox, QWidget#wall-palette-controls QPus
     border-radius: 3px; min-height: 18px; padding: 1px 4px;
 }
 QDockWidget QAbstractSpinBox, QDockWidget QPushButton { background: @value@; }
+/* Match the joined input face without painting native half-frames over
+   the step controls. Qt still supplies hit areas, repeat and step limits. */
+QDockWidget QAbstractSpinBox::up-button, QDockWidget QAbstractSpinBox::down-button,
+QWidget#wall-palette-controls QDoubleSpinBox::up-button, QWidget#wall-palette-controls QDoubleSpinBox::down-button {
+    border: none; background: transparent;
+}
+QDockWidget QAbstractSpinBox::up-arrow, QWidget#wall-palette-controls QDoubleSpinBox::up-arrow {
+    image: url(:/assets/icons/tabler/@chevronUp@.svg); width: 12px; height: 12px;
+}
+QDockWidget QAbstractSpinBox::down-arrow, QWidget#wall-palette-controls QDoubleSpinBox::down-arrow {
+    image: url(:/assets/icons/tabler/@chevron@.svg); width: 12px; height: 12px;
+}
+QDockWidget QAbstractSpinBox::up-arrow:disabled, QDockWidget QAbstractSpinBox::up-arrow:off,
+QWidget#wall-palette-controls QDoubleSpinBox::up-arrow:disabled, QWidget#wall-palette-controls QDoubleSpinBox::up-arrow:off {
+    image: url(:/assets/icons/tabler/muted-chevron-up.svg);
+}
+QDockWidget QAbstractSpinBox::down-arrow:disabled, QDockWidget QAbstractSpinBox::down-arrow:off,
+QWidget#wall-palette-controls QDoubleSpinBox::down-arrow:disabled, QWidget#wall-palette-controls QDoubleSpinBox::down-arrow:off {
+    image: url(:/assets/icons/tabler/muted-chevron-down.svg);
+}
+QDockWidget QAbstractSpinBox::up-button:enabled:hover:on, QDockWidget QAbstractSpinBox::down-button:enabled:hover:on {
+    background: @railHover@; border-radius: 2px;
+}
 QDockWidget QAbstractSpinBox QLineEdit, QWidget#wall-palette-controls QDoubleSpinBox QLineEdit {
     background: transparent; border: none; padding: 0; min-height: 0;
 }

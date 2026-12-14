@@ -49,6 +49,7 @@ inline QString style(QString sheet,bool dark) {
         .replace("@highlight@",dark?highlight:"palette(highlight)")
         .replace("@active@",dark?active:"#a8a8a8")
         .replace("@ink@",dark?ink:"palette(text)")
+        .replace("@chevronUp@",dark?"graphite-chevron-up":"chevron-up")
         .replace("@chevron@",dark?"graphite-chevron-down":"chevron-down");
 }
 }

@@ -77,9 +77,9 @@ Paweł Kuna and contributors, MIT. See Tabler-MIT.txt. These are original files 
 
 Three earlier files from that revision are box.svg, circle-dot.svg and polygon.svg.
 
-## Graphite arrows
+## Theme arrows
 
-The dark theme uses these two files with only the stroke colour set to #d8d8d8. Qt stylesheet image URLs do not inherit the foreground role. Light uses the unmodified chevron-down.svg. The dropdown indicator is shared across command buttons and value selectors.
+The dark theme uses these two files with only the stroke colour set to #d8d8d8. Qt stylesheet image URLs do not inherit the foreground role. Light uses the unmodified chevron-down.svg and chevron-up.svg. Muted stepper variants (muted-chevron-down.svg and muted-chevron-up.svg) use the same paths with stroke #929292 for disabled steps. The dropdown indicator is shared across command buttons and value selectors.
 
 | File | Upstream | Original Git blob |
 | --- | --- | --- |

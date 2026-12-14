@@ -14,7 +14,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - run: pacman -Syu --noconfirm --needed git cmake ninja ccache qt6-base qt6-svg qt6-tools opencascade boost openimageio opencolorio mesa xorg-server-xvfb xorg-xauth xdotool ffmpeg ttf-dejavu zip unzip rust dbus python python-dbus python-gobject pugixml onetbb fmt
+      - run: pacman -Syu --noconfirm --needed git cmake ninja ccache qt6-base qt6-svg qt6-tools opencascade boost openimageio opencolorio mesa xorg-server-xvfb xorg-xauth xdotool ffmpeg ttf-dejavu zip unzip rust dbus gdb python python-dbus python-gobject pugixml onetbb fmt
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: 1306195c13b6384807b65c948a2e360922ac47b6
@@ -123,7 +123,17 @@ jobs:
           export XDG_CONFIG_HOME="$dir/profile-keys"
           mkdir -p "$XDG_CONFIG_HOME/kriv"
           printf '[interface]\ntheme=graphite\nlanguage=en\n' > "$XDG_CONFIG_HOME/kriv/kriv.conf"
-          KRIV_CONTROL_QA=1 timeout 40 ./next/run.sh --verify-workspace "$dir/frames"
+          export QT_FORCE_STDERR_LOGGING=1
+          head -90 ./next/run.sh
+          if ! KRIV_CONTROL_QA=1 timeout 40 ./next/run.sh --verify-workspace "$dir/frames"; then
+            export XDG_CONFIG_HOME="$dir/profile-keys-debug"
+            mkdir -p "$XDG_CONFIG_HOME/kriv"
+            printf '[interface]\ntheme=graphite\nlanguage=en\n' > "$XDG_CONFIG_HOME/kriv/kriv.conf"
+            cd next
+            export LD_LIBRARY_PATH="$PWD/lib:$PWD" KRIV_CONTROL_QA=1
+            gdb -q -batch -ex 'set debuginfod enabled off' -ex run -ex 'bt 32' --args ./kriv-qt --verify-workspace "$dir/debug" || true
+            exit 1
+          fi
           grep -Ei '(tool-turn-object|transform-wheel-action|open-wall-palette|orbitScheme|placement-policy|paint-wall-side|view-rendered)' "$XDG_CONFIG_HOME/kriv/kriv.conf"
           ./next/run.sh "$dir/scene.kriv" &
           pid=$!
@@ -157,6 +167,7 @@ jobs:
           wait "$pid" || true
           KEYS
       - name: Recheck the actual public GLB thumbnails and lamp in the tested binary
+        if: always()
         run: |
           set -eu
           export LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb LC_ALL=C.UTF-8 QT_SCALE_FACTOR=1
@@ -179,6 +190,7 @@ jobs:
           cp "$RUNNER_TEMP/motion"/{welcome,day,evening,overcast,light-ui}.png ../frames/
           REPLAY
       - name: Package exact window captures and offline comparison
+        if: always()
         run: |
           cd frames
           cat > index.html <<'PAGE'

@@ -1,118 +1,32 @@
-name: Verify Linux payloads of 2837d8e8a9a83f4ebb32481c3b5d3a9e88826241
+name: Request one 0.8.0 Windows setup run on 2837d8e8
 on:
   push:
     branches: ['review/studio-080-19f92eea']
     paths: ['.github/workflows/review080.yml']
 permissions:
-  actions: read
   contents: read
+  actions: write
+concurrency:
+  group: kriv-080-windows-setup-2837d8e8a9a83f4ebb32481c3b5d3a9e88826241
+  cancel-in-progress: false
 jobs:
-  captures:
+  request:
+    if: github.repository == 'romantrnt/kriv' && github.run_attempt == 1
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 2
     steps:
-      - name: Match the archives, distribution checksums and sources without launching untrusted code
+      - name: Reuse an existing run or dispatch the frozen branch once
         env:
           GH_TOKEN: ${{ github.token }}
+          EXPECTED: '2837d8e8a9a83f4ebb32481c3b5d3a9e88826241'
+          TARGET: 'feature/studio-panels-080'
+          WORKFLOW: '452630453'
         run: |
           set -euo pipefail
-          gh api 'repos/romantrnt/kriv/actions/artifacts/16704198112/zip' > packet16704198112.zip
-          echo '7dc915177a1b3b0748d6998422e81e9ae0dcd2e7b925f20333d94bcaff40fa59  packet16704198112.zip' | sha256sum -c -
-          gh api 'repos/romantrnt/kriv/actions/artifacts/16705025072/zip' > packet16705025072.zip
-          echo '2907e1ec7e2fcb619b4a6b1f325a4bda2c1552d1feed99216580be46daf73358  packet16705025072.zip' | sha256sum -c -
-          command -v unsquashfs || { sudo apt-get -qq update && sudo apt-get install -y -qq squashfs-tools zstd; }
-          python3 - 2837d8e8a9a83f4ebb32481c3b5d3a9e88826241 <<'PY'
-          import io, json, hashlib, pathlib, sys, zipfile, re, tarfile, subprocess, shutil
-          from pathlib import Path
-          sha=sys.argv[1]
-          def check(b,detail):
-              if not b: raise SystemExit('MISMATCH '+str(detail))
-          def digest(f):
-              with f.open('rb') as s: return hashlib.file_digest(s,'sha256').hexdigest()
-          def one(pattern):
-              paths=list(Path('.').glob(pattern))
-              check(len(paths)==1,(pattern,paths))
-              return paths[0]
-          def out(f):
-              print(digest(f)+'  '+f.name,flush=True)
-              print('BYTES',f.name,f.stat().st_size,flush=True)
-          def side(f):
-              i=Path(str(f)+'.sha256').read_text().split()
-              check(i[0].lower()==digest(f) and i[-1].lstrip('*')==f.name,f)
-          def safe(name):
-              p=pathlib.PurePosixPath(name)
-              check(not p.is_absolute() and '..' not in p.parts and '\\' not in name,'unsafe path')
-              check(not re.search(r'(?i)(?:asset-library\.json$|[/ ]IMG_\d+\.(?:png|jpe?g)|\.pem$|/\.env$|\.pfx$|\.p12$|id_ed25519$|id_rsa$)',name), 'unexpected resource')
-              if p.suffix.lower() in ('.glb','.blend','.kriv','.gltf','.fbx','.uasset'):
-                  check(p.name in allowed,'unlisted project or mesh')
-          allowed=set(["living-room.kriv","complete-room.glb","demo.kriv","furniture-cm.glb","window-room-cm.glb","cad-angle.kriv","cad-constrained.kriv","cad-plate.kriv","cadcraft-curves.kriv","light-graph-room.kriv","measured-room.kriv","mixed-constrained.kriv","woven-chair.glb"])
-          for a in Path('.').glob('packet*.zip'):
-              with zipfile.ZipFile(a) as z:
-                  for f in z.infolist():
-                      p=Path(f.filename)
-                      if f.is_dir() or not (p.name.startswith('kriv-0.8.0-') or p.name in ('REVISION.txt','SHA256SUMS','PKGBUILD','install-smoke.json')):continue
-                      print('PAYLOAD',p,f.file_size,flush=True)
-                      if len(p.parts)>1 and p.parent.name not in ('dist','image','portable','windows-output'):continue
-                      safe(f.filename)
-                      check(not Path(p.name).exists(),'collision '+p.name)
-                      with z.open(f) as s,open(p.name,'wb') as d:shutil.copyfileobj(s,d)
-          common={'licenses/krita-icons/NOTICE.md','licenses/Tabler-MIT.txt','licenses/CADCraft-MIT.txt','licenses/QtNodes-BSD-3-Clause.txt','licenses/krita-triangle/LICENSE','licenses/krita-popup/LICENSE','licenses/planegcs/COPYING.LIB','sources/krita-popup/kis_popup_palette.cpp','sources/planegcs/COPYING.LIB','sources/krita-triangle/KoTriangleColorSelector.cpp','sources/kriv-'+sha+'.tar.gz','sources/cycles-progressive.patch','sources/cadcraft/src/lib.rs','THIRD_PARTY_NOTICES.md','REVISION.txt','LICENSE','living-room.kriv','measured-room.kriv'}
-          def review_source(stream):
-              with tarfile.open(fileobj=stream,mode='r|gz') as t:
-                  seen=set()
-                  for entry in t:
-                      safe(entry.name)
-                      if entry.isfile():seen.add(entry.name.removeprefix('kriv/'))
-                  check({'qt/src/asset_behavior.hpp','qt/src/window.cpp','docs/releases/0.8.0.md','README.md','README.ru.md','README.zh-CN.md','qt/render/progressive.patch'}<=seen,'missing corresponding source')
-                  print('PASS source inventory',len(seen))
-          portable=one('*.tar.gz')
-          pkg=one('*.pkg.tar.zst')
-          img=one('*.AppImage')
-          check(Path('REVISION.txt').read_text().strip()==sha,'dist revision')
-          side(img)
-          record=json.loads(Path(str(img)+'.json').read_text())
-          check(record['application_revision']==sha and record['version']=='0.8.0','AppImage revision')
-          check(record['arch_archive_sha256']==digest(portable) and record['appimage_sha256']==digest(img),'AppImage inputs')
-          sums={x.split()[-1]:x.split()[0] for x in Path('SHA256SUMS').read_text().splitlines()}
-          for f in [portable,pkg]:
-              check(sums[f.name]==digest(f),f)
-          with tarfile.open(portable,'r:gz') as t:
-              root='kriv-0.8.0-arch-x86_64/'
-              allfiles={entry.name.removeprefix(root) for entry in t if entry.isfile()}
-              for name in allfiles:safe(name)
-              check(common<=allfiles,common-allfiles)
-              reader=lambda name:t.extractfile(root+name).read()
-              check(reader('REVISION.txt').decode().strip()==sha,'rev in tar')
-              check(b'21981b16bd43ffe5012c689155d9c470d7ab811c' in reader('render/SOURCE.txt'),'Cycles')
-              review_source(t.extractfile(root+'sources/kriv-'+sha+'.tar.gz'))
-              sums={l.split(maxsplit=1)[1].removeprefix('./'):l.split()[0] for l in reader('SHA256SUMS').decode().splitlines()}
-              for name,expected in sums.items():check(hashlib.sha256(reader(name)).hexdigest()==expected,name)
-              required=common|{'kriv-qt','render/cycles','lib/libkriv_krita_triangle.so','lib/libkriv_krita_popup.so','lib/libkriv-planegcs.so','sources/cycles-21981b16bd43ffe5012c689155d9c470d7ab811c.tar.gz','run.sh'}
-              check(required<=sums.keys(),required-sums.keys())
-              print('PASS portable inventory and SHA256SUMS',len(sums))
-          p=subprocess.Popen(['zstd','-qdc',str(pkg)],stdout=subprocess.PIPE)
-          found=set()
-          with tarfile.open(fileobj=p.stdout,mode='r|') as t:
-              for e in t:
-                  name=e.name.removeprefix('./')
-                  safe(name)
-                  if not e.isfile() or not name.startswith('opt/kriv/'):continue
-                  path=name.removeprefix('opt/kriv/')
-                  if path in sums:
-                      check(hashlib.sha256(t.extractfile(e).read()).hexdigest()==sums[path],path)
-                      found.add(path)
-          p.stdout.read()
-          check(p.wait()==0 and found==set(sums),'pacman '+str(set(sums)-found))
-          print('PASS pacman matches portable',len(found))
-          blob=img.read_bytes()
-          offset=blob.find(b'hsqs')
-          while offset>0 and hashlib.sha256(blob[:offset]).hexdigest()!=record['runtime_sha256']:offset=blob.find(b'hsqs',offset+1)
-          check(offset>0,'runtime')
-          subprocess.run(['unsquashfs','-quiet','-no-progress','-offset',str(offset),str(img)],check=True)
-          payload=Path('squashfs-root/usr/lib/kriv')
-          for p in payload.rglob('*'):safe(str(p))
-          for f in sorted(required-{'run.sh'}):check(digest(payload/f)==sums[f],f)
-          print('PASS AppImage runtime, revision and shared editor, sources and renderer')
-          for f in (portable,pkg,img):out(f)
-          
-          PY
+          repo="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$repo/git/ref/heads/$TARGET" --jq .object.sha)" = "$EXPECTED"
+          gh api "$repo/actions/runs/49179738568" --jq '[.head_sha,.conclusion] | join(" ")' | grep -Fx "$EXPECTED success"
+          gh api "$repo/actions/runs/49180859882" --jq '[.head_sha,.conclusion,.workflow_id] | join(" ")' | grep -Fx "$EXPECTED success 452265636"
+          existing=$(gh api "$repo/actions/workflows/$WORKFLOW/runs?head_sha=$EXPECTED&per_page=20" --jq '.workflow_runs[].id')
+          if [ -n "$existing" ]; then echo "Existing run $existing";exit 0;fi
+          gh workflow run "$WORKFLOW" --repo "$GITHUB_REPOSITORY" --ref "$TARGET" -f source_sha="$EXPECTED" -f windows_run_id=49180859882 -f version=0.8.0 -f previous_installer_run_id=49157946821

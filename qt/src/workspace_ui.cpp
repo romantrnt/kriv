@@ -532,20 +532,36 @@ void Window::buildWorkspaceShell() {
         const auto preference=[](bool planner) {
             return planner?QStringLiteral("catalog/tilesPlanner"):QStringLiteral("catalog/tilesFree");
         };
+        tiles->setProperty("startupDensity",userPreference("catalog/defaultDensity"));
         const auto restoreLayout=[tiles,preference](bool planner) {
-            tiles->setChecked(QSettings().value(preference(planner),planner).toBool());
+            const auto layout=tiles->property("startupDensity").toString();
+            const auto override=tiles->property(planner?"plannerDensityOverride":"freeDensityOverride");
+            const bool grid=layout=="list" || layout=="grid"
+                ? (override.isValid()?override.toBool():layout=="grid")
+                : QSettings().value(preference(planner),planner).toBool();
+            tiles->setChecked(grid);
         };
         // A Plan drop can enable collision checks while the user scrolls
         // a filtered list. Only enter the shelf when the 3D page is live.
         const auto useShelf=[placement,pages=m_stack]{
             return pages->currentIndex()==1 && placement->isChecked();
         };
-        connect(tiles,&QToolButton::clicked,placement,[useShelf,preference](bool checked){
-            QSettings().setValue(preference(useShelf()),checked);
+        connect(tiles,&QToolButton::clicked,placement,[tiles,useShelf,preference](bool checked){
+            const auto layout=tiles->property("startupDensity").toString();
+            if(layout=="list" || layout=="grid")
+                tiles->setProperty(useShelf()?"plannerDensityOverride":"freeDensityOverride",checked);
+            else
+                QSettings().setValue(preference(useShelf()),checked);
         });
         const auto syncLayout=[restoreLayout,useShelf]{restoreLayout(useShelf());};
         connect(placement,&QAction::toggled,tiles,syncLayout);
         connect(m_stack,&QStackedWidget::currentChanged,tiles,syncLayout);
+        connect(this,&Window::startupDefaultsRequested,tiles,[tiles,syncLayout]{
+            tiles->setProperty("startupDensity",userPreference("catalog/defaultDensity"));
+            tiles->setProperty("plannerDensityOverride",QVariant{});
+            tiles->setProperty("freeDensityOverride",QVariant{});
+            syncLayout();
+        });
         syncLayout();
     }
     // Move the intact fold in its own layout, preserving its expansion,

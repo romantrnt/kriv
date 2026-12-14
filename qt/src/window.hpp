@@ -63,6 +63,9 @@ protected:
     void paintEvent(QPaintEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
     bool eventFilter(QObject *,QEvent *) override;
+signals:
+    void startupDefaultsRequested();
+
 private:
     void applyUserPreferences();
     bool m_rememberWorkspace=false;

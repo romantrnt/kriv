@@ -240,6 +240,7 @@ public:
         number(recovery,tr("Write recovery after idle (ms)"),"recovery/idleMs",250,60000,0,250);
         const int viewport=group(tr("Viewport"),tr("Default view is used in new application windows. Grid and construction-axis visibility apply to the current plan as well."));
         combo(viewport,tr("Initial view"),"viewport/defaultMode",{{tr("Plan"),"plan"},{tr("Solid"),"solid"},{tr("Material"),"material"}});
+        combo(viewport,tr("Initial furniture placement"),"viewport/defaultPlacement",{{tr("Free"),"free"},{tr("Planner"),"planner"}});
         check(viewport,tr("Show plan grid"),"viewport/grid");check(viewport,tr("Show construction axes"),"viewport/datums");
         const int render=group(tr("Rendering and output"),tr("Defaults for newly opened PNG dialogs. Project lighting, materials and camera remain in the document."));
         number(render,tr("Width (px)"),"render/width",32,8192,0,16);number(render,tr("Height (px)"),"render/height",32,8192,0,16);
@@ -249,6 +250,8 @@ public:
         connect(directory,&QLineEdit::textChanged,this,[this]{validate();});connect(fileName,&QLineEdit::textChanged,this,[this]{validate();});
         const int library=group(tr("Libraries"),tr("Check a pack to enable it. Changes apply to the catalog only. Projects keep placed models. Keep each manifest with its files."));
         auto *page=groups[library].layout;
+        combo(library,tr("Quick catalog layout for new projects"),"catalog/defaultDensity",
+              {{tr("Remember by view"),"auto"},{tr("List"),"list"},{tr("Grid"),"grid"}});
         libraries=new QListWidget(this);libraries->setObjectName("preferences-libraries");
         libraries->setMinimumHeight(108);libraries->setTextElideMode(Qt::ElideMiddle);page->addWidget(libraries);
         auto *libraryButtons=new QHBoxLayout;

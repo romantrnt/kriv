@@ -508,7 +508,7 @@ QIcon toolIcon(Glyph glyph) {
 
 Window::Window(QWidget *parent) : QMainWindow(parent),m_document(this) {
     setObjectName("kriv");
-    m_document.setPlannerPlacement(false);
+    m_document.setPlannerPlacement(userPreference("viewport/defaultPlacement").toString()=="planner");
     setWindowIcon(QIcon(":/assets/branding/kriv-mark.svg"));
     setDockOptions(AnimatedDocks|AllowTabbedDocks);
     resize(1260,820);
@@ -1641,6 +1641,9 @@ void Window::newProject() {
     removeRecovery();
     if(m_recoveryTimer && m_document.dirty())m_recoveryTimer->start();
     setViewMode(ViewMode::Plan);
+    if(auto *placement=findChild<QAction *>("placement-policy"))
+        placement->setChecked(userPreference("viewport/defaultPlacement").toString()=="planner");
+    emit startupDefaultsRequested();
     m_plan->drawRoom(false);
     m_selectAction->setChecked(true);
     m_plan->fit();

@@ -82,3 +82,81 @@ jobs:
             build/windows-output/kriv-${{ env.KRIV_PACKAGE_VERSION }}-windows-x64.zip.sha256
           if-no-files-found: error
           retention-days: 7
+
+  setup:
+    name: Clean Setup, project editing and upgrade from 0.7.0
+    # Only an explicit dispatch for the same immutable revision as the ZIP.
+    # No installer on ordinary pushes, pull requests or a moving branch.
+    if: github.event_name == 'workflow_dispatch' && inputs.source_sha == github.sha
+    needs: windows
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+    env:
+      SOURCE_SHA: ${{ github.sha }}
+      APP_VERSION: '0.8.0'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify source and fetch this run's ZIP and the previous installer fixture
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          if ((git rev-parse HEAD) -ne $env:SOURCE_SHA -or (python packaging/read_version.py) -ne $env:APP_VERSION) {
+            throw "Application source or version mismatch"
+          }
+          $artifact = "kriv-$env:APP_VERSION-windows-x64-$env:SOURCE_SHA"
+          gh run download $env:GITHUB_RUN_ID --repo $env:GITHUB_REPOSITORY --name $artifact --dir portable
+          if ($LASTEXITCODE -ne 0) { throw "Matching native ZIP not found" }
+          # The pinned archive is an input to the upgrade test only, never a release asset.
+          $previous = "repos/$env:GITHUB_REPOSITORY/actions/artifacts/16694996315/zip"
+          python -c "import subprocess,sys; subprocess.run(['gh','api',sys.argv[1]],stdout=open('upgrade-fixture.zip','wb'),check=True)" $previous
+          if ($LASTEXITCODE -ne 0) { throw "Pinned 0.7.0 upgrade fixture unavailable" }
+          if ((Get-FileHash upgrade-fixture.zip -Algorithm SHA256).Hash -ne "005cc6308dc3545144a3dcd7b0e9c9cd063bccd760226481376f2810e026563b") {
+            throw "Unexpected 0.7.0 fixture"
+          }
+          Expand-Archive -LiteralPath upgrade-fixture.zip -DestinationPath previous
+      - name: Wrap this exact portable archive in NSIS
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $nsis = Join-Path ([Environment]::GetFolderPath("ProgramFilesX86")) "NSIS\makensis.exe"
+          if (!(Test-Path $nsis)) {
+            choco install nsis --version=3.11 -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "NSIS install failed" }
+          }
+          $zip = Get-Item "portable/kriv-$env:APP_VERSION-windows-x64.zip"
+          $hash = (Get-Content "$($zip.FullName).sha256" -Raw).Trim().Substring(0,64)
+          python packaging/windows/build_installer.py --archive $zip.FullName --sha256 $hash --revision $env:SOURCE_SHA --version $env:APP_VERSION --output dist --makensis $nsis
+          if ($LASTEXITCODE -ne 0) { throw "Installer build failed" }
+      - name: Install on a clean runner, exercise the public room and library, upgrade and uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $old = @(Get-ChildItem previous -Recurse -Filter "kriv-0.7.0-windows-x64-setup.exe")
+          if ($old.Count -ne 1) { throw "Expected one previous installer" }
+          $file = Get-Item "dist/kriv-$env:APP_VERSION-windows-x64-setup.exe"
+          $record = Get-Content "$($file.FullName).json" -Raw | ConvertFrom-Json
+          if ($record.application_revision -ne $env:SOURCE_SHA -or $record.version -ne $env:APP_VERSION -or
+              $record.installer_sha256 -ne (Get-FileHash $file.FullName -Algorithm SHA256).Hash) {
+            throw "Setup metadata mismatch"
+          }
+          ./packaging/windows/smoke_install.ps1 -Installer $file.FullName -PreviousInstaller $old[0].FullName -Revision $env:SOURCE_SHA -Version $env:APP_VERSION -Output dist/install-smoke.json
+          if (!(Test-Path dist/install-smoke.json)) { throw "Installer acceptance receipt missing" }
+      - name: Retain only the verified Setup, hashes and receipts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: kriv-windows-installer-candidate-${{ github.sha }}
+          path: |
+            dist/kriv-0.8.0-windows-x64-setup.exe
+            dist/kriv-0.8.0-windows-x64-setup.exe.sha256
+            dist/kriv-0.8.0-windows-x64-setup.exe.json
+            dist/install-smoke.json
+          if-no-files-found: error
+          retention-days: 7

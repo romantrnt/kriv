@@ -16,10 +16,57 @@ $oldRecord = Get-Content "$PreviousInstaller.json" -Raw | ConvertFrom-Json
 if ((Get-FileHash $PreviousInstaller -Algorithm SHA256).Hash.ToLower() -ne $oldRecord.installer_sha256) {
     throw "Previous installer checksum mismatch"
 }
+# Refuse to run a destructive lifecycle test on an existing user installation.
+$registry = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\kriv"
+$menu = Join-Path ([Environment]::GetFolderPath("StartMenu")) "Programs\kriv\kriv.lnk"
+if ((Test-Path $registry) -or (Test-Path $menu)) { throw "A clean test account is required" }
+if ($oldRecord.version -ne "0.7.0") { throw "Expected the 0.7.0 upgrade fixture" }
+$clean = Join-Path $root "Clean setup"
+if ((Install-At $Installer $clean) -ne 0) { throw "Clean installation failed" }
+$cleanExe = Join-Path $clean "kriv-qt.exe"
+if ((& $cleanExe --revision | Out-String).Trim() -ne $Revision -or $LASTEXITCODE -ne 0) {
+    throw "Clean install revision mismatch"
+}
+if ((& $cleanExe --version | Out-String).Trim() -ne "kriv $Version" -or $LASTEXITCODE -ne 0) {
+    throw "Clean install version mismatch"
+}
+$demo = Join-Path $clean "living-room.kriv"
+$demoHash = (Get-FileHash $demo -Algorithm SHA256).Hash
+$title = (Get-Content $demo -Raw -Encoding utf8 | ConvertFrom-Json).name
+if (!$title -or !(Test-Path $menu)) { throw "Missing example or Start Menu shortcut" }
+# This is the desktop executable, with no test flag or forced offscreen plugin.
+# A native project window does not constitute interactive GPU/F12 acceptance.
+Remove-Item Env:QT_QPA_PLATFORM
+try {
+    $app = Start-Process -FilePath $cleanExe -ArgumentList ('"' + $demo + '"') -WorkingDirectory $root -PassThru
+    $until = (Get-Date).AddSeconds(55)
+    do {
+        Start-Sleep -Milliseconds 300
+        $app.Refresh()
+        if ($app.HasExited) { throw "Installed editor exited before opening the room" }
+        $shown = $app.MainWindowHandle -ne 0 -and $app.MainWindowTitle.Contains($title) -and $app.Responding
+    } until ($shown -or (Get-Date) -gt $until)
+    if (!$shown) { throw "No responsive window with the public project title" }
+    if (!$app.CloseMainWindow() -or !$app.WaitForExit(30000) -or $app.ExitCode -ne 0) {
+        throw "The installed window did not exit normally"
+    }
+} finally {
+    $env:QT_QPA_PLATFORM = "offscreen"
+}
+if ((Get-FileHash $demo -Algorithm SHA256).Hash -ne $demoHash) { throw "Opening modified the example" }
+python (Join-Path $PSScriptRoot "verify_installed_library.py") $clean (Join-Path $root "Library check")
+if ($LASTEXITCODE -ne 0) { throw "Installed library acceptance failed" }
+Start-Process -FilePath (Join-Path $clean "Uninstall.exe") -ArgumentList "/S" -Wait
+$deadline = (Get-Date).AddSeconds(60)
+while (((Test-Path $cleanExe) -or (Test-Path $registry) -or (Test-Path $menu)) -and (Get-Date) -lt $deadline) {
+    Start-Sleep -Milliseconds 250
+}
+if ((Test-Path $cleanExe) -or (Test-Path $registry) -or (Test-Path $menu)) { throw "Clean uninstall incomplete" }
 if ((Install-At $PreviousInstaller $install) -ne 0) { throw "Previous installation failed" }
 $exe = Join-Path $install "kriv-qt.exe"
 $oldVersion = (& $exe --version | Out-String).Trim()
-if ($LASTEXITCODE -ne 0) { throw "Previous executable failed" }
+if ($LASTEXITCODE -ne 0 -or $oldVersion -ne "kriv 0.7.0") { throw "Previous executable mismatch" }
+if ((& $exe --revision | Out-String).Trim() -ne $oldRecord.application_revision -or $LASTEXITCODE -ne 0) { throw "Wrong upgrade input" }
 $legacy = Join-Path $root "legacy-project.kriv"
 Copy-Item (Join-Path $install "measured-room.kriv") $legacy
 $legacyHash = (Get-FileHash $legacy -Algorithm SHA256).Hash
@@ -43,9 +90,7 @@ $actualVersion = (& $exe --version | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or $actualVersion -ne "kriv $Version") { throw "Installed version mismatch" }
 $actualRevision = (& $exe --revision | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or $actualRevision -ne $Revision) { throw "Installed source revision mismatch" }
-$registry = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\kriv"
 if ((Get-ItemProperty $registry).InstallLocation -ne $install) { throw "Wrong uninstall registration" }
-$menu = Join-Path ([Environment]::GetFolderPath("StartMenu")) "Programs\kriv\kriv.lnk"
 if (!(Test-Path $menu)) { throw "Start Menu shortcut missing" }
 $copy = Join-Path $root "roundtrip.kriv"
 & $exe --roundtrip-to $copy $legacy
@@ -65,6 +110,8 @@ if ((Get-FileHash $project -Algorithm SHA256).Hash -ne $projectHash -or
     (Get-FileHash $example -Algorithm SHA256).Hash -ne $exampleHash -or
     (Get-FileHash $legacy -Algorithm SHA256).Hash -ne $legacyHash) { throw "Uninstall changed a project" }
 @{
+    clean_install=$true; public_demo_window_opened=$true; public_demo_closed_normally=$true;
+    library_picker_insert_drag_save_reopen=$true; library_test_platform="offscreen";
     application_revision=$Revision; actual_version=$actualVersion; upgrade_from=$oldVersion;
     installed_revision_verified=$true; legacy_project_roundtrip=$true; portable_folder_protected=$true;
     start_menu_shortcut=$true; uninstall_registration=$true; upgrade_preserves_projects=$true;

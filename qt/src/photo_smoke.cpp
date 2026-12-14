@@ -24,6 +24,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QFileDialog>
+#include <QDialogButtonBox>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QProcess>
@@ -167,14 +168,45 @@ int runSceneLibrarySmoke(Window &w,const QString &destination) {
     auto *tabs=w.findChild<QTabBar *>("workspace-tabs");require(tabs,"ordinary workspaces available");QTest::mouseClick(tabs,Qt::LeftButton,{},tabs->tabRect(0).center());
     const auto manifest=qEnvironmentVariable("KRIV_SCENE_LIBRARY");require(QFileInfo::exists(manifest),"explicit local library manifest exists");
     auto *open=w.findChild<QAction *>("open-furniture-library");require(open,"ordinary library action exists");bool picked=false;
-    QTimer::singleShot(80,&w,[&]{if(auto *dialog=qobject_cast<QFileDialog *>(QApplication::activeModalWidget())){picked=true;dialog->selectFile(manifest);QTest::keyClick(dialog,Qt::Key_Return);}});open->trigger();QTest::qWait(200);require(picked,"ordinary manifest file picker used");
+    // QFileDialog::selectFile does not replace the focused filename editor
+    // reliably once a non-native dialog is shown. Enter the path in the real
+    // field and click its enabled action, without depending on the WM focus.
+    auto choosePath=[](QAction *action,const QString &path,QDialogButtonBox::StandardButton which){
+        QTimer poll;
+        poll.setInterval(40);
+        int attempts=0;
+        bool clicked=false;
+        QObject::connect(&poll,&QTimer::timeout,&poll,[&]{
+            auto *modal=QApplication::activeModalWidget();
+            auto *dialog=qobject_cast<QFileDialog *>(modal);
+            if(++attempts>125){
+                if(auto *blocked=qobject_cast<QDialog *>(modal))blocked->reject();
+                return;
+            }
+            if(!dialog || !dialog->isVisible() || clicked)return;
+            auto *edit=dialog->findChild<QLineEdit *>("fileNameEdit");
+            auto *box=dialog->findChild<QDialogButtonBox *>();
+            if(!edit || !box)return;
+            if(edit->text()!=path){edit->setText(path);return;}
+            auto *button=box->button(which);
+            if(!button || !button->isEnabled())return;
+            clicked=true;
+            QTest::mouseClick(button,Qt::LeftButton);
+        });
+        poll.start();
+        action->trigger();
+        poll.stop();
+        return clicked && attempts<=125;
+    };
+    picked=choosePath(open,manifest,QDialogButtonBox::Open);
+    QTest::qWait(200);require(picked,"ordinary manifest file picker used");
     auto *list=w.findChild<QListWidget *>("catalog-list");auto *search=w.findChild<QLineEdit *>("catalog-search");auto *place=w.findChild<QPushButton *>("catalog-place");require(list&&search&&place,"ordinary library controls available");
     const auto name=qEnvironmentVariable("KRIV_SCENE_ASSET_NAME");QListWidgetItem *row=nullptr;for(int i=0;i<list->count();++i){auto *item=list->item(i);if(!item->data(Qt::UserRole+1).isValid() || (!name.isEmpty()&&item->text()!=name))continue;bool existing=false;for(const auto &v:w.document().objects())existing|=v.toObject().value("name")==item->text();if(!existing){row=item;break;}}
     require(row,"library has a model not already present in the project");search->setText(row->text());QTest::qWait(150);list->scrollToItem(row);QTest::mouseClick(list->viewport(),Qt::LeftButton,{},list->visualItemRect(row).center());QTest::qWait(400);require(place->isVisible()&&place->isEnabled(),"new external model can be placed from the ordinary library");const auto count=w.document().objects().size();QTest::mouseClick(place,Qt::LeftButton);QTest::qWait(200);
     require(w.document().objects().size()==count+1,"library action inserts exactly one new object");const auto inserted=w.document().selectedObject();const auto id=inserted.value("id").toString(),asset=inserted.value("asset").toString();require(!id.isEmpty()&&!oldAssets.contains(asset)&&w.document().data().value("assets").toObject().contains(asset),"new library GLB is embedded rather than reusing an existing scene object");
     auto *plan=w.plan();plan->fit();QTest::qWait(100);const QPointF from(inserted.value("x").toDouble(),inserted.value("z").toDouble());QPointF to=from;QString error;for(const auto offset:{QPointF(.15,0),QPointF(-.15,0),QPointF(0,.15),QPointF(0,-.15)})if(w.document().canPlace(w.document().moved(from+offset),&error)){to=from+offset;break;}
     require(to!=from,"a valid Planner move exists");const auto a=plan->fromWorld(from).toPoint(),b=plan->fromWorld(to).toPoint();const auto undo=w.document().undo.index();QTest::mousePress(plan,Qt::LeftButton,{},a);QMouseEvent move(QEvent::MouseMove,b,plan->mapToGlobal(b),Qt::NoButton,Qt::LeftButton,Qt::NoModifier);QApplication::sendEvent(plan,&move);QTest::mouseRelease(plan,Qt::LeftButton,{},b);QTest::qWait(120);require(w.document().selection()==id&&w.document().selectedObject()!=inserted&&w.document().undo.index()==undo+1,"actual Planner mouse drag moves the newly inserted model as one edit");
-    const auto output=out.absoluteFilePath("inserted-moved.kriv");auto *save=w.findChild<QAction *>("file-save-as");require(save,"ordinary Save As action exists");bool saved=false;QTimer::singleShot(80,&w,[&]{if(auto *dialog=qobject_cast<QFileDialog *>(QApplication::activeModalWidget())){saved=true;dialog->selectFile(output);QTest::keyClick(dialog,Qt::Key_Return);}});save->trigger();require(saved&&QFileInfo::exists(output),"ordinary Save As writes a separate local project");
+    const auto output=out.absoluteFilePath("inserted-moved.kriv");auto *save=w.findChild<QAction *>("file-save-as");require(save,"ordinary Save As action exists");const bool saved=choosePath(save,output,QDialogButtonBox::Save);require(saved&&QFileInfo::exists(output),"ordinary Save As writes a separate local project");
     require(QCryptographicHash::hash(bytes(source),QCryptographicHash::Sha256)==sourceHash,"original opened project remains unchanged");w.grab().save(out.filePath("inserted-moved-window.png"));QFile receipt(out.filePath("result.json"));require(receipt.open(QIODevice::WriteOnly),"local insertion receipt writable");receipt.write(QJsonDocument(QJsonObject{{"passed",true},{"source_sha256",QString::fromLatin1(sourceHash.toHex())},{"source_unchanged",true},{"new_object",id},{"new_asset",asset},{"name",inserted.value("name")},{"objects_before",count},{"objects_after",w.document().objects().size()},{"actual_library_picker",true},{"actual_library_insert",true},{"actual_planner_drag",true},{"save_as_copy",true}}).toJson());return 0;
  }catch(const std::exception &e){qCritical().noquote()<<e.what();w.grab().save(QDir(destination).filePath("failure.png"));return 1;}
 }

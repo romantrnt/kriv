@@ -13,7 +13,9 @@ gh run download "$portable_run" --repo romantrnt/kriv \
     -n "kriv-0.8.0-windows-x64-$release_sha" -D windows-artifact
 ```
 
-The [installer workflow](../.github/workflows/installer-candidates.yml) takes that portable run ID, the source SHA and version 0.8.0. It wraps the audited payload with NSIS. Test a clean installation, upgrade, uninstall and reopening the example projects. The previous installer is used solely for upgrade testing.
+On a manual dispatch, the Setup job only runs when the workflow ref and source input resolve to the same commit. It uses this run’s ZIP on a second, clean Windows runner. Download the artifact named `kriv-windows-installer-candidate-<full source SHA>` from that run. Do not distribute the previous installer: it is pinned solely for the 0.7.0 upgrade test. If its artifact has expired, verify a replacement fixture before rebuilding.
+
+Check the Setup checksum and its JSON record against the portable ZIP and Linux revision. The installer test opens the public example in a Windows window, then exercises the library, drag, Save As and reopening the copy with the offscreen Qt plugin. It also checks upgrade, reinstall, protection of portable folders and preservation of projects after uninstall. This is not a test of a specific user’s GPU, driver, signing or antivirus software.
 
 ## Native dependencies
 

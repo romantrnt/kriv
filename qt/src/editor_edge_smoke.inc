@@ -174,7 +174,16 @@ static void runEditorEdges(const QDir &out){
         // one such profile on startup as well as testing a clean profile.
         if(QString::fromLatin1(scale)=="1") {
             QMainWindow legacy;
+            legacy.resize(1280,800);
+            legacy.setCentralWidget(new QWidget);
             legacy.addToolBar("Tools")->setObjectName("tools");
+            for(const char *name:{"library","outliner","properties"}) {
+                auto *dock=new QDockWidget(name,&legacy);
+                dock->setObjectName(name);
+                dock->setMinimumSize(230,200);
+                legacy.addDockWidget(dock->objectName()=="library"?Qt::LeftDockWidgetArea:Qt::RightDockWidgetArea,dock);
+            }
+            legacy.layout()->activate();
             const auto state=legacy.saveState(1);
             prefs.setValue("workspace/wide",state);
             prefs.setValue("workspace/compact",state);

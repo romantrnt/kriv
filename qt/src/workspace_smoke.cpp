@@ -68,6 +68,7 @@
 #include <QTest>
 #include <QToolButton>
 #include <QToolBar>
+#include <QLayout>
 #include <stdexcept>
 namespace kriv {
 #include "wall_view_smoke.inc"

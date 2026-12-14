@@ -34,12 +34,71 @@
 #include <QToolBar>
 #include <QToolButton>
 #include <QStyle>
+#include <QButtonGroup>
+#include <QStatusBar>
+#include <QPainter>
+#include "user_settings.hpp"
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <QWidgetAction>
 
 namespace kriv {
 namespace {
+// Preserve the native selector (including its keyboard, accessible value
+// and popup) when space runs out. Both presentations edit the same action.
+class PlacementSelector final : public QComboBox {
+    QToolButton *parts[2]{};
+    bool expanded=false;
+public:
+    PlacementSelector(QWidget *parent,QAction *placement,const QString &free,const QString &planner)
+        :QComboBox(parent) {
+        addItems({free,planner});
+        auto *group=new QButtonGroup(this);
+        for(int i=0;i<2;++i) {
+            auto *b=parts[i]=new QToolButton(this);
+            b->setObjectName(i?"choose-planner":"choose-free");
+            b->setText(itemText(i));b->setAccessibleName(b->text());
+            b->setIcon(outlineIcon(i?"sofa":"arrows-move"));
+            b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+            b->setIconSize({16,16});b->setCheckable(true);b->hide();
+            b->setFocusPolicy(Qt::NoFocus); // One tab stop, native up/down selection.
+            group->addButton(b,i);
+            connect(b,&QToolButton::clicked,placement,[placement,i]{placement->setChecked(i==1);});
+        }
+        connect(this,&QComboBox::currentIndexChanged,this,[this](int i){
+            if(i==0||i==1)parts[i]->setChecked(true);
+        });
+        parts[currentIndex()]->setChecked(true);
+    }
+    void arrange(int available) {
+        const auto width=parts[0]->sizeHint().width()+parts[1]->sizeHint().width()+6;
+        const bool wide=available>width+510;
+        if(wide==expanded)return;
+        expanded=wide;
+        for(auto *b:parts)b->setVisible(wide);
+        updateGeometry();update();
+    }
+    QSize sizeHint() const override {
+        if(!expanded)return QComboBox::sizeHint();
+        return {parts[0]->sizeHint().width()+parts[1]->sizeHint().width()+6,
+                qMax(parts[0]->sizeHint().height(),parts[1]->sizeHint().height())+2};
+    }
+    QSize minimumSizeHint() const override {return sizeHint();}
+protected:
+    void resizeEvent(QResizeEvent *e) override {
+        QComboBox::resizeEvent(e);
+        const int split=parts[0]->sizeHint().width()+3;
+        parts[0]->setGeometry(1,1,split-1,height()-2);
+        parts[1]->setGeometry(split,1,qMax(0,width()-split-1),height()-2);
+    }
+    void paintEvent(QPaintEvent *e) override {
+        if(!expanded){QComboBox::paintEvent(e);return;}
+        QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
+        p.setBrush(palette().base());p.setPen(hasFocus()?palette().text().color():palette().base().color());
+        p.drawRoundedRect(rect().adjusted(0,0,-1,-1),6,6);
+    }
+};
+
 QToolButton *actionButton(QAction *action,QWidget *parent,bool label=false) {
     auto *b=new QToolButton(parent);b->setDefaultAction(action);
     b->setToolButtonStyle(label?Qt::ToolButtonTextBesideIcon:Qt::ToolButtonIconOnly);
@@ -184,12 +243,11 @@ void Window::buildWorkspaceShell() {
     for(const auto *id:{"show-grid","show-datums","section-plane","toggle-section-handles"})if(auto *a=findChild<QAction *>(id))overlay->addAction(a);
     m_editorHeader->addWidget(popupButton(tr("Overlays"),overlay,m_editorHeader));
     auto *placement=findChild<QAction *>("placement-policy");
-    auto *policy=new QComboBox(m_editorHeader);
+    auto *policy=new PlacementSelector(m_editorHeader,placement,tr("Free"),tr("Planner"));
     policy->setObjectName("placement-mode");
     policy->setAccessibleName(tr("Placement"));
     policy->setToolTip(placement->toolTip());
-    policy->addItem(tr("Free"));
-    policy->addItem(tr("Planner"));
+
     policy->setCurrentIndex(placement->isChecked()?1:0);
     connect(policy,&QComboBox::activated,placement,[placement](int index) {
         placement->setChecked(index==1);
@@ -197,7 +255,14 @@ void Window::buildWorkspaceShell() {
     connect(placement,&QAction::toggled,policy,[policy](bool enabled) {
         policy->setCurrentIndex(enabled?1:0);
     });
+    m_editorHeader->addSeparator();
     m_editorHeader->addWidget(policy);
+    for(auto *choice:policy->findChildren<QToolButton *>()) {
+        connect(choice,&QToolButton::clicked,this,[this]{
+            if(m_mode==ViewMode::Plan)m_plan->setFocus();else m_viewport->setFocus();
+        });
+    }
+    m_editorHeader->addSeparator();
     auto *walls=new QComboBox(m_editorHeader);walls->setObjectName("wall-visibility");
     walls->addItems({tr("By angle"),tr("All walls"),tr("Section")});
     walls->setAccessibleName(tr("Wall visibility"));
@@ -309,7 +374,19 @@ void Window::buildWorkspaceShell() {
     // Properties use an editor-local vertical context rail, as in the reference.
     auto *inspector=new QWidget(m_properties);auto *inspectorLayout=new QVBoxLayout(inspector);
     inspectorLayout->setContentsMargins(0,0,0,0);inspectorLayout->setSpacing(0);
-    auto *context=new QLabel(inspector);context->setObjectName("property-context");inspectorLayout->addWidget(context);
+    auto *caption=new QFrame(inspector);caption->setObjectName("inspector-context");
+    auto *captionRow=new QHBoxLayout(caption);
+    captionRow->setContentsMargins(5,2,5,2);captionRow->setSpacing(3);
+    auto *context=new QLabel(caption);context->setObjectName("property-context");
+    captionRow->addWidget(context,1);
+    for(const auto *id:{"frame-selection","exact-transform"}) {
+        auto *b=actionButton(findChild<QAction *>(id),caption);
+        b->setObjectName("context-"+QString::fromLatin1(id));
+        b->setIconSize({16,16});captionRow->addWidget(b);
+        b->setVisible(m_propertiesTabs->currentIndex()==1);
+        connect(m_propertiesTabs,&QTabWidget::currentChanged,b,[b](int i){b->setVisible(i==1);});
+    }
+    inspectorLayout->addWidget(caption);
     const QStringList contexts={tr("Room"),tr("Item"),tr("Lighting")};
     const QList<QIcon> contextIcons={m_drawAction->icon(),findChild<QAction *>("exact-transform")->icon(),outlineIcon("bulb")};
     m_propertiesTabs->setTabPosition(QTabWidget::West);m_propertiesTabs->tabBar()->setExpanding(false);m_propertiesTabs->tabBar()->setDrawBase(false);m_propertiesTabs->setIconSize({18,18});
@@ -329,13 +406,13 @@ void Window::buildWorkspaceShell() {
     tools->setObjectName("open-tools");
     auto *column=new QVBoxLayout(tools);
     column->setContentsMargins(1,4,1,4);
-    column->setSpacing(3);
+    column->setSpacing(6);
     auto group=[&](const char *name, std::initializer_list<const char *> commands) {
         auto *box=new QWidget(tools);
-        box->setObjectName(name);
+        box->setObjectName(name);box->setProperty("commandGroup",true);box->setAttribute(Qt::WA_StyledBackground);
         auto *row=new QVBoxLayout(box);
         row->setSpacing(1);
-        row->setContentsMargins(0,0,0,0);
+        row->setContentsMargins(1,2,1,2);
         for(auto *id:commands) {
             auto *a=findChild<QAction *>(id);
             if(!a)continue;
@@ -344,8 +421,11 @@ void Window::buildWorkspaceShell() {
             b->setAccessibleName(a->text());
             b->setFixedSize(29,28);
             b->setIconSize({19,19});
-            const auto key=a->shortcut().toString(QKeySequence::NativeText);
-            b->setToolTip(a->toolTip()+(key.isEmpty()?QString():"  "+key));
+            const auto tip=[a,b]{
+                const auto key=a->shortcut().toString(QKeySequence::NativeText);
+                b->setToolTip(a->toolTip()+(key.isEmpty()?QString():"  "+key));
+            };
+            connect(a,&QAction::changed,b,tip);tip();
             row->addWidget(b,0,Qt::AlignHCenter);
         }
         column->addWidget(box);
@@ -400,7 +480,19 @@ void Window::buildWorkspaceShell() {
     };
     add("tool-move-object",tr("Move"));add("tool-turn-object",tr("Rotate"));
     add("duplicate-furniture",tr("Duplicate"));add("exact-transform",tr("Exact…"));
+    auto *lamp=new QAction(outlineIcon("bulb"),tr("Light on"),strip);
+    lamp->setCheckable(true);lamp->setObjectName("fixture-switch");
+    connect(lamp,&QAction::triggered,this,[this]{
+        m_lightSwitch->click();
+        syncPlannerActions();
+    });
+    add("fixture-switch",tr("Light on"));
     add("window-light",tr("Window light"));
+    auto *hint=new QLabel(strip);hint->setObjectName("placement-help");
+    actions->insertWidget(0,hint);
+    // A selected light gets a real switch, distinct from scene lighting.
+    // Let the same selection and undo path update both controls.
+    connect(m_library,&QDockWidget::visibilityChanged,this,&Window::syncPlannerActions);
     connect(toggle,&QAction::toggled,this,&Window::syncPlannerActions);
     connect(placement,&QAction::toggled,this,&Window::syncPlannerActions);
     connect(paint,&QAction::toggled,this,&Window::syncPlannerActions);
@@ -413,22 +505,62 @@ void Window::buildWorkspaceShell() {
 void Window::syncPlannerActions() {
     auto *bar=m_viewport->findChild<QFrame *>("planner-actions",Qt::FindDirectChildrenOnly);
     if(!bar)return;
+    const bool painting=findChild<QAction *>("paint-wall-side")->isChecked();
+    const bool turn=userPreference("navigation/turnWheel").toBool();
+    const bool selected=!m_document.selectedObject().isEmpty();
+    if(auto *help=findChild<QLabel *>("gesture-help")) {
+        QStringList hints;
+        auto key=[&](const char *id){
+            const auto *a=findChild<QAction *>(id);
+            if(!a || !a->isEnabled() || a->shortcut().isEmpty())return;
+            hints<<a->shortcut().toString(QKeySequence::NativeText)+"  "+a->text().remove('&').remove("…");
+        };
+        if(m_mode==ViewMode::Plan) {
+            key("tool-room");key("tool-partition");key("assign-measurement");
+        } else if(painting) {
+            key("open-wall-palette");key("open-wall-canvas");
+        } else {
+            if(m_document.plannerPlacement()) {
+                hints<<tr("Ctrl   Move between grid lines");
+                if(turn)hints<<tr("Wheel   Rotate while dragging");
+            } else if(selected) {
+                key("grab-selection");key("tool-turn-object");
+            } else key("frame-room");
+            key("transform-wheel-action");
+            if(selected)key("exact-transform");
+        }
+        if(const auto *a=findChild<QAction *>("placement-policy");a && a->isEnabled() && !a->shortcut().isEmpty())
+            hints<<a->shortcut().toString(QKeySequence::NativeText)+"  "+(m_document.plannerPlacement()?tr("Free"):tr("Planner"));
+        const auto full=hints.join("      ");
+        help->setToolTip(full);
+        while(!hints.isEmpty() && help->fontMetrics().horizontalAdvance(hints.join("      "))>help->width()-16)
+            hints.removeLast();
+        help->setText(hints.join("      "));
+    }
     if(!m_document.plannerPlacement() || (m_mode!=ViewMode::Rendered && m_mode!=ViewMode::MaterialPreview) ||
        findChild<QAction *>("paint-wall-side")->isChecked() || !findChild<QAction *>("toggle-viewport-tools")->isChecked() ||
        m_viewport->height()<285 || m_viewport->width()<245) {bar->hide();return;}
     const auto item=m_document.selectedObject();
     const bool selection=!item.isEmpty();
     const auto buttons=bar->findChildren<QToolButton *>(QString{},Qt::FindDirectChildrenOnly);
+    auto *hint=bar->findChild<QLabel *>("placement-help");
+    const auto light=m_document.lightState(item.value("id").toString());
+    auto *lamp=bar->findChild<QAction *>("fixture-switch");
+    lamp->setChecked(light.value_or(false));
+    hint->setText(tr("Drag furniture from the library"));
+    hint->setVisible(false);
     int total=10;
     for(auto *b:buttons) {
         const auto id=b->defaultAction()->objectName();
-        const bool show=id=="window-light"?b->defaultAction()->isEnabled():
+        const bool show=id=="fixture-switch"?light.has_value():id=="window-light"?b->defaultAction()->isEnabled():
             selection && (id!="duplicate-furniture" || (!item.contains("cad") && !item.contains("parent")));
         b->setVisible(show);
         b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         if(show)total+=b->sizeHint().width()+2;
     }
-    if(total<=10){bar->hide();return;}
+    const bool roomForHint=total+hint->sizeHint().width()+54<=m_viewport->width();
+    hint->setVisible(roomForHint && !selection && m_library->isVisible());
+    if(total<=10 && !hint->isVisible()){bar->hide();return;}
     if(total>m_viewport->width()-24)for(auto *b:buttons)b->setToolButtonStyle(Qt::ToolButtonIconOnly);
     bar->adjustSize();bar->move((m_viewport->width()-bar->width())/2,m_viewport->height()-bar->height()-16);
     bar->show();
@@ -461,10 +593,14 @@ void Window::updateWorkspacePresentation() {
     if(auto *a=findChild<QAction *>("paint-wall-side"))a->setEnabled(!plan);
 }
 bool Window::eventFilter(QObject *watched,QEvent *event) {
+    if(event->type()==QEvent::Resize && watched->objectName()=="gesture-help")
+        QTimer::singleShot(0,this,&Window::syncPlannerActions);
     if(watched==m_viewport && (event->type()==QEvent::Resize || event->type()==QEvent::Show))
         syncPlannerActions();
     if(watched==m_editorHeaderGroup&&event->type()==QEvent::Resize) {
         auto *layout=qobject_cast<QBoxLayout *>(m_editorHeaderGroup->layout());
+        if(auto *mode=m_editorHeader->findChild<QComboBox *>("placement-mode"))
+            static_cast<PlacementSelector *>(mode)->arrange(m_editorHeaderGroup->width()-m_shadingControls->sizeHint().width());
         const auto direction=m_editorHeaderGroup->width()<846?QBoxLayout::TopToBottom:QBoxLayout::LeftToRight;
         if(layout&&layout->direction()!=direction)layout->setDirection(direction);
     }

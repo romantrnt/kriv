@@ -126,9 +126,9 @@ void Window::buildProperties() {
     auto *planTools=section(roomTab,tr("Room checks"),"room-checks-section");
     auto *roomTools=new QVBoxLayout(planTools);
     roomTools->setContentsMargins(4,4,4,8);
-    auto *measurement=new QPushButton(tr("Set a dimension…"),planTools);
-    auto *sweep=new QPushButton(tr("Door sweep"),planTools);
-    auto *passage=new QPushButton(tr("Passage width…"),planTools);
+    auto *measurement=new QPushButton(outlineIcon("ruler-measure"),tr("Set a dimension…"),planTools);
+    auto *sweep=new QPushButton(outlineIcon("door-exit"),tr("Door sweep"),planTools);
+    auto *passage=new QPushButton(outlineIcon("walk"),tr("Passage width…"),planTools);
     for (auto *button : {measurement,sweep,passage}) roomTools->addWidget(button);
     connect(measurement,&QPushButton::clicked,this,&Window::assignMeasurement);
     connect(sweep,&QPushButton::clicked,this,&Window::showDoorSweep);
@@ -176,6 +176,8 @@ void Window::buildProperties() {
     });
     auto *source=new QWidget(context);source->setObjectName("item-emitter");selected->addWidget(source);
     auto *sourceForm=new QFormLayout(source);sourceForm->setContentsMargins(0,0,0,0);
+    sourceForm->setVerticalSpacing(1);
+    sourceForm->setLabelAlignment(Qt::AlignRight|Qt::AlignVCenter);
     auto setting=[&](QString key,QString name,double lo,double hi,double step,QString suffix){
         auto *field=new QDoubleSpinBox(source);field->setObjectName("emitter-"+key);
         field->setDecimals(step>=1?0:2);field->setRange(lo,hi);field->setSingleStep(step);
@@ -237,6 +239,8 @@ void Window::buildProperties() {
     materialLayout->setSpacing(5);
     auto *material=section(materialLayout,tr("Material"),"item-material-section");
     auto *materialForm=new QFormLayout(material);
+    materialForm->setContentsMargins(7,5,7,7);
+    materialForm->setVerticalSpacing(4);
     materialForm->setRowWrapPolicy(QFormLayout::WrapLongRows);
     auto *tintRow=new QWidget(material);
     auto *tintLayout=new QHBoxLayout(tintRow);
@@ -327,6 +331,11 @@ void Window::buildProperties() {
     auto *itemForm=new QFormLayout(transform);
     itemForm->setRowWrapPolicy(QFormLayout::WrapLongRows);
     transform->setObjectName("position-controls");
+    itemForm->setContentsMargins(7,6,7,7);
+    itemForm->setLabelAlignment(Qt::AlignRight|Qt::AlignVCenter);
+    itemForm->setVerticalSpacing(1);
+    itemForm->setHorizontalSpacing(9);
+    itemForm->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     for (const QString key : {"x","z","y","angle"}) {
         const bool angle=key=="angle";
         auto *field=new QDoubleSpinBox(transform);
@@ -369,7 +378,12 @@ void Window::buildProperties() {
         setViewMode(ViewMode::Rendered);
     });
     auto *controls=new QWidget(light);controls->setObjectName("look-controls");
-    auto *params=new QFormLayout(controls);params->setRowWrapPolicy(QFormLayout::WrapLongRows);
+    auto *params=new QFormLayout(controls);
+    params->setLabelAlignment(Qt::AlignRight|Qt::AlignVCenter);
+    params->setContentsMargins(0,4,0,2);
+    params->setVerticalSpacing(1);
+    params->setHorizontalSpacing(8);
+    params->setRowWrapPolicy(QFormLayout::WrapLongRows);
     auto param=[&](QString key,const QString &name,double low,double high=4,double step=.1){
         auto *v=new QDoubleSpinBox(controls);v->setObjectName("look-"+key);v->setRange(low,high);
         v->setSingleStep(step);if(high>4)v->setSuffix("°");v->setKeyboardTracking(false);params->addRow(name,v);
@@ -563,6 +577,8 @@ void Window::buildOutliner() {
     m_sceneTree=new QTreeWidget(m_outliner);
     m_sceneTree->setObjectName("scene-tree");
     m_sceneTree->setHeaderHidden(true);
+    m_sceneTree->setIndentation(16);
+    m_sceneTree->setIconSize({16,16});
     connect(m_viewport,&Viewport::wallViewChanged,this,[this]{rebuildOutliner();});
     m_sceneTree->setUniformRowHeights(true);
     m_sceneTree->setMinimumHeight(98);
@@ -574,6 +590,10 @@ void Window::buildOutliner() {
     m_bodyBranch=new QTreeWidgetItem(model,{tr("CAD bodies")});
     m_draftBranch=new QTreeWidgetItem(model,{tr("Exact drafting")});
     m_draftBranch->setExpanded(true);
+    auto groupFont=m_sceneTree->font();
+    groupFont.setWeight(QFont::DemiBold);
+    for(auto *group:{model,m_roomBranch,m_furnitureBranch,m_bodyBranch,m_draftBranch,m_viewsBranch})
+        group->setFont(0,groupFont);
     model->setIcon(0,outlineIcon("folders"));
     m_viewsBranch->setIcon(0,outlineIcon("eye"));
     m_draftBranch->setIcon(0,outlineIcon("ruler-measure"));

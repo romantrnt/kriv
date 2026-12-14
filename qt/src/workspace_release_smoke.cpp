@@ -96,6 +96,12 @@ int runDirectLightSmoke(Window &w,const QString &directory) {
         auto *control=w.findChild<QCheckBox *>("item-light-switch");
         expect(control && control->isVisible() && !control->isChecked(),"selected light exposes its actual switch");
         const auto unlit=w.document().data();
+        auto *quick=w.findChild<QToolButton *>("direct-fixture-switch");
+        expect(quick && quick->isVisible() && !quick->isChecked(),"Planner offers a separate switch on the selected lamp");
+        QTest::mouseClick(quick,Qt::LeftButton);QTest::qWait(80);
+        expect(active() && quick->isChecked() && control->isChecked(),"inline light action and inspector agree");
+        w.document().undo.undo();
+        expect(w.document().data()==unlit && !quick->isChecked(),"undo restores the direct light control");
         QTest::mouseClick(control,Qt::LeftButton,{},QPoint(8,control->height()/2));
         expect(active() && control->isChecked(),"property switch and lamp agree");
         const auto lit=w.document().data();

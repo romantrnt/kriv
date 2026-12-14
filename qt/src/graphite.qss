@@ -118,3 +118,44 @@ QTabWidget#properties-tabs QTabBar::tab:left { background: #242424; }
 QTabWidget#properties-tabs QTabBar::tab:left:selected { background: #434343; border-left: 2px solid #eeeeee; }
 QMenu::item:selected { background: #515151; color: white; }
 QMenuBar::item:selected { background: #464646; }
+
+/* Separate work areas by luminance, leaving colour to content and tools. */
+QMainWindow QMenuBar, QMainWindow QStatusBar { background: #191919; }
+QMainWindow QToolBar#tools { background: #202020; spacing: 3px; padding: 3px 7px; }
+QToolBar#tools QTabBar#workspace-tabs::tab {
+    background: #202020; color: #bdbdbd; border-top-left-radius: 6px; border-top-right-radius: 6px;
+    padding: 5px 13px;
+}
+QToolBar#tools QTabBar#workspace-tabs::tab:selected {
+    background: #404040; color: white; border-bottom: 2px solid #eeeeee;
+}
+QToolBar#tools QTabBar#workspace-tabs::tab:hover { background: #383838; color: white; }
+QMainWindow QDockWidget::title { background: #393939; color: #f2f2f2; padding: 5px 8px; }
+QMainWindow QDockWidget#library QListWidget#catalog-list,
+QMainWindow QDockWidget#outliner QTreeWidget#scene-tree {
+    background: #242424; border-radius: 6px; padding: 2px;
+}
+QListWidget#catalog-list::item, QTreeWidget#scene-tree::item { border-radius: 4px; }
+QListWidget#catalog-list::item:hover, QTreeWidget#scene-tree::item:hover { background: #393939; }
+QDockWidget#library QListWidget#catalog-list::item:selected,
+QDockWidget#outliner QTreeWidget#scene-tree::item:selected {
+    background: #4b4b4b; color: white; border-left: 3px solid #ededed;
+}
+QDockWidget#outliner QLineEdit#scene-search, QDockWidget#library QLineEdit#catalog-search {
+    background: #191919; padding: 4px 6px; border-radius: 5px;
+}
+QDockWidget#outliner QLineEdit#scene-search:focus, QDockWidget#library QLineEdit#catalog-search:focus { border-color: #dedede; }
+QMainWindow QScrollArea#viewport-toolbar QWidget#open-tools { background: #292929; }
+QMainWindow QScrollArea#viewport-toolbar QWidget[commandGroup="true"] { background: #1e1e1e; }
+QDockWidget#properties QFrame#inspector-fold { background: #353535; }
+QDockWidget#properties QFrame#inspector-fold QToolButton[inspectorSection="true"] { background: #3e3e3e; }
+QDockWidget#properties QFrame#inspector-fold QToolButton[inspectorSection="true"]:hover { background: #505050; }
+QDockWidget#properties QFrame#inspector-fold QDoubleSpinBox { background: #535353; color: #ffffff; }
+QDockWidget#properties QFrame#inspector-fold QDoubleSpinBox:focus { background: #222222; border-color: white; }
+QDockWidget#properties QFrame#inspector-fold QDoubleSpinBox:disabled { background: #333333; color: #aaa; }
+QFrame#planner-actions { background: #202020; border: 1px solid #575757; }
+QFrame#planner-actions QToolButton:checked { background: #484848; }
+QStatusBar QLabel#gesture-help { color: #d0d0d0; }
+QMainWindow QMenu { background: #202020; border-color: #535353; }
+QMainWindow QMenu::item:selected { background: #4b4b4b; }
+QMainWindow QMenu::separator { background: #444444; }

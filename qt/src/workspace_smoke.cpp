@@ -327,6 +327,22 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         };
         require(wait(nonemptyPreview,3000),"built-in selection shows an actual 3D model");
         auto sofaPreview=model->grabFramebuffer();
+        auto *tiles=window.findChild<QToolButton *>("catalog-tiles");
+        require(tiles && tiles->isVisible(),"library offers thumbnails alongside the compact list");
+        auto *current=catalog->currentItem();
+        QTest::mouseClick(tiles,Qt::LeftButton);QTest::qWait(90);
+        require(catalog->viewMode()==QListView::IconMode && current && catalog->currentItem()==current &&
+                catalog->itemAt(catalog->visualItemRect(current).center())==current && nonemptyPreview(),
+                "thumbnail mode keeps the selected model and its actual preview");
+        const auto second=catalog->visualItemRect(catalog->item(1));
+        require(catalog->viewport()->rect().contains(second.center()),"next thumbnail fits the library");
+        QTest::mouseClick(catalog->viewport(),Qt::LeftButton,{},second.center());
+        require(catalog->currentRow()==1,"thumbnail hit selects the second model");
+        QTest::mouseClick(tiles,Qt::LeftButton);QTest::qWait(100);
+        require(catalog->viewMode()==QListView::ListMode && catalog->currentRow()==1 &&
+                catalog->dragEnabled() && !catalog->isWrapping(),"return to the compact drag list keeps selection");
+        QTest::mouseClick(catalog->viewport(),Qt::LeftButton,{},catalog->visualItemRect(current).center());
+        QTest::qWait(120);
         const auto art=catalog->item(0)->icon().pixmap(26,23).toImage();
         bool colour=false;
         for(int j=0;j<art.height();++j)for(int i=0;i<art.width();++i) {
@@ -364,6 +380,16 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         auto *mode=window.findChild<QComboBox *>("placement-mode");
         require(mode && mode->isVisible() && !doc.plannerPlacement(),"Free is visible on the 3D header");
         if(large)require(mode->currentText()==QString::fromUtf8("Свободно"),"translated policy is visible at 200 percent");
+        if(!large) {
+            auto *free=mode->findChild<QToolButton *>("choose-free");
+            auto *planner=mode->findChild<QToolButton *>("choose-planner");
+            require(planner && free && planner->isVisible() && free->isChecked(),"wide header exposes both policies");
+            QTest::mouseClick(planner,Qt::LeftButton);
+            require(planner->isChecked() && doc.plannerPlacement(),"one click enables surface placement");
+            QTest::mouseClick(free,Qt::LeftButton);
+            require(free->isChecked() && !doc.plannerPlacement() && doc.data()==start &&
+                    doc.selection()==selection && doc.undo.index()==index,"one click restores Free without editing");
+        }
         auto changeMode=[&](bool planner) {
             mode->setFocus();
             QTest::keyClick(mode,planner?Qt::Key_Down:Qt::Key_Up);

@@ -90,6 +90,9 @@ public:
         m_models.insert(index,new QIcon(colourIcon(image)));
     }
     QSize sizeHint(const QStyleOptionViewItem &option,const QModelIndex &index) const override {
+        if(const auto *list=qobject_cast<const QListView *>(parent());
+           list && list->viewMode()==QListView::IconMode)
+            return list->gridSize().shrunkBy(QMargins(2,2,2,2));
         auto size=QStyledItemDelegate::sizeHint(option,index);
         if(index.data(AssetIndex).isValid())size.setHeight(std::max(41,size.height()));
         else size.setHeight(std::max(28,size.height()));
@@ -99,8 +102,14 @@ public:
 protected:
     void initStyleOption(QStyleOptionViewItem *option,const QModelIndex &index) const override {
         QStyledItemDelegate::initStyleOption(option,index);
+        const bool grid=option->decorationPosition==QStyleOptionViewItem::Top;
+        if(grid) {
+            option->displayAlignment=Qt::AlignHCenter|Qt::AlignVCenter;
+            option->decorationAlignment=Qt::AlignCenter;
+            option->decorationSize={64,46};
+        }
         if(!index.data(AssetIndex).isValid())return;
-        option->decorationSize={52,39};
+        if(!grid)option->decorationSize={52,39};
         option->features|=QStyleOptionViewItem::HasDecoration;
         const auto path=index.data(Thumbnail).toString();
         const auto *model=m_models.object(index.data(PreviewKey).toString());
@@ -143,8 +152,45 @@ public:
         m_builtInCount=count();
     }
 
+    // Swap views without rebuilding items, touching the selection, or
+    // scheduling any GLB reads. The same delegate serves both densities.
+    void setThumbnails(bool enabled) {
+        auto *anchor=itemAt(viewport()->rect().topLeft()+QPoint(6,6));
+        if(currentItem() && visualItemRect(currentItem()).intersects(viewport()->rect()))
+            anchor=currentItem();
+        setViewMode(enabled?QListView::IconMode:QListView::ListMode);
+        setFlow(enabled?QListView::LeftToRight:QListView::TopToBottom);
+        setMovement(QListView::Static);
+        setWrapping(enabled);
+        setResizeMode(QListView::Adjust);
+        setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        setDragEnabled(true);
+        setDragDropMode(QAbstractItemView::DragOnly);
+        setAutoScroll(false);
+        setVerticalScrollMode(enabled?QAbstractItemView::ScrollPerPixel:QAbstractItemView::ScrollPerItem);
+        setIconSize(enabled?QSize(64,46):QSize(26,23));
+        resizeCells();
+        doItemsLayout();
+        if(anchor)scrollToItem(anchor,QAbstractItemView::EnsureVisible);
+        setMinimumHeight(minimumSizeHint().height());
+    }
+    void resizeCells() {
+        if(viewMode()!=QListView::IconMode) {setGridSize({});return;}
+        const int w=std::max(1,viewport()->width()-2);
+        const int columns=std::max(1,w/std::max(80,fontMetrics().horizontalAdvance("MMMMMM")));
+        const QSize cell(w/columns,60+fontMetrics().height());
+        if(gridSize()!=cell)setGridSize(cell);
+    }
+    void resizeEvent(QResizeEvent *e) override {
+        QListWidget::resizeEvent(e);
+        if(viewMode()==QListView::IconMode)resizeCells();
+    }
     QSize minimumSizeHint() const override {
         auto result=QListWidget::minimumSizeHint();
+        if(viewMode()==QListView::IconMode) {
+            result.setHeight(gridSize().height()*2+2*frameWidth());
+            return result;
+        }
         result.setHeight(std::max(result.height(),sizeHintForRow(0)*4+2*frameWidth()+horizontalScrollBar()->sizeHint().height()));
         return result;
     }
@@ -195,7 +241,7 @@ private:
         m_assets=std::move(assets);
         // Only external rows need the larger thumbnail size.
         setUniformItemSizes(m_assets.isEmpty());
-        setIconSize(QSize(26,23));
+        if(viewMode()==QListView::ListMode)setIconSize(QSize(26,23));
         QTimer::singleShot(0,this,[this]{setMinimumHeight(minimumSizeHint().height());});
         static_cast<CatalogThumbnails *>(itemDelegate())->clearCache();
         const auto fallback=outlineIcon("box");
@@ -360,6 +406,12 @@ Window::Window(QWidget *parent) : QMainWindow(parent),m_document(this) {
     buildOutliner();
     actions();
     buildWorkspaceShell();
+    // Normal status widgets automatically yield to tool feedback and errors.
+    auto *keys=new QLabel(this);
+    keys->setObjectName("gesture-help");
+    keys->setTextFormat(Qt::PlainText);
+    keys->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+    statusBar()->addWidget(keys,1);
     m_summary=new QLabel(this);
     m_summary->setObjectName("finished-area-summary");
     m_summary->setContentsMargins(12,0,0,0);
@@ -425,6 +477,7 @@ void Window::applyUserPreferences() {
         for(const auto &path:wanted.first(std::min<qsizetype>(32,wanted.size())))if(!m_catalog->libraries().contains(path)){QString error;auto library=loadAssetLibrary(path,error);if(library)m_catalog->attachLibrary(path,std::move(*library));}
         m_catalog->refreshLibraries(*m_catalogCategory);
     }
+    syncPlannerActions();
     m_plan->update();m_viewport->update();
 }
 void Window::actions() {
@@ -582,7 +635,7 @@ void Window::actions() {
         updatePlacementWarning();
         const auto warning=m_placementWarning->toolTip();
         statusBar()->showMessage(warning.isEmpty()
-            ? (planner?tr("Planner placement enabled."):tr("Free placement enabled.")) : warning,7000);
+            ? (planner?tr("Planner placement enabled."):tr("Free placement enabled.")) : warning,warning.isEmpty()?1200:7000);
     });
 
     m_toolbar->addSeparator();
@@ -1102,8 +1155,19 @@ void Window::buildLibrary() {
     categories->addWidget(m_catalogCategory,1);
     categories->addWidget(addLibrary);
     layout->addLayout(categories);
-    layout->addWidget(search);
-    layout->addWidget(m_catalog);
+    auto *searchRow=new QHBoxLayout;
+    searchRow->setSpacing(4);
+    auto *tiles=new QToolButton(content);
+    tiles->setObjectName("catalog-tiles");
+    tiles->setCheckable(true);
+    tiles->setAccessibleName(tr("Thumbnail grid"));
+    tiles->setToolTip(tr("Thumbnail grid"));
+    tiles->setFixedWidth(30);
+    tiles->setIcon(outlineIcon("layout-dashboard"));
+    connect(tiles,&QToolButton::toggled,m_catalog,&CatalogList::setThumbnails);
+    searchRow->addWidget(search,1);searchRow->addWidget(tiles);
+    layout->addLayout(searchRow);
+    layout->addWidget(m_catalog,1);
     layout->addWidget(variants);
     layout->addWidget(replaceTextile);
     layout->addWidget(preview);

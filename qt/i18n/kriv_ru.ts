@@ -845,6 +845,10 @@
 </context>
     <context>
         <name>kriv::Window</name>
+        <message><source>Thumbnail grid</source><translation>Сетка миниатюр</translation></message>
+        <message><source>Drag furniture from the library</source><translation>Перетащите мебель из библиотеки</translation></message>
+        <message><source>Ctrl   Move between grid lines</source><translation>Ctrl   Движение без шага сетки</translation></message>
+        <message><source>Wheel   Rotate while dragging</source><translation>Колесо   Поворот при переносе</translation></message>
         <message><source>Plan and 3D   Alt+1 swaps views. Scroll to zoom. F fits the room. L, Alt+O and N toggle the library, scene and properties.</source><translation>План и 3D   Alt+1 меняет вид. Колесо меняет масштаб. F вписывает комнату. L, Alt+O и N переключают библиотеку, сцену и свойства.</translation></message>
         <message><source>Plan   Drag with the middle or right button to pan. Click a dimension to edit it in millimetres. D draws a room, P a partition. Shift keeps edges square. Enter closes the room.</source><translation>План   Перетаскивайте средней или правой кнопкой для сдвига вида. Щёлкните по размеру, чтобы задать миллиметры. D рисует комнату, P — перегородку. Shift держит прямой угол. Enter замыкает комнату.</translation></message>
         <message><source>3D   Middle drag orbits. Shift + middle drag pans. Right-click for actions. Click an axis to align the view or drag the navigator to orbit.</source><translation>3D   Средняя кнопка вращает вид, с Shift сдвигает его. Правая кнопка открывает меню. Нажмите на ось навигатора для выравнивания или потяните за него для вращения.</translation></message>

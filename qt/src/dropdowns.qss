@@ -138,3 +138,40 @@ QDialog#welcome { background: palette(window); border: 1px solid palette(mid); }
 QDialog#welcome QToolButton { text-align: left; border-radius: 5px; padding: 5px 9px; }
 QDialog#welcome QToolButton#welcome-arrange { background: palette(highlight); color: palette(highlighted-text); }
 QDialog#welcome QToolButton:hover { background: palette(midlight); }
+
+/* Keep panel separators usable at compact sizes. The active mode is
+   marked by an inset line as well as contrast, including in Light. */
+QToolBar#editor-header::separator, QToolBar#tools::separator {
+    background: @seam@; width: 1px; margin: 5px 3px;
+}
+QToolBar#editor-header QComboBox#placement-mode QToolButton {
+    padding: 2px 7px; border: 1px solid transparent; border-radius: 5px;
+    background: palette(base); color: palette(text);
+}
+QToolBar#editor-header QComboBox#placement-mode QToolButton:hover { background: palette(midlight); }
+QToolBar#editor-header QComboBox#placement-mode QToolButton:checked {
+    background: palette(highlight); color: palette(highlighted-text); border-bottom: 2px solid palette(text);
+}
+QToolBar#editor-header QComboBox#placement-mode QToolButton:pressed { border-color: palette(text); }
+QWidget#open-tools QWidget[commandGroup="true"] { background: palette(base); border-radius: 6px; }
+QWidget#open-tools QToolButton:checked { border-left: 2px solid palette(text); border-bottom: 1px solid transparent; }
+QFrame#inspector-context { background: palette(base); border-bottom: 1px solid @seam@; }
+QFrame#inspector-context QToolButton, QToolButton#catalog-tiles {
+    border: 1px solid transparent; border-radius: 4px; padding: 3px;
+}
+QFrame#inspector-context QToolButton:hover, QToolButton#catalog-tiles:hover { background: palette(midlight); }
+QFrame#inspector-context QToolButton:focus, QToolButton#catalog-tiles:focus { border-color: palette(text); }
+QToolButton#catalog-tiles:checked { background: palette(highlight); border-bottom: 2px solid palette(text); }
+QLabel#gesture-help { padding: 2px 6px; }
+QFrame#planner-actions QLabel#placement-help { padding: 3px 10px; border-right: 1px solid palette(mid); }
+QFrame#planner-actions QToolButton:checked { border-bottom: 2px solid palette(text); }
+QFrame#planner-actions QToolButton:focus { border-color: palette(text); }
+QToolBar#tools QToolButton:checked { border-bottom: 2px solid palette(window-text); }
+QDockWidget#properties QWidget#position-controls QLabel { padding: 0; }
+QToolTip { border-radius: 4px; padding: 5px 7px; }
+QMenu::item { padding: 5px 28px 5px 10px; }
+QMenu::separator { height: 1px; margin: 3px 8px; }
+QComboBox QAbstractItemView { border: 1px solid palette(mid); padding: 3px; background: palette(base); }
+QComboBox QAbstractItemView::item { min-height: 21px; padding: 2px 4px; border-radius: 4px; }
+QComboBox QAbstractItemView::item:selected { background: palette(highlight); color: palette(highlighted-text); }
+

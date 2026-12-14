@@ -928,8 +928,13 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         QTimer::singleShot(120,[&]{auto *menu=shading->menu();popupChecked=menu&&menu->isVisible()&&menu->layoutDirection()==window.layoutDirection()&&menu->findChild<QComboBox *>("shading-lighting");if(menu){menu->grab().save(out.filePath("shading-popup.png"));menu->close();}});
         QTest::mouseClick(shading,Qt::LeftButton);QTest::qWait(180);require(popupChecked,"shading popover keeps command direction and exposes lighting controller");
         auto *palette=window.findChild<QAction *>("open-wall-palette");require(palette&&!palette->isEnabled(),"radial palette unavailable outside painting");
+        const auto hasWheelVariant=[&]{
+            return railMove->menu() && railMove->menu()->actions().contains(window.findChild<QAction *>("transform-wheel-action"));
+        };
+        require(hasWheelVariant(),"Move offers the transform wheel outside painting");
         click("tool-orbit-camera");
         click("paint-wall-side");
+        require(palette->isEnabled() && !hasWheelVariant(),"Move does not label the brush palette as a transform");
         require(window.findChild<QAction *>("tool-move-object")->isChecked(),"painting takes the pointer back from Orbit");
         auto *tile=window.findChild<QToolButton *>("brush-tile-3");
         require(tile && tile->isVisible(),"brush presets visible when painting");
@@ -1013,6 +1018,15 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
             require(ink,"native paint action renders visible SVG pixels");
         }
         require(popup->grab().save(out.filePath("radial-palette.png")),"radial palette actual frame captured");QTest::keyClick(popup,Qt::Key_Escape);click("paint-wall-side");
+        require(!palette->isEnabled() && hasWheelVariant(),"leaving paint restores the Move menu");
+        focusViewport();QTest::keyClick(window.viewport(),Qt::Key_T);
+        QWidget *restoredWheel=nullptr;
+        require(wait([&]{
+            for(auto *w:window.viewport()->findChildren<QWidget *>("transform-wheel"))
+                if(w->isVisible()){restoredWheel=w;return true;}
+            return false;
+        },600),"T opens the actual transform wheel again after paint");
+        QTest::keyClick(restoredWheel,Qt::Key_Escape);
         auto *storeView=window.findChild<QAction *>("save-camera-view");
         auto *recallView=window.findChild<QAction *>("recall-camera-view");
         auto *removeView=window.findChild<QAction *>("remove-camera-view");

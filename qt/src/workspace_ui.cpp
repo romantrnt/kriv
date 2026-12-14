@@ -245,7 +245,8 @@ public:
 // or Alt+Down opens the same variants without moving the glyph sideways.
 class RailButton final : public QToolButton {
 public:
-    RailButton(QAction *primary,const QList<QAction *> &alternatives,QWidget *parent)
+    struct Variant { QAction *command; QAction *redirectedBy; };
+    RailButton(QAction *primary,const QList<Variant> &alternatives,QWidget *parent)
         : QToolButton(parent) {
         setDefaultAction(primary);
         setObjectName("quick-"+primary->objectName());
@@ -260,23 +261,33 @@ public:
             choices=new QMenu(this);
             choices->setObjectName("variants-"+primary->objectName());
             choices->addAction(primary);
-            choices->addActions(alternatives);
             setPopupMode(QToolButton::DelayedPopup);
         }
         const auto refresh=[this,primary,choices,alternatives] {
             QStringList names;
-            for(auto *a:alternatives)
+            bool redirected=false;
+            for(auto [a,overrideAction]:alternatives) {
+                if(overrideAction && overrideAction->isEnabled()) {
+                    choices->removeAction(a);
+                    redirected=true;
+                    continue;
+                }
+                if(!choices->actions().contains(a))choices->addAction(a);
                 if(a->isVisible() && a->isEnabled())names.append(a->text().remove('&'));
+            }
             auto *available=names.isEmpty()?nullptr:choices;
             if(menu()!=available)setMenu(available);
             const auto key=shortcutText(primary->shortcut());
-            auto tip=primary->toolTip()+(key.isEmpty()?QString():"  "+key);
+            auto tip=(redirected?primary->text():primary->toolTip())+(key.isEmpty()?QString():"  "+key);
             const auto more=names.isEmpty()?QString():shortcutText(QKeySequence("Alt+Down"))+"   "+names.join(" / ");
             setAccessibleDescription(more);
             setToolTip(more.isEmpty()?tip:tip+"\n"+more);
         };
         connect(primary,&QAction::changed,this,refresh);
-        for(auto *a:alternatives)connect(a,&QAction::changed,this,refresh);
+        for(auto [a,overrideAction]:alternatives) {
+            connect(a,&QAction::changed,this,refresh);
+            if(overrideAction)connect(overrideAction,&QAction::changed,this,refresh);
+        }
         refresh();
     }
 protected:
@@ -1005,9 +1016,14 @@ void Window::buildWorkspaceShell() {
         for(const auto &tool:commands) {
             auto *a=findChild<QAction *>(tool.id);
             if(!a)continue;
-            QList<QAction *> variants;
-            for(auto *id:tool.variants)
-                if(auto *choice=findChild<QAction *>(id))variants.append(choice);
+            QList<RailButton::Variant> variants;
+            for(auto *id:tool.variants)if(auto *choice=findChild<QAction *>(id)) {
+                // T opens the brush palette during painting. Do not advertise
+                // it as a transform then, or hide an unrelated, usable Grab.
+                auto *redirect=choice->objectName()=="transform-wheel-action"
+                    ?findChild<QAction *>("open-wall-palette"):nullptr;
+                variants.append(RailButton::Variant{choice,redirect});
+            }
             row->addWidget(new RailButton(a,variants,box));
         }
         column->addWidget(box,0,Qt::AlignLeft);

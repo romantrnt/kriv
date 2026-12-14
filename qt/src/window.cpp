@@ -1124,6 +1124,38 @@ void Window::buildLibrary() {
     search->setClearButtonEnabled(true);
     m_catalog=new CatalogList(m_document,content);
     m_catalog->setObjectName("catalog-list");
+    m_catalog->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_catalog,&QListWidget::customContextMenuRequested,this,[this](QPoint at){
+        const auto index=QPersistentModelIndex(m_catalog->indexAt(at));
+        if(!index.isValid())return;
+        const auto target=m_document.selection();
+        const auto previous=m_catalog->verticalScrollBar()->value();
+        m_catalog->setCurrentIndex(index);
+        m_catalog->verticalScrollBar()->setValue(previous);
+        auto *menu=new QMenu(m_catalog);menu->setObjectName("catalog-context");
+        connect(menu,&QMenu::aboutToHide,menu,&QObject::deleteLater);
+        auto apply=[this,index,target](bool replace){
+            if(!index.isValid() || index!=m_catalog->currentIndex() || (replace && m_document.selection()!=target))return;
+            QString error;
+            const auto kind=index.data(BuiltInKind).toString();
+            bool ok=false;
+            if(!kind.isEmpty()){
+                ok=replace?m_document.replaceFurniture({{},m_document.candidate(kind,{})},&error,target)
+                          :m_document.placeBuiltin(kind,&error);
+            }else if(const auto *source=m_catalog->prepare(error)){
+                ok=replace?m_document.replaceFurniture(*source,&error,target)
+                          :m_document.placeFurniture(*source,{},&error);
+            }
+            if(!ok)statusBar()->showMessage(error,6000);
+        };
+        menu->addAction(tr("Place"),this,[apply]{apply(false);});
+        auto *swap=menu->addAction(tr("Replace selected item"),this,[apply]{apply(true);});
+        swap->setObjectName("catalog-replace-selection");
+        swap->setEnabled(!m_document.selectedObject().isEmpty());
+        swap->setToolTip(tr("In 3D, hold Alt while dragging onto an item to replace it."));
+        menu->setToolTipsVisible(true);menu->popup(m_catalog->viewport()->mapToGlobal(at));
+    });
+
     auto *preview=new QLabel(content);
     preview->setObjectName("catalog-supplied-preview");
     preview->setAlignment(Qt::AlignCenter);

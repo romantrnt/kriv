@@ -429,6 +429,7 @@ QVector<Vertex> normalizedMesh(const GlbRoot &part,int surfaceOffset){
     }
     return normalized;
 }
+#include "fitted_textile.inc"
 void furniture(QVector<Vertex> &mesh,const QHash<QString,QVector<Vertex>> &catalog,const QJsonObject &item,
                const QVector<Vertex> *imported=nullptr) {
     const auto kind=item.value("kind").toString();
@@ -437,6 +438,9 @@ void furniture(QVector<Vertex> &mesh,const QHash<QString,QVector<Vertex>> &catal
     const auto angle=float(item.value("angle").toDouble());
     const auto rotation=QQuaternion::fromAxisAndAngle({0,1,0},angle);
     const auto color=QColor(item.value("color").toString("#9d8870"));
+    if(kind=="mattress" || (item["textile"]=="tablecloth" && item.contains("drape"))){
+        fittedTextile(mesh,item,anchor,size,rotation,color);return;
+    }
     auto asset=catalog.constFind(kind);
     if (!imported && asset==catalog.cend()) {
         if (kind=="bed") {
@@ -1463,6 +1467,7 @@ void Viewport::drawScene(bool shadow,const QString &marked) {
     }
     for (int pass=0;pass<=(copy?1:0);++pass) for (const auto &batch : m_batches) {
         if (pass==1 && batch.object!=m_grabbed)continue;
+        if(!m_replacingId.isEmpty() && !m_preview.isEmpty() && !m_carriedMesh.isEmpty() && batch.object==m_replacingId)continue;
         if (!shadow && editorHidden(batch)) continue;
         QMatrix4x4 turn;
         QVector3D offset;
@@ -1684,7 +1689,12 @@ void Viewport::paintGL() {
     int index=0;
     auto litObjects=m_document.objects();
     if(sceneLighting && !m_preview.isEmpty()){
-        if(!m_carriedMesh.isEmpty() || m_duplicate)litObjects.append(m_preview);
+        if(!m_replacingId.isEmpty()){
+            for(int i=0;i<litObjects.size();++i)if(litObjects.at(i).toObject()["id"]==m_replacingId){
+                litObjects.replace(i,m_preview);break;
+            }
+        }
+        else if(!m_carriedMesh.isEmpty() || m_duplicate)litObjects.append(m_preview);
         else if(m_moving){
             auto group=m_document.placementGroup(m_preview);
             group.insert(m_grabbed,m_preview);
@@ -2249,10 +2259,45 @@ void Viewport::objectContextAt(const QString &id,QPoint globalPoint) {
         add("frame-selection");add("cut-to-selection");menu->addSeparator();
         add("grab-selection");add("tool-turn-object");add("exact-transform");
         if(wheelFurniture())add("duplicate-furniture");
+        const auto support=m_document.selectedObject().value("restsOn").toObject()["id"].toString();
+        if(!support.isEmpty()){
+            auto *select=menu->addAction(tr("Select support"),this,[this,support]{m_document.select(support);});
+            select->setObjectName("select-support");
+        }
         if(m_document.lightState(id).has_value())
             menu->addAction(outlineIcon("bulb"),m_document.lightState(id).value()?tr("Turn light off"):tr("Turn light on"),this,[this,id]{m_document.toggleMotion(id);});
         menu->addSeparator();add("open-material-graph");add("edit-delete");
     }else{
+        const auto target=pick(mapFromGlobal(globalPoint));
+        if(target && target->batch->paintWall>=0 && target->batch->paintSides.value(target->triangle)!=0){
+            const WallFace face{target->batch->paintWall,target->batch->paintSides.value(target->triangle)};
+            if(auto *brush=window()->findChild<QAction *>("paint-wall-side")){
+                auto *paint=menu->addAction(kritaToolIcon("krita_tool_freehand"),tr("Paint this side…"),
+                    this,[this,brush,face,globalPoint]{
+                        brush->setChecked(true);
+                        m_wallFace=face;paletteAt(globalPoint);
+                    });
+                paint->setObjectName("paint-context-face");
+            }
+            const auto selected=m_document.selectedObject();
+            if(selected["kind"]=="picture" || (selected["kind"]=="rug" && selected["textile"]!="tablecloth") ||
+               flatTextile(selected) || canHangImport(selected)){
+                const auto axis=wallAxis(m_document.room(),face.wall);
+                const auto along=unit(axis.p2()-axis.p1());
+                const auto hit=target->point;
+                const auto at=QPointF(QPointF::dotProduct(QPointF(hit.x(),hit.z())-axis.p1(),along),hit.y());
+                const bool reverse=QPointF::dotProduct(perpendicular(along),inwardNormal(m_document.room(),face.wall))*face.side<0;
+                auto *hang=menu->addAction(tr("Hang selected here"),this,[this,face,reverse,at,selected]{
+                    if(m_document.selectedObject()!=selected)return;
+                    QString reason;
+                    const auto hung=m_document.wallPlacement(selected,face.wall,reverse,&reason,at);
+                    if(hung.isEmpty() || !m_document.move(hung))
+                        emit notice(reason.isEmpty()?tr("No clear span here. Choose another wall."):reason);
+                });
+                hang->setObjectName("hang-context-face");
+            }
+            menu->addSeparator();
+        }
         add("frame-room");add("view-plan");add("placement-policy");
         menu->addSeparator();add("section-plane");add("show-grid");add("window-light");
         menu->addSeparator();add("toggle-library");add("toggle-properties");add("focus-canvas");
@@ -2540,6 +2585,7 @@ void Viewport::wheelEvent(QWheelEvent *e) {
 }
 void Viewport::releaseCarry(){
     m_precision=false;
+    m_replacingId.clear();m_supportName.clear();
     m_carriedHung=false;m_carriedMesh={};m_carriedRuns={};m_carriedSurfaces={};m_carriedDirty=true;
 }
 void Viewport::prepareCarry(const QMimeData &data){
@@ -2565,11 +2611,26 @@ void Viewport::prepareCarry(const QMimeData &data){
         else m_carriedRuns.last().count+=3;
     }
 }
-void Viewport::previewFurniture(const QMimeData *mime,QPointF screen,bool precision) {
+void Viewport::previewFurniture(const QMimeData *mime,QPointF screen,Qt::KeyboardModifiers modifiers) {
+    const bool precision=modifiers.testFlag(Qt::ControlModifier);
     m_precision=precision;
+    m_replacingId.clear();
+    m_supportName.clear();
     const auto point=floorPoint(screen);
     const auto *prepared=CatalogAssetDrag::find(*mime);
     const auto kind=QString::fromUtf8(mime->data(FurnitureMime));
+    if(modifiers.testFlag(Qt::AltModifier)){
+        const auto hit=pick(screen);
+        if(hit)m_replacingId=hit->batch->object;
+        QString error;
+        m_preview=m_document.replacement(prepared?prepared->item:m_document.candidate(kind,{}),m_replacingId,&error);
+        if(m_preview.isEmpty())emit notice(error);
+        else {
+            m_supportName=tr("Replace");
+            emit notice(tr("Release to replace. Esc cancels."));
+        }
+        update();return;
+    }
     const bool wallDrop=(prepared && (placementHint(prepared->item)=="wall" || flatTextile(prepared->item))) ||
                         kind=="rug" || kind=="picture";
     if (point || (m_document.plannerPlacement() && wallDrop)) {
@@ -2584,21 +2645,29 @@ void Viewport::previewFurniture(const QMimeData *mime,QPointF screen,bool precis
     update();
 }
 void Viewport::dragEnterEvent(QDragEnterEvent *e) {
-    if (e->mimeData()->hasFormat(FurnitureMime)) {prepareCarry(*e->mimeData());previewFurniture(e->mimeData(),e->position(),e->modifiers().testFlag(Qt::ControlModifier)); e->acceptProposedAction();}
+    if (e->mimeData()->hasFormat(FurnitureMime)) {prepareCarry(*e->mimeData());previewFurniture(e->mimeData(),e->position(),e->modifiers()); e->acceptProposedAction();}
 }
 void Viewport::dragMoveEvent(QDragMoveEvent *e) {
-    if (e->mimeData()->hasFormat(FurnitureMime)) {previewFurniture(e->mimeData(),e->position(),e->modifiers().testFlag(Qt::ControlModifier)); e->acceptProposedAction();}
+    if (e->mimeData()->hasFormat(FurnitureMime)) {previewFurniture(e->mimeData(),e->position(),e->modifiers()); e->acceptProposedAction();}
 }
 void Viewport::dragLeaveEvent(QDragLeaveEvent *) {releaseCarry();m_dropTarget.reset();m_preview={};update();}
 void Viewport::dropEvent(QDropEvent *e) {
     if (e->mimeData()->hasFormat(FurnitureMime)) {
-        previewFurniture(e->mimeData(),e->position(),e->modifiers().testFlag(Qt::ControlModifier));
+        previewFurniture(e->mimeData(),e->position(),e->modifiers());
         QString error;
-        if (dropCatalog(m_document,*e->mimeData(),m_preview,&error)) {
+        bool ok=false;
+        const bool replace=e->modifiers().testFlag(Qt::AltModifier);
+        if(replace){
+            const auto *source=CatalogAssetDrag::find(*e->mimeData());
+            if(!m_replacingId.isEmpty() && !m_preview.isEmpty())
+                ok=m_document.replaceFurniture({source?source->bytes:QByteArray{},m_preview},&error,m_replacingId);
+        }else ok=dropCatalog(m_document,*e->mimeData(),m_preview,&error);
+        if(ok){
             e->acceptProposedAction();
             setFocus(Qt::MouseFocusReason);
-            emit notice("Placed "+m_preview.value("name").toString()+".");
-        } else emit notice(error);
+            emit notice(replace?tr("Replaced with %1.").arg(m_preview.value("name").toString()):
+                        tr("Placed %1.").arg(m_preview.value("name").toString()));
+        }else if(!error.isEmpty())emit notice(error);
     }
     releaseCarry();m_dropTarget.reset();m_preview={};update();
 }

@@ -215,7 +215,8 @@ private:
     void sampleWallStroke(QPointF screen);
     void clearGesture();
     bool directLight(const QString &id) const;
-    void previewFurniture(const QMimeData *mime,QPointF screen,bool precision);
+    void previewFurniture(const QMimeData *mime,QPointF screen,Qt::KeyboardModifiers modifiers);
+    QString m_replacingId;
     Document &m_document;
     QHash<QString,QVector<Vertex>> m_catalog;
     QHash<QString,QVector<GlbRoot>> m_imported;

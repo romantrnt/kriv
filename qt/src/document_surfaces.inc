@@ -50,7 +50,7 @@ bool related(const QJsonObject &child,const QJsonObject &support,const QJsonArra
     return false;
 }
 bool changed(const QJsonObject &before,const QJsonObject &after) {
-    for(auto key:{"x","y","z","angle","w","h","d","kind","asset","node"})
+    for(auto key:{"x","y","z","angle","w","h","d","kind","asset","node","restsOn","wallAnchor"})
         if(before[key]!=after[key])return true;
     return false;
 }
@@ -228,9 +228,69 @@ QHash<QString,QJsonObject> Document::placementGroup(QJsonObject item) const {
             const auto world=contact::centre(after)+contact::rotate(contact::centre(child)-contact::centre(before),yaw);
             child["x"]=world.x();child["z"]=world.y();
             child["angle"]=child["angle"].toDouble()+yaw;
+            if(child.value("textile")=="tablecloth" && child.contains("drape") &&
+               (before["w"]!=after["w"] || before["d"]!=after["d"] || before["kind"]!=after["kind"]) &&
+               (after["kind"]=="table" || after["kind"]=="desk" || after["kind"]=="side_table")){
+                child["w"]=after["w"].toDouble()*.985;child["d"]=after["d"].toDouble()*.985;
+                child["x"]=after["x"];child["z"]=after["z"];child["angle"]=after["angle"];
+                child["drape"]=after["kind"]=="side_table"?"round":"straight";
+            }
             child["y"]=contact::heightOn(child,after);
             poses.insert(key,child);queue.append(key);
         }
     }
     return poses;
+}
+// Use finished faces (including finishes), not centre lines. Snapping is
+// translational only: a close wall must never turn a user's furniture.
+QJsonObject Document::besideWall(QJsonObject item,bool precision,QString *label) const {
+    if(!m_plannerPlacement || item.isEmpty() || item["y"].toDouble()>.01 ||
+       item.value("hung").toBool() || item.contains("restsOn") || isCad(item))return item;
+    const auto shell=room();
+    const auto perimeter=outline(shell).size();
+    const auto n=perimeter+shell["partitions"].toArray().size();
+    if(!n)return item;
+    const auto reach=precision?.006:std::clamp(preferenceNumber("snapping/furnitureStepMm",1,1000)*.0006,.012,.065);
+    int first=-1;
+    QPointF firstNormal;
+    // Two orthogonal contacts cover a corner; do not bounce between a pair
+    // of nearly parallel surfaces or cross a visible doorway.
+    for(int pass=0;pass<2;++pass){
+        double closest=reach;
+        QPointF adjustment,chosenNormal;
+        int chosen=-1;
+        const auto corners=footprint(item);
+        for(int wall=0;wall<n;++wall){
+            if(first==wall)continue;
+            const auto axis=wallAxis(shell,wall);
+            if(axis.length()<.001)continue;
+            const auto tangent=unit(axis.p2()-axis.p1());
+            const auto middle=contact::centre(item)-axis.p1();
+            const auto along=QPointF::dotProduct(middle,tangent);
+            if(along<0 || along>axis.length())continue;
+            auto normal=inwardNormal(shell,wall);
+            if(first>=0 && std::abs(QPointF::dotProduct(firstNormal,normal))>.05)continue;
+            const bool reverse=QPointF::dotProduct(middle,normal)<0;
+            if(reverse && wall<perimeter)continue;
+            if(reverse)normal=-normal;
+            const auto depth=shell["thickness"].toDouble()*.5+walllayers::total(shell,wall,!reverse);
+            double distance=1000.;
+            for(auto p:corners)distance=std::min(distance,QPointF::dotProduct(p-axis.p1(),normal));
+            const auto shift=depth+.001-distance;
+            if(std::abs(shift)>closest)continue;
+            bool opening=false;
+            for(const auto &o:roomOpenings(shell,wall)){
+                if(o.data["sill"].toDouble()>=item["h"].toDouble())continue;
+                if(std::abs(o.data["offset"].toDouble()-along)<o.data["width"].toDouble()*.5)opening=true;
+            }
+            if(opening)continue;
+            closest=std::abs(shift);adjustment=normal*shift;chosenNormal=normal;chosen=wall;
+        }
+        if(chosen<0)break;
+        const auto p=contact::centre(item)+adjustment;
+        item["x"]=p.x();item["z"]=p.y();
+        if(label)*label=first<0?tr("Wall %1").arg(chosen+1):tr("Corner %1 / %2").arg(first+1).arg(chosen+1);
+        first=chosen;firstNormal=chosenNormal;
+    }
+    return item;
 }

@@ -86,6 +86,7 @@ QJsonObject Viewport::surfacePreview(QJsonObject item,QPointF screen) {
         if(textile && item.value("hung").toBool()){
             const double depth=item["h"].toDouble();
             item["h"]=item["d"].toDouble();item["d"]=depth;item.remove("hung");
+            item.remove("wallAnchor");
             item["angle"]=item.take("floorPose").toObject()["angle"].toDouble();
             if(auto at=floorPoint(screen)) {
                 m_supportName=tr("Floor");
@@ -112,6 +113,7 @@ QJsonObject Viewport::surfacePreview(QJsonObject item,QPointF screen) {
                 const auto floor=m_document.atPosition(item,*p+m_grabOffset,m_precision);
                 if(m_document.canPlace(floor))item=floor;
             }
+            item=m_document.besideWall(item,m_precision,&m_supportName);
             m_dropTarget=QPointF(item["x"].toDouble(),item["z"].toDouble());
             updateSightLines();
             return item;
@@ -151,7 +153,7 @@ QJsonObject Viewport::surfacePreview(QJsonObject item,QPointF screen) {
        (!hit || hit->batch->object.isEmpty())){
         if(const auto grip=floorPoint(screen,m_grabPoint.y())){
             m_supportName=tr("Floor");item=m_document.onSurface(item,{});
-            return m_document.atPosition(item,*grip+m_grabOffset,m_precision);
+            return m_document.besideWall(m_document.atPosition(item,*grip+m_grabOffset,m_precision),m_precision,&m_supportName);
         }
     }
     if(!hit){emit notice(tr("Point at the floor or a horizontal surface."));return {};}

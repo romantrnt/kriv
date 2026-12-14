@@ -103,6 +103,10 @@ public:
     bool hangSelection(int wall,bool reverse,QString *error);
     bool layRug(QString *error);
     bool addTablecloth(QString *error);
+    bool addMattress(QString *error);
+    QJsonObject besideWall(QJsonObject item,bool precision,QString *label=nullptr) const;
+    QJsonObject replacement(QJsonObject model,const QString &targetId,QString *reason) const;
+    bool replaceFurniture(const PreparedFurniture &prepared,QString *reason,const QString &targetId={});
     bool setFurnitureMaterial(const QString &id,QJsonObject finish);
     bool addImported(const QByteArray &bytes,int node,double metresPerUnit,QString *reason);
     std::optional<PreparedFurniture> prepareFurniture(const QByteArray &bytes,int node,double scale,
@@ -132,6 +136,7 @@ signals:
     void selectionChanged();
 
 private:
+    bool commitPose(const QJsonObject &item,const PreparedFurniture *replacement,QString *reason);
     bool fitsAgainst(const QJsonObject &item,const QJsonArray &scene,QString *reason) const;
     bool resolveFurniturePosition(QJsonObject &item,std::optional<QPointF> position,QString *reason,bool fromPreview) const;
     friend class Edit;

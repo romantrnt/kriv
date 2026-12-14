@@ -47,6 +47,7 @@
 #include <QLineEdit>
 #include <QJsonDocument>
 #include <QListWidget>
+#include <QLocale>
 #include <QScrollBar>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -62,6 +63,7 @@
 #include <QStatusBar>
 #include <QStyle>
 #include <QStyledItemDelegate>
+#include <QThreadPool>
 #include <QTimer>
 #include <QToolBar>
 #include <QToolButton>
@@ -77,13 +79,21 @@ QString catalogLabel(const QString &source) {
     return source;
 }
 
-
-
+// Use the placement size, to the nearest millimetre, in the user's unit.
+// The row needs one suffix, not three, and thin textiles must not read as 0 m.
+QString compactSize(double width,double depth,double height) {
+    QLocale locale;
+    locale.setNumberOptions(locale.numberOptions()|QLocale::OmitGroupSeparator);
+    const double unit=displayUnitScale()/1000.;
+    auto number=[&](double metres){return locale.toString(qRound(metres*1000)*unit,'g',5);};
+    return number(width)+QChar(0xd7)+number(depth)+QChar(0xd7)+number(height)+displayUnitSuffix();
+}
 
 class CatalogThumbnails final : public QStyledItemDelegate {
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
     void clearCache() { m_cache.clear();m_models.clear(); }
+    void invalidateWidths() { m_inlineWidth=0; }
     static QIcon colourIcon(const QPixmap &image) {
         QIcon icon;
         for(auto mode:{QIcon::Normal,QIcon::Selected,QIcon::Active})icon.addPixmap(image,mode);
@@ -99,15 +109,16 @@ public:
            list && list->viewMode()==QListView::IconMode)
             return list->gridSize().shrunkBy(QMargins(2,2,2,2));
         auto size=QStyledItemDelegate::sizeHint(option,index);
-        if(index.data(AssetIndex).isValid())size.setHeight(std::max(41,size.height()));
-        else size.setHeight(std::max(28,size.height()));
+        const int lines=option.fontMetrics.height()+QFontMetrics(detailFont(option.font)).height()+6;
+        size.setHeight(std::max({index.data(AssetIndex).isValid()?41:28,size.height(),lines}));
         return size;
     }
 
     void paint(QPainter *p,const QStyleOptionViewItem &option,const QModelIndex &index) const override {
         const auto *list=qobject_cast<const QListView *>(parent());
         if(!list || list->viewMode()!=QListView::IconMode) {
-            QStyledItemDelegate::paint(p,option,index);
+            if(!list)QStyledItemDelegate::paint(p,option,index);
+            else paintRow(p,option,index,list);
             return;
         }
         QStyleOptionViewItem item(option);
@@ -182,6 +193,76 @@ protected:
     }
 
 private:
+    static QFont detailFont(QFont font) {
+        if(font.pointSizeF()>0)font.setPointSizeF(font.pointSizeF()*.82);
+        else font.setPixelSize(std::max(1,qRound(font.pixelSize()*.82)));
+        return font;
+    }
+    void paintRow(QPainter *p,QStyleOptionViewItem item,const QModelIndex &index,
+                  const QListView *list) const {
+        initStyleOption(&item,index);
+        const bool external=index.data(AssetIndex).isValid();
+        if(external){
+            // Shrink the artwork, not its aspect ratio or the row's hit area.
+            const int width=std::clamp(list->viewport()->width()-132,18,52);
+            item.decorationSize.scale(width,39,Qt::KeepAspectRatio);
+        }
+        const auto *style=list->style();
+        const auto dimensions=index.data(Qt::AccessibleDescriptionRole).toString();
+        if(dimensions.isEmpty()){
+            style->drawControl(QStyle::CE_ItemViewItem,&item,p,list);
+            return;
+        }
+        auto text=style->subElementRect(QStyle::SE_ItemViewItemText,&item,list);
+        text.setRight(std::min(text.right(),list->viewport()->rect().right())-3);
+        const auto small=detailFont(item.font);
+        const QFontMetrics metrics(small);
+        const int needed=metrics.horizontalAdvance(dimensions);
+        int inlineWidth=item.fontMetrics.horizontalAdvance(item.text)+6+needed;
+        // Keep the built-in rows in one rhythm. Measure the local names
+        // once per font/unit, never scan an imported pack from paint().
+        if(!external){
+            if(!m_inlineWidth || m_rowFont!=item.font){
+                m_rowFont=item.font;
+                m_inlineWidth=0;
+                for(int i=0;i<catalog().size();++i){
+                    const auto row=index.siblingAtRow(i);
+                    const int width=item.fontMetrics.horizontalAdvance(row.data().toString())+6+
+                        metrics.horizontalAdvance(row.data(Qt::AccessibleDescriptionRole).toString());
+                    m_inlineWidth=std::max(m_inlineWidth,width);
+                }
+            }
+            inlineWidth=m_inlineWidth;
+        }
+        const bool fits=inlineWidth<=text.width();
+        // On a narrow shelf a row can use the spare height under its
+        // title. Never truncate a measurement or change the row geometry.
+        const bool stack=!fits && needed<=text.width() &&
+                         metrics.height()+item.fontMetrics.height()<=item.rect.height();
+        if(stack){text.setTop(item.rect.top());text.setBottom(item.rect.bottom());}
+        const auto title=item.text;
+        if(stack)item.text.clear();
+        style->drawControl(QStyle::CE_ItemViewItem,&item,p,list);
+        if(!fits && !stack)return;
+        const bool selected=item.state.testFlag(QStyle::State_Selected);
+        p->save();
+        p->setClipRect(text,Qt::IntersectClip);
+        p->setPen(item.palette.color(selected?QPalette::HighlightedText:QPalette::Text));
+        if(stack){
+            p->setFont(item.font);
+            const int top=text.y()+(text.height()-metrics.height()-item.fontMetrics.height())/2;
+            p->drawText(text.x(),top+item.fontMetrics.ascent(),
+                        item.fontMetrics.elidedText(title,Qt::ElideRight,text.width()));
+            text.setTop(top+item.fontMetrics.height());
+            text.setHeight(metrics.height());
+        }
+        p->setOpacity(selected?.84:.72);
+        p->setFont(small);
+        p->drawText(text,(stack?Qt::AlignLeft:Qt::AlignRight)|Qt::AlignVCenter|Qt::TextSingleLine,dimensions);
+        p->restore();
+    }
+    mutable QFont m_rowFont;
+    mutable int m_inlineWidth=0;
     mutable QHash<QString,QIcon> m_builtin;
     mutable QCache<QString,QIcon> m_cache{160};
     mutable QCache<QString,QIcon> m_models{128};
@@ -206,13 +287,20 @@ public:
             auto *item=new QListWidgetItem(furnitureIcon(entry.kind),catalogLabel(entry.label),this);
             item->setData(BuiltInKind,entry.kind);
             item->setData(Category,QStringLiteral("Built-in"));
-            item->setToolTip(tr("%1 × %2 × %3  (W × D × H)").arg(displayLength(entry.width),displayLength(entry.depth),displayLength(entry.height)));
         }
         m_builtInCount=count();
+        refreshCatalogUnits();
+        m_idle.setSingleShot(true);
+        m_idle.setInterval(150);
+        connect(&m_idle,&QTimer::timeout,this,&CatalogList::measureVisible);
+        connect(verticalScrollBar(),&QScrollBar::valueChanged,this,[this]{
+            if(!m_assets.isEmpty() && viewMode()==ListMode)m_idle.start();
+        });
     }
+    ~CatalogList() override { m_reader.waitForDone(); }
 
-    // Swap views without rebuilding items, touching the selection, or
-    // scheduling any GLB reads. The same delegate serves both densities.
+    // Swap views without rebuilding items or touching the selection.
+    // The same delegate serves both densities.
     void setThumbnails(bool enabled) {
         auto *anchor=itemAt(viewport()->rect().topLeft()+QPoint(6,6));
         if(currentItem() && visualItemRect(currentItem()).intersects(viewport()->rect()))
@@ -270,11 +358,34 @@ public:
     void detachLibrary(const QString &manifest) { m_libraries.remove(manifest); }
     QStringList libraries() const { return m_libraries.keys(); }
     const auto &attached() const {return m_libraries;}
-    void refreshBuiltInUnits() {
-        for(int i=0;i<m_builtInCount;++i){const auto &entry=catalog()[i];item(i)->setToolTip(tr("%1 × %2 × %3  (W × D × H)").arg(displayLength(entry.width),displayLength(entry.depth),displayLength(entry.height)));}
+    static QString detailSize(double width,double depth,double height) {
+        // One shared unit keeps the last suffix with the height in a narrow dock.
+        const auto scale=displayUnitScale();
+        const int precision=displayPrecision();
+        auto number=[&](double m){return QLocale().toString(m*scale,'f',precision);};
+        return tr("%1 × %2 × %3  (W × D × H)").arg(number(width),number(depth),number(height)+displayUnitSuffix());
+    }
+    void refreshCatalogUnits() {
+        static_cast<CatalogThumbnails *>(itemDelegate())->invalidateWidths();
+        for(int i=0;i<m_builtInCount;++i){
+            const auto &e=catalog()[i];
+            item(i)->setToolTip(detailSize(e.width,e.depth,e.height));
+            item(i)->setData(Qt::AccessibleDescriptionRole,compactSize(e.width,e.depth,e.height));
+        }
+        for(int i=m_builtInCount;i<count();++i){
+            auto *row=item(i);
+            if(m_sizes.contains(row->data(AssetIndex).toInt()))showSize(row);
+        }
+        if(const auto *row=currentItem()){
+            if(!row->data(AssetIndex).isValid())emit unitsChanged(row->toolTip());
+            else if(m_prepared && row->data(AssetIndex).toInt()==m_preparedIndex){
+                const auto size=dimensions(*m_prepared);
+                emit unitsChanged(detailSize(size.x(),size.y(),size.z()));
+            }
+        }
     }
     int refreshLibraries(QComboBox &category) {
-        refreshBuiltInUnits();
+        refreshCatalogUnits();
         const auto last=category.currentData().toString();
         QSet<QString> categories;
         QVector<LibraryAsset> assets;
@@ -300,8 +411,60 @@ public:
         return count;
     }
 
+signals:
+    void unitsChanged(const QString &details);
+
 private:
+    static QVector3D dimensions(const PreparedFurniture &value) {
+        const auto &item=value.item;
+        return {float(item["w"].toDouble()),float(item["d"].toDouble()),float(item["h"].toDouble())};
+    }
+    void showSize(QListWidgetItem *row) {
+        const int index=row->data(AssetIndex).toInt();
+        const auto size=m_sizes.value(index);
+        const auto &asset=m_assets.at(index);
+        const auto value=size.isNull()?QString{}:compactSize(size.x(),size.y(),size.z());
+        row->setData(Qt::AccessibleDescriptionRole,value);
+        auto tooltip=asset.name.toHtmlEscaped()+"\n"+asset.category.toHtmlEscaped();
+        if(!value.isEmpty())tooltip+="\n"+value;
+        row->setToolTip(tooltip);
+    }
+    // A manifest does not guarantee measurements. Only read visible imports
+    // after scrolling settles, one at a time, through the same validation as
+    // Place. Cache dimensions, never the GLB or an inferred bounding box.
+    void measureVisible() {
+        if(m_reading || !isVisible() || viewMode()!=ListMode || m_assets.isEmpty())return;
+        for(int y=0;y<viewport()->height();){
+            auto *row=itemAt(6,y);
+            if(!row)return;
+            y=std::max(y+1,visualItemRect(row).bottom()+1);
+            if(!row->data(AssetIndex).isValid())continue;
+            const int id=row->data(AssetIndex).toInt();
+            if(m_sizes.contains(id))continue;
+            m_reading=true;
+            m_reader.start([this,id,asset=m_assets.at(id),revision=m_revision,at=this->row(row)]{
+                QString error;
+                const auto model=prepareLibraryAsset(Document{},asset,error);
+                const auto size=model?dimensions(*model):QVector3D{};
+                QMetaObject::invokeMethod(this,[this,id,revision,at,size]{
+                    m_reading=false;
+                    if(revision==m_revision && !m_sizes.contains(id)){
+                        m_sizes.insert(id,size);
+                        if(auto *row=item(at);row && row->data(AssetIndex).toInt()==id)showSize(row);
+                    }
+                    if(!m_idle.isActive())measureVisible();
+                },Qt::QueuedConnection);
+            });
+            return;
+        }
+    }
+    void paintEvent(QPaintEvent *e) override {
+        QListWidget::paintEvent(e);
+        if(viewMode()==ListMode && !m_assets.isEmpty() && !m_reading && !m_idle.isActive())m_idle.start();
+    }
     void setAssets(QVector<LibraryAsset> assets) {
+        ++m_revision;
+        m_sizes.clear();
         setCurrentItem(nullptr);
         m_prepared.reset();
         m_preparedIndex=-1;
@@ -360,7 +523,8 @@ public:
         const auto &a=m_assets[index];
         if(family(a).isEmpty() || family(a)!=family(m_assets[row->data(AssetIndex).toInt()]))return;
         row->setData(AssetIndex,index);row->setData(Thumbnail,a.preview);row->setData(PreviewKey,a.cacheKey);
-        row->setText(a.name);row->setToolTip(a.name.toHtmlEscaped()+"\n"+a.category.toHtmlEscaped());
+        row->setText(a.name);
+        showSize(row);
     }
     bool matchesTextile(const QJsonObject &selected) const {
         auto *row=currentItem();
@@ -371,12 +535,14 @@ public:
         return false;
     }
     const PreparedFurniture *prepare(QString &error) {
-        const auto *item=currentItem();
+        auto *item=currentItem();
         if (!item || !item->data(AssetIndex).isValid()) return nullptr;
         const auto index=item->data(AssetIndex).toInt();
         if (m_prepared && m_preparedIndex==index) return &*m_prepared;
         const auto &asset=m_assets[index];
         auto value=prepareLibraryAsset(m_document,asset,error);
+        m_sizes.insert(index,value?dimensions(*value):QVector3D{});
+        showSize(item);
         if(!value)return nullptr;
         m_prepared=std::move(value);
         m_preparedIndex=index;
@@ -412,6 +578,11 @@ private:
     QMap<QString,AssetLibrary> m_libraries;
     QHash<QString,QVector<int>> m_families;
     QVector<LibraryAsset> m_assets;
+    QHash<int,QVector3D> m_sizes;
+    QTimer m_idle;
+    QThreadPool m_reader;
+    int m_revision=0;
+    bool m_reading=false;
     int m_builtInCount=0,m_preparedIndex=-1;
     std::optional<PreparedFurniture> m_prepared;
 };
@@ -570,7 +741,7 @@ void Window::applyUserPreferences() {
     if(auto *grid=findChild<QAction *>("show-grid"))grid->setChecked(userPreference("viewport/grid").toBool());
     if(auto *axes=findChild<QAction *>("show-datums"))axes->setChecked(userPreference("viewport/datums").toBool());
     if(m_recoveryTimer)m_recoveryTimer->setInterval(int(preferenceNumber("recovery/idleMs",250,60000)));
-    m_catalog->refreshBuiltInUnits();
+    m_catalog->refreshCatalogUnits();
     if(m_rememberWorkspace){
         auto wanted=enabledManifests(QSettings());
         wanted=wanted.first(std::min<qsizetype>(32,wanted.size()));
@@ -1189,6 +1360,9 @@ void Window::buildLibrary() {
     modelPreview->hide();
     auto *details=new QLabel(content);
     details->setObjectName("catalog-details");
+    connect(m_catalog,&CatalogList::unitsChanged,details,[details](QString text){
+        details->setText(text.replace("  (","\n("));
+    });
     details->setTextFormat(Qt::PlainText);
     details->setWordWrap(true);
     details->setMinimumHeight(details->fontMetrics().lineSpacing()*2+6);
@@ -1291,7 +1465,7 @@ void Window::buildLibrary() {
                 if(!dirty.isEmpty())m_catalog->viewport()->update(dirty);
             });
         }
-        details->setText(tr("%1 × %2 × %3  (W × D × H)").arg(displayLength(item.value("w").toDouble()),displayLength(item.value("d").toDouble()),displayLength(item.value("h").toDouble())).replace("  (","\n("));
+        details->setText(CatalogList::detailSize(item["w"].toDouble(),item["d"].toDouble(),item["h"].toDouble()).replace("  (","\n("));
         return prepared;
     };
     connect(toggleModel,&QToolButton::clicked,this,[toggleModel,modelPreview,preview,measure](bool checked){
@@ -1361,9 +1535,12 @@ void Window::buildLibrary() {
     tiles->setObjectName("catalog-tiles");
     tiles->setCheckable(true);
     tiles->setAccessibleName(tr("Thumbnail grid"));
-    tiles->setToolTip(tr("Thumbnail grid"));
+    tiles->setToolTip(tr("Switch to grid"));
     tiles->setFixedSize(25,25);
-    tiles->setIcon(outlineIcon("layout-dashboard"));
+    tiles->setIcon(outlineIcon("layout-grid"));
+    connect(tiles,&QToolButton::toggled,tiles,[tiles](bool grid){
+        tiles->setToolTip(grid?tr("Switch to list"):tr("Switch to grid"));
+    });
     connect(tiles,&QToolButton::toggled,m_catalog,&CatalogList::setThumbnails);
     searchRow->addWidget(search,1);
     searchRow->addWidget(tiles);

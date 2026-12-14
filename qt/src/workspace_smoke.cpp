@@ -579,6 +579,9 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         auto *catalog=window.findChild<QListWidget *>("catalog-list");
         auto *details=window.findChild<QLabel *>("catalog-details");
         require(catalog&&details&&catalog->count()>0,"catalogue preview controls available");
+        const auto catalogDimensions=[](QListWidgetItem *row){return row->data(Qt::AccessibleDescriptionRole).toString();};
+        for(int i=0;i<::kriv::catalog().size();++i)
+            require(catalogDimensions(catalog->item(i)).count(QChar(0xd7))==2,"built-in rows expose width, depth and height before selection");
         const auto catalogueUndo=window.document().undo.index();
         QTest::mouseClick(catalog->viewport(),Qt::LeftButton,{},catalog->visualItemRect(catalog->item(0)).center());QTest::qWait(80);
         auto *model=window.findChild<Viewport *>("catalog-model-preview");
@@ -625,6 +628,7 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
             auto *external=catalog->item(catalog->count()-1);catalog->scrollToItem(external);QTest::qWait(80);
             QTest::mouseClick(catalog->viewport(),Qt::LeftButton,{},catalog->visualItemRect(external).center());QTest::qWait(350);
             require(details->text().section('(',0,0).count(QChar(0x00d7))==2,"external public GLB keeps all three measured dimensions");
+            require(catalogDimensions(external).count(QChar(0xd7))==2,"imported list row exposes its measured size");
             require(window.document().data()==original&&window.document().undo.index()==catalogueUndo,"external preview leaves scene and Undo unchanged");
             catalog->scrollToItem(catalog->item(0));QTest::qWait(60);QTest::mouseClick(catalog->viewport(),Qt::LeftButton,{},catalog->visualItemRect(catalog->item(0)).center());
         }
@@ -652,19 +656,23 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
             auto *planner=mode->findChild<QToolButton *>("choose-planner");
             require(planner && free && planner->isVisible() && free->isChecked(),"wide header exposes both policies");
             const auto libraryChoice=catalog->currentItem();
-            const auto freeStyle=catalog->viewMode();
+            auto keeps=[&](QListView::ViewMode density){
+                return tiles->isChecked()==(density==QListView::IconMode) && catalog->viewMode()==density &&
+                       catalog->currentItem()==libraryChoice;
+            };
             QTest::mouseClick(planner,Qt::LeftButton);
             require(planner->isChecked() && doc.plannerPlacement(),"one click enables surface placement");
-            require(tiles->isChecked()==QSettings().value("catalog/tilesPlanner",true).toBool()
-                    && catalog->currentItem()==libraryChoice,"Planner opens its preferred shelf without losing the library selection");
-            const bool preferred=tiles->isChecked();
+            require(keeps(QListView::ListMode),"Planner preserves the compact list and selection");
             QTest::mouseClick(tiles,Qt::LeftButton);
             QTest::mouseClick(free,Qt::LeftButton);
-            require(catalog->viewMode()==freeStyle,"Free restores its independent library layout");
+            require(keeps(QListView::IconMode) && QSettings().value("catalog/tiles").toBool(),
+                    "Free keeps the grid chosen in Planner");
             QTest::mouseClick(planner,Qt::LeftButton);
-            require(tiles->isChecked()!=preferred,"Planner remembers a manual catalog layout choice");
+            require(keeps(QListView::IconMode),"Planner still shows the grid");
             QTest::mouseClick(tiles,Qt::LeftButton);
             QTest::mouseClick(free,Qt::LeftButton);
+            require(keeps(QListView::ListMode) && !QSettings().value("catalog/tiles",true).toBool(),
+                    "the list choice persists independently of placement");
             require(free->isChecked() && !doc.plannerPlacement() && doc.data()==start &&
                     doc.selection()==selection && doc.undo.index()==index,"one click restores Free without editing");
         }
@@ -1167,8 +1175,9 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                 model->orbitBy({148,-18});QTest::qWait(150);
                 require(model->grabFramebuffer().save(fixture.filePath("chair.png")),"save supplied GLB image fixture");
                 const auto chairSize=details->text().section('(',0,0).simplified();
-                require(chairSize==QString("%1 × %2 × %3").arg(displayLength(.83),displayLength(.70),displayLength(1.04)),
-                        "import dimensions before placement in width, depth, height order");
+                const auto number=[](double metres){return displayLength(metres).chopped(displayUnitSuffix().size());};
+                require(chairSize==QString("%1 × %2 × %3").arg(number(.83),number(.70),displayLength(1.04)),
+                        "import dimensions before placement in width, depth, height order with one shared unit");
                 frame("catalogue-import.png");
                 loadLibrary(true);
                 require(supplied->isVisible() && !supplied->pixmap().isNull() && model->isHidden(),

@@ -965,6 +965,10 @@
     </context>
     <context>
         <name>kriv::PreferencesDialog</name>
+        <message><source>Quick catalog layout for new projects</source><translation>Вид каталога в новых проектах</translation></message>
+        <message><source>Remember last choice</source><translation>Запоминать последний выбор</translation></message>
+        <message><source>List</source><translation>Список</translation></message>
+        <message><source>Grid</source><translation>Плитки</translation></message>
         <message><source>All commands</source><translation>Все команды</translation></message>
         <message><source>Assigned</source><translation>Сочетание задано</translation></message>
         <message><source>Unassigned</source><translation>Без сочетания</translation></message>
@@ -1416,6 +1420,8 @@
         <message><source>Turn off the selected light</source><translation>Выключить выбранный светильник</translation></message>
         <message><source>Options</source><translation>Параметры</translation></message>
         <message><source>Thumbnail grid</source><translation>Сетка миниатюр</translation></message>
+        <message><source>Switch to list</source><translation>Показать списком</translation></message>
+        <message><source>Switch to grid</source><translation>Показать плитками</translation></message>
         <message><source>Drag furniture from the library</source><translation>Перетащите мебель из библиотеки</translation></message>
         <message><source>Smooth placement</source><translation>Движение без шага сетки</translation></message>
         <message><source>Wheel</source><translation>Колесо</translation></message>

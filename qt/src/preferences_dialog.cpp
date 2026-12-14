@@ -378,7 +378,7 @@ public:
         const int library=group(tr("Libraries"),tr("Check a pack to enable it. Changes apply to the catalog only. Projects keep placed models. Keep each manifest with its files."));
         auto *page=groups[library].layout;
         combo(library,tr("Quick catalog layout for new projects"),"catalog/defaultDensity",
-              {{tr("Remember by view"),"auto"},{tr("List"),"list"},{tr("Grid"),"grid"}});
+              {{tr("Remember last choice"),"auto"},{tr("List"),"list"},{tr("Grid"),"grid"}});
         libraries=new QListWidget(this);libraries->setObjectName("preferences-libraries");
         libraries->setMinimumHeight(108);libraries->setTextElideMode(Qt::ElideMiddle);page->addWidget(libraries);
         auto *libraryButtons=new QHBoxLayout;

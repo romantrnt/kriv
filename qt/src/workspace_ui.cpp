@@ -714,44 +714,23 @@ void Window::buildWorkspaceShell() {
         policy->setCurrentIndex(enabled?1:0);
     });
     m_policyHeader->layout()->addWidget(policy);
-    // Keep the current catalog model and selection. Planner starts as a
-    // visual shelf and Free as a compact list. Respect each workspace's
-    // explicit choice without imposing it on the other one.
-    if (auto *tiles=m_library->findChild<QToolButton *>("catalog-tiles")) {
-        const auto preference=[](bool planner) {
-            return planner?QStringLiteral("catalog/tilesPlanner"):QStringLiteral("catalog/tilesFree");
+    // Density is a library choice. Changing placement or switching Plan/3D
+    // must never reflow the shelf, including during a drop.
+    if(auto *tiles=m_library->findChild<QToolButton *>("catalog-tiles")) {
+        const auto restore=[tiles] {
+            const auto layout=userPreference("catalog/defaultDensity").toString();
+            const QSettings settings;
+            // Migrate the old split preference on first explicit click. Free
+            // was also used in Plan, so prefer it if both keys are present.
+            const auto previous=settings.value("catalog/tilesFree",settings.value("catalog/tilesPlanner",false));
+            const bool last=settings.value("catalog/tiles",previous).toBool();
+            tiles->setChecked(layout=="grid" || (layout!="list" && last));
         };
-        tiles->setProperty("startupDensity",userPreference("catalog/defaultDensity"));
-        const auto restoreLayout=[tiles,preference](bool planner) {
-            const auto layout=tiles->property("startupDensity").toString();
-            const auto override=tiles->property(planner?"plannerDensityOverride":"freeDensityOverride");
-            const bool grid=layout=="list" || layout=="grid"
-                ? (override.isValid()?override.toBool():layout=="grid")
-                : QSettings().value(preference(planner),planner).toBool();
-            tiles->setChecked(grid);
-        };
-        // A Plan drop can enable collision checks while the user scrolls
-        // a filtered list. Only enter the shelf when the 3D page is live.
-        const auto useShelf=[placement,pages=m_stack]{
-            return pages->currentIndex()==1 && placement->isChecked();
-        };
-        connect(tiles,&QToolButton::clicked,placement,[tiles,useShelf,preference](bool checked){
-            const auto layout=tiles->property("startupDensity").toString();
-            if(layout=="list" || layout=="grid")
-                tiles->setProperty(useShelf()?"plannerDensityOverride":"freeDensityOverride",checked);
-            else
-                QSettings().setValue(preference(useShelf()),checked);
+        connect(tiles,&QToolButton::clicked,tiles,[](bool grid){
+            QSettings().setValue("catalog/tiles",grid);
         });
-        const auto syncLayout=[restoreLayout,useShelf]{restoreLayout(useShelf());};
-        connect(placement,&QAction::toggled,tiles,syncLayout);
-        connect(m_stack,&QStackedWidget::currentChanged,tiles,syncLayout);
-        connect(this,&Window::startupDefaultsRequested,tiles,[tiles,syncLayout]{
-            tiles->setProperty("startupDensity",userPreference("catalog/defaultDensity"));
-            tiles->setProperty("plannerDensityOverride",QVariant{});
-            tiles->setProperty("freeDensityOverride",QVariant{});
-            syncLayout();
-        });
-        syncLayout();
+        connect(this,&Window::startupDefaultsRequested,tiles,restore);
+        restore();
     }
     // Move the intact fold in its own layout, preserving its expansion,
     // numeric editors, precision and signal connections.

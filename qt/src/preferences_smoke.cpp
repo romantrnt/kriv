@@ -47,15 +47,15 @@ int runPreferencesSmoke(Window &w,const QString &directory) {
         need(placementDefault && densityDefault && quickCatalog,"real consumer controls exist");
         const bool originalPlacement=placementDefault->isChecked(),originalGrid=gridActive();
         auto exerciseStartupConsumers=[&]{
-            // Switching Plan/3D must restore the prior view and its catalog override.
+            // Plan/3D never resets the active layout. Only a new project applies a pinned default.
             w.setViewMode(ViewMode::MaterialPreview);
             densityDefault->click();
-            need(!gridActive(),"manual list override applies to current Planner workspace");
+            need(!gridActive(),"manual list override applies in Planner");
             w.setViewMode(ViewMode::Plan);
-            need(gridActive(),"Plan keeps its own catalog layout");
+            need(!gridActive(),"switching to Plan keeps the user-selected list");
             QTest::keyClick(&w,Qt::Key_1,Qt::ControlModifier);
             need(w.viewMode()==ViewMode::MaterialPreview && !gridActive(),
-                 "Ctrl+1 restores the previous 3D view and its catalog layout");
+                 "Ctrl+1 restores the 3D view without changing the list");
             placementDefault->setChecked(false);
             bool created=false;
             QTimer::singleShot(100,&w,[&]{

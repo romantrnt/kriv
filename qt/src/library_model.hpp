@@ -37,7 +37,7 @@ struct Evaluation {
     QVector<Vertex> mesh;
     QVector<SurfaceMaterial> materials;
     QVector<int> owners; // one editable piece per triangle, in assembly order
-    QVector3D minimum,maximum;
+    QVector3D minimum,maximum,localSize;
     QVector3D extent() const {return maximum-minimum;}
     QVector3D centre() const {return (maximum+minimum)*.5f;}
 };

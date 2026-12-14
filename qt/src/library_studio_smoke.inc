@@ -112,11 +112,11 @@ void exerciseLibrary(Window &window,const QDir &out){
         auto *lift=sheet->findChild<QDoubleSpinBox *>("studio-move-y");
         auto *name=sheet->findChild<QLineEdit *>("studio-name");
         requireStudio(tilt && lift && name,"edit component transform and model identity");
-        auto *visible=sheet->findChild<QCheckBox *>("studio-visible");
-        requireStudio(visible && visible->isChecked(),"back cushion starts visible");
-        visible->click();
-        requireStudio(!visible->isChecked() && !parts->topLevelItem(2)->text(1).isEmpty(),"hide the selected cushion");
-        visible->click();requireStudio(visible->isChecked(),"restore the cushion before editing");
+        auto *visibilityToggle=sheet->findChild<QCheckBox *>("studio-visible");
+        requireStudio(visibilityToggle && visibilityToggle->isChecked(),"back cushion starts visible");
+        visibilityToggle->click();
+        requireStudio(!visibilityToggle->isChecked() && !parts->topLevelItem(2)->text(1).isEmpty(),"hide the selected cushion");
+        visibilityToggle->click();requireStudio(visibilityToggle->isChecked(),"restore the cushion before editing");
         tilt->setValue(-12.5);lift->setValue(65);
         button(sheet,"studio-undo")->click();requireStudio(lift->value()==0,"studio undo affects only the model");
         button(sheet,"studio-redo")->click();

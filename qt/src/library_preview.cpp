@@ -124,8 +124,10 @@ Preview::Preview(QWidget *parent):QWidget(parent) {
     setMinimumSize(115,120);
 }
 void Preview::display(Evaluation model,bool fit) {
+    const bool empty=m_model.mesh.isEmpty();
     m_model=std::move(model);
     if(fit){m_selection=-1;resetView();}
+    else if(empty && !m_model.mesh.isEmpty())resetView();
     else invalidate();
 }
 void Preview::select(int index) {
@@ -140,6 +142,7 @@ void Preview::resetView() {
     m_centre=m_model.centre();m_extent=m_model.extent();
     m_zoom=1;m_pan={};
     setView(.56,.39);
+    if(orbited)orbited();
 }
 void Preview::paintEvent(QPaintEvent *) {
     QPainter p(this);
@@ -250,7 +253,13 @@ void Preview::mouseMoveEvent(QMouseEvent *event) {
         m_pan+=p-m_last;invalidate();
     } else {
         const auto delta=p-m_last;
+        // Changing the projected bounds must not resize the object at every
+        // angle. Only explicit framing, a view preset, or zoom changes scale.
+        const float scale=Camera(size(),m_yaw,m_pitch,m_centre,m_extent,m_zoom,m_pan).scale;
         setView(m_yaw-delta.x()*.009,std::clamp(m_pitch+delta.y()*.009,-1.57,1.57));
+        const float next=Camera(size(),m_yaw,m_pitch,m_centre,m_extent,1,m_pan).scale;
+        m_zoom=std::clamp(double(scale/next),.05,25.);
+        if(orbited)orbited();
     }
     m_last=p;
 }
@@ -269,7 +278,7 @@ void Preview::wheelEvent(QWheelEvent *event) {
     m_zoom=next;invalidate();event->accept();
 }
 void Preview::keyPressEvent(QKeyEvent *event) {
-    if(event->key()==Qt::Key_F || event->key()==Qt::Key_Home)resetView();
+    if(event->key()==Qt::Key_Home)resetView();
     else if(event->key()==Qt::Key_Escape && m_axis>=0 && dragged){
         dragged({},true);m_axis=-1;unsetCursor();
     } else QWidget::keyPressEvent(event);

@@ -71,6 +71,26 @@
     <context>
         <name>LibraryStudio</name>
         <message>
+            <source>%1 to frame</source>
+            <translation>%1: вписать</translation>
+        </message>
+        <message>
+            <source>Library: find models</source>
+            <translation>Библиотека: поиск моделей</translation>
+        </message>
+        <message>
+            <source>Library: edit model</source>
+            <translation>Библиотека: изменить модель</translation>
+        </message>
+        <message>
+            <source>Library: save and place</source>
+            <translation>Библиотека: сохранить и разместить</translation>
+        </message>
+        <message>
+            <source>Drag to adjust. Shift: fine. Ctrl: coarse. Esc: cancel.</source>
+            <translation>Тяните для изменения. Shift: точно. Ctrl: крупный шаг. Esc: отменить.</translation>
+        </message>
+        <message>
             <source> mm</source>
             <translation> мм</translation>
         </message>
@@ -123,8 +143,8 @@
             <translation>Введите название и категорию до 120 символов.</translation>
         </message>
         <message>
-            <source>Click a part    |    Drag to orbit    |    Shift-drag to pan    |    Wheel to zoom    |    F to frame</source>
-            <translation>Щелчок: выбор детали    |    Перетаскивание: осмотр    |    Shift: сдвиг    |    Колесо: масштаб    |    F: вписать</translation>
+            <source>Click a part    |    Drag to orbit    |    Shift-drag to pan    |    Wheel to zoom</source>
+            <translation>Щелчок: выбор детали    |    Перетаскивание: осмотр    |    Shift: сдвиг    |    Колесо: масштаб</translation>
         </message>
         <message>
             <source>Could not save the model preview.</source>

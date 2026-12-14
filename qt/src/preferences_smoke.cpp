@@ -30,6 +30,7 @@
 #include <QTimer>
 #include <QToolButton>
 #include <QWheelEvent>
+#include <QWindow>
 #include <stdexcept>
 namespace kriv {
 int runPreferencesSmoke(Window &w,const QString &directory) {
@@ -127,6 +128,23 @@ int runPreferencesSmoke(Window &w,const QString &directory) {
                 d->grab().save(out.filePath("preferences-interface.png"));
                 select(1);need(d->findChild<QDoubleSpinBox *>("preference-navigation/orbitSensitivity")->isVisible(),"navigation is a real visible preferences page");
                 d->grab().save(out.filePath("preferences-navigation.png"));
+                auto row=[&](int i){return categories->visualItemRect(categories->item(i));};
+                auto *viewport=categories->viewport();
+                const auto grid=categories->gridSize();
+                // A compact list must not let repainting Controls erase the bottom of Navigation.
+                categories->setGridSize({viewport->width(),qMax(categories->iconSize().height(),categories->fontMetrics().height())+4});
+                QTest::qWait(50);
+                for(int i:{1,2,3})QTest::mouseMove(d->windowHandle(),viewport->mapTo(d,row(i).center()),25);
+                QTest::qWait(50);
+                need(row(1).height()==row(3).height() && row(1).bottom()<row(2).top() && row(3).bottom()<row(4).top(),
+                     "selected and hovered preference categories fit their slots");
+                d->grab().save(out.filePath("preferences-category-hover.png"));
+                categories->setGridSize(grid);QTest::qWait(50);
+                QTest::keyClick(categories,Qt::Key_Down);
+                need(categories->currentRow()==2,"keyboard moves to Controls");
+                QTest::keyClick(categories,Qt::Key_Up);
+                need(categories->currentRow()==1 && viewport->rect().contains(row(1)),"keyboard returns to a visible Navigation row");
+                d->grab().save(out.filePath("preferences-category-focus.png"));
                 const auto zoom=QCoreApplication::translate("kriv::PreferencesDialog","Zoom sensitivity");search->setText(zoom);QTest::qWait(80);
                 need(d->findChild<QDoubleSpinBox *>("preference-navigation/zoomSensitivity")->isVisible()&&!d->findChild<QDoubleSpinBox *>("preference-navigation/orbitSensitivity")->isVisible(),"search reveals matching settings across groups");d->grab().save(out.filePath("preferences-search.png"));search->setText("zzzz-no-settings");QTest::qWait(50);need(d->findChild<QLabel *>("preferences-no-results")->isVisible(),"search has an explicit empty state");search->clear();
                 if(phase=="save") {

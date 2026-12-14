@@ -34,6 +34,8 @@
 #include <QScrollArea>
 #include <QSettings>
 #include <QStyle>
+#include <QStyledItemDelegate>
+#include <QPainter>
 #include <QSpinBox>
 #include <QStandardPaths>
 #include <QThread>
@@ -197,6 +199,58 @@ private:
     }
 };
 
+// The view, item background and keyboard focus share a single layout rect.
+// In particular, stylesheet padding must never add a second row height.
+class CategoryRows final : public QStyledItemDelegate {
+    QListWidget *list;
+    bool keyboard=false;
+public:
+    explicit CategoryRows(QListWidget *view):QStyledItemDelegate(view),list(view){
+        list->installEventFilter(this);
+        list->viewport()->installEventFilter(this);
+    }
+    QSize sizeHint(const QStyleOptionViewItem &option,const QModelIndex &) const override {
+        auto height=std::max(list->iconSize().height(),option.fontMetrics.height())+9;
+        if(const int pitch=list->gridSize().height();pitch>0)height=std::min(height,pitch);
+        return {1,height}; // stretch to the viewport; elide long translations, never the right corner
+    }
+    void paint(QPainter *p,const QStyleOptionViewItem &option,const QModelIndex &index) const override {
+        const bool selected=option.state.testFlag(QStyle::State_Selected);
+        const bool hovered=option.state.testFlag(QStyle::State_MouseOver);
+        const bool focused=keyboard && option.state.testFlag(QStyle::State_HasFocus);
+        auto content=option;
+        content.rect.adjust(3,1,-3,-1);
+        p->save();
+        p->setClipRect(option.rect,Qt::IntersectClip);
+        if(selected || hovered || focused){
+            auto tone=option.palette.highlight().color();
+            tone.setAlpha(selected?165:hovered?64:0);
+            p->setRenderHint(QPainter::Antialiasing);
+            p->setPen(focused?QPen(option.palette.placeholderText(),1.):QPen(Qt::NoPen));
+            p->setBrush(tone);
+            p->drawRoundedRect(QRectF(content.rect).adjusted(.5,.5,-.5,-.5),3,3);
+        }
+        // Keep Qt's native icon, text, elision and bidirectional layout.
+        content.state&=~(QStyle::State_Selected|QStyle::State_MouseOver|QStyle::State_HasFocus);
+        if(selected)content.palette.setBrush(QPalette::Text,option.palette.highlightedText());
+        QStyledItemDelegate::paint(p,content,index);
+        p->restore();
+    }
+private:
+    bool eventFilter(QObject *object,QEvent *event) override {
+        if(object!=list && object!=list->viewport())return QStyledItemDelegate::eventFilter(object,event);
+        bool next=keyboard;
+        if(event->type()==QEvent::KeyPress)next=true;
+        if(event->type()==QEvent::MouseButtonPress)next=false;
+        if(event->type()==QEvent::FocusIn){
+            const auto why=static_cast<QFocusEvent *>(event)->reason();
+            if(why==Qt::TabFocusReason || why==Qt::BacktabFocusReason || why==Qt::ShortcutFocusReason)next=true;
+        }
+        if(next!=keyboard){keyboard=next;list->viewport()->update();}
+        return false;
+    }
+};
+
 class PreferencesDialog final : public QDialog {
     Q_DECLARE_TR_FUNCTIONS(kriv::PreferencesDialog)
     struct Row {QWidget *widget;QString words,key;std::function<QVariant()> get;std::function<void(QVariant)> set;};
@@ -228,7 +282,14 @@ public:
         root->addWidget(search);
         auto *body=new QHBoxLayout;root->addLayout(body,1);
         categories=new QListWidget(this);categories->setObjectName("preferences-categories");categories->setMinimumWidth(145);categories->setMaximumWidth(190);
-        categories->setSpacing(1);categories->setIconSize({17,17});body->addWidget(categories);
+        categories->setIconSize({17,17});
+        categories->setItemDelegate(new CategoryRows(categories));
+        categories->setUniformItemSizes(true);
+        categories->setMouseTracking(true);
+        connect(categories,&QListWidget::itemClicked,categories,[view=categories](QListWidgetItem *item){
+            view->scrollToItem(item,QAbstractItemView::EnsureVisible);
+        });
+        body->addWidget(categories);
         auto *scroll=new QScrollArea(this);scroll->setObjectName("preferences-content");scroll->setWidgetResizable(true);scroll->setFrameShape(QFrame::NoFrame);body->addWidget(scroll,1);
         auto *content=new QWidget(scroll);content->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);auto *pages=new QVBoxLayout(content);scroll->setWidget(content);
         auto group=[&](const QString &title,const QString &scope){auto *box=new QGroupBox(title,content);auto *layout=new QVBoxLayout(box);auto *note=new QLabel(scope,box);note->setWordWrap(true);layout->addWidget(note);pages->addWidget(box);categories->addItem(title);

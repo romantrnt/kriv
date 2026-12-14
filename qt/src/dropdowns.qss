@@ -324,13 +324,7 @@ QDialog#interface-preferences QDialogButtonBox QPushButton:pressed { background:
 QDialog#interface-preferences QDialogButtonBox QPushButton:disabled { background: @panel@; color: palette(placeholder-text); }
 QDialog#interface-preferences QLineEdit#preferences-search { padding: 5px 8px; border-radius: 5px; }
 QDialog#interface-preferences QListWidget#preferences-categories { border: none; background: palette(base); }
-QDialog#interface-preferences QListWidget#preferences-categories::item {
-    border-radius: 4px; padding: 5px 4px; border-left: 2px solid transparent;
-}
-QDialog#interface-preferences QListWidget#preferences-categories::item:hover { background: palette(midlight); }
-QDialog#interface-preferences QListWidget#preferences-categories::item:selected {
-    background: palette(highlight); color: palette(highlighted-text); border-left-color: palette(text);
-}
+QDialog#interface-preferences QListWidget#preferences-categories::item { padding: 0 4px; border: none; }
 QDialog#interface-preferences QFrame#keymap-columns { background: palette(button); border-radius: 4px; }
 QDialog#interface-preferences QFrame#keymap-columns QLabel { font-weight: 600; }
 QDialog#interface-preferences QGroupBox#controls-page QKeySequenceEdit QLineEdit {

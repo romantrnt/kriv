@@ -542,6 +542,7 @@ Window::Window(QWidget *parent) : QMainWindow(parent),m_document(this) {
     connect(m_plan,&Plan::openingEdit,this,&Window::editOpening);
     connect(m_plan,&Plan::sketchCanceled,this,[this]{m_selectAction->setChecked(true);});
     connect(&m_document,&Document::changed,this,&Window::setSummary);
+    connect(&m_document,&Document::editBlocked,this,[this](const QString &reason){statusBar()->showMessage(reason,7000);});
     connect(&m_document,&Document::selectionChanged,this,[this] {updateProperties(); syncOutliner();});
     connect(&m_document.undo,&QUndoStack::cleanChanged,this,[this]{setWindowModified(m_document.dirty());});
     connect(&UiPreferences::instance(),&UiPreferences::changed,this,&Window::applyUserPreferences);

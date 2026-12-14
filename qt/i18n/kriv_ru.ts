@@ -1281,6 +1281,7 @@
     </context>
     <context>
         <name>kriv::Viewport</name>
+        <message><source>Delete partition</source><translation>Удалить перегородку</translation></message>
         <message><source>Fly  |  %1 m/s    Enter accept    Esc restore</source><translation>Полёт  |  %1 м/с    Enter принять    Esc назад</translation></message>
         <message><source>Choose a clear, solid mounting face.</source><translation>Выберите свободный участок сплошной поверхности.</translation></message>
         <message><source>Mount on %1 at %2 mm</source><translation>Крепление: %1, высота %2 мм</translation></message>
@@ -2882,6 +2883,8 @@ Unclassified: %1 m²</source>
     </context>
     <context>
         <name>kriv::Document</name>
+        <message><source>Delete partition</source><translation>Удалить перегородку</translation></message>
+        <message><source>Draw partition</source><translation>Нарисовать перегородку</translation></message>
         <message><source>Move the side-mounted items first.</source><translation>Сначала перенесите закреплённые сбоку предметы.</translation></message>
         <message><source>Unknown furniture model.</source><translation>Неизвестная модель мебели.</translation></message>
         <message><source>Wall %1</source><translation>Стена %1</translation></message>
@@ -2954,6 +2957,7 @@ Unclassified: %1 m²</source>
     </context>
     <context>
         <name>kriv::Plan</name>
+        <message><source>Partition selected. Delete removes it; Undo restores it.</source><translation>Перегородка выбрана. Delete удалит её, отмена вернёт.</translation></message>
         <message><source>Hold Ctrl for smooth placement. Esc cancels.</source><translation>Удерживайте Ctrl для плавного перемещения. Esc отменяет действие.</translation></message>
         <message>
             <source>Click a camera position inside the room.</source>

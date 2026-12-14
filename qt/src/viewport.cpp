@@ -1021,6 +1021,17 @@ Viewport::Viewport(Document &document,QWidget *parent)
         // A pending move holds a snapshot. Never replay it over Undo or a new edit.
         if(!m_grabbed.isEmpty())clearGesture();
         m_replacingId.clear();m_replacementPoses.clear();
+        // A brush target is an index, not an identity. Never redirect a
+        // pending stroke or an open canvas to a renumbered neighbour.
+        if (m_wallFace.wall>=0 &&
+            m_layoutKey.value("partitions").toArray().size()!=m_document.room()["partitions"].toArray().size()) {
+            cancelDot();
+            clearGesture();
+            m_wallFace={};
+            if (auto *canvas=findChild<QWidget *>("wall-canvas")) canvas->close();
+            if (m_wallPalette) m_wallPalette->hide();
+            refreshPaintHint();
+        }
         rebuild();
         syncRoomView(false);
         update();
@@ -1651,7 +1662,7 @@ GLuint Viewport::textureFor(const SurfaceTexture &texture) {
     m_textures.insert(key,handle);
     return handle;
 }
-void Viewport::drawScene(bool shadow,const QString &marked,const QHash<QString,int> *receivers) {
+void Viewport::drawScene(bool shadow,const QString &marked,const QHash<QString,int> *receivers,int markedWall) {
     auto &program=shadow?m_depth:m_program;
     const auto receiverUniform=receivers?program.uniformLocation("mountReceiver"):-1;
     const auto timberUniform=shadow?-1:program.uniformLocation("timberFrame");
@@ -1712,7 +1723,8 @@ void Viewport::drawScene(bool shadow,const QString &marked,const QHash<QString,i
         }
         program.setUniformValue("turnModel",turn);
         program.setUniformValue("modelOffset",offset);
-        if (!marked.isEmpty()) glStencilFunc(GL_ALWAYS,batch.object==marked || covered.contains(batch.object)?1:0,0xff);
+        if (markedWall>=0) glStencilFunc(GL_ALWAYS,batch.paintWall==markedWall?1:0,0xff);
+        else if (!marked.isEmpty()) glStencilFunc(GL_ALWAYS,batch.object==marked || covered.contains(batch.object)?1:0,0xff);
         if(receiverUniform>=0)
             program.setUniformValue(receiverUniform,batch.paintWall>=0?-1-batch.paintWall:receivers->value(batch.object,0));
         if(timberUniform>=0)program.setUniformValue(timberUniform,batch.timber);
@@ -1721,7 +1733,7 @@ void Viewport::drawScene(bool shadow,const QString &marked,const QHash<QString,i
         // Reuse the source material runs and shadow pass without adding
         // any of the prospective copies to the picking/export mesh.
         if(!m_rowCopies.isEmpty() && batch.object==m_rowSeed.value("id").toString()){
-            if(!shadow && !marked.isEmpty())glStencilFunc(GL_ALWAYS,0,0xff);
+            if(!shadow && (!marked.isEmpty() || markedWall>=0))glStencilFunc(GL_ALWAYS,0,0xff);
             if(receiverUniform>=0)program.setUniformValue(receiverUniform,0);
             for(const auto &copy:m_rowCopies){
                 const auto dx=copy["x"].toDouble()-m_rowSeed.value("x").toDouble();
@@ -1752,7 +1764,7 @@ void Viewport::drawScene(bool shadow,const QString &marked,const QHash<QString,i
         m_array.bind();
     }
 }
-void Viewport::drawSelectionOutline(const QString &marked) {
+void Viewport::drawSelectionOutline(const QString &marked,int markedWall) {
     glStencilMask(0);
     glStencilFunc(GL_NOTEQUAL,1,0xff);
     glDepthFunc(GL_LEQUAL);
@@ -1762,7 +1774,7 @@ void Viewport::drawSelectionOutline(const QString &marked) {
     m_program.setUniformValue("turnModel",QMatrix4x4());
     const float x=4.f/std::max(width(),1),y=4.f/std::max(height(),1);
     for (const auto &batch : m_batches) {
-        if (batch.object!=marked || editorHidden(batch)) continue;
+        if ((markedWall>=0?batch.paintWall!=markedWall:batch.object!=marked) || editorHidden(batch)) continue;
         for (const auto &shift : {QVector2D(x,0),QVector2D(-x,0),QVector2D(0,y),QVector2D(0,-y),
                                 QVector2D(x*.7,y*.7),QVector2D(-x*.7,y*.7),QVector2D(x*.7,-y*.7),QVector2D(-x*.7,-y*.7)}) {
             m_program.setUniformValue("screenShift",shift);
@@ -2090,15 +2102,18 @@ void Viewport::paintGL() {
     glBindTexture(GL_TEXTURE_2D,m_shadowTexture);
     m_program.setUniformValue("shadowDepth",0);
     m_program.setUniformValue("baseColorTexture",1);
-    const auto marked=(m_photoLight>=0||m_moving||m_catalogueOnly||!m_carriedMesh.isEmpty())?QString{}:m_document.selection();
-    if (!marked.isEmpty()) {
+    const bool showSelection=m_photoLight<0 && !m_moving && !m_catalogueOnly && m_carriedMesh.isEmpty();
+    const auto marked=showSelection?m_document.selection():QString{};
+    const int markedWall=showSelection?m_document.selectedPartitionWall():-1;
+    const bool highlight=!marked.isEmpty() || markedWall>=0;
+    if (highlight) {
         glEnable(GL_STENCIL_TEST);
         glStencilMask(0xff);
         glStencilOp(GL_KEEP,GL_KEEP,GL_REPLACE);
     }
     if (wireframe) glPolygonMode(GL_FRONT_AND_BACK,GL_LINE);
-    drawScene(false,marked,mountCount?&mountReceivers:nullptr);
-    if (!marked.isEmpty()) drawSelectionOutline(marked);
+    drawScene(false,marked,mountCount?&mountReceivers:nullptr,markedWall);
+    if (highlight) drawSelectionOutline(marked,markedWall);
     if (wireframe) glPolygonMode(GL_FRONT_AND_BACK,GL_FILL);
     m_program.release();
     m_array.release();
@@ -2304,6 +2319,7 @@ static QString paintKeyHint(QWidget *view) {
     return key.isEmpty()?Viewport::tr("Double-click for the palette."):Viewport::tr("%1 opens the palette.").arg(key);
 }
 void Viewport::setWallPainting(bool enabled) {
+    if (enabled && m_document.selectedPartitionWall()>=0) m_document.select({});
     if(!enabled){cancelDot();if(auto *c=findChild<QWidget *>("wall-canvas"))c->close();}
     clearGesture();
     m_wallPainting=enabled;
@@ -2691,6 +2707,18 @@ void Viewport::objectContextAt(const QString &id,QPoint globalPoint) {
             }
             menu->addSeparator();
         }
+        if (target && !target->batch->door && m_document.isPartitionWall(target->batch->paintWall)) {
+            // Leave the selected picture available for "Hang selected here"
+            // until the user explicitly chooses the destructive action.
+            const int wall=target->batch->paintWall;
+            auto *remove=menu->addAction(outlineIcon("trash"),tr("Delete partition"),
+                this,[this,wall,shell=m_document.room()]{
+                    if (m_document.room()==shell && m_document.selectPartitionWall(wall))
+                        m_document.removeSelection();
+                });
+            remove->setObjectName("delete-partition");
+            menu->addSeparator();
+        }
         add("frame-room");add("view-plan");add("placement-policy");
         menu->addSeparator();add("section-plane");add("show-grid");add("window-light");
         menu->addSeparator();add("toggle-library");add("toggle-properties");add("focus-canvas");
@@ -2746,6 +2774,11 @@ void Viewport::mousePressEvent(QMouseEvent *e) {
             m_painting=true;
             sampleWallStroke(m_press);
         }
+        return;
+    }
+    if (hit && hit->batch->door && m_document.selectedPartitionWall()>=0) m_document.select({});
+    if (hit && !hit->batch->door && m_document.selectPartitionWall(hit->batch->paintWall)) {
+        e->accept();
         return;
     }
     const auto target=hit?hit->batch->object:QString{};
@@ -2975,8 +3008,9 @@ void Viewport::keyPressEvent(QKeyEvent *e) {
         cancelDot();clearGesture();
         if(idle && m_wallPainting && !e->isAutoRepeat()){
             if(auto *paint=window()->findChild<QAction *>("paint-wall-side"))paint->setChecked(false);
-        }else if(idle && m_interactionTool!=0)
+        }else if(idle && m_interactionTool!=0) {
             if(auto *move=window()->findChild<QAction *>("tool-move-object"))move->trigger();
+        }else if(idle && m_document.selectedPartitionWall()>=0) m_document.select({});
     }
     else if(const int axis=moveAxisForKey(e->key());axis>=0 && !m_quarterTurn && !m_surfaceMove && !m_grabbed.isEmpty() && !e->modifiers()){
         m_moveAxis=axis;update();

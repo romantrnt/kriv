@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "partition_delete_smoke.inc"
 // Runs inside the real Qt workspace, on an isolated CI display only.
 static void exerciseWallView(Window &w,const QDir &out) {
     auto check=[](bool ok,const char *why){if(!ok)throw std::runtime_error(why);qInfo()<<"PASS"<<why;};
@@ -340,4 +341,6 @@ static void exerciseWallView(Window &w,const QDir &out) {
         d.select(parent);
         check(button->text()==add,"undo restores the original cover action");
     }
+    exercisePartitionBindings();
+    exercisePartitionDelete(w,out);
 }

@@ -797,8 +797,20 @@ void Window::buildOutliner() {
     // same contextual actions without requiring a visible triangle to hit.
     m_sceneTree->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(m_sceneTree,&QTreeWidget::customContextMenuRequested,this,[this](QPoint at){
-        if(m_mode==ViewMode::Plan)return;
         auto *row=m_sceneTree->itemAt(at);
+        if (row && row->data(0,Qt::UserRole+5).isValid()) {
+            m_sceneTree->setCurrentItem(row);
+            const auto wall=row->data(0,Qt::UserRole+5).toInt();
+            if (!m_document.selectPartitionWall(wall)) return;
+            if (auto *remove=findChild<QAction *>("edit-delete")) {
+                auto *menu=new QMenu(m_sceneTree);
+                connect(menu,&QMenu::aboutToHide,menu,&QObject::deleteLater);
+                menu->addAction(remove);
+                menu->popup(m_sceneTree->viewport()->mapToGlobal(at));
+            }
+            return;
+        }
+        if(m_mode==ViewMode::Plan)return;
         if(!row || (row->parent()!=m_furnitureBranch && row->parent()!=m_bodyBranch))return;
         const auto id=row->data(0,Qt::UserRole).toString();
         if(!id.isEmpty())m_viewport->objectContextAt(id,m_sceneTree->viewport()->mapToGlobal(at));
@@ -815,10 +827,14 @@ void Window::buildOutliner() {
         if (index==2) editSection();
     });
     connect(m_sceneTree,&QTreeWidget::currentItemChanged,this,[this](QTreeWidgetItem *item){
-        if(item && item->data(0,Qt::UserRole+4).isValid())return;
-        if (!item || item==m_viewsBranch || item->parent()==m_viewsBranch) return;
-        const bool roomRow=item==m_roomBranch || item->parent()==m_roomBranch;
-        m_document.select(item->data(0,Qt::UserRole).toString());
+        if (!item || item==m_viewsBranch || item->parent()==m_viewsBranch) {
+            if (m_document.selectedPartitionWall()>=0) m_document.select({});
+            return;
+        }
+        const auto partition=item->data(0,Qt::UserRole+5);
+        const bool roomRow=item==m_roomBranch || item->parent()==m_roomBranch || partition.isValid();
+        if (partition.isValid()) m_document.selectPartitionWall(partition.toInt());
+        else m_document.select(item->data(0,Qt::UserRole).toString());
         if(roomRow && m_propertiesTabs->isTabVisible(0))m_propertiesTabs->setCurrentIndex(0);
     });
     connect(m_outliner,&QDockWidget::visibilityChanged,this,[this](bool shown) {
@@ -880,15 +896,33 @@ void Window::rebuildOutliner() {
                         m_viewport->setManualHide(eye->property("wall").toInt(),!visible);
                         if(!visible && m_viewport->wallMode()==Viewport::AllWalls)m_viewport->setWallMode(Viewport::ByAngle);
                     });
-                    m_sceneTree->setItemWidget(row,0,eye);
+                    if (group==3) {
+                        // Keep the eye independent from the selectable row.
+                        // Its label is drawn by the tree, including selection.
+                        auto *holder=new QWidget(m_sceneTree);
+                        auto *layout=new QHBoxLayout(holder);
+                        layout->setContentsMargins(0,0,0,0);
+                        layout->addStretch();
+                        layout->addWidget(eye);
+                        eye->setToolButtonStyle(Qt::ToolButtonIconOnly);
+                        eye->setFixedWidth(22);
+                        m_sceneTree->setItemWidget(row,0,holder);
+                    } else m_sceneTree->setItemWidget(row,0,eye);
                 }
                 const int id=group?counts[0]+i:i;
-                auto *eye=qobject_cast<QToolButton *>(m_sceneTree->itemWidget(row,0));
+                auto *widget=m_sceneTree->itemWidget(row,0);
+                if (!widget) continue;
+                auto *eye=group==3?widget->findChild<QToolButton *>():qobject_cast<QToolButton *>(widget);
                 if(!eye)continue;
                 eye->setObjectName("eye-wall-"+QString::number(id));eye->setProperty("wall",id);
                 eye->setChecked(!m_viewport->manuallyHidden(id) || m_viewport->wallMode()==Viewport::AllWalls);
                 const auto label=(group?tr("Partition %1"):tr("Wall %1")).arg(i+1);
-                row->setData(0,Qt::UserRole+1,label);eye->setText(label);
+                row->setData(0,Qt::UserRole+1,label);
+                if (group==3) {
+                    row->setData(0,Qt::UserRole+5,id);
+                    row->setText(0,label);
+                    eye->setAccessibleName(label+": "+eye->toolTip());
+                } else eye->setText(label);
             }
         }
     }
@@ -910,7 +944,10 @@ void Window::rebuildOutliner() {
         items.append(QJsonObject{{"id",entity.value("id")},{"name",entity.value("type")},
                                  {"kind","drafting"}});
     }
-    if (items==m_outlinerItems) return;
+    if (items==m_outlinerItems) {
+        if (!m_sceneQuery.isEmpty()) filterSceneTree();
+        return;
+    }
     m_outlinerItems=items;
     const QSignalBlocker block(m_sceneTree);
     qDeleteAll(m_furnitureBranch->takeChildren());
@@ -967,9 +1004,22 @@ void Window::filterSceneTree() {
 void Window::syncOutliner() {
     const QSignalBlocker block(m_sceneTree);
     const auto id=m_document.selection();
+    const int partition=m_document.selectedPartitionWall();
+    if (partition>=0) {
+        auto *branch=m_roomBranch->child(3);
+        if (auto *row=branch->child(partition-int(outline(m_document.room()).size()))) {
+            m_sceneTree->setCurrentItem(row);
+            if (m_outliner->isVisible() && !row->isHidden()) {
+                for (auto *p=branch;p && !p->isHidden();p=p->parent()) p->setExpanded(true);
+                m_sceneTree->scrollToItem(row);
+            }
+        }
+        return;
+    }
     if (id.isEmpty()) {
         const auto *current=m_sceneTree->currentItem();
-        if (current && !current->data(0,Qt::UserRole).toString().isEmpty()) m_sceneTree->setCurrentItem(nullptr);
+        if (current && (!current->data(0,Qt::UserRole).toString().isEmpty() ||
+                        current->data(0,Qt::UserRole+5).isValid())) m_sceneTree->setCurrentItem(nullptr);
         return;
     }
     const auto *current=m_sceneTree->currentItem();

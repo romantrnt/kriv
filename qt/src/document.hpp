@@ -58,6 +58,11 @@ public:
     QJsonArray objects() const { return m_data.value("objects").toArray(); }
     QJsonObject selectedObject() const;
     QString selection() const { return m_selected; }
+    // Absolute wall index: like wallAxis(), with exterior edges first.
+    // Never use a synthetic object ID for geometry owned by the room.
+    int selectedPartitionWall() const { return m_partitionWall; }
+    bool isPartitionWall(int wall) const;
+    bool selectPartitionWall(int wall);
     QString path() const { return m_path; }
     QString name() const { return m_data.value("name").toString(); }
     QUndoStack undo;
@@ -153,6 +158,7 @@ signals:
     void changed();
     void replaced();
     void selectionChanged();
+    void editBlocked(const QString &reason);
 
 private:
     QHash<QString,QJsonObject> carriedPoses(QJsonObject item,std::optional<double> newLevel) const;
@@ -169,13 +175,15 @@ private:
     bool storeCad(QJsonObject item,const QString &operation,QString *error);
     bool checkRoomEdit(const QJsonObject &next,QString *reason,QJsonObject *prepared=nullptr) const;
     bool editRoom(QJsonObject next, const QString &label, QString *reason);
-    void edit(QJsonObject next, const QString &label, QString nextSelection);
+    void edit(QJsonObject next, const QString &label, QString nextSelection, int partitionWall=-1);
+    void removePartition(int wall);
     bool commitWallFinish(WallFace face,const QJsonObject &finish,const QString &command,QString *error);
     bool createRoom(const QPolygonF &points,double height,double thickness,bool addToModel,QString *error);
-    void apply(const QJsonObject &state, const QString &selection);
+    void apply(const QJsonObject &state, const QString &selection, int partitionWall=-1);
     QString m_path;
     QString m_recoverySource;
     QString m_selected;
+    int m_partitionWall=-1;
     QJsonObject m_data;
     bool m_plannerPlacement=true;
 };

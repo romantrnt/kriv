@@ -385,15 +385,17 @@ static bool validDocument(const QJsonObject &json, QString *error) {
 
 class Edit final : public QUndoCommand {
 public:
-    Edit(Document &model, QJsonObject next, QString name, QString selection)
+    Edit(Document &model, QJsonObject next, QString name, QString selection, int nextWall)
         : QUndoCommand(std::move(name)), model(model), previous(model.data()),
-          next(std::move(next)), previousSelection(model.selection()), nextSelection(std::move(selection)) {}
-    void redo() override { model.apply(next,nextSelection); }
-    void undo() override { model.apply(previous,previousSelection); }
+          next(std::move(next)), previousSelection(model.selection()), nextSelection(std::move(selection)),
+          previousWall(model.selectedPartitionWall()), nextWall(nextWall) {}
+    void redo() override { model.apply(next,nextSelection,nextWall); }
+    void undo() override { model.apply(previous,previousSelection,previousWall); }
 private:
     Document &model;
     QJsonObject previous,next;
     QString previousSelection,nextSelection;
+    int previousWall,nextWall;
 };
 
 static constexpr auto recoverySourceField="_krivRecoverySource";
@@ -461,15 +463,16 @@ bool Document::save(const QString &path, QString *error) {
     emit changed();
     return true;
 }
-void Document::apply(const QJsonObject &state,const QString &selection) {
+void Document::apply(const QJsonObject &state,const QString &selection,int partitionWall) {
     if(state["assets"]!=m_data.value("assets"))m_planSurfaces.clear();
     m_data=state;
     m_selected=selection;
+    m_partitionWall=selection.isEmpty() && isPartitionWall(partitionWall)?partitionWall:-1;
     emit changed();
     emit selectionChanged();
 }
-void Document::edit(QJsonObject next,const QString &label,QString selection) {
-    if (next!=m_data) undo.push(new Edit(*this,std::move(next),label,std::move(selection)));
+void Document::edit(QJsonObject next,const QString &label,QString selection,int partitionWall) {
+    if (next!=m_data) undo.push(new Edit(*this,std::move(next),label,std::move(selection),partitionWall));
 }
 // Explicit bindings own their state. Catalogue lamps only need their existing
 // "on" field, so operating one never upgrades or rewrites the project format.
@@ -907,7 +910,10 @@ bool Document::addPartition(QPointF a,QPointF b,QString *error) {
     auto parts=next.value("partitions").toArray();
     parts.append(QJsonObject{{"a",jsonPoint(a)},{"b",jsonPoint(b)}});
     next.insert("partitions",parts);
-    return editRoom(next,"Draw partition",error);
+    QJsonObject state;
+    if (!checkRoomEdit(next,error,&state)) return false;
+    edit(state,tr("Draw partition"),{},int(shell.size()+parts.size()-1));
+    return true;
 }
 static bool carryMotions(bool planner,QJsonObject &next,const QJsonObject &before,const QJsonObject &after);
 bool Document::checkRoomEdit(const QJsonObject &next,QString *reason,QJsonObject *prepared) const {
@@ -1014,7 +1020,7 @@ bool Document::checkRoomEdit(const QJsonObject &next,QString *reason,QJsonObject
 bool Document::editRoom(QJsonObject next,const QString &label,QString *reason) {
     QJsonObject state;
     if (!checkRoomEdit(next,reason,&state)) return false;
-    edit(state,label,selection());
+    edit(state,label,selection(),m_partitionWall);
     return true;
 }
 QJsonObject Document::selectedObject() const {
@@ -1024,8 +1030,23 @@ QJsonObject Document::selectedObject() const {
     }
     return {};
 }
+bool Document::isPartitionWall(int wall) const {
+    if (wall<0) return false;
+    const auto shell=room();
+    const auto first=shell["points"].toArray().size();
+    return wall>=first && wall-first<shell["partitions"].toArray().size();
+}
+bool Document::selectPartitionWall(int wall) {
+    if (!isPartitionWall(wall)) return false;
+    if (wall==m_partitionWall) return true;
+    m_selected.clear();
+    m_partitionWall=wall;
+    emit selectionChanged();
+    return true;
+}
 void Document::select(const QString &id) {
-    if (m_selected==id) return;
+    if (m_selected==id && m_partitionWall<0) return;
+    m_partitionWall=-1;
     m_selected=id;
     emit selectionChanged();
 }
@@ -1635,7 +1656,88 @@ bool Document::placeFurniture(const PreparedFurniture &prepared,std::optional<QP
     edit(next,"Place "+furniture.value("name").toString(),id);
     return true;
 }
+void Document::removePartition(int wall) {
+    if (!isPartitionWall(wall)) return;
+    // Removing a host is not moving the next wall into its place. Keep
+    // furniture in world space and remap indices before any validation.
+    auto next=data();
+    auto shell=room();
+    auto parts=shell["partitions"].toArray();
+    const int index=wall-int(shell["points"].toArray().size());
+    parts.removeAt(index);
+    shell["partitions"]=parts;
+
+    if (shell.contains("wallLayers")) {
+        auto layers=shell["wallLayers"].toArray();
+        for (int i=int(layers.size())-1;i>=0;--i) {
+            auto entry=layers.at(i).toObject();
+            const int host=entry["wall"].toInt(-1);
+            if (host==wall) layers.removeAt(i);
+            else if (host>wall) { entry["wall"]=host-1; layers[i]=entry; }
+        }
+        if (layers.isEmpty()) shell.remove("wallLayers");
+        else shell["wallLayers"]=layers;
+    }
+    if (shell.contains("wallPaint")) {
+        auto paint=shell["wallPaint"].toObject();
+        auto walls=paint["walls"].toObject();
+        auto faces=paint["faces"].toObject();
+        const auto locator=[&](int i){return wallPaintLocator(room(),{wall-index+i,1});};
+        const auto removed=walls.take(locator(index)).toString();
+        for (int i=index;i<parts.size();++i) {
+            const auto key=locator(i+1);
+            if (walls.contains(key)) walls.insert(locator(i),walls.take(key));
+        }
+        if (!removed.isEmpty() && std::none_of(walls.constBegin(),walls.constEnd(),
+            [&](const auto &value){return value==removed;})) {
+            faces.remove(removed+"/a");
+            faces.remove(removed+"/b");
+        }
+        paint["walls"]=walls;
+        paint["faces"]=faces;
+        shell["wallPaint"]=paint;
+    }
+    QString reason;
+    if (!validRoom(shell,&reason)) { emit editBlocked(reason); return; }
+    next["room"]=shell;
+
+    auto items=objects();
+    for (int i=0;i<items.size();++i) {
+        auto item=items.at(i).toObject();
+        auto anchor=item.value("wallAnchor").toObject();
+        const int host=anchor["wall"].toInt(-1);
+        if (host<wall) continue;
+        if (host==wall) item.remove("wallAnchor");
+        else { anchor["wall"]=host-1; item["wallAnchor"]=anchor; }
+        items[i]=item;
+    }
+    next["objects"]=items;
+    // Door motion records use partition-relative indices. A linked door
+    // belongs to its host; independent furniture and its assets survive.
+    if (next.contains("motions")) {
+        auto bindings=next["motions"].toArray();
+        QSet<QString> removed;
+        for (int i=int(bindings.size())-1;i>=0;--i) {
+            auto motion=bindings.at(i).toObject();
+            const int host=motion.value("partition").toInt(-1);
+            if (host==index) {
+                const auto id=motion["id"].toString();
+                if (!id.isEmpty()) removed.insert(id);
+                bindings.removeAt(i);
+            } else if (host>index) { motion["partition"]=host-1; bindings[i]=motion; }
+        }
+        if (!removed.isEmpty()) for (int i=0;i<bindings.size();++i) {
+            auto motion=bindings.at(i).toObject();
+            for (const auto key:{"requires","parentId"})
+                if (removed.contains(motion.value(key).toString())) motion.remove(key);
+            bindings[i]=motion;
+        }
+        next["motions"]=bindings;
+    }
+    edit(next,tr("Delete partition"),{});
+}
 void Document::removeSelection() {
+    if (m_partitionWall>=0) { removePartition(m_partitionWall); return; }
     if (m_selected.isEmpty()) return;
     const auto selected=selectedObject();
     // If lowering is unsafe, keep the original poses and release only the

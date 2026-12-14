@@ -183,8 +183,8 @@ private:
     void initializeShadow();
     void pruneTextures();
     GLuint textureFor(const SurfaceTexture &texture);
-    void drawScene(bool shadow,const QString &marked={},const QHash<QString,int> *receivers=nullptr);
-    void drawSelectionOutline(const QString &marked);
+    void drawScene(bool shadow,const QString &marked={},const QHash<QString,int> *receivers=nullptr,int markedWall=-1);
+    void drawSelectionOutline(const QString &marked,int markedWall);
     double sceneSpan() const;
     bool hidden(const Batch &batch) const;
     bool editorHidden(const Batch &batch) const;

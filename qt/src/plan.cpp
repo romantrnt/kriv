@@ -3,6 +3,9 @@
 #include "wall_layers.hpp"
 #include "cad.hpp"
 #include "cadcraft.hpp"
+#include <QAction>
+#include <QApplication>
+#include <QMenu>
 #include <QDoubleSpinBox>
 #include <QDragEnterEvent>
 #include <QKeyEvent>
@@ -67,6 +70,9 @@ Plan::Plan(Document &document,QWidget *parent) : QWidget(parent),m_document(docu
     });
     connect(&document,&Document::selectionChanged,this,[this] {
         cancelCadPlacement();
+        const auto partition=m_document.selectedPartitionWall();
+        if (partition>=0 || !m_document.selection().isEmpty() || m_wall>=outline(m_document.room()).size())
+            m_wall=partition;
         update();
     });
     connect(&document,&Document::replaced,this,[this] { drawRoom(false); m_wall=-1; fit(); });
@@ -149,6 +155,8 @@ void Plan::drawRoom(bool enabled) {
 
 void Plan::drawPartition() {
     drawRoom(false);
+    m_document.select({});
+    m_wall=-1;
     m_drawing=m_partition=true;
     setCursor(Qt::CrossCursor);
     emit notice("Click the start and end of the partition. Esc cancels.");
@@ -569,6 +577,33 @@ QPointF Plan::snap(QPointF position,Qt::KeyboardModifiers modifiers) {
     if (m_snap && (m_sketch.isEmpty() || length(m_snap->point-m_sketch.last())>(m_profileTool?.0003:.01))) return m_snap->point;
     return gridSnap(position,step);
 }
+int Plan::partitionAt(QPointF world) const {
+    // Match paintRoom's stacking order: a partition is opaque above a rug,
+    // but neither its door gap nor the margin around it is a delete target.
+    const auto room=m_document.room();
+    const auto parts=room["partitions"].toArray();
+    if (parts.isEmpty()) return -1;
+    const int first=int(outline(room).size());
+    if (walllayers::enabled(room)) {
+        int hit=-1;
+        for (const auto &piece:walllayers::section(room,1.0))
+            if (piece.wall>=first && piece.footprint.contains(world)) hit=piece.wall;
+        return hit;
+    }
+    const double half=std::max(room["thickness"].toDouble()*.5,1./m_scale);
+    for (int i=int(parts.size())-1;i>=0;--i) {
+        const auto axis=wallAxis(room,first+i);
+        if (axis.isNull()) continue;
+        const auto u=unit(axis.p2()-axis.p1());
+        const auto along=QPointF::dotProduct(world-axis.p1(),u);
+        if (along < -half || along>axis.length()+half ||
+            std::abs(QPointF::dotProduct(world-axis.p1(),perpendicular(u)))>half) continue;
+        const auto door=parts.at(i).toObject()["door"].toObject();
+        if (!door.isEmpty() && std::abs(along-door["offset"].toDouble())<door["width"].toDouble()*.5) continue;
+        return first+i;
+    }
+    return -1;
+}
 int Plan::nearestWall(QPointF at) const {
     const auto room=m_document.room();
     const int walls=outline(room).size()+room.value("partitions").toArray().size();
@@ -582,6 +617,8 @@ int Plan::nearestWall(QPointF at) const {
 }
 void Plan::armOpening(bool window) {
     drawRoom(false);
+    m_document.select({});
+    m_wall=-1;
     m_openingTool=window?1:0;
     setCursor(Qt::CrossCursor);
     emit notice(window?"Click an exterior wall to place a window.":"Click a wall to place a door.");
@@ -611,7 +648,7 @@ void Plan::mousePressEvent(QMouseEvent *e) {
     m_waitForRelease=false;
     m_last=pixel;
     if (e->button()==Qt::MiddleButton || e->button()==Qt::RightButton) {
-        m_panning=true; m_fit=false; setCursor(Qt::ClosedHandCursor); return;
+        m_panning=true; m_panMoved=false; setCursor(Qt::ClosedHandCursor); return;
     }
     if (e->button()!=Qt::LeftButton) return;
     auto world=toWorld(pixel);
@@ -657,6 +694,7 @@ void Plan::mousePressEvent(QMouseEvent *e) {
         const auto width=std::min(window?1.2:.9,axis.length()-.10);
         const auto offset=std::clamp(length(closest(axis,world)-axis.p1()),width*.5+.05,axis.length()-width*.5-.05);
         m_openingTool=-1;
+        m_document.selectPartitionWall(wall);
         m_wall=wall;
         unsetCursor();
         emit openingEdit({wall,-1,window},{{"width",width},{"offset",offset},{"height",window?1.10:2.05},
@@ -694,22 +732,36 @@ void Plan::mousePressEvent(QMouseEvent *e) {
     for (auto i=m_labels.constBegin();i!=m_labels.constEnd();++i) {
         if (i.value().contains(pixel)) { editDimension(i.key()); return; }
     }
+    const int partition=partitionAt(world);
+    m_moving=false;
+    if (m_document.selectPartitionWall(partition)) {
+        m_wall=partition;
+        emit notice(tr("Partition selected. Delete removes it; Undo restores it."));
+        update();
+        return;
+    }
     const auto id=m_document.objectAt(world);
     m_document.select(id);
-    m_moving=false;
     m_wall=-1;
     if (!id.isEmpty()) {
         const auto item=m_document.selectedObject();
         m_moveOffset=QPointF(item.value("x").toDouble(),item.value("z").toDouble())-world;
     } else {
-        m_wall=nearestWall(world);
+        const auto nearest=nearestWall(world);
+        m_wall=m_document.isPartitionWall(nearest)?-1:nearest;
         if (m_wall>=0) emit notice("Click a dimension to edit its length. Double-click an opening to edit it.");
     }
     update();
 }
 void Plan::mouseMoveEvent(QMouseEvent *e) {
     const auto pixel=e->position();
-    if (m_panning) m_centre-=(pixel-m_last)/m_scale;
+    if (m_panning) {
+        if (!m_panMoved && e->buttons().testFlag(Qt::RightButton) &&
+            (pixel-m_press).manhattanLength()<QApplication::startDragDistance()) return;
+        m_panMoved=true;
+        m_fit=false;
+        m_centre-=(pixel-m_last)/m_scale;
+    }
     const auto world=toWorld(pixel);
     if(m_cameraPlacement){m_pointer=world;update();return;}
     m_last=pixel;
@@ -739,6 +791,18 @@ void Plan::mouseReleaseEvent(QMouseEvent *e) {
     if (m_panning) {
         m_panning=false;
         setCursor(m_drawing || m_placingCad || !m_curveTool.isEmpty()?Qt::CrossCursor:Qt::ArrowCursor);
+        if (!m_panMoved && e->button()==Qt::RightButton && !m_drawing && !m_placingCad &&
+            m_openingTool<0 && m_curveTool.isEmpty() && !m_cameraPlacement &&
+            (e->position()-m_press).manhattanLength()<QApplication::startDragDistance()) {
+            auto *remove=window()->findChild<QAction *>("edit-delete");
+            if (remove && m_document.selectPartitionWall(partitionAt(toWorld(m_press)))) {
+                auto *menu=new QMenu(this);
+                menu->setObjectName("plan-partition-context");
+                connect(menu,&QMenu::aboutToHide,menu,&QObject::deleteLater);
+                menu->addAction(remove);
+                menu->popup(e->globalPosition().toPoint());
+            }
+        }
     }
     if (m_moving && e->button()==Qt::LeftButton) {
         QString error;
@@ -806,7 +870,10 @@ void Plan::editDimension(int wall) {
     const QString axis=wall==-3?"width":"depth";
     if (profile && !cad.contains(axis)) return;
     if (driving && (constraint>=constraints.size() || constraints[constraint].toObject().value("type")!="length")) return;
-    if (!profile) m_wall=wall;
+    if (!profile) {
+        if (!m_document.selectPartitionWall(wall)) m_document.select({});
+        m_wall=wall;
+    }
     auto *entry=new WallEditor(this);
     m_editor=entry;
     entry->setObjectName("inline-dimension");

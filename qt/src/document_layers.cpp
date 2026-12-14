@@ -19,6 +19,6 @@ bool Document::setWallLayers(int wall,bool positive,const QJsonArray &layers,QSt
     if(assignments.isEmpty())nextRoom.remove("wallLayers");else nextRoom.insert("wallLayers",assignments);
     QJsonObject next;
     if(!walllayers::validate(nextRoom,error) || !checkRoomEdit(nextRoom,error,&next))return false;
-    edit(next,"Set wall layers",selection());return true;
+    edit(next,"Set wall layers",selection(),selectedPartitionWall());return true;
 }
 }

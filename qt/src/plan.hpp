@@ -117,6 +117,7 @@ private:
     void paintItem(QPainter &painter, const QJsonObject &item, bool preview = false);
     void paintDimension(QPainter &painter, QLineF edge, QPointF offset, const QString &label, int wall);
     int nearestWall(QPointF at) const;
+    int partitionAt(QPointF at) const;
     void editDimension(int wall);
     void finishSketch();
     void dragPreview(const QMimeData *data, QPointF position,bool precision);
@@ -126,6 +127,7 @@ private:
     bool m_cameraPlacement=false;
     std::optional<QPointF> m_cameraOrigin;
     bool m_fit = true, m_grid = true, m_drawing = false, m_panning = false, m_moving = false;
+    bool m_panMoved=false;
     bool m_waitForRelease=false;
     bool m_dragCatalog = false, m_partition = false, m_profileTool = false, m_placingCad = false;
     int m_wall = -1, m_openingTool = -1;

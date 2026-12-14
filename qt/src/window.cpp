@@ -1291,10 +1291,15 @@ QString Window::objectLabel(const QJsonObject &item) const {
 }
 QListWidget *Window::libraryList() const { return m_catalog; }
 void Window::buildLibrary() {
-    m_library=new QDockWidget(tr("Furniture library"),this);
+    // Own the drop at dock level: its caption and folder button sit
+    // outside the content widget, including when the dock is floating.
+    m_library=new LocalJsonDropTarget<QDockWidget>(this,[this](const QString &path){
+        return openFurnitureLibraryPath(path);
+    });
+    m_library->setWindowTitle(tr("Furniture library"));
     m_library->setObjectName("library");
     m_library->setAllowedAreas(Qt::LeftDockWidgetArea|Qt::RightDockWidgetArea);
-    auto *content=new LocalJsonDropTarget<QWidget>(m_library,[this](const QString &path){openFurnitureLibraryPath(path);});
+    auto *content=new QWidget(m_library);
     content->setAutoFillBackground(true);
     auto *layout=new QVBoxLayout(content);
     layout->setContentsMargins(6,5,6,6);
@@ -1305,7 +1310,7 @@ void Window::buildLibrary() {
     connect(m_catalogCategory,&QComboBox::currentTextChanged,m_catalogCategory,&QWidget::setToolTip);
     m_catalogCategory->addItem(QCoreApplication::translate("LibraryStudio","All models"));
     m_catalogCategory->addItem(tr("Built-in"),QStringLiteral("Built-in"));
-    auto *search=new QLineEdit(content);
+    auto *search=new LibrarySearch(content);
     search->setObjectName("catalog-search");
     search->addAction(outlineIcon("search"),QLineEdit::LeadingPosition);
     search->setAccessibleName(tr("Find furniture"));
@@ -1624,21 +1629,39 @@ void Window::openFurnitureLibrary() {
     if (!path.isEmpty()) openFurnitureLibraryPath(path);
 }
 bool Window::openFurnitureLibraryPath(const QString &path,QWidget *source) {
-    QString error;
-    auto library=loadAssetLibrary(path,error);
-    if (!library) { QMessageBox::warning(source?source:this,tr("Furniture library"),error.toHtmlEscaped()); return false; }
+    auto reject=[&](const QString &error){
+        QMessageBox::warning(source?source:this,tr("Furniture library"),error.toHtmlEscaped());
+        return false;
+    };
     const auto manifest=QFileInfo(path).canonicalFilePath();
-    if (manifest.isEmpty()) return false;
+    QString error;
+    auto library=loadAssetLibrary(manifest,error);
+    if(!library)return reject(error);
+    if(m_rememberWorkspace){
+        // Match Preferences and startup. A successful import must not
+        // disappear on the next launch as an unregistered 33rd pack.
+        QSettings settings;
+        const auto previous=settings.value("catalog/manifests");
+        const auto disabled=settings.value("catalog/disabled");
+        auto paths=previous.toStringList();
+        if(!paths.contains(manifest)){
+            if(paths.size()>=32)return reject(tr("Remove a library in Preferences before adding another. The limit is 32."));
+            paths.append(manifest);
+            settings.setValue("catalog/manifests",paths);
+        }
+        clearDisabledManifest(settings,manifest);
+        settings.sync();
+        if(settings.status()!=QSettings::NoError){
+            if(previous.isValid())settings.setValue("catalog/manifests",previous);
+            else settings.remove("catalog/manifests");
+            if(disabled.isValid())settings.setValue("catalog/disabled",disabled);
+            else settings.remove("catalog/disabled");
+            return reject(tr("Could not save the library in your profile."));
+        }
+    }
     const auto name=library->name;
     m_catalog->attachLibrary(manifest,std::move(*library));
     const int count=m_catalog->refreshLibraries(*m_catalogCategory);
-    if (m_rememberWorkspace) {
-        QSettings settings;
-        auto paths=settings.value("catalog/manifests").toStringList();
-        clearDisabledManifest(settings,manifest);
-        if (!paths.contains(manifest)) paths.append(manifest);
-        settings.setValue("catalog/manifests",paths);
-    }
     if(!source){m_library->show();m_library->raise();}
     statusBar()->showMessage(tr("%1 added. %2 models across loaded libraries").arg(name).arg(count),5000);
     return true;

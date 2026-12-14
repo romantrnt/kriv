@@ -70,6 +70,8 @@
     </context>
     <context>
         <name>LibraryStudio</name>
+        <message><source>Expected a local library manifest.</source><translation>Выберите локальный файл библиотеки.</translation></message>
+        <message><source>The library contains no models.</source><translation>В библиотеке нет моделей.</translation></message>
         <message>
             <source>Keep width</source>
             <translation>Сохранять ширину</translation>
@@ -1395,6 +1397,8 @@
 </context>
     <context>
         <name>kriv::Window</name>
+        <message><source>Remove a library in Preferences before adding another. The limit is 32.</source><translation>Можно подключить не более 32 библиотек. Перед добавлением удалите одну из списка в настройках.</translation></message>
+        <message><source>Could not save the library in your profile.</source><translation>Не удалось сохранить библиотеку в профиле.</translation></message>
         <message><source>Fly camera</source><translation>Свободный полёт</translation></message>
         <message><source>WASD move, Q/E change height, mouse look, wheel changes speed and Shift boosts. Enter keeps the view; Esc restores it.</source><translation>WASD — перемещение, Q/E — высота, мышь — обзор. Колесо меняет скорость, Shift ускоряет. Enter оставит ракурс, Esc вернёт исходный.</translation></message>
         <message><source>Finish the current tool before entering Fly camera.</source><translation>Завершите текущее действие, чтобы перейти в режим полёта.</translation></message>

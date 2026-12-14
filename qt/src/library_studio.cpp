@@ -353,15 +353,16 @@ class Studio final : public LocalJsonDropTarget<QDialog> {
 public:
     Studio(QWidget *parent,QVector<Entry> entries,const QString &key,Builtin builtin,Place place,Saved saved,Import import)
         :LocalJsonDropTarget<QDialog>(parent,[this,import=std::move(import)](const QString &path){
-            if(editing()||!import)return;
+            if(editing()||!import)return false;
             auto incoming=import(path);
-            if(incoming.isEmpty())return;
+            if(incoming.isEmpty())return false;
             const auto manifest=incoming.first().manifest;
             if(m_entries.removeIf([&](const Entry &entry){return entry.manifest==manifest;}))
                 m_tiles->resetEntries();
             const auto key=incoming.first().key();
             m_entries.append(incoming);
             populate(key);
+            return true;
         }),m_entries(std::move(entries)),m_builtin(std::move(builtin)),
          m_place(std::move(place)),m_saved(std::move(saved)){
         setObjectName("library-studio");setWindowTitle(label("Furniture library"));
@@ -551,7 +552,7 @@ private:
         connect(scene,&QPushButton::clicked,this,&QDialog::reject);
         bar->addWidget(scene);bar->addSpacing(5);bar->addWidget(heading(label("Library")));
         bar->addStretch(1);
-        m_search=new QLineEdit;m_search->setObjectName("studio-search");
+        m_search=new LibrarySearch;m_search->setObjectName("studio-search");
         m_search->setPlaceholderText(label("Search models, tags and categories"));
         m_search->setToolTip(label("Search models, tags and categories"));
         m_search->setMinimumWidth(fontMetrics().horizontalAdvance(m_search->placeholderText())+50);

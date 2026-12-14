@@ -40,6 +40,7 @@
 #include <QLabel>
 #include <QMenu>
 #include <QMenuBar>
+#include <QMessageBox>
 #include <QComboBox>
 #include <QContextMenuEvent>
 #include <QTimer>

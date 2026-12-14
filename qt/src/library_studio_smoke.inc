@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Native smoke test in two clean, isolated app processes. Only the synthetic
+// Native smoke test in clean, isolated app processes. Only the synthetic
 // woven chair fixture is used. No user's model shelf is opened or modified.
 namespace {
 void requireStudio(bool ok,const char *message){
@@ -30,7 +30,7 @@ void runStudioProcesses(const QDir &out){
     settings.setValue("interface/language","en");settings.setValue("interface/theme","graphite");
     settings.setValue("catalog/manifests",QStringList{manifest});settings.sync();
     requireStudio(settings.status()==QSettings::NoError,"isolated library settings");
-    for(const auto *mode:{"edit","reopen"}){
+    for(const auto *mode:{"edit","reopen","restore-drops"}){
         QProcess child;
         auto env=QProcessEnvironment::systemEnvironment();
         env.remove("KRIV_MOTION_QA");
@@ -87,6 +87,23 @@ void exerciseLibrary(Window &window,const QDir &out){
     };
     const auto local=studio::Model::manifestPath();
     QString error;
+    if(qgetenv("KRIV_LIBRARY_QA")=="restore-drops"){
+        auto *image=window.findChild<QLabel *>("catalog-supplied-preview");
+        auto *details=window.findChild<QLabel *>("catalog-details");
+        const auto source=QFileInfo(qEnvironmentVariable("KRIV_LIBRARY_QA_MANIFEST")).absoluteDir();
+        const auto paths=QSettings().value("catalog/manifests").toStringList();
+        for(const auto &name:{QStringLiteral("Willow"),QStringLiteral("Birch")}){
+            const auto file=QFileInfo(source.filePath(name+".json")).canonicalFilePath();
+            requireStudio(paths.count(file)==1,"drop registered exactly once across restart");
+            choose(name);
+            requireStudio(QTest::qWaitFor([&]{
+                return image && image->isVisible() && !image->pixmap().isNull() &&
+                       details && details->text().contains(displayLength(1.04));
+            },3000),"reopened pack resolves relative mesh and preview");
+        }
+        requireStudio(doc.data()==starting && doc.undo.index()==undo,"reopening libraries leaves the room untouched");
+        return;
+    }
     if(qgetenv("KRIV_LIBRARY_QA")=="edit"){
         requireStudio(!QFileInfo::exists(local),"empty personal shelf before first edit");
         auto *sheet=open("Woven chair");
@@ -262,10 +279,17 @@ void exerciseLibrary(Window &window,const QDir &out){
     // end to preserve the original browser, placement and reopen fixtures.
     const auto source=QString::fromUtf8(qgetenv("KRIV_LIBRARY_QA_MANIFEST"));
     const auto unchanged=doc.data();
+    const auto history=doc.undo.index();
+    const auto dir=QFileInfo(source).absoluteDir();
+    QImage thumb(56,48,QImage::Format_RGB32);thumb.fill(QColor("#b17955"));
+    requireStudio(dir.mkpath("media") &&
+                  QFile::copy(dir.filePath("chair.glb"),dir.filePath("media/seat 1.glb")) &&
+                  thumb.save(dir.filePath("media/seat 1.png")),"portable fixture with relative media");
     auto manifest=[&](QString name){
         auto json=QJsonDocument::fromJson(studioBytes(source)).object();
         auto item=json["assets"].toArray().first().toObject();
         item["name"]=name;item["id"]=name.toLower();
+        item["file"]="media/seat 1.glb";item["preview"]="media/seat 1.png";
         json["assets"]=QJsonArray{item};json["name"]=name;
         QFile file(QFileInfo(source).absoluteDir().filePath(name+".json"));
         const auto raw=QJsonDocument(json).toJson();
@@ -277,14 +301,45 @@ void exerciseLibrary(Window &window,const QDir &out){
     const auto willow=manifest("Willow"),birch=manifest("Birch");
     const auto a=studioBytes(willow),b=studioBytes(birch);
     requireStudio(dropLocalJson(shelf->viewport(),willow),"drop on visible quick shelf copies a catalogue");
+    const auto previous=query->text();
+    requireStudio(dropLocalJson(query,willow) && query->text()==previous,
+                  "drop over search imports a library, never the path as search text");
     choose("Willow");
+    const auto registered=QSettings().value("catalog/manifests");
+    const auto rows=shelf->count();
+    auto *selection=shelf->currentItem();
+    auto escaped=QJsonDocument::fromJson(a).object();
+    auto entries=escaped["assets"].toArray();auto bad=entries.first().toObject();
+    bad["id"]="invalid";bad["preview"]="../outside.png";entries.append(bad);
+    escaped["assets"]=entries;
+    QFile invalid(dir.filePath("invalid.json"));
+    requireStudio(invalid.open(QIODevice::WriteOnly) && invalid.write(QJsonDocument(escaped).toJson())>0,
+                  "prepare a mixed valid and invalid pack");
+    invalid.close();
+    QTimer dismiss;
+    bool warned=false;
+    QObject::connect(&dismiss,&QTimer::timeout,&window,[&]{
+        if(auto *dialog=qobject_cast<QMessageBox *>(QApplication::activeModalWidget())){
+            warned=true;dialog->accept();
+        }
+    });
+    dismiss.start(35);
+    const bool accepted=dropLocalJson(shelf->viewport(),invalid.fileName());
+    dismiss.stop();
+    requireStudio(!accepted && warned && QSettings().value("catalog/manifests")==registered &&
+                  shelf->count()==rows && shelf->currentItem()==selection &&
+                  doc.data()==unchanged && doc.undo.index()==history,
+                  "failed drop rejects the entire pack and preserves selection, settings and Undo");
     capture(&window,"library-drop-shelf");
     auto *browser=open("Willow");
     auto *tiles=browser->findChild<QListWidget *>("studio-grid");
     requireStudio(tiles && dropLocalJson(tiles->viewport(),birch),"drop on visible model grid copies a catalogue");
+    auto *search=browser->findChild<QLineEdit *>("studio-search");
+    requireStudio(search && dropLocalJson(search,birch) && search->text().isEmpty(),
+                  "browser search routes drops through the same importer");
     requireStudio(a==studioBytes(willow) && b==studioBytes(birch),"both external files remain intact");
     requireStudio(tiles && tiles->findItems("Birch",Qt::MatchExactly).size()==1 &&
-                  shelf->findItems("Birch",Qt::MatchExactly).size()==1 && doc.data()==unchanged,
+                  shelf->findItems("Birch",Qt::MatchExactly).size()==1 && doc.data()==unchanged && doc.undo.index()==history,
                   "both catalogues refresh without changing the project");
     capture(browser,"library-drop-browser");
     browser->reject();

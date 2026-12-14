@@ -1,4 +1,5 @@
 #pragma once
+#include <QCoreApplication>
 #include <QDir>
 #include "light_graph.hpp"
 #include "asset_behavior.hpp"
@@ -34,7 +35,12 @@ inline std::optional<AssetLibrary> loadAssetLibrary(const QString &path,QString 
         error=message;
         return {};
     };
-    QFile input(path);
+    // Register and reload the same manifest, including when the file
+    // manager handed us a link in another directory.
+    const auto manifest=QFileInfo(path).canonicalFilePath();
+    if(manifest.isEmpty() || !QFileInfo(manifest).isFile())
+        return reject(QCoreApplication::translate("LibraryStudio","Expected a local library manifest."));
+    QFile input(manifest);
     if (!input.open(QIODevice::ReadOnly)) return reject(input.errorString());
     constexpr qint64 limit=16'000'000;
     const auto bytes=input.read(limit+1);
@@ -50,17 +56,20 @@ inline std::optional<AssetLibrary> loadAssetLibrary(const QString &path,QString 
     AssetLibrary result{doc.value("name").toString().trimmed(),{}};
     if (result.name.isEmpty()) return reject("The asset library needs a name.");
     const auto entries=doc.value("assets").toArray();
-    result.assets.reserve(entries.size());
-    const QDir base(QFileInfo(QFileInfo(path).absolutePath()).canonicalFilePath());
+    if(entries.isEmpty())return reject(QCoreApplication::translate("LibraryStudio","The library contains no models."));
+    // Do not reserve an entire array of full assets from an unvalidated
+    // count. A small invalid JSON value can occupy a large number of rows.
+    const auto base=QFileInfo(manifest).absoluteDir();
     const auto resolve=[&base](const QString &relative,const QStringList &extensions) {
         const auto segments=relative.split('/');
         if (QDir::isAbsolutePath(relative) || relative.contains('\\') || relative.contains(':') ||
-            segments.contains("..") || segments.contains(".") || segments.contains(QString{})) return QString{};
+            relative.contains(QChar::Null) || segments.contains("..") || segments.contains(".") || segments.contains(QString{})) return QString{};
         const QFileInfo file(base.filePath(relative));
         const auto canonical=file.canonicalFilePath();
         const auto local=base.relativeFilePath(canonical);
         if (canonical.isEmpty() || QDir::isAbsolutePath(local) || local.startsWith("../") ||
-            !file.isFile() || !extensions.contains(file.suffix(),Qt::CaseInsensitive)) return QString{};
+            !file.isFile() || !extensions.contains(file.suffix(),Qt::CaseInsensitive) ||
+            !extensions.contains(QFileInfo(canonical).suffix(),Qt::CaseInsensitive)) return QString{};
         return canonical;
     };
     QSet<QString> ids;

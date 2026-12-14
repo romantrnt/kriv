@@ -68,6 +68,11 @@ int runRenderSmoke(Window &window,const QString &evidence) {
             require(until([&]{return preview->property("liveSample").toInt()>0 || !finished.isEmpty();}),"Cycles progress timed out");
             require(finished.isEmpty() && preview->property("liveSample").toInt()>0 && preview->property("liveSample").toInt()<32 && !preview->pixmap().isNull(),"No in-flight Combined pass");
             require(dialog->grab().save(QDir(evidence).filePath("in-flight.png")),"Could not capture live sample");
+            const QSize before=preview->pixmap().size();
+            dialog->resize(dialog->width()+240,dialog->height()+160);
+            require(until([&]{return !finished.isEmpty() || preview->pixmap().size()!=before;},1500),
+                    "Resizing the render preview did not refit its in-flight image");
+            require(!preview->pixmap().isNull(),"Resizing lost the in-flight image");
         }
         require(until([&]{return !finished.isEmpty();}),"Native CPU render timed out.");
         require(finished.size()==1 && finished[0][0].toBool() && !finished[0][1].toBool(),qPrintable(dialog->findChild<QLabel *>("render-status")->text()));

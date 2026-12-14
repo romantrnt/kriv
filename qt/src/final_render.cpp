@@ -311,6 +311,7 @@ void FinalRenderDialog::start() {
     m_details->clear();
     m_details->hide();
     m_image={};
+    m_livePreview={};
     if(!m_viewport.setPhotoCamera({m_fov->value(),m_focus->value()/1000,m_dof->isChecked()?m_aperture->value():0})){finish(false,tr("Invalid camera settings."));return;}
     m_preview->clear();
     m_preview->setText(tr("Rendering…"));
@@ -433,10 +434,11 @@ void FinalRenderDialog::start() {
 void FinalRenderDialog::readOutput(QProcess *process) {
     if (m_process!=process || !m_running) return;
     m_log+=process->readAllStandardOutput();
+    m_log.replace("\r\n","\n");
     // The producer closes and renames the entire slot before notifying us.
     // Wait for a complete line even if the process splits its stdout writes.
-    if(!m_cancelled && m_directory && m_log.contains("KRIV_FRAME")) {
-        m_log.replace("KRIV_FRAME","");
+    if(!m_cancelled && m_directory && m_log.contains("KRIV_FRAME\n")) {
+        m_log.replace("KRIV_FRAME\n","");
         QFile slot(m_directory->filePath("preview.rgb"));
         if(slot.open(QIODevice::ReadOnly)){
             int h[3]={};
@@ -450,8 +452,9 @@ void FinalRenderDialog::readOutput(QProcess *process) {
             if(!frame.rgb.isEmpty()){
                 QString error;
                 const auto partial=displayLinearFrame(frame,m_interior,&error,m_interior?m_exposure:0.);
-                if(!partial.isNull()){
-                    m_preview->setPixmap(QPixmap::fromImage(partial.scaled(m_preview->contentsRect().size(),Qt::KeepAspectRatio,Qt::SmoothTransformation)));
+                if(!partial.isNull() && h[0]>m_preview->property("liveSample").toInt()){
+                    m_livePreview=partial;
+                    updatePreview();
                     m_progress->setRange(0,m_samples->value());m_progress->setValue(h[0]);
                     m_status->setText(tr("Cycles CPU   Sample %1 / %2").arg(h[0]).arg(m_samples->value()));
                     m_preview->setProperty("liveSample",h[0]);
@@ -603,8 +606,9 @@ void FinalRenderDialog::resizeEvent(QResizeEvent *event) {
 }
 
 void FinalRenderDialog::updatePreview() {
-    if (!m_image.isNull())
-        m_preview->setPixmap(QPixmap::fromImage(m_image.scaled(m_preview->contentsRect().size(),
+    const auto &display=m_image.isNull()?m_livePreview:m_image;
+    if (!display.isNull())
+        m_preview->setPixmap(QPixmap::fromImage(display.scaled(m_preview->contentsRect().size(),
                                                              Qt::KeepAspectRatio,Qt::SmoothTransformation)));
 }
 }

@@ -70,6 +70,7 @@ private:
     QString m_destination;
     QSize m_size;
     QImage m_image;
+    QImage m_livePreview;
     QByteArray m_log;
     quint64 m_run=0;
     qint64 m_copied=0;

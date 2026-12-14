@@ -221,6 +221,7 @@ jobs:
             ${{ runner.temp }}/kriv-graphite/lit-wall.png
             ${{ runner.temp }}/kriv-graphite/wall-print.png
             ${{ runner.temp }}/kriv-surface/flat-palette.png
+            ${{ runner.temp }}/kriv-controls/controls*.png
           if-no-files-found: warn
       - name: Exercise Update Center confirmation, cancellation and AppImage recovery
         if: ${{ success() && github.event_name == 'push' && github.ref != 'refs/heads/main' && contains(github.event.head_commit.message, '[review-ui]') }}
@@ -232,12 +233,26 @@ jobs:
           ctest --test-dir build/update-checks --output-on-failure
       - name: Package standalone Cycles, validate extracted Arch file hashes and render
         if: ${{ success() && github.event_name == 'push' && github.ref != 'refs/heads/main' && contains(github.event.head_commit.message, '[arch-kit]') }}
+        env:
+          KRIV_REVIEW_CAPTURE: ${{ contains(github.event.head_commit.message, '[review-ui]') && '1' || '0' }}
         run: |
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$PWD"
           pacman -S --noconfirm --needed pugixml onetbb fmt util-linux python qt6-wayland
           qt/arch/package.sh "$RUNNER_TEMP" "$RUNNER_TEMP/package/kriv-qt-linux-x86_64.zip"
           KRIV_CYCLES_RUNTIME="$RUNNER_TEMP/kriv-0.8.0-arch-x86_64/render/cycles" \
             build/qt/kriv-cycles-tests "$RUNNER_TEMP/kit-render/beam-tests"
+      - name: Keep F12 and lighting frames available without downloading the entire kit
+        if: ${{ success() && github.event_name == 'push' && github.ref != 'refs/heads/main' && contains(github.event.head_commit.message, '[arch-kit]') && contains(github.event.head_commit.message, '[review-ui]') }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: kriv-light-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/kit-render/in-flight.png
+            ${{ runner.temp }}/kit-render/native-render-dialog.png
+            ${{ runner.temp }}/kit-render/seated-*.png
+            ${{ runner.temp }}/kit-render/beam-tests/beam-*.png
+          if-no-files-found: warn
+          retention-days: 5
       - name: Wrap the same Arch kit and run the 0.8.0 AppImage on Arch without FUSE
         if: ${{ success() && github.event_name == 'push' && github.ref != 'refs/heads/main' && contains(github.event.head_commit.message, '[arch-kit]') && contains(github.event.head_commit.message, '[appimage]') }}
         run: |

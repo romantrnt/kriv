@@ -60,13 +60,17 @@ int runRenderSmoke(Window &window,const QString &evidence) {
         require(output && width && height && samples && threads && start && cancel,"Render controls are missing.");
         QSignalSpy finished(dialog,&FinalRenderDialog::completed);
         const auto frame=QDir(evidence).absoluteFilePath("Native render frame.png");
-        output->setText(frame);width->setValue(640);height->setValue(400);samples->setValue(32);threads->setValue(2);
+        // Limit only the review frames, not users' renders or ordinary acceptance.
+        const bool quickReview=qEnvironmentVariableIntValue("KRIV_REVIEW_CAPTURE")==1;
+        const int roomSamples=quickReview?20:32;
+        const int seatedSamples=quickReview?20:64;
+        output->setText(frame);width->setValue(640);height->setValue(400);samples->setValue(roomSamples);threads->setValue(2);
         if (QFile::exists(frame)) approveOverwrite();
         QTest::mouseClick(start,Qt::LeftButton);
         if(qEnvironmentVariableIsSet("KRIV_EXPECT_PROGRESS")){
             auto *preview=dialog->findChild<QLabel *>("render-preview");
             require(until([&]{return preview->property("liveSample").toInt()>0 || !finished.isEmpty();}),"Cycles progress timed out");
-            require(finished.isEmpty() && preview->property("liveSample").toInt()>0 && preview->property("liveSample").toInt()<32 && !preview->pixmap().isNull(),"No in-flight Combined pass");
+            require(finished.isEmpty() && preview->property("liveSample").toInt()>0 && preview->property("liveSample").toInt()<roomSamples && !preview->pixmap().isNull(),"No in-flight Combined pass");
             require(dialog->grab().save(QDir(evidence).filePath("in-flight.png")),"Could not capture live sample");
             const QSize before=preview->pixmap().size();
             dialog->resize(dialog->width()+240,dialog->height()+160);
@@ -108,14 +112,14 @@ int runRenderSmoke(Window &window,const QString &evidence) {
         auto *style=dialog->findChild<QComboBox *>("render-style");
         require(style && style->isVisible(),"No independent render look control");
         const auto second=QDir(evidence).absoluteFilePath("window-light.png");
-        output->setText(second);width->setValue(640);height->setValue(400);samples->setValue(32);
+        output->setText(second);width->setValue(640);height->setValue(400);samples->setValue(roomSamples);
         style->setCurrentIndex(2);finished.clear();
         if(QFile::exists(second))approveOverwrite();
         QTest::mouseClick(start,Qt::LeftButton);
         require(until([&]{return !finished.isEmpty();}),"Window light timed out");
         require(finished[0][0].toBool() && QImage(second).size()==image.size() && QImage(second)!=image &&
                 window.document().data()==original,"Window light did not make an independent frame");
-        qInfo()<<"CYCLES A/B 640x400, 32 spp"<<QCryptographicHash::hash(before,QCryptographicHash::Sha256).toHex()
+        qInfo()<<"CYCLES A/B 640x400,"<<roomSamples<<"spp"<<QCryptographicHash::hash(before,QCryptographicHash::Sha256).toHex()
                <<QCryptographicHash::hash(bytes(second),QCryptographicHash::Sha256).toHex();
         if(qEnvironmentVariableIsSet("KRIV_EXPECT_PROGRESS")) {
             const auto prior=QDir(evidence).absoluteFilePath("legacy-window.png");
@@ -152,13 +156,13 @@ int runRenderSmoke(Window &window,const QString &evidence) {
                     view->photoCamera().fieldOfView==44. && view->photoCamera().fStop==0.,"inside comparison failed");
                 return bytes(path);
             };
-            samples->setValue(64);
+            samples->setValue(seatedSamples);
             const auto roomB=inside("seated-window");
             require(window.document().setWindowLook({{"exposure",.35},{"windows",1.},{"lamps",1.15}}),"seated original profile");
             const auto roomA=inside("seated-legacy");
             window.document().undo.undo();
             require(roomB!=roomA && window.document().data()==original,"seated pair must use independent lights, identical scene");
-            qInfo()<<"Seated Cycles 640x400 64 spp, 44 degrees, pinhole"
+            qInfo()<<"Seated Cycles 640x400"<<seatedSamples<<"spp, 44 degrees, pinhole"
                    <<QCryptographicHash::hash(roomA,QCryptographicHash::Sha256).toHex()
                    <<QCryptographicHash::hash(roomB,QCryptographicHash::Sha256).toHex();
             roof->setChecked(true);
@@ -186,7 +190,7 @@ int runRenderSmoke(Window &window,const QString &evidence) {
         QFile receipt(QDir(evidence).filePath("render-acceptance.json"));require(receipt.open(QIODevice::WriteOnly),"Could not write acceptance receipt.");
         receipt.write(QJsonDocument(QJsonObject{{"engine","Standalone Cycles CPU"},{"source_room","public synthetic assets/demo.kriv"},
             {"image",frame},{"image_sha256",QString::fromLatin1(QCryptographicHash::hash(before,QCryptographicHash::Sha256).toHex())},
-            {"native_menu_dialog",true},{"cpu_image_and_preview",true},{"cancel_preserves_previous_image",true},
+            {"samples",roomSamples},{"native_menu_dialog",true},{"cpu_image_and_preview",true},{"cancel_preserves_previous_image",true},
             {"retry_after_cancel",true},{"missing_runtime_error",true},{"document_unchanged",window.document().data()==original}}).toJson());
         dialog->reject();QTest::qWait(30);
         qInfo("PASS: native render menu, real CPU room PNG and in-app preview, cancellation, retry, missing runtime, unchanged document.");

@@ -38,6 +38,9 @@ struct ScenePart {
     bool architecture;
 };
 QVector<GlbRoot> readGlb(const QByteArray &bytes,QString *error=nullptr);
+// One portable furniture mesh, without room extras, lights or cameras.
+QByteArray furnitureGlb(const QString &name,const QVector<Vertex> &vertices,
+                        const QVector<SurfaceMaterial> &surfaces);
 bool saveGlb(QString path,const QVector<Vertex> &vertices,const QVector<ScenePart> &parts,
              const QVector<SurfaceMaterial> &surfaces,
              const QJsonObject &room,const QJsonArray &objects,const QMatrix4x4 &camera,QString *error);

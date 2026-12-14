@@ -1,0 +1,171 @@
+// SPDX-License-Identifier: MIT
+// Native smoke test in two clean, isolated app processes. Only the synthetic
+// woven chair fixture is used. No user's model shelf is opened or modified.
+namespace {
+void requireStudio(bool ok,const char *message){
+    if(!ok)throw std::runtime_error(message);
+    qInfo().noquote()<<"PASS"<<message;
+}
+QByteArray studioBytes(const QString &path){
+    QFile f(path);
+    if(!f.open(QIODevice::ReadOnly))throw std::runtime_error("unreadable studio fixture");
+    return f.readAll();
+}
+void runStudioProcesses(const QDir &out){
+    QTemporaryDir tmp;
+    requireStudio(tmp.isValid(),"isolated model shelf");
+    const auto manifest=tmp.filePath("chairs.json");
+    const auto chair=tmp.filePath("chair.glb");
+    requireStudio(QFile::copy(":/assets/woven-chair.glb",chair),"synthetic chair available");
+    const auto source=studioBytes(chair);
+    const auto checksum=QString::fromLatin1(QCryptographicHash::hash(source,QCryptographicHash::Sha256).toHex());
+    QJsonObject item{{"name","Woven chair"},{"id","woven"},{"category","Seating"},{"root",0},
+                     {"file","chair.glb"},{"metresPerUnit",1},{"sha256",checksum},{"tags",QJsonArray{"indigo"}}};
+    const auto original=QJsonDocument(QJsonObject{{"schema","kriv.asset-library"},{"version",1},
+        {"name","Material studies"},{"assets",QJsonArray{item}}}).toJson();
+    QFile index(manifest);
+    requireStudio(index.open(QIODevice::WriteOnly) && index.write(original)==original.size(),"write fixture catalogue");
+    index.close();
+    QSettings settings(tmp.filePath("config/kriv/kriv.conf"),QSettings::IniFormat);
+    settings.setValue("interface/language","en");settings.setValue("interface/theme","graphite");
+    settings.setValue("catalog/manifests",QStringList{manifest});settings.sync();
+    requireStudio(settings.status()==QSettings::NoError,"isolated library settings");
+    for(const auto *mode:{"edit","reopen"}){
+        QProcess child;
+        auto env=QProcessEnvironment::systemEnvironment();
+        env.remove("KRIV_MOTION_QA");
+        env.insert("XDG_CONFIG_HOME",tmp.filePath("config"));
+        env.insert("XDG_DATA_HOME",tmp.filePath("data"));
+        env.insert("XDG_CACHE_HOME",tmp.filePath("cache"));
+        env.insert("KRIV_LIBRARY_QA",mode);
+        child.setProcessEnvironment(env);child.setProcessChannelMode(QProcess::ForwardedChannels);
+        child.start(QCoreApplication::applicationFilePath(),QStringList{"--verify-workspace",out.absolutePath()});
+        requireStudio(child.waitForFinished(35000) && child.exitStatus()==QProcess::NormalExit && child.exitCode()==0,
+                      "packaged library flow completed in an independent process");
+        requireStudio(source==studioBytes(chair) && original==studioBytes(manifest),
+                      "original library and chair are byte-for-byte untouched");
+    }
+}
+
+void exerciseLibrary(Window &window,const QDir &out){
+    requireStudio(qEnvironmentVariableIsSet("GITHUB_ACTIONS") && QApplication::platformName()=="xcb" &&
+                  !qgetenv("XDG_DATA_HOME").isEmpty() &&
+                  studio::Model::manifestPath().startsWith(QString::fromUtf8(qgetenv("XDG_DATA_HOME"))+"/"),
+                  "isolated X11 studio profile");
+    auto &doc=window.document();
+    doc.newModel();doc.setPlannerPlacement(false);
+    const auto starting=doc.data();
+    const auto undo=doc.undo.index();
+    auto *shelf=window.libraryList();
+    auto *launch=window.findChild<QToolButton *>("catalog-browse");
+    auto *query=window.findChild<QLineEdit *>("catalog-search");
+    requireStudio(launch && shelf && query,"quick shelf has an expanded browser action");
+    auto choose=[&](const QString &name){
+        query->setText(name);
+        const auto matches=shelf->findItems(name,Qt::MatchExactly);
+        requireStudio(matches.size()==1 && !matches.first()->isHidden(),"quick shelf search finds model");
+        shelf->setCurrentItem(matches.first());
+    };
+    auto open=[&](const QString &name){
+        choose(name);
+        launch->click();
+        QTest::qWait(100);
+        auto *sheet=window.findChild<QDialog *>("library-studio");
+        requireStudio(sheet && sheet->isVisible(),"native library workspace opens");
+        return sheet;
+    };
+    auto button=[](QDialog *sheet,const QString &id){
+        auto *b=sheet->findChild<QAbstractButton *>(id);
+        if(!b)throw std::runtime_error("missing object studio button");
+        QElapsedTimer t;t.start();while(!b->isEnabled() && t.elapsed()<5000)QTest::qWait(30);
+        if(!b->isEnabled())throw std::runtime_error("object studio button did not become ready");
+        return b;
+    };
+    auto capture=[&](QWidget *widget,const QString &name){
+        QTest::qWait(180);requireStudio(widget->grab().save(out.filePath(name+".png")),"captured native library frame");
+    };
+    const auto local=studio::Model::manifestPath();
+    QString error;
+    if(qgetenv("KRIV_LIBRARY_QA")=="edit"){
+        requireStudio(!QFileInfo::exists(local),"empty personal shelf before first edit");
+        auto *sheet=open("Woven chair");
+        auto *grid=sheet->findChild<QListWidget *>("studio-grid");
+        auto *categories=sheet->findChild<QTreeWidget *>("studio-categories");
+        auto *search=sheet->findChild<QLineEdit *>("studio-search");
+        requireStudio(grid && categories && search && grid->count()==17,"16 built-ins plus the public chair");
+        button(sheet,"studio-edit");
+        QTest::qWait(380);
+        capture(sheet,"library-browser");
+        const auto category=categories->findItems("Seating",Qt::MatchExactly);
+        requireStudio(category.size()==1,"discover Seating by category");
+        categories->setCurrentItem(category.first());search->setText("indigo seating");
+        button(sheet,"studio-list")->click();
+        int visible=0;for(int i=0;i<grid->count();++i)if(!grid->item(i)->isHidden())++visible;
+        requireStudio(visible==1 && grid->currentItem() && grid->currentItem()->text()=="Woven chair" &&
+                      shelf->currentItem()->text()=="Woven chair" && query->text()=="Woven chair",
+                      "tag and category filter leave the quick shelf independent");
+        button(sheet,"studio-edit")->click();
+        auto *parts=sheet->findChild<QTreeWidget *>("studio-parts");
+        requireStudio(parts && parts->topLevelItemCount()==14,"13 separately editable chair components plus whole model");
+        parts->setCurrentItem(parts->topLevelItem(2));
+        auto *tilt=sheet->findChild<QDoubleSpinBox *>("studio-rotate-x");
+        auto *lift=sheet->findChild<QDoubleSpinBox *>("studio-move-y");
+        auto *name=sheet->findChild<QLineEdit *>("studio-name");
+        requireStudio(tilt && lift && name,"edit component transform and model identity");
+        auto *visible=sheet->findChild<QCheckBox *>("studio-visible");
+        requireStudio(visible && visible->isChecked(),"back cushion starts visible");
+        visible->click();
+        requireStudio(!visible->isChecked() && !parts->topLevelItem(2)->text(1).isEmpty(),"hide the selected cushion");
+        visible->click();requireStudio(visible->isChecked(),"restore the cushion before editing");
+        tilt->setValue(-12.5);lift->setValue(65);
+        button(sheet,"studio-undo")->click();requireStudio(lift->value()==0,"studio undo affects only the model");
+        button(sheet,"studio-redo")->click();
+        button(sheet,"studio-paint-c46b48")->click();
+        name->setText("Sienna chair");
+        capture(sheet,"library-editor");
+        button(sheet,"studio-save")->click();
+        auto library=loadAssetLibrary(local,error);
+        requireStudio(library && library->assets.size()==1 && library->assets.first().id!="woven" &&
+                      library->assets.first().category=="Seating" && !library->assets.first().preview.isEmpty(),
+                      "non-destructive save creates a new model identity, category and thumbnail");
+        requireStudio(starting==doc.data() && undo==doc.undo.index() && query->text()=="Woven chair" &&
+                      shelf->currentItem() && shelf->currentItem()->text()=="Woven chair",
+                      "save did not change the open scene, selection, shelf search or undo history");
+        capture(sheet,"library-saved");
+        sheet->reject();QTest::qWait(60);return;
+    }
+    auto library=loadAssetLibrary(local,error);
+    requireStudio(library && library->assets.size()==1,"saved model discovered in a fresh process");
+    const auto copy=library->assets.first();
+    const auto bytes=studioBytes(copy.file);
+    const auto native=studio::Model::open(copy,bytes,true,error);
+    requireStudio(native && native->state.pieces.size()==13 && native->state.pieces[1].transform.finish==QColor("#c46b48") &&
+                  native->state.pieces[1].transform.rotation.x()==-12.5f,"native edit state retained after process restart");
+    const auto mesh=native->evaluate();
+    requireStudio(furnitureGlb(copy.name,mesh.mesh,mesh.materials)==bytes,"editable source reproduces the exact object-only placement GLB");
+    auto *original=open("Woven chair");button(original,"studio-place")->click();QTest::qWait(90);
+    requireStudio(doc.objects().size()==1 && doc.selectedObject()["catalogId"]=="woven","place original chair after restart");
+    const auto first=doc.selectedObject();
+    requireStudio(doc.move(doc.moved({-.72,0})),"position original to the left");
+    auto *saved=open("Sienna chair");button(saved,"studio-place")->click();QTest::qWait(90);
+    requireStudio(doc.objects().size()==2 && doc.selectedObject()["catalogId"]==copy.id &&
+                  doc.selectedObject()["asset"]==copy.sha256 && doc.selectedObject()["asset"]!=first["asset"] &&
+                  doc.data()["assets"].toObject().size()==2,"place original and independent derivative in one document");
+    doc.undo.undo();requireStudio(doc.objects().size()==1,"undo only the new placement");doc.undo.redo();
+    auto *again=open("Sienna chair");button(again,"studio-edit")->click();
+    auto *parts=again->findChild<QTreeWidget *>("studio-parts");
+    requireStudio(parts && parts->topLevelItemCount()==14,"reopen saved model for continued component editing");
+    parts->setCurrentItem(parts->topLevelItem(2));
+    auto *tilt=again->findChild<QDoubleSpinBox *>("studio-rotate-x");
+    auto *lift=again->findChild<QDoubleSpinBox *>("studio-move-y");
+    requireStudio(tilt && lift && tilt->value()==-12.5 && lift->value()==65,"recovered numerical values in editor");
+    button(again,"studio-box")->click();button(again,"studio-cylinder")->click();
+    button(again,"studio-duplicate")->click();button(again,"studio-remove")->click();
+    requireStudio(parts->topLevelItemCount()==16,"repair with new geometry, duplicate and delete part");
+    button(again,"studio-save-place")->click();QTest::qWait(90);
+    auto next=loadAssetLibrary(local,error);
+    requireStudio(next && next->assets.size()==2 && next->assets.last().id!=copy.id &&
+                  doc.objects().size()==3 && studioBytes(copy.file)==bytes,
+                  "continued edit saves and places a third design without replacing the first copy");
+}
+}

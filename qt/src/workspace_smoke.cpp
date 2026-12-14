@@ -1,5 +1,7 @@
 #include <QDockWidget>
 #include "user_settings.hpp"
+#include "library_model.hpp"
+#include <QCryptographicHash>
 #include "ui_preferences.hpp"
 #include <QSettings>
 #include <QDialog>
@@ -56,6 +58,7 @@ namespace kriv {
 #include "wall_view_smoke.inc"
 #include "decor_smoke.inc"
 #include "motion_smoke.inc"
+#include "library_studio_smoke.inc"
 int runPreferencesSmoke(Window &,const QString &);
 int runPublicQualityFrame(Window &,const QString &);
 int runDirectLightSmoke(Window &,const QString &);
@@ -72,7 +75,8 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         if(qEnvironmentVariableIsSet("KRIV_PUBLIC_QUALITY_FRAME"))return runPublicQualityFrame(window,directory);
         if(qEnvironmentVariableIsSet("KRIV_PUBLIC_LIGHT_FIXTURE"))return runDirectLightSmoke(window,directory);
         auto frame=[&](const char *name){QTest::qWait(150);require(window.grab().save(out.filePath(name)),"actual Qt window captured");};
-        if(qEnvironmentVariableIsSet("KRIV_MOTION_QA")){exerciseMotion(window,out);return 0;}
+        if(qEnvironmentVariableIsSet("KRIV_LIBRARY_QA")){exerciseLibrary(window,out);return 0;}
+        if(qEnvironmentVariableIsSet("KRIV_MOTION_QA")){exerciseMotion(window,out);runStudioProcesses(out);return 0;}
         if(qEnvironmentVariableIsSet("KRIV_WALL_VIEW_QA")){exerciseWallView(window,out);return 0;}
         if(qEnvironmentVariableIsSet("KRIV_CONTROL_QA")){
             auto *updates=window.findChild<QMenu *>("updates-menu");

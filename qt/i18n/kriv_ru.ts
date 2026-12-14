@@ -69,6 +69,377 @@
         </message>
     </context>
     <context>
+        <name>LibraryStudio</name>
+        <message>
+            <source> mm</source>
+            <translation> мм</translation>
+        </message>
+        <message>
+            <source>%1 copy</source>
+            <translation>%1 (копия)</translation>
+        </message>
+        <message>
+            <source>%1 × %2 × %3 mm</source>
+            <translation>%1 × %2 × %3 мм</translation>
+        </message>
+        <message>
+            <source>3D view</source>
+            <translation>3D-вид</translation>
+        </message>
+        <message>
+            <source>All categories</source>
+            <translation>Все категории</translation>
+        </message>
+        <message>
+            <source>All models</source>
+            <translation>Все модели</translation>
+        </message>
+        <message>
+            <source>Beds</source>
+            <translation>Кровати</translation>
+        </message>
+        <message>
+            <source>Box</source>
+            <translation>Блок</translation>
+        </message>
+        <message>
+            <source>Browse models…</source>
+            <translation>Обзор моделей…</translation>
+        </message>
+        <message>
+            <source>Cannot write to My models.</source>
+            <translation>Не удалось записать в «Мои модели».</translation>
+        </message>
+        <message>
+            <source>Categories</source>
+            <translation>Категории</translation>
+        </message>
+        <message>
+            <source>Category</source>
+            <translation>Категория</translation>
+        </message>
+        <message>
+            <source>Choose a name and category of up to 120 characters.</source>
+            <translation>Введите название и категорию до 120 символов.</translation>
+        </message>
+        <message>
+            <source>Click a part    |    Drag to orbit    |    Shift-drag to pan    |    Wheel to zoom    |    F to frame</source>
+            <translation>Щелчок: выбор детали    |    Перетаскивание: осмотр    |    Shift: сдвиг    |    Колесо: масштаб    |    F: вписать</translation>
+        </message>
+        <message>
+            <source>Could not save the model preview.</source>
+            <translation>Не удалось сохранить миниатюру модели.</translation>
+        </message>
+        <message>
+            <source>Cylinder</source>
+            <translation>Цилиндр</translation>
+        </message>
+        <message>
+            <source>Decor</source>
+            <translation>Декор</translation>
+        </message>
+        <message>
+            <source>Double-click to edit    |    Enter to place</source>
+            <translation>Двойной щелчок: изменить    |    Enter: разместить</translation>
+        </message>
+        <message>
+            <source>Drag to orbit. Shift-drag to pan. Double-click to edit.</source>
+            <translation>Тяните для осмотра, с Shift для сдвига. Двойной щелчок для правки.</translation>
+        </message>
+        <message>
+            <source>Duplicate part</source>
+            <translation>Дублировать деталь</translation>
+        </message>
+        <message>
+            <source>Edit a copy without changing the source</source>
+            <translation>Редактировать копию, сохранив оригинал</translation>
+        </message>
+        <message>
+            <source>Edit model</source>
+            <translation>Изменить</translation>
+        </message>
+        <message>
+            <source>Finish</source>
+            <translation>Отделка</translation>
+        </message>
+        <message>
+            <source>Frame model</source>
+            <translation>Вписать модель</translation>
+        </message>
+        <message>
+            <source>Front</source>
+            <translation>Спереди</translation>
+        </message>
+        <message>
+            <source>Furniture library</source>
+            <translation>Библиотека мебели</translation>
+        </message>
+        <message>
+            <source>Hidden</source>
+            <translation>Скрыто</translation>
+        </message>
+        <message>
+            <source>Invalid source scale.</source>
+            <translation>Неверный масштаб исходной модели.</translation>
+        </message>
+        <message>
+            <source>Keep at least one visible part.</source>
+            <translation>Оставьте видимой хотя бы одну деталь.</translation>
+        </message>
+        <message>
+            <source>Keep proportions when resizing</source>
+            <translation>Сохранять пропорции при изменении размера</translation>
+        </message>
+        <message>
+            <source>Libraries</source>
+            <translation>Библиотеки</translation>
+        </message>
+        <message>
+            <source>Library</source>
+            <translation>Библиотека</translation>
+        </message>
+        <message>
+            <source>Lighting</source>
+            <translation>Освещение</translation>
+        </message>
+        <message>
+            <source>Link</source>
+            <translation>Связать</translation>
+        </message>
+        <message>
+            <source>List</source>
+            <translation>Список</translation>
+        </message>
+        <message>
+            <source>Model identity collision. Try again.</source>
+            <translation>Идентификатор модели уже занят. Повторите попытку.</translation>
+        </message>
+        <message>
+            <source>Model name</source>
+            <translation>Название модели</translation>
+        </message>
+        <message>
+            <source>Model validation failed.</source>
+            <translation>Не удалось проверить модель.</translation>
+        </message>
+        <message>
+            <source>Models: %1</source>
+            <translation>Моделей: %1</translation>
+        </message>
+        <message>
+            <source>My models</source>
+            <translation>Мои модели</translation>
+        </message>
+        <message>
+            <source>My models has reached its catalogue size limit.</source>
+            <translation>Каталог «Мои модели» достиг предельного размера.</translation>
+        </message>
+        <message>
+            <source>My models is busy. Try again in a moment.</source>
+            <translation>Каталог «Мои модели» занят. Повторите попытку чуть позже.</translation>
+        </message>
+        <message>
+            <source>No models</source>
+            <translation>Нет моделей</translation>
+        </message>
+        <message>
+            <source>Object editor</source>
+            <translation>Редактор модели</translation>
+        </message>
+        <message>
+            <source>Offset</source>
+            <translation>Смещение</translation>
+        </message>
+        <message>
+            <source>Original finish</source>
+            <translation>Исходная отделка</translation>
+        </message>
+        <message>
+            <source>Original material</source>
+            <translation>Исходный материал</translation>
+        </message>
+        <message>
+            <source>Overall width × depth × height</source>
+            <translation>Ширина × глубина × высота всей модели</translation>
+        </message>
+        <message>
+            <source>Part</source>
+            <translation>Деталь</translation>
+        </message>
+        <message>
+            <source>Part name</source>
+            <translation>Имя детали</translation>
+        </message>
+        <message>
+            <source>Parts</source>
+            <translation>Детали</translation>
+        </message>
+        <message>
+            <source>Place</source>
+            <translation>Разместить</translation>
+        </message>
+        <message>
+            <source>Place in the scene</source>
+            <translation>Разместить в сцене</translation>
+        </message>
+        <message>
+            <source>Preparing preview…</source>
+            <translation>Загрузка модели…</translation>
+        </message>
+        <message>
+            <source>Redo</source>
+            <translation>Повторить</translation>
+        </message>
+        <message>
+            <source>Remove part</source>
+            <translation>Удалить деталь</translation>
+        </message>
+        <message>
+            <source>Reset transform</source>
+            <translation>Сбросить трансформацию</translation>
+        </message>
+        <message>
+            <source>Right</source>
+            <translation>Справа</translation>
+        </message>
+        <message>
+            <source>Rotation</source>
+            <translation>Поворот</translation>
+        </message>
+        <message>
+            <source>Save &amp;&amp; place</source>
+            <translation>Сохранить и разместить</translation>
+        </message>
+        <message>
+            <source>Save copy</source>
+            <translation>Сохранить копию</translation>
+        </message>
+        <message>
+            <source>Save the edited model before leaving?</source>
+            <translation>Сохранить изменения модели перед выходом?</translation>
+        </message>
+        <message>
+            <source>Save to My models without replacing the original</source>
+            <translation>Сохранить в «Мои модели» без замены оригинала</translation>
+        </message>
+        <message>
+            <source>Scene</source>
+            <translation>Сцена</translation>
+        </message>
+        <message>
+            <source>Search models, tags and categories</source>
+            <translation>Поиск по моделям, меткам и категориям</translation>
+        </message>
+        <message>
+            <source>Seating</source>
+            <translation>Мягкая мебель и стулья</translation>
+        </message>
+        <message>
+            <source>Select a category or type a new one</source>
+            <translation>Выберите категорию или введите новую</translation>
+        </message>
+        <message>
+            <source>Select a furniture mesh.</source>
+            <translation>Выберите геометрию мебели.</translation>
+        </message>
+        <message>
+            <source>Show grid</source>
+            <translation>Показать сетку</translation>
+        </message>
+        <message>
+            <source>Size</source>
+            <translation>Размер</translation>
+        </message>
+        <message>
+            <source>Storage</source>
+            <translation>Хранение</translation>
+        </message>
+        <message>
+            <source>Tables</source>
+            <translation>Столы</translation>
+        </message>
+        <message>
+            <source>Textiles</source>
+            <translation>Текстиль</translation>
+        </message>
+        <message>
+            <source>The built-in model is unavailable.</source>
+            <translation>Встроенная модель недоступна.</translation>
+        </message>
+        <message>
+            <source>The editable model is too large.</source>
+            <translation>Редактируемая модель слишком велика.</translation>
+        </message>
+        <message>
+            <source>The editable source does not match this model.</source>
+            <translation>Исходник не соответствует модели.</translation>
+        </message>
+        <message>
+            <source>The editable source is missing or unreadable.</source>
+            <translation>Не удалось найти или открыть редактируемый исходник.</translation>
+        </message>
+        <message>
+            <source>The evaluated object exceeds the 20 MB GLB limit.</source>
+            <translation>Полученный GLB превышает лимит 20 МБ.</translation>
+        </message>
+        <message>
+            <source>The model exceeds 30 m.</source>
+            <translation>Размер модели превышает 30 м.</translation>
+        </message>
+        <message>
+            <source>The original mesh is damaged.</source>
+            <translation>Исходная сетка повреждена.</translation>
+        </message>
+        <message>
+            <source>This model does not match its catalogue checksum.</source>
+            <translation>Контрольная сумма модели не совпадает с указанной в каталоге.</translation>
+        </message>
+        <message>
+            <source>This model has reached its part or mesh limit.</source>
+            <translation>Достигнут лимит деталей или полигонов модели.</translation>
+        </message>
+        <message>
+            <source>This model's edit history is invalid.</source>
+            <translation>Данные редактирования модели повреждены.</translation>
+        </message>
+        <message>
+            <source>Thumbnail size</source>
+            <translation>Размер миниатюр</translation>
+        </message>
+        <message>
+            <source>Tiles</source>
+            <translation>Плитки</translation>
+        </message>
+        <message>
+            <source>Top</source>
+            <translation>Сверху</translation>
+        </message>
+        <message>
+            <source>Try a different search or category.</source>
+            <translation>Измените запрос или выберите другую категорию.</translation>
+        </message>
+        <message>
+            <source>Undo</source>
+            <translation>Отменить</translation>
+        </message>
+        <message>
+            <source>Unknown local model identity.</source>
+            <translation>Неизвестный идентификатор локальной модели.</translation>
+        </message>
+        <message>
+            <source>Use Edit model to make your first copy.</source>
+            <translation>Чтобы создать первую копию, нажмите «Изменить».</translation>
+        </message>
+        <message>
+            <source>Visible</source>
+            <translation>Видно</translation>
+        </message>
+        <message>
+            <source>Whole model</source>
+            <translation>Вся модель</translation>
+        </message>
+    </context>
+    <context>
         <name>RenderErrors</name>
         <message>
             <source>Cycles did not produce a PNG with the requested dimensions.</source>

@@ -308,9 +308,9 @@ QVector<GlbRoot> readGlb(const QByteArray &bytes,QString *error) {
     return roots;
 }
 
-bool saveGlb(QString path,const QVector<Vertex> &vertices,const QVector<ScenePart> &parts,
-             const QVector<SurfaceMaterial> &surfaces,const QJsonObject &room,const QJsonArray &objects,const QMatrix4x4 &camera,QString *error) {
-    if (vertices.isEmpty()) return fail(error,"No room geometry to export.");
+static QByteArray encodeGlb(const QVector<Vertex> &vertices,const QVector<ScenePart> &parts,
+                            const QVector<SurfaceMaterial> &surfaces,const QJsonObject *scene,
+                            const QJsonArray &objects,const QMatrix4x4 &camera) {
     QJsonArray nodes, sceneNodes, meshes, materials, views, access, images, textures, samplers;
     QByteArray binary;
     materials.append(QJsonObject{{"name","Matte surfaces"},{"doubleSided",true},{"pbrMetallicRoughness",
@@ -401,52 +401,58 @@ bool saveGlb(QString path,const QVector<Vertex> &vertices,const QVector<ScenePar
         appendNode(node);
         meshes.append(QJsonObject{{"name",part.name},{"primitives",primitives}});
     }
-    QJsonArray transform;
-    for (int i=0;i<16;++i) transform.append(double(camera.constData()[i]));
-    appendNode({{"name","KRIV Camera"},{"camera",0},{"matrix",transform}});
-    QJsonArray lights;
-    auto light=[&](const QString &name,const QString &type,QJsonObject node,double intensity,QJsonArray color,QJsonObject extras={}) {
-        node.insert("name",name);
-        node.insert("extensions",QJsonObject{{"KHR_lights_punctual",QJsonObject{{"light",lights.size()}}}});
-        QJsonObject properties{{"name",name},{"type",type},{"intensity",intensity},{"color",color}};
-        if (!extras.isEmpty()) properties.insert("extras",extras);
-        lights.append(properties);
-        appendNode(node);
-    };
-    const auto sun=QQuaternion::rotationTo({0,0,-1},{.48f,-.82f,.43f}).normalized();
-    const auto preset=room.value("lighting").toInt();
-    // KHR_lights_punctual directional intensity is in lux. The graph is a
-    // dimensionless gain, so carry the preset's nominal value separately.
-    const auto nominalLux=preset==2?144.0:preset==1?936.0:1944.0;
-    const auto key=evaluateLightGraph(room);
-    light("Daylight","directional",{{"rotation",QJsonArray{sun.x(),sun.y(),sun.z(),sun.scalar()}}},
-          nominalLux*key.gain,xyz(key.colour),{{"krivNominalLux",nominalLux}});
-    for (const auto &entry : objects) {
-        const auto item=entry.toObject();
-        if (!isLuminaire(item) || !item.value("on").toBool()) continue;
-        const auto beam=emitterBeam(item);
-        QJsonObject node{{"translation",xyz(emitterPosition(item))}};
-        if(beam.radians>0){
-            const auto q=QQuaternion::rotationTo({0,0,-1},beam.axis).normalized();
-            node["rotation"]=QJsonArray{q.x(),q.y(),q.z(),q.scalar()};
-        }
-        light(item.value("name").toString(),beam.radians>0?"spot":"point",node,
-              emitterPower(item)*130,xyz(emitterTint(item)));
-        if(beam.radians>0){
-            const double outer=beam.radians*.5;
-            auto spot=lights.last().toObject();
-            spot["spot"]=QJsonObject{{"outerConeAngle",outer},{"innerConeAngle",std::acos(.30+.70*std::cos(outer))}};
-            lights.replace(lights.size()-1,spot);
-        }
-    }
     QJsonObject model{{"asset",QJsonObject{{"version","2.0"},{"generator","kriv Qt"}}},{"scene",0},
-        {"scenes",QJsonArray{QJsonObject{{"name","kriv room"},{"nodes",sceneNodes},{"extras",QJsonObject{{"krivRoom",room}}}}}},
         {"nodes",nodes},{"meshes",meshes},{"materials",materials},{"bufferViews",views},{"accessors",access},
-        {"buffers",QJsonArray{QJsonObject{{"byteLength",binary.size()}}}},
-        {"cameras",QJsonArray{QJsonObject{{"type","perspective"},{"name","KRIV Camera"},
-            {"perspective",QJsonObject{{"yfov",.76794487},{"znear",.035},{"zfar",400.0}}}}}},
-        {"extensionsUsed",QJsonArray{"KHR_lights_punctual"}},
-        {"extensions",QJsonObject{{"KHR_lights_punctual",QJsonObject{{"lights",lights}}}}}};
+        {"buffers",QJsonArray{QJsonObject{{"byteLength",binary.size()}}}}};
+    if (!scene) {
+        model.insert("scenes",QJsonArray{QJsonObject{{"nodes",sceneNodes}}});
+    } else {
+        const auto &room=*scene;
+        QJsonArray transform;
+        for (int i=0;i<16;++i) transform.append(double(camera.constData()[i]));
+        appendNode({{"name","KRIV Camera"},{"camera",0},{"matrix",transform}});
+        QJsonArray lights;
+        auto light=[&](const QString &name,const QString &type,QJsonObject node,double intensity,QJsonArray color,QJsonObject extras={}) {
+            node.insert("name",name);
+            node.insert("extensions",QJsonObject{{"KHR_lights_punctual",QJsonObject{{"light",lights.size()}}}});
+            QJsonObject properties{{"name",name},{"type",type},{"intensity",intensity},{"color",color}};
+            if (!extras.isEmpty()) properties.insert("extras",extras);
+            lights.append(properties);
+            appendNode(node);
+        };
+        const auto sun=QQuaternion::rotationTo({0,0,-1},{.48f,-.82f,.43f}).normalized();
+        const auto preset=room.value("lighting").toInt();
+        // KHR_lights_punctual directional intensity is in lux. The graph is a
+        // dimensionless gain, so carry the preset's nominal value separately.
+        const auto nominalLux=preset==2?144.0:preset==1?936.0:1944.0;
+        const auto key=evaluateLightGraph(room);
+        light("Daylight","directional",{{"rotation",QJsonArray{sun.x(),sun.y(),sun.z(),sun.scalar()}}},
+              nominalLux*key.gain,xyz(key.colour),{{"krivNominalLux",nominalLux}});
+        for (const auto &entry : objects) {
+            const auto item=entry.toObject();
+            if (!isLuminaire(item) || !item.value("on").toBool()) continue;
+            const auto beam=emitterBeam(item);
+            QJsonObject node{{"translation",xyz(emitterPosition(item))}};
+            if(beam.radians>0){
+                const auto q=QQuaternion::rotationTo({0,0,-1},beam.axis).normalized();
+                node["rotation"]=QJsonArray{q.x(),q.y(),q.z(),q.scalar()};
+            }
+            light(item.value("name").toString(),beam.radians>0?"spot":"point",node,
+                  emitterPower(item)*130,xyz(emitterTint(item)));
+            if(beam.radians>0){
+                const double outer=beam.radians*.5;
+                auto spot=lights.last().toObject();
+                spot["spot"]=QJsonObject{{"outerConeAngle",outer},{"innerConeAngle",std::acos(.30+.70*std::cos(outer))}};
+                lights.replace(lights.size()-1,spot);
+            }
+        }
+        model.insert("nodes",nodes);
+        model.insert("scenes",QJsonArray{QJsonObject{{"name","kriv room"},{"nodes",sceneNodes},{"extras",QJsonObject{{"krivRoom",room}}}}});
+        model.insert("cameras",QJsonArray{QJsonObject{{"type","perspective"},{"name","KRIV Camera"},
+            {"perspective",QJsonObject{{"yfov",.76794487},{"znear",.035},{"zfar",400.0}}}}});
+        model.insert("extensionsUsed",QJsonArray{"KHR_lights_punctual"});
+        model.insert("extensions",QJsonObject{{"KHR_lights_punctual",QJsonObject{{"lights",lights}}}});
+    }
     if (!textures.isEmpty()) {
         model.insert("images",images);
         model.insert("textures",textures);
@@ -459,9 +465,23 @@ bool saveGlb(QString path,const QVector<Vertex> &vertices,const QVector<ScenePar
     word(header,json.size()); word(header,JsonMagic);
     json.prepend(header);
     word(json,binary.size()); word(json,BinMagic);
+    json.append(binary);
+    return json;
+}
+
+QByteArray furnitureGlb(const QString &name,const QVector<Vertex> &vertices,const QVector<SurfaceMaterial> &surfaces) {
+    if(vertices.isEmpty() || vertices.size()%3 || vertices.size()>MaxVertices)return {};
+    for(const Vertex &v:vertices)if(v.appearance>=surfaces.size() || !finite(position(v)))return {};
+    return encodeGlb(vertices,{{0,int(vertices.size()),name,false}},surfaces,nullptr,{},{});
+}
+
+bool saveGlb(QString path,const QVector<Vertex> &vertices,const QVector<ScenePart> &parts,
+             const QVector<SurfaceMaterial> &surfaces,const QJsonObject &room,const QJsonArray &objects,const QMatrix4x4 &camera,QString *error) {
+    if (vertices.isEmpty()) return fail(error,"No room geometry to export.");
+    const auto bytes=encodeGlb(vertices,parts,surfaces,&room,objects,camera);
     QSaveFile file(path);
-    if (!file.open(QIODevice::WriteOnly) || file.write(json)!=json.size() ||
-        file.write(binary)!=binary.size() || !file.commit()) return fail(error,file.errorString());
+    if (!file.open(QIODevice::WriteOnly) || file.write(bytes)!=bytes.size() || !file.commit())
+        return fail(error,file.errorString());
     return true;
 }
 }

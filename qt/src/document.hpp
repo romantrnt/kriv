@@ -105,6 +105,7 @@ public:
     std::optional<PreparedFurniture> prepareFurniture(const QByteArray &bytes,int node,double scale,
                                                       const QString &name,QString *reason) const;
     bool replaceTextile(const PreparedFurniture &prepared,QString *reason);
+    bool placeBuiltin(const QString &kind,QString *reason);
     bool placeFurniture(const PreparedFurniture &prepared,std::optional<QPointF> position,QString *reason,bool fromPreview=false);
     void removeSelection();
     bool bindMotionParent(const QString &id,const QString &parentId);
@@ -128,6 +129,7 @@ signals:
     void selectionChanged();
 
 private:
+    bool resolveFurniturePosition(QJsonObject &item,std::optional<QPointF> position,QString *reason,bool fromPreview) const;
     friend class Edit;
     bool editDatums(QJsonObject datums,const QString &label,QString *error);
     bool storeCad(QJsonObject item,const QString &operation,QString *error);

@@ -5,7 +5,8 @@
 class QMainWindow;
 class QMenu;
 namespace kriv {
-enum class UpdatePlatform { WindowsInstaller, WindowsPortable, LinuxAppImage, LinuxArchArchive, LinuxManaged, Unsupported };
+enum class UpdatePlatform { WindowsInstaller, WindowsPortable, LinuxAppImage, LinuxArchArchive, LinuxManaged, Unsupported, LinuxArchPortable };
+UpdatePlatform currentUpdatePlatform();
 struct UpdateInfo {
     QString version, assetName, expectedSha256;
     QUrl page, download, checksums;

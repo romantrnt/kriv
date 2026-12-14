@@ -56,26 +56,33 @@ bool sha256(const QString &s) {
 QString assetUrl(const QString &tag,const QString &name) {
     return repository+"releases/download/"+tag+"/"+name;
 }
-UpdatePlatform currentPlatform() {
+} // namespace
+UpdatePlatform currentUpdatePlatform() {
     const auto arch=QSysInfo::buildCpuArchitecture().toLower();
     if(arch!="x86_64"&&arch!="amd64")return UpdatePlatform::Unsupported;
 #ifdef Q_OS_WIN
     return QFileInfo::exists(QApplication::applicationDirPath()+"/kriv-installation.ini")
         ?UpdatePlatform::WindowsInstaller:UpdatePlatform::WindowsPortable;
 #elif defined(Q_OS_LINUX)
-    if(!qEnvironmentVariableIsEmpty("APPIMAGE")||qEnvironmentVariable("KRIV_INSTALL_KIND")=="appimage")
+    const auto kind=qEnvironmentVariable("KRIV_INSTALL_KIND");
+    if(kind=="arch-portable")return UpdatePlatform::LinuxArchPortable;
+    if(!qEnvironmentVariableIsEmpty("APPIMAGE")||kind=="appimage")
         return UpdatePlatform::LinuxAppImage;
     const auto appdir=QFileInfo(QApplication::applicationDirPath()).canonicalFilePath();
-    if(qEnvironmentVariable("KRIV_INSTALL_KIND")=="pacman"||
+    if(kind=="pacman"||
        (appdir=="/opt/kriv"&&!QDir("/var/lib/pacman/local").entryList({"kriv-*"},QDir::Dirs|QDir::NoDotAndDotDot).isEmpty()))
         return UpdatePlatform::LinuxManaged;
-    if(QFileInfo::exists(appdir+"/ARCH-RUNTIME.txt")||qEnvironmentVariable("KRIV_INSTALL_KIND")=="arch-archive")
+    // Older portable launchers used the same marker as the system-library
+    // archive. Never swap a bundled Qt/OIIO kit for that smaller package.
+    if(QFileInfo::exists(appdir+"/ARCH-RUNTIME.txt")||kind=="arch-archive") {
+        if(QFileInfo::exists(appdir+"/lib/libQt6Core.so.6"))
+            return UpdatePlatform::LinuxArchPortable;
         return UpdatePlatform::LinuxArchArchive;
+    }
     return UpdatePlatform::Unsupported;
 #else
     return UpdatePlatform::Unsupported;
 #endif
-}
 }
 bool permittedUpdateDownload(const QUrl &url) {
     const auto host=url.host().toLower();
@@ -111,6 +118,7 @@ UpdateCheck inspectRelease(const QByteArray &bytes,const QString &current,Update
     if(platform==UpdatePlatform::WindowsPortable)names={QString("kriv-%1-windows-x64.zip").arg(version)};
     if(platform==UpdatePlatform::LinuxAppImage)names={QString("kriv-%1-linux-x86_64.AppImage").arg(version)};
     if(platform==UpdatePlatform::LinuxArchArchive)names={QString("kriv-%1-arch-x86_64.tar.gz").arg(version)};
+    if(platform==UpdatePlatform::LinuxArchPortable)names={QString("kriv-%1-arch-portable-x86_64.tar.gz").arg(version)};
     if(names.isEmpty()){result.error="No update package for this platform.";return result;}
     QJsonObject asset; QUrl checksums;
     const auto assets=json.value("assets").toArray();
@@ -178,7 +186,7 @@ bool permittedNetwork(const QUrl &url) {
 using InstallerLauncher=std::function<bool(const UpdateInstallPlan &,QString *)>;
 class UpdateService final:public QObject {
 public:
-    UpdateService(QMainWindow *window,QMenu *target,UpdateInstallContext context=updateInstallContext(currentPlatform()),
+    UpdateService(QMainWindow *window,QMenu *target,UpdateInstallContext context=updateInstallContext(currentUpdatePlatform()),
         QNetworkAccessManager *provided=nullptr,QString installed={},InstallerLauncher launcher={},bool quit=true)
         :QObject(window),owner(window),network(this),transport(provided?provided:&network),installContext(std::move(context)),
         installedVersion(installed.isEmpty()?QApplication::applicationVersion():installed),launch(launcher?std::move(launcher):launchUpdateInstall),quitAfterHandoff(quit) {

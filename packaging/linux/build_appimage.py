@@ -36,7 +36,7 @@ def portable_archive(payload,output,version,revision):
     output.mkdir(parents=True,exist_ok=True)
     (payload/"run.sh").write_text(
         '#!/bin/sh\nset -eu\nHERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)\n'
-        'export KRIV_INSTALL_KIND=arch-archive\n'
+        'export KRIV_INSTALL_KIND=arch-portable\n'
         'export LD_LIBRARY_PATH="$HERE/lib§{LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"\n'
         'exec "$HERE/kriv-qt" "$@"\n'.replace("§","$"))
     (payload/"run.sh").chmod(0o755)

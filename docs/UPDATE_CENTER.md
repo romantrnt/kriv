@@ -23,7 +23,8 @@ Only public stable GitHub Releases in romantrnt/kriv are accepted. Exact reposit
 | Owned writable type2 AppImage in an owned writable directory | Stage on the same filesystem, verify again, retain the original as a recovery file, replace by renaming, and restart. The visible new application acknowledges startup through its private local update cache. An immediate failed startup restores and restarts the original. |
 | Read-only/shared/unowned AppImage | Explain why replacement is unavailable and offer saving a verified new copy to another filename; never overwrite the running image through this fallback. |
 | pacman | Explain that the system package manager owns the installation; offer no application installer. |
-| Windows portable ZIP / Arch archive | Retain the distribution format and offer a verified copy. Automatic unpacking/replacement of these directory distributions is not implemented. |
+| Arch portable archive with bundled libraries | Offer a verified copy of `kriv-<version>-arch-portable-x86_64.tar.gz`. Extract it into a new directory and run `./run.sh`. If it is missing, do not substitute the system-library archive. |
+| Windows portable ZIP / Arch system-library archive | Offer a verified copy in the same format. Extract it separately; the working directory is not replaced. |
 
 Windows Setup can be cancelled or blocked by Windows policy/SmartScreen. The helper does not override that decision. Invalid publisher signatures are rejected; a genuinely unsigned installer is described as unsigned. An existing other kriv process prevents Setup rather than terminating another project. The helper is copied outside the installation directory and links only system libraries, avoiding locked application DLLs.
 

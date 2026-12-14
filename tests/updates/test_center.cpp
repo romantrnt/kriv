@@ -80,7 +80,8 @@ protected:
 struct Fixture {
     QTemporaryDir root;Window window;Network network;UpdateInstallContext context;QByteArray payload;UpdateInfo info;
     int launches=0;bool launchOk=true;UpdateInstallPlan captured;
-    Fixture() {
+    explicit Fixture(bool useCurrent=false) {
+        Q_UNUSED(useCurrent);
         context.cacheDirectory=root.path()+"/profile/updates";context.parentPid=999999999;
 #ifdef Q_OS_WIN
         context.platform=UpdatePlatform::WindowsInstaller;context.executable=QApplication::applicationFilePath();
@@ -90,6 +91,14 @@ struct Fixture {
         context.platform=UpdatePlatform::LinuxAppImage;context.executable="/fixture/old/kriv";
         context.scriptAppImageFixture=true;context.appImage=root.path()+"/Application.AppImage";put(context.appImage,"#!/bin/sh\necho 'kriv 0.8.0'\n",true);
         payload="#!/bin/sh\necho 'kriv 0.9.0'\n";info.assetName="kriv-0.9.0-linux-x86_64.AppImage";
+#endif
+#ifdef Q_OS_LINUX
+        if(useCurrent) {
+            context.platform=currentUpdatePlatform();
+            context.appImage.clear();
+            payload="synthetic portable archive";
+            info.assetName="kriv-0.9.0-arch-portable-x86_64.tar.gz";
+        }
 #endif
         window.project=root.path()+"/owner-project.kriv";put(window.project,"original fixture project\n");
         info.version="0.9.0";info.size=payload.size();info.expectedSha256=QString::fromLatin1(digest(payload));
@@ -145,6 +154,24 @@ private slots:
         QCOMPARE(f.network.requested.size(),0);
         QVERIFY(!QSettings().value("updates/notifyOnStartup").toBool());
     }
+#ifdef Q_OS_LINUX
+    void portableArchiveKeepsItsBundledDependencies() {
+        const auto previous=qgetenv("KRIV_INSTALL_KIND");
+        qputenv("KRIV_INSTALL_KIND","arch-portable");
+        Fixture f(true);
+        if(previous.isNull())qunsetenv("KRIV_INSTALL_KIND");else qputenv("KRIV_INSTALL_KIND",previous);
+        QCOMPARE(f.context.platform,UpdatePlatform::LinuxArchPortable);
+        f.window.dirty=true;
+        f.check();QTRY_COMPARE(f.state(),QString("available"));
+        QVERIFY(f.window.findChild<QLabel *>("update-package")->text().contains(f.info.assetName));
+        f.button("download-update")->click();QTRY_COMPARE(f.state(),QString("ready"));
+        QCOMPARE(get(f.downloadPath()),f.payload);
+        QVERIFY(f.button("save-update-copy")->isVisible());
+        QVERIFY(!f.button("install-update")->isEnabled());
+        QCOMPARE(f.launches,0);QCOMPARE(f.window.closes,0);
+        QVERIFY(f.window.dirty);
+    }
+#endif
     void oneWindowShowsVersionsAndNotes() {
         Fixture f;f.check();QTRY_COMPARE(f.state(),QString("available"));
         QVERIFY(f.window.findChild<QLabel *>("installed-version")->text().contains("0.8.0"));

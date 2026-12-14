@@ -22,7 +22,7 @@ QByteArray release(const QStringList &names,const QString &version="0.8.0") {
         {"html_url","https://github.com/romantrnt/kriv/releases/tag/v"+version},{"assets",assets}}).toJson();
 }
 QStringList packages() {return {"kriv-0.8.0-windows-x64-setup.exe","kriv-0.8.0-windows-x64.zip",
-    "kriv-0.8.0-linux-x86_64.AppImage","kriv-0.8.0-arch-x86_64.tar.gz","SHA256SUMS"};}
+    "kriv-0.8.0-linux-x86_64.AppImage","kriv-0.8.0-arch-x86_64.tar.gz","kriv-0.8.0-arch-portable-x86_64.tar.gz","SHA256SUMS"};}
 }
 class UpdatesTest:public QObject {
     Q_OBJECT
@@ -41,6 +41,7 @@ private slots:
             {UpdatePlatform::WindowsInstaller,"kriv-0.8.0-windows-x64-setup.exe"},
             {UpdatePlatform::WindowsPortable,"kriv-0.8.0-windows-x64.zip"},
             {UpdatePlatform::LinuxAppImage,"kriv-0.8.0-linux-x86_64.AppImage"},
+            {UpdatePlatform::LinuxArchPortable,"kriv-0.8.0-arch-portable-x86_64.tar.gz"},
             {UpdatePlatform::LinuxArchArchive,"kriv-0.8.0-arch-x86_64.tar.gz"}}) {
             const auto result=inspectRelease(json,"0.7.0",row.first);
             QVERIFY2(result.error.isEmpty(),qPrintable(result.error));QVERIFY(result.newer);
@@ -50,6 +51,12 @@ private slots:
         QVERIFY(managed.newer);QVERIFY(managed.release.managed);QVERIFY(managed.release.download.isEmpty());
         QVERIFY(!inspectRelease(release({"kriv-0.8.0-windows-x64.zip"}),"0.7.0",UpdatePlatform::WindowsInstaller).error.isEmpty());
         QVERIFY(!inspectRelease(release({"kriv-0.8.0-arch-x86_64.tar.gz"}),"0.7.0",UpdatePlatform::LinuxAppImage).error.isEmpty());
+    }
+    void archArchiveFormatsCannotSubstituteForEachOther() {
+        const auto thin=release({"kriv-0.8.0-arch-x86_64.tar.gz"});
+        const auto full=release({"kriv-0.8.0-arch-portable-x86_64.tar.gz"});
+        QVERIFY(!inspectRelease(thin,"0.7.0",UpdatePlatform::LinuxArchPortable).error.isEmpty());
+        QVERIFY(!inspectRelease(full,"0.7.0",UpdatePlatform::LinuxArchArchive).error.isEmpty());
     }
     void stableNewerOnly() {
         QVERIFY(!inspectRelease(release(packages()),"0.8.0",UpdatePlatform::WindowsPortable).newer);

@@ -434,9 +434,6 @@ void Window::buildProperties() {
             statusBar()->showMessage(error.isEmpty()?tr("Cannot move the object and its linked parts."):error,6500);
         });
     }
-    // Primary manipulation deserves the first reachable fold below selection.
-    itemTab->removeWidget(m_materialPane);
-    itemTab->addWidget(m_materialPane);
     itemTab->addStretch();
 
     auto *lightTab=tab(m_propertiesTabs,tr("Lighting"));

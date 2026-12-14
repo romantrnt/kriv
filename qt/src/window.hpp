@@ -60,6 +60,7 @@ public:
     qint64 lastOpenMs() const {return m_lastOpenMs;}
     qint64 lastSaveMs() const {return m_lastSaveMs;}
 protected:
+    void paintEvent(QPaintEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
     bool eventFilter(QObject *,QEvent *) override;
 private:

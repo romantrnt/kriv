@@ -1100,6 +1100,7 @@ void Window::buildLibrary() {
     m_library->setObjectName("library");
     m_library->setAllowedAreas(Qt::LeftDockWidgetArea|Qt::RightDockWidgetArea);
     auto *content=new QWidget(m_library);
+    content->setAutoFillBackground(true);
     auto *layout=new QVBoxLayout(content);
     layout->setContentsMargins(6,5,6,6);
     layout->setSpacing(4);

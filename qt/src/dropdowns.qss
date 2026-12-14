@@ -227,7 +227,6 @@ QDockWidget#properties QWidget#position-controls QDoubleSpinBox:focus:enabled {
 
 /* The workspace is the visible gutter. One rounded clipping path surrounds
    the whole editor (header and body), including native GL content. */
-QMainWindow#kriv { background: @seam@; }
 QMainWindow#kriv::separator { width: 5px; height: 5px; background: @seam@; }
 QMainWindow#kriv::separator:hover { background: palette(placeholder-text); }
 QMainWindow#kriv QDockWidget { background: palette(window); }
@@ -250,7 +249,7 @@ QMainWindow#kriv QFrame#editor-title QLineEdit#scene-search {
     background: palette(base); padding: 1px 2px; min-height: 19px; border-radius: 4px;
 }
 QMainWindow#kriv QFrame#view-tray {
-    background: palette(button); border: none; border-bottom-left-radius: 6px;
+    background: palette(window); border: none; border-bottom-left-radius: 6px;
 }
 QMainWindow#kriv QFrame#view-tray QToolButton#direct-window-light {
     border: 1px solid transparent; border-radius: 4px; padding: 1px; background: palette(base);

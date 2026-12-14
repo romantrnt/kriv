@@ -427,6 +427,7 @@ void Window::buildWorkspaceShell() {
 
     // Blender's editor header lives with the editor rather than floating on the image.
     auto *canvas=new QWidget(this);canvas->setObjectName("workspace-canvas");
+    canvas->setAutoFillBackground(true);
     auto *layout=new QVBoxLayout(canvas);layout->setContentsMargins(0,0,0,0);layout->setSpacing(0);
     m_editorHeaderGroup=new QWidget(canvas);m_editorHeaderGroup->setObjectName("editor-header-group");
     m_editorHeaderGroup->setAttribute(Qt::WA_StyledBackground);
@@ -739,7 +740,7 @@ void Window::buildWorkspaceShell() {
     };
     group("plan-commands",{"tool-select","tool-room","tool-partition","insert-door","assign-measurement","edit-wall-layers"});
     group("plan-cad",{"draw-profile","draw-cadcraft-circle","draw-cadcraft-arc","draw-cadcraft-spline","draw-cadcraft-dimension","edit-sketch-constraints"});
-    group("spatial-commands",{"tool-move-object","tool-turn-object","tool-orbit-camera","tool-pan-camera","frame-selection","section-plane"});
+    group("spatial-commands",{"tool-orbit-camera","tool-pan-camera","frame-selection","section-plane","tool-move-object","tool-turn-object"});
     group("shared-transform",{"exact-transform","duplicate-furniture"});
     group("solid-commands",{"extrude-profile","create-hole","place-cad-in-room"});
     group("surface-commands",{"open-material-graph","open-geometry-graph","open-light-graph","paint-wall-side","open-wall-palette","open-wall-canvas"});
@@ -862,9 +863,16 @@ void Window::syncPlannerActions() {
             hints.prepend({QString(),tr("Drag furniture from the library")});
         static_cast<GestureLine *>(help)->showHints(hints);
     }
-    if(!m_document.plannerPlacement() || m_mode==ViewMode::Plan ||
-       findChild<QAction *>("paint-wall-side")->isChecked() || !findChild<QAction *>("toggle-viewport-tools")->isChecked() ||
-       m_viewport->height()<285 || m_viewport->width()<245) {bar->hide();return;}
+    const bool shelf=m_document.plannerPlacement() && m_mode!=ViewMode::Plan && !painting &&
+       findChild<QAction *>("toggle-viewport-tools")->isChecked() &&
+       m_viewport->height()>=285 && m_viewport->width()>=245;
+    // One home for each action. Camera/section tools stay at the viewport
+    // edge. The selected item's tools move to the bottom, then come back to
+    // the rail in Free, while painting, or if the shelf cannot fit.
+    const bool contextual=shelf && selected;
+    for(const auto *name:{"quick-tool-move-object","quick-tool-turn-object","shared-transform"})
+        if(auto *control=findChild<QWidget *>(name))control->setVisible(!contextual);
+    if(!shelf) {bar->hide();return;}
     const auto item=m_document.selectedObject();
     const bool selection=!item.isEmpty();
     const auto buttons=bar->findChildren<QToolButton *>(QString{},Qt::FindDirectChildrenOnly);
@@ -918,6 +926,17 @@ void Window::updateWorkspacePresentation() {
     if(auto *grid=findChild<QAction *>("show-grid"))grid->setEnabled(true);
     if(auto *axes=findChild<QAction *>("show-datums"))axes->setEnabled(plan);
     if(auto *a=findChild<QAction *>("paint-wall-side"))a->setEnabled(!plan);
+}
+// The exposed canvas between editors is not the window surface colour.
+// Painting behind the docks keeps System colours intact for every descendant,
+// including native controls inheriting the window role. Let Qt paint splitters.
+void Window::paintEvent(QPaintEvent *event) {
+    {
+        QPainter p(this);
+        const bool dark=palette().window().color().lightness()<128;
+        p.fillRect(rect(),dark?QColor("#181818"):palette().mid().color());
+    }
+    QMainWindow::paintEvent(event);
 }
 bool Window::eventFilter(QObject *watched,QEvent *event) {
     if(watched==this && (event->type()==QEvent::Resize || event->type()==QEvent::Show)) {

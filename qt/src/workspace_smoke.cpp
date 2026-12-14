@@ -254,6 +254,10 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                 require(b->isVisible() && b->toolButtonStyle()==Qt::ToolButtonIconOnly &&
                         !b->icon().isNull() && !b->toolTip().isEmpty() && !b->accessibleName().isEmpty(),
                         "object commands use real labelled, keyboard-discoverable glyphs");
+            for(const auto *name:{"quick-tool-move-object","quick-tool-turn-object","shared-transform"}) {
+                auto *railControl=window.findChild<QWidget *>(name);
+                require(railControl && !railControl->isVisible(),"Planner object shelf replaces duplicate rail controls");
+            }
             require(strip->width()<320 && v->rect().contains(strip->geometry()),
                     "Planner shelf remains compact and inside its viewport");
             for(auto *host:{window.centralWidget(),static_cast<QWidget *>(window.libraryDock()),

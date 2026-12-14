@@ -13,6 +13,7 @@
 #include <QOpenGLShaderProgram>
 #include <QOpenGLVertexArrayObject>
 #include <QOpenGLWidget>
+#include <memory>
 #include <optional>
 #include <functional>
 #include <QSet>
@@ -38,7 +39,7 @@ struct Batch {
 };
 class ViewNavigation;
 class ViewFeedback;
-class Viewport final : public QOpenGLWidget, protected QOpenGLFunctions_3_3_Core {
+class Viewport final : public QOpenGLWidget {
     Q_OBJECT
 public:
     explicit Viewport(Document &document,QWidget *parent=nullptr);
@@ -261,7 +262,6 @@ private:
     QVector<Vertex> m_vertices;
     QVector<Batch> m_batches;
     QVector<SurfaceMaterial> m_surfaces;
-    QHash<qint64,GLuint> m_textures;
     // A separate transient mesh never participates in picking, saving or export.
     QVector<Vertex> m_carriedMesh;
     QVector<SurfaceMaterial> m_carriedSurfaces;
@@ -269,12 +269,9 @@ private:
     bool m_carriedDirty=false,m_carriedHung=false;
     void prepareCarry(const QMimeData &data);
     void releaseCarry();
-    QOpenGLBuffer m_carriedBuffer;
-    QOpenGLVertexArrayObject m_carriedArray;
-    QOpenGLBuffer m_buffer,m_gridBuffer;
-    QOpenGLVertexArrayObject m_array,m_gridArray;
-    QOpenGLShaderProgram m_program,m_depth,m_gridProgram;
-    GLuint m_shadowFramebuffer=0,m_shadowTexture=0;
+    struct Graphics;
+    std::unique_ptr<Graphics> m_gl;
+    void releaseGraphics();
     QString m_gpu;
     ViewMode m_shading=ViewMode::Solid;
     bool m_ready=false,m_uploaded=false,m_orbit=false,m_panning=false;

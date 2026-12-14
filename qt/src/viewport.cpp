@@ -9,6 +9,8 @@
 #include <QToolButton>
 #include "user_settings.hpp"
 #include "viewport.hpp"
+#include <QOpenGLContext>
+#include <QPointer>
 #include "view_navigation.hpp"
 #include <QMenu>
 #include <QLocale>
@@ -1006,8 +1008,20 @@ QImage Viewport::builtinPortrait(const QString &kind) {
     return image;
 }
 
+// A dock can acquire a different top-level window. Qt may then destroy its
+// QOpenGLContext without destroying the widget (including a hidden preview).
+// Keep every GPU name and function table in the lifetime of one context.
+struct Viewport::Graphics final : QOpenGLFunctions_3_3_Core {
+    QPointer<QOpenGLContext> owner;
+    QMetaObject::Connection teardown;
+    QOpenGLBuffer buffer,carriedBuffer,gridBuffer;
+    QOpenGLVertexArrayObject array,carriedArray,gridArray;
+    QOpenGLShaderProgram mesh,depth,grid;
+    QHash<qint64,GLuint> textures;
+    GLuint shadowFramebuffer=0,shadowTexture=0;
+};
 Viewport::Viewport(Document &document,QWidget *parent)
-    : QOpenGLWidget(parent),m_document(document),m_catalog(readCatalog()),m_buffer(QOpenGLBuffer::VertexBuffer),m_gridBuffer(QOpenGLBuffer::VertexBuffer) {
+    : QOpenGLWidget(parent),m_document(document),m_catalog(readCatalog()) {
     setObjectName("viewport");
     setFocusPolicy(Qt::StrongFocus);
     setAcceptDrops(true);
@@ -1057,15 +1071,24 @@ Viewport::Viewport(Document &document,QWidget *parent)
 }
 Viewport::~Viewport() {
     if(QWidget::mouseGrabber()==this)releaseMouse();
-    if (!context() || !m_ready) return;
+    releaseGraphics();
+}
+void Viewport::releaseGraphics() {
+    m_ready=false;
+    m_uploaded=false;
+    m_carriedDirty=true;
+    if(!m_gl)return;
+    auto old=std::move(m_gl);
+    disconnect(old->teardown);
+    // During reparenting another widget's context may be current. A GL
+    // name can be in use there for a completely different texture.
+    if(!old->owner || old->owner!=context())return;
     makeCurrent();
-    for (const auto handle : m_textures) glDeleteTextures(1,&handle);
-    if (m_shadowTexture) glDeleteTextures(1,&m_shadowTexture);
-    if (m_shadowFramebuffer) glDeleteFramebuffers(1,&m_shadowFramebuffer);
-    m_array.destroy();
-    m_buffer.destroy();
-    m_carriedArray.destroy();m_carriedBuffer.destroy();
-    m_gridArray.destroy();m_gridBuffer.destroy();
+    if(QOpenGLContext::currentContext()!=old->owner)return;
+    for(const auto id:old->textures)old->glDeleteTextures(1,&id);
+    if(old->shadowTexture)old->glDeleteTextures(1,&old->shadowTexture);
+    if(old->shadowFramebuffer)old->glDeleteFramebuffers(1,&old->shadowFramebuffer);
+    old.reset(); // Qt VAOs, buffers and programs are released while current
     doneCurrent();
 }
 #include "wall_view.inc"
@@ -1289,63 +1312,80 @@ double Viewport::focusDistance() const {
     return std::max(.05,double(QVector3D::dotProduct(target-m_eye,(m_target-m_eye).normalized())));
 }
 void Viewport::initializeGL() {
-    if (!initializeOpenGLFunctions()) { emit notice("OpenGL 3.3 is required for the 3D viewport."); return; }
-    m_gpu=QString::fromLatin1(reinterpret_cast<const char *>(glGetString(GL_RENDERER)));
-    if (!m_program.addShaderFromSourceCode(QOpenGLShader::Vertex,meshVert) ||
-        !m_program.addShaderFromSourceCode(QOpenGLShader::Fragment,meshFrag) || !m_program.link() ||
-        !m_depth.addShaderFromSourceCode(QOpenGLShader::Vertex,depthVert) ||
-        !m_depth.addShaderFromSourceCode(QOpenGLShader::Fragment,depthFrag) || !m_depth.link()) {
+    m_ready=false;
+    m_uploaded=false;
+    m_carriedDirty=true;
+    if(m_gl){
+        releaseGraphics();
+        makeCurrent();
+    }
+    if(!context() || QOpenGLContext::currentContext()!=context())return;
+    m_gl=std::make_unique<Graphics>();
+    m_gl->owner=context();
+    m_gl->teardown=connect(context(),&QOpenGLContext::aboutToBeDestroyed,
+                           this,&Viewport::releaseGraphics,Qt::DirectConnection);
+    if (!m_gl->initializeOpenGLFunctions()) { emit notice("OpenGL 3.3 is required for the 3D viewport."); return; }
+    m_gpu=QString::fromLatin1(reinterpret_cast<const char *>(m_gl->glGetString(GL_RENDERER)));
+    if (!m_gl->mesh.addShaderFromSourceCode(QOpenGLShader::Vertex,meshVert) ||
+        !m_gl->mesh.addShaderFromSourceCode(QOpenGLShader::Fragment,meshFrag) || !m_gl->mesh.link() ||
+        !m_gl->depth.addShaderFromSourceCode(QOpenGLShader::Vertex,depthVert) ||
+        !m_gl->depth.addShaderFromSourceCode(QOpenGLShader::Fragment,depthFrag) || !m_gl->depth.link()) {
         emit notice("Could not initialize the 3D shaders.");
         return;
     }
     auto initializeMesh=[this](QOpenGLVertexArrayObject &array,QOpenGLBuffer &buffer){
-        array.create();
-        buffer.create();
+        if(!array.create() || !buffer.create())return false;
         array.bind();
-        buffer.bind();
+        if(!buffer.bind()){array.release();return false;}
         buffer.setUsagePattern(QOpenGLBuffer::DynamicDraw);
         const int stride=sizeof(Vertex);
         for (int i=0;i<4;++i) {
-            glEnableVertexAttribArray(i);
-            glVertexAttribPointer(i,i==3?1:3,GL_FLOAT,GL_FALSE,stride,
+            m_gl->glEnableVertexAttribArray(i);
+            m_gl->glVertexAttribPointer(i,i==3?1:3,GL_FLOAT,GL_FALSE,stride,
                 reinterpret_cast<void *>(quintptr(i*3*sizeof(float))));
         }
-        glEnableVertexAttribArray(4);
-        glVertexAttribPointer(4,2,GL_FLOAT,GL_FALSE,stride,reinterpret_cast<void *>(offsetof(Vertex,u)));
+        m_gl->glEnableVertexAttribArray(4);
+        m_gl->glVertexAttribPointer(4,2,GL_FLOAT,GL_FALSE,stride,reinterpret_cast<void *>(offsetof(Vertex,u)));
         array.release();
         buffer.release();
+        return true;
     };
-    initializeMesh(m_array,m_buffer);
-    initializeMesh(m_carriedArray,m_carriedBuffer);
-    m_carriedDirty=true;
-    m_textures.clear();
-    initializeShadow();
-    m_gridProgram.addShaderFromSourceCode(QOpenGLShader::Vertex,R"(#version 330 core
+    if(!initializeMesh(m_gl->array,m_gl->buffer) ||
+       !initializeMesh(m_gl->carriedArray,m_gl->carriedBuffer)){
+        emit notice(tr("Could not create the 3D mesh buffers."));return;
+    }
+    m_gl->grid.addShaderFromSourceCode(QOpenGLShader::Vertex,R"(#version 330 core
 layout(location=0) in vec3 position;layout(location=1) in vec4 colour;uniform mat4 vp;out vec4 tint;void main(){tint=colour;gl_Position=vp*vec4(position,1);})");
-    m_gridProgram.addShaderFromSourceCode(QOpenGLShader::Fragment,R"(#version 330 core
+    m_gl->grid.addShaderFromSourceCode(QOpenGLShader::Fragment,R"(#version 330 core
 in vec4 tint;out vec4 frag;void main(){frag=tint;})");
-    if(!m_gridProgram.link()){emit notice(tr("Could not initialize the working grid."));return;}
-    m_gridArray.create();m_gridBuffer.create();m_gridArray.bind();m_gridBuffer.bind();
-    glEnableVertexAttribArray(0);glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,7*sizeof(float),nullptr);
-    glEnableVertexAttribArray(1);glVertexAttribPointer(1,4,GL_FLOAT,GL_FALSE,7*sizeof(float),reinterpret_cast<void *>(3*sizeof(float)));
-    m_gridArray.release();m_gridBuffer.release();
-    m_ready=glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
-    glBindFramebuffer(GL_FRAMEBUFFER,defaultFramebufferObject());
+    if(!m_gl->grid.link()){emit notice(tr("Could not initialize the working grid."));return;}
+    if(!m_gl->gridArray.create() || !m_gl->gridBuffer.create()){
+        emit notice(tr("Could not initialize the working grid."));return;
+    }
+    m_gl->gridArray.bind();
+    if(!m_gl->gridBuffer.bind()){m_gl->gridArray.release();return;}
+    m_gl->glEnableVertexAttribArray(0);m_gl->glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,7*sizeof(float),nullptr);
+    m_gl->glEnableVertexAttribArray(1);m_gl->glVertexAttribPointer(1,4,GL_FLOAT,GL_FALSE,7*sizeof(float),reinterpret_cast<void *>(3*sizeof(float)));
+    m_gl->gridArray.release();m_gl->gridBuffer.release();
+    initializeShadow();
+    m_ready=m_gl->shadowFramebuffer && m_gl->shadowTexture &&
+        m_gl->glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+    m_gl->glBindFramebuffer(GL_FRAMEBUFFER,defaultFramebufferObject());
     if (!m_ready) { emit notice("Could not allocate the 3D shadow buffer."); return; }
     rebuild();
 }
 void Viewport::initializeShadow() {
-    glGenFramebuffers(1,&m_shadowFramebuffer);
-    glGenTextures(1,&m_shadowTexture);
-    glBindTexture(GL_TEXTURE_2D,m_shadowTexture);
-    glTexImage2D(GL_TEXTURE_2D,0,GL_DEPTH_COMPONENT24,m_catalogueOnly?384:ShadowSide,m_catalogueOnly?384:ShadowSide,0,GL_DEPTH_COMPONENT,GL_FLOAT,nullptr);
-    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
-    glBindFramebuffer(GL_FRAMEBUFFER,m_shadowFramebuffer);
-    glFramebufferTexture2D(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_TEXTURE_2D,m_shadowTexture,0);
-    glDrawBuffer(GL_NONE); glReadBuffer(GL_NONE);
+    m_gl->glGenFramebuffers(1,&m_gl->shadowFramebuffer);
+    m_gl->glGenTextures(1,&m_gl->shadowTexture);
+    m_gl->glBindTexture(GL_TEXTURE_2D,m_gl->shadowTexture);
+    m_gl->glTexImage2D(GL_TEXTURE_2D,0,GL_DEPTH_COMPONENT24,m_catalogueOnly?384:ShadowSide,m_catalogueOnly?384:ShadowSide,0,GL_DEPTH_COMPONENT,GL_FLOAT,nullptr);
+    m_gl->glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+    m_gl->glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+    m_gl->glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+    m_gl->glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+    m_gl->glBindFramebuffer(GL_FRAMEBUFFER,m_gl->shadowFramebuffer);
+    m_gl->glFramebufferTexture2D(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_TEXTURE_2D,m_gl->shadowTexture,0);
+    m_gl->glDrawBuffer(GL_NONE); m_gl->glReadBuffer(GL_NONE);
 }
 void Viewport::rebuild() {
     m_vertices.clear();
@@ -1637,12 +1677,12 @@ void Viewport::pruneTextures() {
         if (!material.texture.pixels.isNull()) retained.insert(material.texture.pixels.cacheKey());
     for (const auto &material : m_carriedSurfaces)
         if (!material.texture.pixels.isNull()) retained.insert(material.texture.pixels.cacheKey());
-    for (auto current=m_textures.begin();current!=m_textures.end();) {
+    for (auto current=m_gl->textures.begin();current!=m_gl->textures.end();) {
         if (retained.contains(current.key())) ++current;
         else {
             const auto handle=current.value();
-            glDeleteTextures(1,&handle);
-            current=m_textures.erase(current);
+            m_gl->glDeleteTextures(1,&handle);
+            current=m_gl->textures.erase(current);
         }
     }
 }
@@ -1650,36 +1690,36 @@ GLuint Viewport::textureFor(const SurfaceTexture &texture) {
     const auto &pixels=texture.pixels;
     if (pixels.isNull()) return 0;
     const auto key=pixels.cacheKey();
-    if (const auto found=m_textures.constFind(key);found!=m_textures.cend()) return found.value();
+    if (const auto found=m_gl->textures.constFind(key);found!=m_gl->textures.cend()) return found.value();
     GLuint handle=0;
-    glGenTextures(1,&handle);
-    glBindTexture(GL_TEXTURE_2D,handle);
+    m_gl->glGenTextures(1,&handle);
+    m_gl->glBindTexture(GL_TEXTURE_2D,handle);
     // GLB UVs and the first row of a QImage both use the top origin.
-    glTexImage2D(GL_TEXTURE_2D,0,GL_SRGB8_ALPHA8,pixels.width(),pixels.height(),0,GL_RGBA,GL_UNSIGNED_BYTE,pixels.constBits());
-    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,texture.wrapS);
-    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,texture.wrapT);
-    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,texture.minFilter);
-    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,texture.magFilter);
-    if (texture.minFilter>=9984) glGenerateMipmap(GL_TEXTURE_2D);
-    m_textures.insert(key,handle);
+    m_gl->glTexImage2D(GL_TEXTURE_2D,0,GL_SRGB8_ALPHA8,pixels.width(),pixels.height(),0,GL_RGBA,GL_UNSIGNED_BYTE,pixels.constBits());
+    m_gl->glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,texture.wrapS);
+    m_gl->glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,texture.wrapT);
+    m_gl->glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,texture.minFilter);
+    m_gl->glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,texture.magFilter);
+    if (texture.minFilter>=9984) m_gl->glGenerateMipmap(GL_TEXTURE_2D);
+    m_gl->textures.insert(key,handle);
     return handle;
 }
 void Viewport::drawScene(bool shadow,const QString &marked,const QHash<QString,int> *receivers,int markedWall) {
-    auto &program=shadow?m_depth:m_program;
+    auto &program=shadow?m_gl->depth:m_gl->mesh;
     const auto receiverUniform=receivers?program.uniformLocation("mountReceiver"):-1;
     const auto timberUniform=shadow?-1:program.uniformLocation("timberFrame");
     auto materials=[&](const QVector<MaterialRun> &runs,const QVector<SurfaceMaterial> &surfaces){
         const bool shaded=m_shading==ViewMode::MaterialPreview || m_shading==ViewMode::Rendered;
-        glActiveTexture(GL_TEXTURE1);
+        m_gl->glActiveTexture(GL_TEXTURE1);
         for (const auto &run : runs) {
             const auto *look=run.surface>=0 && run.surface<surfaces.size()?&surfaces[run.surface]:nullptr;
             const auto texture=look && shaded?textureFor(look->texture):0;
-            glBindTexture(GL_TEXTURE_2D,texture);
+            m_gl->glBindTexture(GL_TEXTURE_2D,texture);
             program.setUniformValue("textured",texture!=0);
             program.setUniformValue("materialColor",look?look->baseColor:QVector3D(1,1,1));
             program.setUniformValue("materialRoughness",look?look->roughness:.8f);
             program.setUniformValue("materialMetallic",shaded && look?look->metallic:0.f);
-            glDrawArrays(GL_TRIANGLES,run.first,run.count);
+            m_gl->glDrawArrays(GL_TRIANGLES,run.first,run.count);
         }
     };
     const bool replacing=!m_replacingId.isEmpty() && !m_preview.isEmpty() && !m_carriedMesh.isEmpty();
@@ -1725,29 +1765,29 @@ void Viewport::drawScene(bool shadow,const QString &marked,const QHash<QString,i
         }
         program.setUniformValue("turnModel",turn);
         program.setUniformValue("modelOffset",offset);
-        if (markedWall>=0) glStencilFunc(GL_ALWAYS,batch.paintWall==markedWall?1:0,0xff);
-        else if (!marked.isEmpty()) glStencilFunc(GL_ALWAYS,batch.object==marked || covered.contains(batch.object)?1:0,0xff);
+        if (markedWall>=0) m_gl->glStencilFunc(GL_ALWAYS,batch.paintWall==markedWall?1:0,0xff);
+        else if (!marked.isEmpty()) m_gl->glStencilFunc(GL_ALWAYS,batch.object==marked || covered.contains(batch.object)?1:0,0xff);
         if(receiverUniform>=0)
             program.setUniformValue(receiverUniform,batch.paintWall>=0?-1-batch.paintWall:receivers->value(batch.object,0));
         if(timberUniform>=0)program.setUniformValue(timberUniform,batch.timber);
-        if(shadow)glDrawArrays(GL_TRIANGLES,batch.first,batch.count);
+        if(shadow)m_gl->glDrawArrays(GL_TRIANGLES,batch.first,batch.count);
         else materials(batch.runs,m_surfaces);
         // Reuse the source material runs and shadow pass without adding
         // any of the prospective copies to the picking/export mesh.
         if(!m_rowCopies.isEmpty() && batch.object==m_rowSeed.value("id").toString()){
-            if(!shadow && (!marked.isEmpty() || markedWall>=0))glStencilFunc(GL_ALWAYS,0,0xff);
+            if(!shadow && (!marked.isEmpty() || markedWall>=0))m_gl->glStencilFunc(GL_ALWAYS,0,0xff);
             if(receiverUniform>=0)program.setUniformValue(receiverUniform,0);
             for(const auto &copy:m_rowCopies){
                 const auto dx=copy["x"].toDouble()-m_rowSeed.value("x").toDouble();
                 const auto dz=copy["z"].toDouble()-m_rowSeed.value("z").toDouble();
                 program.setUniformValue("modelOffset",QVector3D(float(dx),0,float(dz)));
-                if(shadow)glDrawArrays(GL_TRIANGLES,batch.first,batch.count);
+                if(shadow)m_gl->glDrawArrays(GL_TRIANGLES,batch.first,batch.count);
                 else materials(batch.runs,m_surfaces);
             }
         }
     }
     if(!m_carriedMesh.isEmpty() && !m_preview.isEmpty()){
-        m_carriedArray.bind();
+        m_gl->carriedArray.bind();
         QMatrix4x4 turn;turn.rotate(float(m_preview.value("angle").toDouble()),0,1,0);
         if((m_preview.value("kind")=="rug" || flatTextile(m_preview)) && m_preview.value("hung").toBool()!=m_carriedHung){
             turn.translate(0,float(m_preview.value("h").toDouble()*.5),0);
@@ -1757,38 +1797,40 @@ void Viewport::drawScene(bool shadow,const QString &marked,const QHash<QString,i
         program.setUniformValue("turnModel",turn);
         program.setUniformValue("modelOffset",QVector3D(float(m_preview.value("x").toDouble()),
             float(m_preview.value("y").toDouble()),float(m_preview.value("z").toDouble())));
-        if(shadow)glDrawArrays(GL_TRIANGLES,0,int(m_carriedMesh.size()));
+        if(shadow)m_gl->glDrawArrays(GL_TRIANGLES,0,int(m_carriedMesh.size()));
         else {
             if(receiverUniform>=0)program.setUniformValue(receiverUniform,receivers->value(m_replacingId,0));
             if(timberUniform>=0)program.setUniformValue(timberUniform,timberFrame(m_preview,true));
             materials(m_carriedRuns,m_carriedSurfaces);
         }
-        m_array.bind();
+        m_gl->array.bind();
     }
 }
 void Viewport::drawSelectionOutline(const QString &marked,int markedWall) {
-    glStencilMask(0);
-    glStencilFunc(GL_NOTEQUAL,1,0xff);
-    glDepthFunc(GL_LEQUAL);
-    glDepthMask(GL_FALSE);
-    m_program.setUniformValue("selectionLine",true);
-    m_program.setUniformValue("modelOffset",QVector3D{});
-    m_program.setUniformValue("turnModel",QMatrix4x4());
+    m_gl->glStencilMask(0);
+    m_gl->glStencilFunc(GL_NOTEQUAL,1,0xff);
+    m_gl->glDepthFunc(GL_LEQUAL);
+    m_gl->glDepthMask(GL_FALSE);
+    m_gl->mesh.setUniformValue("selectionLine",true);
+    m_gl->mesh.setUniformValue("modelOffset",QVector3D{});
+    m_gl->mesh.setUniformValue("turnModel",QMatrix4x4());
     const float x=4.f/std::max(width(),1),y=4.f/std::max(height(),1);
     for (const auto &batch : m_batches) {
         if ((markedWall>=0?batch.paintWall!=markedWall:batch.object!=marked) || editorHidden(batch)) continue;
         for (const auto &shift : {QVector2D(x,0),QVector2D(-x,0),QVector2D(0,y),QVector2D(0,-y),
                                 QVector2D(x*.7,y*.7),QVector2D(-x*.7,y*.7),QVector2D(x*.7,-y*.7),QVector2D(-x*.7,-y*.7)}) {
-            m_program.setUniformValue("screenShift",shift);
-            glDrawArrays(GL_TRIANGLES,batch.first,batch.count);
+            m_gl->mesh.setUniformValue("screenShift",shift);
+            m_gl->glDrawArrays(GL_TRIANGLES,batch.first,batch.count);
         }
     }
-    glDepthMask(GL_TRUE);
-    glDepthFunc(GL_LESS);
-    glStencilMask(0xff);
-    glDisable(GL_STENCIL_TEST);
+    m_gl->glDepthMask(GL_TRUE);
+    m_gl->glDepthFunc(GL_LESS);
+    m_gl->glStencilMask(0xff);
+    m_gl->glDisable(GL_STENCIL_TEST);
 }
 void Viewport::paintGL() {
+    if(!m_gl || !m_gl->owner || m_gl->owner!=context() ||
+       QOpenGLContext::currentContext()!=context())return;
     if (!m_ready) {
         QPainter p(this);
         p.fillRect(rect(),QColor("#282a2d"));
@@ -1836,35 +1878,36 @@ void Viewport::paintGL() {
     lightView.lookAt(lightTarget+lightDirection*float(span*2.3),lightTarget,{0,1,0});
     lightProject.ortho(float(-span),float(span),float(-span),float(span),float(span*.035),float(span*4.0));
     const auto lightSpace=lightProject*lightView;
-    glEnable(GL_DEPTH_TEST);
-    glDisable(GL_CULL_FACE);
-    glDisable(GL_BLEND);
-    m_array.bind();
+    m_gl->glEnable(GL_DEPTH_TEST);
+    m_gl->glDisable(GL_CULL_FACE);
+    m_gl->glDisable(GL_BLEND);
+    if(!m_gl->array.isCreated() || !m_gl->carriedArray.isCreated() || !m_gl->gridArray.isCreated())return;
+    m_gl->array.bind();
     if(!m_uploaded || m_carriedDirty)pruneTextures();
     if(m_carriedDirty){
-        m_carriedBuffer.bind();
-        m_carriedBuffer.allocate(m_carriedMesh.constData(),int(m_carriedMesh.size()*sizeof(Vertex)));
-        m_carriedBuffer.release();m_carriedDirty=false;
+        m_gl->carriedBuffer.bind();
+        m_gl->carriedBuffer.allocate(m_carriedMesh.constData(),int(m_carriedMesh.size()*sizeof(Vertex)));
+        m_gl->carriedBuffer.release();m_carriedDirty=false;
     }
     if (!m_uploaded) {
-        m_buffer.bind();
-        m_buffer.allocate(m_vertices.constData(),int(m_vertices.size()*sizeof(Vertex)));
-        m_buffer.release();
+        m_gl->buffer.bind();
+        m_gl->buffer.allocate(m_vertices.constData(),int(m_vertices.size()*sizeof(Vertex)));
+        m_gl->buffer.release();
         m_uploaded=true;
     }
     const auto sectionPlane=editorClip();
-    glBindFramebuffer(GL_FRAMEBUFFER,m_shadowFramebuffer);
-    glViewport(0,0,m_catalogueOnly?384:ShadowSide,m_catalogueOnly?384:ShadowSide);
-    glClear(GL_DEPTH_BUFFER_BIT);
-    m_depth.bind(); m_depth.setUniformValue("lightSpace",lightSpace);
-    m_depth.setUniformValue("section",sectionPlane);
-    glEnable(GL_POLYGON_OFFSET_FILL);
-    glPolygonOffset(2.2f,4.0f);
+    m_gl->glBindFramebuffer(GL_FRAMEBUFFER,m_gl->shadowFramebuffer);
+    m_gl->glViewport(0,0,m_catalogueOnly?384:ShadowSide,m_catalogueOnly?384:ShadowSide);
+    m_gl->glClear(GL_DEPTH_BUFFER_BIT);
+    m_gl->depth.bind(); m_gl->depth.setUniformValue("lightSpace",lightSpace);
+    m_gl->depth.setUniformValue("section",sectionPlane);
+    m_gl->glEnable(GL_POLYGON_OFFSET_FILL);
+    m_gl->glPolygonOffset(2.2f,4.0f);
     drawScene(true);
-    glDisable(GL_POLYGON_OFFSET_FILL);
-    m_depth.release();
-    glBindFramebuffer(GL_FRAMEBUFFER,defaultFramebufferObject());
-    glViewport(0,0,qRound(width()*devicePixelRatioF()),qRound(height()*devicePixelRatioF()));
+    m_gl->glDisable(GL_POLYGON_OFFSET_FILL);
+    m_gl->depth.release();
+    m_gl->glBindFramebuffer(GL_FRAMEBUFFER,defaultFramebufferObject());
+    m_gl->glViewport(0,0,qRound(width()*devicePixelRatioF()),qRound(height()*devicePixelRatioF()));
     const auto sceneLighting=m_shading==ViewMode::Rendered;
     const auto materials=sceneLighting || m_shading==ViewMode::MaterialPreview;
     const auto wireframe=m_shading==ViewMode::Wireframe;
@@ -1882,24 +1925,24 @@ void Viewport::paintGL() {
     // twilight, overcast and photo/render output entirely scene-driven.
     if(m_photoLight<0 && editor::graphite(palette()) && (!sceneLighting || lighting==0))
         background=QColor(editor::canvas);
-    glClearColor(background.redF(),background.greenF(),background.blueF(),1.0f);
-    glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_STENCIL_BUFFER_BIT);
-    m_program.bind();
-    m_program.setUniformValue("selectionLine",false);
-    m_program.setUniformValue("screenShift",QVector2D{});
-    m_program.setUniformValue("viewProjection",m_projection);
-    m_program.setUniformValue("section",sectionPlane);
-    m_program.setUniformValue("lightSpace",lightSpace);
-    m_program.setUniformValue("cameraPosition",m_eye);
-    m_program.setUniformValue("lightDirection",lightDirection);
-    m_program.setUniformValue("rendered",materials);
-    m_program.setUniformValue("cadStudioLighting",!sceneLighting);
-    m_program.setUniformValue("wireframe",wireframe);
-    m_program.setUniformValue("lighting",lighting);
-    m_program.setUniformValue("environmentKey",float(sceneLighting?environment.key:1.08));
-    m_program.setUniformValue("environmentAmbient",float(sceneLighting?environment.ambient:.46));
-    m_program.setUniformValue("interiorLighting",interior);
-    m_program.setUniformValue("handling",interior && m_document.plannerPlacement() &&
+    m_gl->glClearColor(background.redF(),background.greenF(),background.blueF(),1.0f);
+    m_gl->glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_STENCIL_BUFFER_BIT);
+    m_gl->mesh.bind();
+    m_gl->mesh.setUniformValue("selectionLine",false);
+    m_gl->mesh.setUniformValue("screenShift",QVector2D{});
+    m_gl->mesh.setUniformValue("viewProjection",m_projection);
+    m_gl->mesh.setUniformValue("section",sectionPlane);
+    m_gl->mesh.setUniformValue("lightSpace",lightSpace);
+    m_gl->mesh.setUniformValue("cameraPosition",m_eye);
+    m_gl->mesh.setUniformValue("lightDirection",lightDirection);
+    m_gl->mesh.setUniformValue("rendered",materials);
+    m_gl->mesh.setUniformValue("cadStudioLighting",!sceneLighting);
+    m_gl->mesh.setUniformValue("wireframe",wireframe);
+    m_gl->mesh.setUniformValue("lighting",lighting);
+    m_gl->mesh.setUniformValue("environmentKey",float(sceneLighting?environment.key:1.08));
+    m_gl->mesh.setUniformValue("environmentAmbient",float(sceneLighting?environment.ambient:.46));
+    m_gl->mesh.setUniformValue("interiorLighting",interior);
+    m_gl->mesh.setUniformValue("handling",interior && m_document.plannerPlacement() &&
         (m_moving || m_turning || !m_carriedMesh.isEmpty() || m_orbit || m_panning));
     const auto look=interior?room.value("windowLook").toObject():QJsonObject{};
     QVector<WindowOpening> apertures;
@@ -1911,15 +1954,15 @@ void Viewport::paintGL() {
         if(op.crossbar)crossbars|=1<<i;
         faces[i]={op.inward.x(),op.inward.z(),float(op.width*.5),float(op.height*.5)};
     }
-    m_program.setUniformValue("windowCrossbars",crossbars);
-    m_program.setUniformValue("parallelView",m_orthographic?(m_target-m_eye).normalized():QVector3D{});
-    if(!apertures.isEmpty())m_program.setUniformValueArray("windowFace",faces,int(apertures.size()));
+    m_gl->mesh.setUniformValue("windowCrossbars",crossbars);
+    m_gl->mesh.setUniformValue("parallelView",m_orthographic?(m_target-m_eye).normalized():QVector3D{});
+    if(!apertures.isEmpty())m_gl->mesh.setUniformValueArray("windowFace",faces,int(apertures.size()));
     int edgeCount=0;
     if(!look.isEmpty())for(int i=0;i<shell.size() && edgeCount<32;++i){
         const auto a=shell[i],ab=shell[(i+1)%shell.size()]-a;
         if(ab.manhattanLength()>.0001)edges[edgeCount++]={float(a.x()),float(a.y()),float(ab.x()),float(ab.y())};
     }
-    m_program.setUniformValue("edgeCount",edgeCount);
+    m_gl->mesh.setUniformValue("edgeCount",edgeCount);
     // The floor/contact loop still sees only the shell. Reuse the remaining
     // uniform budget to block window glints through partitions, including
     // the opening and swung door leaf. Complex plans retain the broad lobe.
@@ -1942,24 +1985,24 @@ void Viewport::paintGL() {
         const auto tip=doorTip(room,{{wall,0,false},door},door["angle"].toDouble(),&hinge);
         addBlocker(hinge,tip);
     }
-    m_program.setUniformValue("blockerCount",full?-1:blockers);
-    if(blockers)m_program.setUniformValueArray("roomEdges",edges,blockers);
-    m_program.setUniformValue("halfShell",float(room["thickness"].toDouble()*.5));
-    m_program.setUniformValue("windowCount",int(emitters.size()));
-    if(!emitters.isEmpty())m_program.setUniformValueArray("windowLights",emitters.constData(),int(emitters.size()));
+    m_gl->mesh.setUniformValue("blockerCount",full?-1:blockers);
+    if(blockers)m_gl->mesh.setUniformValueArray("roomEdges",edges,blockers);
+    m_gl->mesh.setUniformValue("halfShell",float(room["thickness"].toDouble()*.5));
+    m_gl->mesh.setUniformValue("windowCount",int(emitters.size()));
+    if(!emitters.isEmpty())m_gl->mesh.setUniformValueArray("windowLights",emitters.constData(),int(emitters.size()));
     // Keep the project EV within its validated range when gathering
     // emitters. The shot trim belongs to the camera, not the window rig.
-    m_program.setUniformValue("photoScale",float(std::exp2(m_photoLight>=0 && interior?m_photoTrim:0.)));
-    m_program.setUniformValue("windowExposure",look.isEmpty()?0.f:float(std::exp2(look["exposure"].toDouble())));
-    m_program.setUniformValue("lampGain",float(look["lamps"].toDouble(1)));
+    m_gl->mesh.setUniformValue("photoScale",float(std::exp2(m_photoLight>=0 && interior?m_photoTrim:0.)));
+    m_gl->mesh.setUniformValue("windowExposure",look.isEmpty()?0.f:float(std::exp2(look["exposure"].toDouble())));
+    m_gl->mesh.setUniformValue("lampGain",float(look["lamps"].toDouble(1)));
     if(!look.isEmpty()){
-        m_program.setUniformValue("environmentAmbient",float(environment.ambient*.62*look["sky"].toDouble(1)));
-        m_program.setUniformValue("environmentKey",float(environment.key*.72*look["sun"].toDouble(1)));
+        m_gl->mesh.setUniformValue("environmentAmbient",float(environment.ambient*.62*look["sky"].toDouble(1)));
+        m_gl->mesh.setUniformValue("environmentKey",float(environment.key*.72*look["sun"].toDouble(1)));
     }
-    m_program.setUniformValue("shadowRadius",float(!look.isEmpty()?std::clamp(look["softness"].toDouble(10.3)*.205,.4,6.):(sceneLighting?environment.sunAngle*10:1.5)));
+    m_gl->mesh.setUniformValue("shadowRadius",float(!look.isEmpty()?std::clamp(look["softness"].toDouble(10.3)*.205,.4,6.):(sceneLighting?environment.sunAngle*10:1.5)));
     const auto light=sceneLighting?evaluateLightGraph(room):LightSettings{1,4700,{1,.97f,.91f}};
-    m_program.setUniformValue("keyGain",float(light.gain));
-    m_program.setUniformValue("keyTint",light.colour);
+    m_gl->mesh.setUniformValue("keyGain",float(light.gain));
+    m_gl->mesh.setUniformValue("keyTint",light.colour);
     QVector4D lamps[8],cones[8];QVector3D tints[8];
     for(auto &t:tints)t={1.f,.64f,.29f};
     int index=0;
@@ -2066,17 +2109,17 @@ void Viewport::paintGL() {
             addContact(object);
         }
     }
-    m_program.setUniformValue("contactCount",contactCount);
-    m_program.setUniformValue("mountContactCount",mountCount);
-    m_program.setUniformValue("mountReceiver",0);
+    m_gl->mesh.setUniformValue("contactCount",contactCount);
+    m_gl->mesh.setUniformValue("mountContactCount",mountCount);
+    m_gl->mesh.setUniformValue("mountReceiver",0);
     if(mountCount){
-        m_program.setUniformValueArray("mountOrigin",mountOrigins,mountCount);
-        m_program.setUniformValueArray("mountProfile",mountProfiles,mountCount);
-        m_program.setUniformValueArray("mountOwners",mountOwners,mountCount);
+        m_gl->mesh.setUniformValueArray("mountOrigin",mountOrigins,mountCount);
+        m_gl->mesh.setUniformValueArray("mountProfile",mountProfiles,mountCount);
+        m_gl->mesh.setUniformValueArray("mountOwners",mountOwners,mountCount);
     }
     if(contactCount){
-        m_program.setUniformValueArray("contactFootprint",contacts,contactCount);
-        m_program.setUniformValueArray("contactFrame",contactFrames,contactCount);
+        m_gl->mesh.setUniformValueArray("contactFootprint",contacts,contactCount);
+        m_gl->mesh.setUniformValueArray("contactFrame",contactFrames,contactCount);
     }
     if(sceneLighting){
         const auto all=lightInstances(litObjects,m_document.data()["motions"].toArray());
@@ -2094,33 +2137,33 @@ void Viewport::paintGL() {
             }
         }
     }
-    m_program.setUniformValue("lamps",index);
+    m_gl->mesh.setUniformValue("lamps",index);
     if (index) {
-        m_program.setUniformValueArray("lampPositions",lamps,index);
-        m_program.setUniformValueArray("lampTints",tints,index);
-        m_program.setUniformValueArray("lampCones",cones,index);
+        m_gl->mesh.setUniformValueArray("lampPositions",lamps,index);
+        m_gl->mesh.setUniformValueArray("lampTints",tints,index);
+        m_gl->mesh.setUniformValueArray("lampCones",cones,index);
     }
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D,m_shadowTexture);
-    m_program.setUniformValue("shadowDepth",0);
-    m_program.setUniformValue("baseColorTexture",1);
+    m_gl->glActiveTexture(GL_TEXTURE0);
+    m_gl->glBindTexture(GL_TEXTURE_2D,m_gl->shadowTexture);
+    m_gl->mesh.setUniformValue("shadowDepth",0);
+    m_gl->mesh.setUniformValue("baseColorTexture",1);
     const bool showSelection=m_photoLight<0 && !m_moving && !m_catalogueOnly && m_carriedMesh.isEmpty();
     const auto marked=showSelection?m_document.selection():QString{};
     const int markedWall=showSelection?m_document.selectedPartitionWall():-1;
     const bool highlight=!marked.isEmpty() || markedWall>=0;
     if (highlight) {
-        glEnable(GL_STENCIL_TEST);
-        glStencilMask(0xff);
-        glStencilOp(GL_KEEP,GL_KEEP,GL_REPLACE);
+        m_gl->glEnable(GL_STENCIL_TEST);
+        m_gl->glStencilMask(0xff);
+        m_gl->glStencilOp(GL_KEEP,GL_KEEP,GL_REPLACE);
     }
-    if (wireframe) glPolygonMode(GL_FRONT_AND_BACK,GL_LINE);
+    if (wireframe) m_gl->glPolygonMode(GL_FRONT_AND_BACK,GL_LINE);
     drawScene(false,marked,mountCount?&mountReceivers:nullptr,markedWall);
     if (highlight) drawSelectionOutline(marked,markedWall);
-    if (wireframe) glPolygonMode(GL_FRONT_AND_BACK,GL_FILL);
-    m_program.release();
-    m_array.release();
+    if (wireframe) m_gl->glPolygonMode(GL_FRONT_AND_BACK,GL_FILL);
+    m_gl->mesh.release();
+    m_gl->array.release();
     if(m_showGrid && m_photoLight<0)drawGrid();
-    glDisable(GL_DEPTH_TEST);
+    m_gl->glDisable(GL_DEPTH_TEST);
     m_feedback->update();
     m_cpuPaintMs=double(timer.nsecsElapsed())/1.0e6;
 }
@@ -2146,11 +2189,11 @@ void Viewport::drawGrid() {
     const float alpha=underFloor?.5f:.8f;
     segment(cx-extent,0,cx+extent,0,{.78f,.28f,.31f,alpha});
     segment(0,cz-extent,0,cz+extent,{.3f,.48f,.77f,alpha});
-    m_gridProgram.bind();m_gridProgram.setUniformValue("vp",m_projection);
-    m_gridArray.bind();m_gridBuffer.bind();m_gridBuffer.allocate(lines.constData(),lines.size()*sizeof(float));
-    glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);
-    glDrawArrays(GL_LINES,0,lines.size()/7);glDepthMask(GL_TRUE);glDisable(GL_BLEND);
-    m_gridArray.release();m_gridBuffer.release();m_gridProgram.release();
+    m_gl->grid.bind();m_gl->grid.setUniformValue("vp",m_projection);
+    m_gl->gridArray.bind();m_gl->gridBuffer.bind();m_gl->gridBuffer.allocate(lines.constData(),lines.size()*sizeof(float));
+    m_gl->glEnable(GL_BLEND);m_gl->glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);m_gl->glDepthMask(GL_FALSE);
+    m_gl->glDrawArrays(GL_LINES,0,lines.size()/7);m_gl->glDepthMask(GL_TRUE);m_gl->glDisable(GL_BLEND);
+    m_gl->gridArray.release();m_gl->gridBuffer.release();m_gl->grid.release();
 }
 QPointF Viewport::project(QVector3D v) const {
     const auto clip=m_projection*QVector4D(v,1.0f);

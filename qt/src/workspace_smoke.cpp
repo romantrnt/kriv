@@ -666,6 +666,33 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
             return painted>img.width()*img.height()/250;
         };
         require(wait(nonemptyPreview,3000),"built-in selection shows an actual 3D model");
+        // A live model makes the Library a second GL surface. Moving it into
+        // a new top-level window can replace its context on both transitions.
+        {
+            auto *dock=window.libraryDock();
+            auto *floatButton=dock->findChild<QToolButton *>("editor-float");
+            auto *closeButton=dock->findChild<QToolButton *>("editor-close");
+            require(floatButton && floatButton->isVisible() && closeButton && !dock->isFloating(),
+                    "Library title actions available with a live 3D preview");
+            const auto selected=window.document().selection();
+            const auto row=catalog->currentItem();
+            const int count=catalog->count();
+            const auto verifyDock=[&](bool floating){
+                return wait([&]{return dock->isVisible() && dock->isFloating()==floating && nonemptyPreview();},3000)
+                    && catalog->currentItem()==row && catalog->count()==count && window.document().selection()==selected
+                    && window.document().data()==original && window.document().undo.index()==catalogueUndo;
+            };
+            QTest::mouseClick(floatButton,Qt::LeftButton);
+            require(verifyDock(true),"Float Library preserves the room, model and live preview");
+            QTest::mouseClick(closeButton,Qt::LeftButton);
+            require(!dock->isVisible() && window.isVisible(),"closing the floating Library only hides the dock");
+            dock->toggleViewAction()->trigger();
+            require(verifyDock(true),"reopened floating Library keeps its selected 3D model");
+            QTest::mouseClick(floatButton,Qt::LeftButton);
+            require(verifyDock(false),"docking the Library recreates the preview without editing the scene");
+            window.activateWindow();
+            QTest::qWait(100);
+        }
         auto sofaPreview=model->grabFramebuffer();
         auto *tiles=window.findChild<QToolButton *>("catalog-tiles");
         require(tiles && tiles->isVisible(),"library offers thumbnails alongside the compact list");

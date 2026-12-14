@@ -1493,6 +1493,8 @@
         <message><source>Intensity</source><translation>Интенсивность</translation></message>
         <message><source>Emitter height</source><translation>Высота источника</translation></message>
         <message><source>Temperature</source><translation>Температура</translation></message>
+        <message><source>Lighting presets…</source><translation>Пресеты освещения…</translation></message>
+        <message><source>Save, import and apply scene lighting without changing the view.</source><translation>Сохранить, импортировать или применить освещение сцены без смены вида.</translation></message>
         <message><source>In 3D, choosing a preset switches to Rendered shading.</source><translation>В 3D выбор пресета включает вид «С освещением».</translation></message>
         <message><source>Sun bearing</source><translation>Азимут солнца</translation></message>
         <message><source>Sun height</source><translation>Высота солнца</translation></message>
@@ -2954,6 +2956,7 @@ Unclassified: %1 m²</source>
             <source>Node object</source>
             <translation>Нодовый объект</translation>
         </message>
+        <message><source>Apply lighting preset</source><translation>Применить пресет освещения</translation></message>
         <message><source>Apply render preset</source><translation>Применить пресет рендера</translation></message>
         <message><source>Wall or room edge</source><translation>Стена или граница помещения</translation></message>
         <message><source>Door swing</source><translation>Зона открывания двери</translation></message>
@@ -3001,6 +3004,15 @@ Unclassified: %1 m²</source>
     </context>
     <context>
         <name>QObject</name>
+        <message><source>Lighting presets</source><translation>Пресеты освещения</translation></message>
+        <message><source>Choose a Kriv lighting preset. Import full render presets in Photo.</source><translation>Выберите пресет освещения Kriv. Полные пресеты рендера открываются в режиме «Фото».</translation></message>
+        <message><source>Save current lighting or drop a lighting preset here. Only Apply changes the scene.</source><translation>Сохраните текущее освещение или перетащите сюда пресет. Сцена изменится только после нажатия «Применить».</translation></message>
+        <message><source>To save a preset, choose Neutral or Window light under Look. You can still import or apply a preset.</source><translation>Чтобы сохранить пресет, выберите «Нейтральный» или «Свет из окна» в поле «Профиль». Импорт и применение по-прежнему доступны.</translation></message>
+        <message><source>Save lighting preset</source><translation>Сохранить пресет освещения</translation></message>
+        <message><source>Open or create a room before applying a lighting preset.</source><translation>Откройте или создайте комнату, чтобы применить пресет освещения.</translation></message>
+        <message><source>Import lighting preset</source><translation>Импорт пресета освещения</translation></message>
+        <message><source>Export lighting preset</source><translation>Экспорт пресета освещения</translation></message>
+        <message><source>Exposure: %1 EV    Windows: %2    Lamps: %3</source><translation>Экспозиция: %1 EV    Окна: %2    Лампы: %3</translation></message>
         <message><source>Render presets</source><translation>Пресеты рендера</translation></message>
         <message><source>A maximum of 100 presets may be saved.</source><translation>Можно сохранить не более 100 пресетов.</translation></message>
         <message><source>Could not save presets to your profile.</source><translation>Не удалось сохранить пресеты в вашем профиле.</translation></message>

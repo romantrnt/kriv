@@ -49,6 +49,12 @@ int main(int argc,char **argv) {
     const auto parse=[](const QJsonObject &o){return readRenderPreset(QJsonDocument(o).toJson());};
     auto lighting=preset;lighting.remove("render");
     if(parse(lighting)!=lighting)return 12;
+    const auto scene=[](const QJsonObject &o){
+        return readRenderPreset(QJsonDocument(o).toJson(),Document::PresetScope::SceneLighting);
+    };
+    if(scene(lighting)!=lighting || scene(preset))return 19;
+    auto foreign=lighting;foreign["lightGraph"]=defaultLightGraph();
+    if(scene(foreign))return 20;
     lighting["version"]=2;
     if(parse(lighting))return 13;
     for(bool ceiling:{false,true})for(bool grain:{false,true}){
@@ -56,7 +62,7 @@ int main(int argc,char **argv) {
         auto render=preset["render"].toObject();
         render["interiorCeiling"]=ceiling;render["reduceGrain"]=grain;
         current["render"]=render;
-        if(parse(current)!=current)return 14;
+        if(parse(current)!=current || scene(current))return 14;
         for(const auto *key:{"interiorCeiling","reduceGrain"}){
             auto missing=render;missing.remove(key);current["render"]=missing;
             if(parse(current))return 15;

@@ -331,7 +331,7 @@ FinalRenderDialog::FinalRenderDialog(Viewport &viewport,QWidget *parent,Document
         form->addRow(presets);
         connect(presets,&QPushButton::clicked,this,[this,document,photoLook,changed]{
             if(running())return;
-            openRenderPresets(this,*document,[this]{
+            openPresetShelf(this,*document,Document::PresetScope::Photo,[this]{
                 return QJsonObject{{"width",m_width->value()},{"height",m_height->value()},
                     {"samples",m_samples->value()},{"compensation",m_compensation->value()},
                     {"style",m_style->currentIndex()},{"fov",m_fov->value()},

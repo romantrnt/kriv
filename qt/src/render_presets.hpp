@@ -4,6 +4,7 @@
 #include "light_graph.hpp"
 #include "local_json_drop.hpp"
 
+#include <QCoreApplication>
 #include <QDialog>
 #include <QFileDialog>
 #include <QFile>
@@ -24,13 +25,15 @@
 #include <utility>
 
 namespace kriv {
-inline std::optional<QJsonObject> readRenderPreset(const QByteArray &bytes) {
+inline std::optional<QJsonObject> readRenderPreset(const QByteArray &bytes,
+        Document::PresetScope scope=Document::PresetScope::Photo) {
     if(bytes.size()>65536)return {};
     const auto p=QJsonDocument::fromJson(bytes).object();
     const auto name=p["name"].toString().trimmed();
     const auto lighting=p["lighting"].toInt(-1);
     const auto look=p["windowLook"].toObject();
     const int version=p["version"].toInt();
+    if(scope==Document::PresetScope::SceneLighting && p.contains("render"))return {};
     if((version!=1 && version!=2) || (version==2 && !p.contains("render"))
         ||p.size()!=(p.contains("render")?7:6) || p["schema"]!="kriv.render-preset"
         ||name.isEmpty()||name.size()>80||lighting<0||lighting>2||!p["interior"].isBool()
@@ -52,18 +55,22 @@ inline std::optional<QJsonObject> readRenderPreset(const QByteArray &bytes) {
     return p;
 }
 
-inline void openRenderPresets(QWidget *parent,Document &document,
-    const std::function<QJsonObject()> &capture,const std::function<void(const QJsonObject &)> &applyRender,int photoLighting=-1,const std::function<void()> &didApply={}) {
+inline void openPresetShelf(QWidget *parent,Document &document,Document::PresetScope scope,
+    const std::function<QJsonObject()> &capture={},const std::function<void(const QJsonObject &)> &applyRender={},
+    int photoLighting=-1,const std::function<void()> &didApply={}) {
+    const bool scene=scope==Document::PresetScope::SceneLighting;
+    if(!scene && (!capture || !applyRender))return;
+    const auto title=scene?QObject::tr("Lighting presets"):QObject::tr("Render presets");
     auto presetWarning=[&](const QString &reason) {
-        QMessageBox::warning(parent,QObject::tr("Render presets"),reason.toHtmlEscaped());
+        QMessageBox::warning(parent,title,reason.toHtmlEscaped());
     };
     QSettings settings;
-    const QLatin1String key("renderPresets/itemsV1");
+    const QLatin1String key(scene?"lightingPresets/itemsV1":"renderPresets/itemsV1");
     auto entries=settings.value(key).toList();
     QListWidget *list=nullptr;
     const auto selected=[&]() -> std::optional<QJsonObject> {
         const auto row=list->currentRow();
-        return row>=0 && row<entries.size()?readRenderPreset(entries[row].toByteArray()):std::nullopt;
+        return row>=0 && row<entries.size()?readRenderPreset(entries[row].toByteArray(),scope):std::nullopt;
     };
     const auto append=[&](QJsonObject preset) {
         // Imports are copies. Never overwrite an existing profile merely
@@ -94,21 +101,23 @@ inline void openRenderPresets(QWidget *parent,Document &document,
     const auto import=[&](const QString &path) {
         QFile file(path);
         if(!file.open(QIODevice::ReadOnly)){presetWarning(file.errorString());return false;}
-        const auto preset=readRenderPreset(file.read(65537));
+        const auto preset=readRenderPreset(file.read(65537),scope);
         if(!preset || file.error()!=QFileDevice::NoError){
-            presetWarning(QObject::tr("Expected a valid Kriv render preset (JSON, version 1 or 2). Furniture manifests belong in the library."));
+            presetWarning(scene?QObject::tr("Choose a Kriv lighting preset. Import full render presets in Photo."):
+                QObject::tr("Expected a valid Kriv render preset (JSON, version 1 or 2). Furniture manifests belong in the library."));
             return false;
         }
         return append(*preset);
     };
     LocalJsonDropTarget<QDialog> dialog(parent,import);
-    dialog.setWindowTitle(QObject::tr("Render presets"));
+    dialog.setWindowTitle(title);
     auto *layout=new QVBoxLayout(&dialog);
-    auto *hint=new QLabel(QObject::tr("Drop a render preset here or use Import. Imported presets are not applied automatically."),&dialog);
+    auto *hint=new QLabel(scene?QObject::tr("Save current lighting or drop a lighting preset here. Only Apply changes the scene."):
+        QObject::tr("Drop a render preset here or use Import. Imported presets are not applied automatically."),&dialog);
     hint->setWordWrap(true);
     layout->addWidget(hint);
     list=new QListWidget(&dialog);
-    list->setObjectName("render-preset-list");
+    list->setObjectName(scene?"lighting-preset-list":"render-preset-list");
     list->setAcceptDrops(false);
     list->viewport()->setAcceptDrops(false);
     layout->addWidget(list);
@@ -116,53 +125,68 @@ inline void openRenderPresets(QWidget *parent,Document &document,
     details->setTextFormat(Qt::PlainText);details->setWordWrap(true);
     layout->addWidget(details);
     for(auto it=entries.begin();it!=entries.end();) {
-        if(const auto preset=readRenderPreset(it->toByteArray())){list->addItem((*preset)["name"].toString());++it;}
+        if(const auto preset=readRenderPreset(it->toByteArray(),scope)){list->addItem((*preset)["name"].toString());++it;}
         else it=entries.erase(it);
     }
     auto *actions=new QHBoxLayout;
     layout->addLayout(actions);
     const auto button=[&](const QString &label,const char *id,auto action) {
         auto *b=new QPushButton(label,&dialog);
-        b->setObjectName(QLatin1String(id));
+        b->setObjectName(QString::fromLatin1(id)+(scene?"-lighting-preset":"-render-preset"));
         b->setAutoDefault(false);
         actions->addWidget(b);
         QObject::connect(b,&QPushButton::clicked,&dialog,action);
         return b;
     };
-    button(QObject::tr("Save current…"),"save-render-preset",[&]{
+    auto *store=button(QObject::tr("Save current…"),"save",[&]{
         bool ok=false;
-        const auto name=QInputDialog::getText(&dialog,QObject::tr("Save render preset"),QObject::tr("Name"),
+        const auto name=QInputDialog::getText(&dialog,scene?QObject::tr("Save lighting preset"):QObject::tr("Save render preset"),QObject::tr("Name"),
             QLineEdit::Normal,{},&ok).trimmed();
         if(!ok)return;
         const auto room=document.room();
-        const auto current=room["windowLook"].toObject();
+        const bool interior=room["renderStyle"]=="interior";
+        const auto current=scene && !interior?QJsonObject{}:room["windowLook"].toObject();
         auto look=current.isEmpty()?defaultWindowLook():QJsonObject{};
         const auto known=defaultWindowLook();
         for(auto it=current.begin();it!=current.end();++it)if(known.contains(it.key()))look.insert(it.key(),it.value());
-        const auto preset=readRenderPreset(QJsonDocument(QJsonObject{{"schema","kriv.render-preset"},{"version",2},
-            {"name",name},{"lighting",photoLighting<0?room["lighting"].toInt():photoLighting},{"interior",room["renderStyle"]=="interior"},
-            {"windowLook",look},{"render",capture()}}).toJson(QJsonDocument::Compact));
+        // The existing v1 lighting-only exchange format carries no Photo or file settings.
+        QJsonObject data{{"schema","kriv.render-preset"},{"version",scene?1:2},{"name",name},
+            {"lighting",scene || photoLighting<0?room["lighting"].toInt():photoLighting},
+            {"interior",interior},{"windowLook",look}};
+        if(!scene)data["render"]=capture();
+        const auto preset=readRenderPreset(QJsonDocument(data).toJson(QJsonDocument::Compact),scope);
         if(preset)append(*preset);
         else presetWarning(QObject::tr("Enter a preset name of 1–80 characters and check the current lighting values."));
     });
-    auto *apply=button(QObject::tr("Apply"),"apply-render-preset",[&]{
+    // Bare Interior lighting has no window controls. The exchange format
+    // requires them: inventing defaults would change the light on recall.
+    if(scene && document.room().value("renderStyle")=="interior" && !document.room().contains("windowLook")){
+        store->setEnabled(false);
+        hint->setText(QObject::tr("To save a preset, choose Neutral or Window light under Look. You can still import or apply a preset."));
+    }
+    auto *apply=button(QObject::tr("Apply"),"apply",[&]{
         const auto p=selected();
         if(!p)return;
-        if(!document.applyRenderPreset((*p)["lighting"].toInt(),(*p)["interior"].toBool(),(*p)["windowLook"].toObject())){
-            presetWarning(QObject::tr("Open or create a room before applying a render preset."));return;
+        if(!document.applyRenderPreset((*p)["lighting"].toInt(),(*p)["interior"].toBool(),(*p)["windowLook"].toObject(),scope)){
+            presetWarning(scene?QObject::tr("Open or create a room before applying a lighting preset."):
+                QObject::tr("Open or create a room before applying a render preset."));return;
         }
-        if(p->contains("render"))applyRender((*p)["render"].toObject());
-        if(didApply)didApply();
+        if(!scene){
+            if(p->contains("render"))applyRender((*p)["render"].toObject());
+            if(didApply)didApply();
+        }
         dialog.accept();
     });
-    button(QObject::tr("Import…"),"import-render-preset",[&]{
-        const auto path=QFileDialog::getOpenFileName(&dialog,QObject::tr("Import render preset"),{},QObject::tr("JSON (*.json)"));
+    button(QObject::tr("Import…"),"import",[&]{
+        const auto path=QFileDialog::getOpenFileName(&dialog,scene?QObject::tr("Import lighting preset"):QObject::tr("Import render preset"),
+            {},QObject::tr("JSON (*.json)"));
         if(!path.isEmpty())import(path);
     });
-    auto *save=button(QObject::tr("Export…"),"export-render-preset",[&]{
+    auto *save=button(QObject::tr("Export…"),"export",[&]{
         const auto p=selected();
         if(!p)return;
-        auto path=QFileDialog::getSaveFileName(&dialog,QObject::tr("Export render preset"),QStringLiteral("render-preset.json"),QObject::tr("JSON (*.json)"));
+        auto path=QFileDialog::getSaveFileName(&dialog,scene?QObject::tr("Export lighting preset"):QObject::tr("Export render preset"),
+            scene?QStringLiteral("lighting-preset.json"):QStringLiteral("render-preset.json"),QObject::tr("JSON (*.json)"));
         if(path.isEmpty())return;
         if(!path.endsWith(".json",Qt::CaseInsensitive)) {
             presetWarning(QObject::tr("The export filename must end in .json."));
@@ -172,9 +196,9 @@ inline void openRenderPresets(QWidget *parent,Document &document,
         const auto bytes=QJsonDocument(*p).toJson();
         if(!file.open(QIODevice::WriteOnly)||file.write(bytes)!=bytes.size()||!file.commit())presetWarning(file.errorString());
     });
-    auto *remove=button(QObject::tr("Remove…"),"remove-render-preset",[&]{
+    auto *remove=button(QObject::tr("Remove…"),"remove",[&]{
         const auto p=selected();if(!p)return;
-        auto question=QMessageBox(QMessageBox::Question,QObject::tr("Render presets"),
+        auto question=QMessageBox(QMessageBox::Question,title,
             QObject::tr("Remove “%1” from this profile? The JSON file and project will not change.").arg((*p)["name"].toString()),
             QMessageBox::Yes|QMessageBox::No,&dialog);
         question.setTextFormat(Qt::PlainText);question.setDefaultButton(QMessageBox::No);
@@ -184,12 +208,27 @@ inline void openRenderPresets(QWidget *parent,Document &document,
         delete list->takeItem(row);
         if(settings.status()!=QSettings::NoError)presetWarning(QObject::tr("Could not save presets to your profile."));
     });
-    QObject::connect(list,&QListWidget::itemActivated,apply,&QPushButton::click);
+    if(!scene)QObject::connect(list,&QListWidget::itemActivated,apply,&QPushButton::click);
     const auto update=[&](int row){
         remove->setEnabled(row>=0);
         apply->setEnabled(row>=0);save->setEnabled(row>=0);
         const auto p=selected();
         if(!p){details->clear();return;}
+        if(scene){
+            const int mood=(*p)["lighting"].toInt();
+            const bool interior=(*p)["interior"].toBool();
+            const auto label=[](const char *id){return QCoreApplication::translate("kriv::Window",id);};
+            auto text=label(mood==2?"Evening":mood==1?"Overcast":"Daylight")+
+                QStringLiteral("  /  ")+label(interior?"Window light":"Neutral");
+            if(interior){
+                const auto look=(*p)["windowLook"].toObject();
+                const auto value=[&](const char *id){return dialog.locale().toString(look[id].toDouble(),'f',2);};
+                text+=QLatin1Char('\n')+QObject::tr("Exposure: %1 EV    Windows: %2    Lamps: %3")
+                    .arg(value("exposure"),value("windows"),value("lamps"));
+            }
+            details->setText(text);
+            return;
+        }
         const auto r=(*p)["render"].toObject();
         auto text=r.isEmpty()?QObject::tr("Applies scene lighting only."):
             QObject::tr("Applies scene lighting, %1 × %2, %3 samples, exposure trim, field of view and depth of field.")

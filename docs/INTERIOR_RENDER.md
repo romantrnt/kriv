@@ -38,6 +38,21 @@ it supports Undo. Use **View → Recall camera view** from Plan or 3D after open
 the file. Navigation alone never changes the bookmark. A wall edit can make an
 inside view inaccessible. Recalling it then leaves the current camera in place.
 
+## Saved scene lighting
+
+In **Properties → Lighting**, click the stack next to **Preset**. Choose
+**Save current** to keep a named lighting setup for other rooms. **Export**
+writes a local lighting-only JSON. Use **Import** or drop it onto the list.
+Selecting or importing a setup does not change the room. **Apply** recalls
+the time of day, look and active Window light controls in one undoable edit
+without switching views. To see the result in 3D, choose Rendered.
+
+Neutral leaves the receiving room's inactive window settings alone. Lighting
+presets never replace the room's **Save copy** slot, lighting graph, fixtures
+or camera. If **Look** shows **Interior lighting** without any window controls,
+choose **Neutral** or **Window light** before saving a preset. Full Photo
+profiles belong in **F12 → Render presets**.
+
 ## Photo presets
 
 Press **F12**, choose the time and lighting style and open **Advanced** for

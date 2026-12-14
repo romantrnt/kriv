@@ -1834,21 +1834,26 @@ bool Document::setWindowLook(QJsonObject look,bool storeCopy) {
     state["room"]=shell;
     edit(state,storeCopy?tr("Save lighting copy"):tr("Window light"),selection());return true;
 }
-bool Document::applyRenderPreset(int lighting, bool interior, const QJsonObject &look) {
+bool Document::applyRenderPreset(int lighting, bool interior, const QJsonObject &look, PresetScope scope) {
     auto shell=room();
     if(outline(shell).isEmpty() || lighting<0 || lighting>2 || !validWindowLook(look))return false;
     auto state=data();
-    shell["lighting"]=lighting;
-    auto merged=shell["windowLook"].toObject();
-    const auto known=defaultWindowLook();
-    for(auto it=known.begin();it!=known.end();++it)merged.remove(it.key());
-    for(auto it=look.begin();it!=look.end();++it)if(known.contains(it.key()))merged.insert(it.key(),it.value());
-    shell["windowLook"]=merged;
+    const bool scene=scope==PresetScope::SceneLighting;
+    // A neutral scene preset changes only the mood and active look. Preserve
+    // the room's inactive window-light settings, including an absent look.
+    if(!scene || shell.value("lighting").toInt()!=lighting)shell["lighting"]=lighting;
+    if(!scene || interior){
+        auto merged=shell.value("windowLook").toObject();
+        const auto known=defaultWindowLook();
+        for(auto it=known.begin();it!=known.end();++it)merged.remove(it.key());
+        for(auto it=look.begin();it!=look.end();++it)if(known.contains(it.key()))merged.insert(it.key(),it.value());
+        shell["windowLook"]=merged;
+        state["version"]=std::max(5,state.value("version").toInt());
+    }
     if(interior)shell["renderStyle"]="interior";
-    else shell.remove("renderStyle");
-    state["version"]=std::max(5,state.value("version").toInt());
+    else if(!scene || shell.value("renderStyle")=="interior")shell.remove("renderStyle");
     state["room"]=shell;
-    edit(state,tr("Apply render preset"),selection());
+    edit(state,scene?tr("Apply lighting preset"):tr("Apply render preset"),selection(),selectedPartitionWall());
     return true;
 }
 void Document::setLighting(int preset) {

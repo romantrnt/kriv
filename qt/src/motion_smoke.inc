@@ -457,6 +457,52 @@ static void exerciseMotion(Window &w,const QDir &out){
     }
     auto *preset=w.findChild<QComboBox *>("light-preset");
     props->setCurrentIndex(2);
+    {
+        const auto view=w.viewMode();
+        w.setViewMode(ViewMode::Plan);
+        auto *open=w.findChild<QToolButton *>("lighting-presets");
+        check(open && open->isVisible() && open->isEnabled(),"lighting presets in Properties");
+        const auto original=d.data();
+        const auto camera=v->cameraView();
+        const auto selection=d.selection();
+        const auto photos=QSettings().value("renderPresets/itemsV1");
+        const int index=d.undo.index();
+        QTest::keyClick(preset,preset->currentIndex()==2?Qt::Key_Home:Qt::Key_End);
+        const auto saved=d.data();
+        auto useShelf=[&](bool store){
+            bool ok=false;
+            QTimer target;target.setSingleShot(true);
+            QObject::connect(&target,&QTimer::timeout,open,[&]{
+                auto *dialog=qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                if(!dialog)return;
+                auto *list=dialog->findChild<QListWidget *>("lighting-preset-list");
+                auto *act=dialog->findChild<QPushButton *>(store?"save-lighting-preset":"apply-lighting-preset");
+                if(list && act && act->isEnabled()){
+                    if(store)QTimer::singleShot(80,dialog,[]{
+                        if(auto *input=qobject_cast<QInputDialog *>(QApplication::activeModalWidget())){
+                            input->setTextValue("Studio");input->accept();
+                        }
+                    });
+                    else list->setCurrentRow(list->count()-1);
+                    if(store || d.data()==original)QTest::mouseClick(act,Qt::LeftButton);
+                    ok=list->currentItem() && list->currentItem()->text().startsWith("Studio");
+                }
+                if(dialog->isVisible())dialog->reject();
+            });
+            target.start(100);
+            QTest::mouseClick(open,Qt::LeftButton);
+            return ok;
+        };
+        check(saved!=original && useShelf(true) && d.data()==saved && d.undo.index()==index+1,
+            "saving a named lighting profile does not edit the room");
+        d.undo.undo();
+        check(d.data()==original && useShelf(false) && d.data()==saved && d.undo.index()==index+1 &&
+            w.viewMode()==ViewMode::Plan && v->cameraView()==camera && d.selection()==selection &&
+            QSettings().value("renderPresets/itemsV1")==photos,"Apply restores only scene lighting, in Plan");
+        d.undo.undo();
+        check(d.data()==original && d.undo.index()==index,"one Undo restores the room before Apply");
+        w.setViewMode(view);
+    }
     for(int i:{1,2,0}){
         preset->setCurrentIndex(i);QTest::qWait(120);
         check(d.room()["lighting"].toInt()==i,"scene mood has the expected preset");

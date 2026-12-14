@@ -1,5 +1,6 @@
 #include "user_settings.hpp"
 #include "light_graph.hpp"
+#include "render_presets.hpp"
 #include "window.hpp"
 #include "viewport.hpp"
 #include <QCoreApplication>
@@ -532,7 +533,22 @@ void Window::buildProperties() {
     m_lighting->setObjectName("light-preset");
     m_lighting->setToolTip(tr("In 3D, choosing a preset switches to Rendered shading."));
     m_lighting->addItems({tr("Daylight"),tr("Overcast"),tr("Evening")});
-    lightForm->addRow(tr("Preset"),m_lighting);
+    auto *presetRow=new QHBoxLayout;
+    presetRow->setSpacing(3);
+    auto *saved=new QToolButton(light);
+    saved->setObjectName("lighting-presets");
+    saved->setIcon(outlineIcon("stack-2"));
+    saved->setText(tr("Lighting presets…"));
+    saved->setAccessibleName(saved->text());
+    saved->setToolTip(tr("Save, import and apply scene lighting without changing the view."));
+    saved->setFocusPolicy(Qt::StrongFocus);
+    connect(saved,&QToolButton::clicked,this,[this]{
+        openPresetShelf(this,m_document,Document::PresetScope::SceneLighting);
+    });
+    presetRow->addWidget(m_lighting,1);presetRow->addWidget(saved);
+    auto *presetLabel=new QLabel(tr("Preset"),light);
+    presetLabel->setBuddy(m_lighting);
+    lightForm->addRow(presetLabel,presetRow);
     auto *look=new QComboBox(light);look->setObjectName("scene-look");
     look->addItems({tr("Neutral"),tr("Window light")});lightForm->addRow(tr("Look"),look);
     connect(look,&QComboBox::activated,this,[this](int i){useWindowLight(i==1);});
@@ -762,6 +778,7 @@ void Window::updateProperties() {
     m_thickness->setSuffix(displayUnitSuffix());
     m_thickness->setValue(room.value("thickness").toDouble()*displayUnitScale());
     m_lighting->setCurrentIndex(room.value("lighting").toInt());
+    m_propertiesTabs->findChild<QToolButton *>("lighting-presets")->setEnabled(hasRoom);
     const auto setting=room["windowLook"].toObject();
     const bool enabled=room["renderStyle"]=="interior" && !setting.isEmpty();
     auto *style=m_propertiesTabs->findChild<QComboBox *>("scene-look");style->setEnabled(hasRoom);

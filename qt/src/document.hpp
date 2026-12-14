@@ -146,7 +146,8 @@ public:
     bool setSavedCamera(const QJsonObject &camera);
     bool toggleMotion(const QString &id);
     void setLighting(int preset);
-    bool applyRenderPreset(int lighting, bool interior, const QJsonObject &look);
+    enum class PresetScope { Photo, SceneLighting };
+    bool applyRenderPreset(int lighting, bool interior, const QJsonObject &look, PresetScope scope=PresetScope::Photo);
     bool setWindowLook(QJsonObject look,bool storeCopy=false);
     bool setInteriorLighting(bool enabled,QString *error=nullptr);
     bool setWallFill(WallFace face,const QColor &color,QString *error);

@@ -18,14 +18,14 @@
     QVector<Vertex> shelves,flag,light;
     for(float x:{-.73f,.73f})panel(shelves,{x,.7f,0},{.04f,1.4f,.54f},oak);
     for(float y:{.02f,.59f,1.38f})panel(shelves,{0,y,0},{1.42f,.04f,.54f},oak);
-    const auto turn=QQuaternion::fromAxisAndAngle(0,1,0,-22);
+    QMatrix4x4 turn;turn.rotate(-22.f,0.f,1.f,0.f);
     for(auto &u:shelves){
-        const auto p=turn.rotatedVector({u.x,u.y,u.z}),n=turn.rotatedVector({u.nx,u.ny,u.nz});
+        const auto p=turn.mapVector({u.x,u.y,u.z}),n=turn.mapVector({u.nx,u.ny,u.nz});
         u.x=p.x();u.y=p.y();u.z=p.z();u.nx=n.x();u.ny=n.y();u.nz=n.z();
     }
     const QVector3D centre(3,0,2.5f);
-    const auto outward=turn.rotatedVector({1,0,0});
-    const auto pin=centre+turn.rotatedVector({.75f,1.037f,.017f});
+    const auto outward=turn.mapVector({1,0,0});
+    const auto pin=centre+turn.mapVector({.75f,1.037f,.017f});
     const auto target=[&](QVector3D point){return v->project(point).toPoint();};
     const auto load=[&](QString name,const QVector<Vertex> &mesh){
         auto value=d.prepareFurniture(furnitureGlb(name,mesh,{}),0,1.,name,&error);
@@ -122,6 +122,24 @@
     check(!object(flagKey).contains("restsOn") && !object(booksKey).contains("restsOn"),
           "deleting the host leaves no dangling mount");
     d.undo.undo();check(d.data()==onSide,"restore owner with both attachments");
+    // The cursor can point through the open bay or past the top. The
+    // retained contact is the socket/feet, not the triangle behind them.
+    const auto slide=[&](QVector3D from,QVector3D to,const QString &id) {
+        const auto src=target(from),dest=target(to);
+        QTest::mouseMove(v,src,25);QTest::mousePress(v,Qt::LeftButton,{},src);
+        QMouseEvent move(QEvent::MouseMove,dest,v->mapToGlobal(dest),Qt::NoButton,Qt::LeftButton,Qt::ControlModifier);
+        QApplication::sendEvent(v,&move);QTest::qWait(75);
+        const auto drag=v->placementPreview();
+        check(d.selection()==id && drag["restsOn"].toObject()["id"]==owner &&
+              d.canPlace(drag) && d.data()==onSide,"preserve the real grip above or beyond the host");
+        QTest::mouseRelease(v,Qt::LeftButton,Qt::ControlModifier,dest);QTest::qWait(75);
+        check(object(id)==drag && d.data()!=onSide,"commit a retained grip exactly");
+        d.undo.undo();check(d.data()==onSide,"undo the slide");QTest::qWait(60);
+    };
+    check(v->placeCamera({1.99,4.45},{3.,2.5},.96),"open bay at eye level");QTest::qWait(145);
+    slide({3,.665f,2.54f},centre+turn.mapVector({-.315f,.665f,.035f}),booksKey);
+    check(v->placeCamera({5.53,4.39},{3.45,2.6},1.34),"see the projecting pennant");QTest::qWait(145);
+    slide(pin+turn.mapVector({.129f,.674f,.156f}),pin+turn.mapVector({.129f,.58f,.092f}),flagKey);
     // A wall sconce can move from a real finished wall onto the shelf
     // without changing the click-to-switch and Alt-select gestures.
     panel(light,{0,.09f,.01f},{.11f,.18f,.02f},ink);
@@ -165,7 +183,7 @@
     const auto fixedLamp=object(lampKey);
     const auto fromLamp=target({float(fixedLamp["x"].toDouble()),float(fixedLamp["y"].toDouble()+.17),
                                float(fixedLamp["z"].toDouble()+.09)});
-    const auto toLamp=target(centre+turn.rotatedVector({.75f,.765f,.025f}));
+    const auto toLamp=target(centre+turn.mapVector({.75f,.765f,.025f}));
     const auto pull=[&](){
         QTest::mousePress(v,Qt::LeftButton,{},fromLamp);QTest::mouseMove(v,toLamp,60);
         QTest::keyPress(v,Qt::Key_Control);QTest::qWait(60);
@@ -223,4 +241,27 @@
     panel(protrusion,{0,.75f,0},{1.2f,1.5f,.04f},oak);
     panel(protrusion,{.046f,.87f,.075f},{.018f,.04f,.11f},ink);
     reject(protrusion,"protruding hardware cannot pass through the fixture");
+    // The stock cabinet's top projects 20 mm beyond the panel. The
+    // bracket fits below the lip, the post is clear of it by over 90 mm.
+    d.newModel();check(d.newRoom({{0,0},{7,0},{7,5},{0,5}},&error),"stock test");
+    check(d.place(d.candidate("cabinet",{3,2.5})) &&
+          v->placeCamera({5.35,2.5},{3.,2.5},.5),"face a stock sideboard");
+    const auto stock=d.selection();QTest::qWait(145);
+    const auto behindLip=target({3.75f,.396f,2.5f});
+    CatalogAssetDrag tab(pennant);
+    check(enter(tab,behindLip)["restsOn"].toObject()["id"]==stock && place(tab,behindLip),
+          "a projecting shelf lip may pass behind the offset pole, never through it");
+    const auto bound=d.data();
+    check(v->placeCamera({5.35,2.5},{3.,2.5},1.2),"find empty floor");
+    v->orbitBy({0,-140});QTest::qWait(135);
+    v->startMove();
+    const auto releaseAt=target({4.22f,0.f,3.07f});
+    QMouseEvent releaseMove(QEvent::MouseMove,releaseAt,v->mapToGlobal(releaseAt),Qt::NoButton,Qt::NoButton,Qt::ControlModifier);
+    QApplication::sendEvent(v,&releaseMove);QTest::qWait(65);
+    const auto released=v->placementPreview();
+    check(!released.contains("hung") && !released.contains("restsOn") && d.canPlace(released),
+          "ordinary unlabelled mounts are also placeable on the floor");
+    QTest::keyClick(v,Qt::Key_Return);
+    check(d.selectedObject()==released,"drop the standalone model");
+    d.undo.undo();check(d.data()==bound,"undo the detach");
 }

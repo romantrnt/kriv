@@ -51,8 +51,8 @@ QJsonObject Viewport::surfacePreview(QJsonObject item,QPointF screen) {
     std::optional<SurfaceHit> hit;
     if(mount=="wall" || frame || textile || canHangImport(item)){
         hit=pick(screen,id);
-        if(hit && !textile && (frame || canHangImport(item))){
-            if(auto side=mountPreview(*hit,item,screen))return *side;
+        if(!textile && (frame || canHangImport(item))){
+            if(auto side=mountPreview(hit,item,screen))return *side;
         }
         if(hit && hit->batch->paintWall>=0 && hit->batch->paintSides.value(hit->triangle)!=0 &&
            (textile || !mountPad(item).isEmpty())){
@@ -160,11 +160,15 @@ QJsonObject Viewport::surfacePreview(QJsonObject item,QPointF screen) {
             tr("%1, %2 mm").arg(m_supportName).arg(qRound(result["y"].toDouble()*1000)):reason);
         return result;
     };
-    if(direct && !oldId.isEmpty() && hit && hit->batch->paintWall<0 &&
-       (hit->batch->object==oldId || hit->batch->object.isEmpty())){
+    if(direct && !oldId.isEmpty()){
         if(const auto grip=floorPoint(screen,m_grabPoint.y())){
+            // Looking through the back of an open shelf must not release
+            // the load. A nearer wall or object still blocks the grip.
+            const auto ray=rayAt(screen);
+            const bool visible=ray && (!hit || hit->batch->object==oldId ||
+                QVector3D::dotProduct(hit->point-position(*grip,m_grabPoint.y()),ray->direction)>-.002f);
             const auto anchored=m_document.onSurface(m_document.atPosition(item,*grip+m_grabOffset,m_precision),oldId,m_support,.05);
-            if(!anchored.isEmpty()){
+            if(visible && !anchored.isEmpty()){
                 const QVector3D target(float(anchored["x"].toDouble()),m_support,float(anchored["z"].toDouble()));
                 const auto clip=editorClip();
                 if(QVector3D::dotProduct(clip.toVector3D(),target)<=clip.w()){

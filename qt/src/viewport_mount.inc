@@ -6,6 +6,7 @@ struct Foot {
     QPointF socket;     // relative to centre X and bottom Y
     QSizeF size;
     bool bracket=false;
+    QVector<QRectF> bands={};
 };
 struct Triangle { QVector3D p[3]; };
 QVector3D vertex(const Vertex &v) { return {v.x,v.y,v.z}; }
@@ -21,15 +22,26 @@ Foot foot(const QJsonObject &item,const Vertex *mesh,int count,bool world){
     const QVector3D origin=world?QVector3D(float(item["x"].toDouble()),float(item["y"].toDouble()),float(item["z"].toDouble())):QVector3D{};
     const QVector3D tangent(float(std::cos(yaw)),0,-float(std::sin(yaw)));
     const QVector3D along(-tangent.z(),0,tangent.x());
+    // Conservative swept bounds by height. A projecting countertop can
+    // pass behind an offset pole above its bracket, but not through it.
+    constexpr int countY=32;
+    QVector<QRectF> bands(countY);
+    auto band=[&](double y){return std::clamp(int(y*countY/h),0,countY-1);};
     double left=w,right=-w,low=h,high=0,area=0;
     for(int k=0;k+2<count;k+=3){
         QPointF face[3];
         bool back=true;
+        QRectF bounds;
+        int first=countY-1,last=0;
         for(int i=0;i<3;++i){
             const auto p=vertex(mesh[k+i])-origin;
-            if(std::abs(QVector3D::dotProduct(p,along)+d*.5)>.0015){back=false;break;}
+            const auto depth=QVector3D::dotProduct(p,along)+d*.5;
+            if(std::abs(depth)>.0015)back=false;
             face[i]={QVector3D::dotProduct(p,tangent),p.y()};
+            first=std::min(first,band(p.y()));last=std::max(last,band(p.y()));
+            bounds|=QRectF(face[i].x()-.0001,depth-.0001,.0002,.0002);
         }
+        for(int i=first;i<=last;i++)bands[i]|=bounds;
         if(!back)continue;
         const auto a=std::abs(cross(face[1]-face[0],face[2]-face[0]))*.5;
         if(a<1.e-10)continue;
@@ -42,7 +54,7 @@ Foot foot(const QJsonObject &item,const Vertex *mesh,int count,bool world){
     const auto dx=right-left,dy=high-low;
     if(dx<.015 || dy<.015 || area<.25*dx*dy)return whole;
     return {{(right+left)*.5,(low+high)*.5},{dx,dy},
-            std::max(dx,dy)<=.32 && (dx<w*.55 || dy<h*.55) && d<.65 && w<1.5 && h<2.5};
+            std::max(dx,dy)<=.32 && (dx<w*.55 || dy<h*.55) && d<.65 && w<1.5 && h<2.5,bands};
 }
 
 // Clip the triangle instead of using its AABB: a diagonal bevel beside the
@@ -92,7 +104,18 @@ bool backed(const Vertex *mesh,int count,QVector3D pin,QVector3D normal,const Fo
         const auto low=std::min({a.y(),b.y(),c.y()}),high=std::max({a.y(),b.y(),c.y()});
         if(right<lo.x() || left>hi.x() || high<lo.y() || low>hi.y())continue;
         const auto front=std::max({a.z(),b.z(),c.z()}),rear=std::min({a.z(),b.z(),c.z()});
-        if(front>lo.z() && rear<=hi.z() && obstructs(t,lo,hi))return false;
+        if(front>lo.z() && rear<=hi.z() && obstructs(t,lo,hi)){
+            if(foot.bands.isEmpty())return false;
+            const auto stride=item["h"].toDouble()/foot.bands.size();
+            for(int j=0;j<foot.bands.size();j++){
+                const auto &b=foot.bands[j];
+                const auto bottom=j*stride-foot.socket.y();
+                if(b.isEmpty() || low>bottom+stride || high<bottom)continue;
+                const QVector3D start(float(b.left()-foot.socket.x()),float(bottom),std::max(lo.z(),float(b.top())));
+                const QVector3D end(float(b.right()-foot.socket.x()),float(bottom+stride),float(b.bottom()+.025));
+                if(front>=start.z() && rear<=end.z() && obstructs(t,start,end))return false;
+            }
+        }
         if(right<back.left() || left>back.right() || high<back.top() || low>back.bottom())continue;
         const auto p=a.toPointF(),q=b.toPointF(),r=c.toPointF();
         const auto det=cross(q-p,r-p);
@@ -132,43 +155,75 @@ QRectF Viewport::mountPad(const QJsonObject &item){
         pad.setSize(foot.size);pad.moveCenter(foot.socket);
     }
     m_mountPad=pad;
+    m_mountBands=foot.bands;
     return pad;
 }
 
 // No value: not a side-mount request. An empty object means that we
 // deliberately rejected the indicated face; never fall through to a floor.
-std::optional<QJsonObject> Viewport::mountPreview(const SurfaceHit &hit,const QJsonObject &item,
-                                                   QPointF screen) {
-    const auto &batch=*hit.batch;
-    if(batch.object.isEmpty() || !m_document.plannerPlacement())return std::nullopt;
-    const auto *vertices=m_vertices.constData();
-    const auto *tri=vertices+hit.triangle;
+std::optional<QJsonObject> Viewport::mountPreview(const std::optional<SurfaceHit> &hit,
+                                                    const QJsonObject &item,QPointF screen) {
+    if(!m_document.plannerPlacement())return std::nullopt;
+    const auto ray=rayAt(screen);
+    if(!ray)return std::nullopt;
+    const bool direct=!m_grabbed.isEmpty() && !m_modalMove && item["hung"].toBool();
+    const auto link=item["restsOn"].toObject();
+    const auto angle=qDegreesToRadians(item["angle"].toDouble());
+    if(direct && link.contains("face")){
+        // Grab the pole, not just its bracket. The visible top can extend
+        // above the cabinet, so project through the *grip* before picking
+        // a new surface. A foreground obstacle still wins.
+        const QVector3D normal(float(std::sin(angle)),0,float(std::cos(angle)));
+        const auto denom=QVector3D::dotProduct(ray->direction,normal);
+        if(denom<-.05f){
+            const auto depth=QVector3D::dotProduct(m_grabPoint-ray->origin,normal)/denom;
+            const auto next=ray->origin+ray->direction*depth;
+            if(depth>0 && (!hit || QVector3D::dotProduct(hit->point-next,ray->direction)>-.002f)){
+                const auto face=link["face"].toObject();
+                const auto socket=point(face["socket"]);
+                const auto pivot=position({item["x"].toDouble(),item["z"].toDouble()},float(item["y"].toDouble()+socket.y()));
+                const auto pin=pivot+QVector3D(normal.z(),0,-normal.x())*float(socket.x())-
+                    normal*float(item["d"].toDouble()*.5+face["gap"].toDouble())+(next-m_grabPoint);
+                for(const auto &batch:m_batches)if(batch.object==link["id"] && !editorHidden(batch)){
+                    const auto keep=mountAt(batch,item,pin,normal,true);
+                    if(!keep.isEmpty())return keep;
+                    break;
+                }
+            }
+        }
+    }
+    if(!hit || hit->batch->object.isEmpty())return std::nullopt;
+    const auto *tri=m_vertices.constData()+hit->triangle;
     const auto a=mount::vertex(tri[0]);
     auto normal=QVector3D::crossProduct(mount::vertex(tri[1])-a,mount::vertex(tri[2])-a).normalized();
-    const auto ray=rayAt(screen);
-    if(!ray || normal.isNull() || std::abs(normal.y())>.01f)return std::nullopt;
+    if(normal.isNull() || std::abs(normal.y())>.01f)return std::nullopt;
     normal.setY(0);normal.normalize();
     if(QVector3D::dotProduct(normal,ray->direction)>0)normal=-normal;
     const auto pad=mountPad(item);
     if(pad.isEmpty())return std::nullopt;
-    const mount::Foot foot{pad.center(),pad.size()};
+    auto pin=hit->point;
+    if(direct){
+        const auto grip=QPointF::dotProduct(m_grabOffset,{std::cos(angle),-std::sin(angle)});
+        pin+=QVector3D(normal.z(),0,-normal.x())*float(grip+pad.center().x());
+        pin.setY(float(pin.y()+item["y"].toDouble()+pad.center().y()-m_grabPoint.y()));
+    }
+    return mountAt(*hit->batch,item,pin,normal);
+}
+
+QJsonObject Viewport::mountAt(const Batch &batch,const QJsonObject &item,QVector3D pin,
+                              QVector3D normal,bool retained){
+    const auto pad=mountPad(item);
+    const mount::Foot foot{pad.center(),pad.size(),false,m_mountBands};
     QJsonObject host;
     for(const auto &raw:m_document.objects())if(raw.toObject()["id"]==batch.object){host=raw.toObject();break;}
     const QVector3D tangent(normal.z(),0,-normal.x());
-    auto pin=hit.point;
-    if(!m_grabbed.isEmpty() && !m_modalMove && item["hung"].toBool()){
-        const auto angle=qDegreesToRadians(item["angle"].toDouble());
-        const auto grip=QPointF::dotProduct(m_grabOffset,{std::cos(angle),-std::sin(angle)});
-        pin+=tangent*float(grip+foot.socket.x());
-        pin.setY(float(pin.y()+item["y"].toDouble()+foot.socket.y()-m_grabPoint.y()));
-    }
     const auto clip=editorClip();
     auto supported=[&](QVector3D target){
         for(int x:{-1,1})for(int y:{-1,1}){
             const auto corner=target+tangent*float(x*foot.size.width()*.5)+QVector3D(0,float(y*foot.size.height()*.5),0);
             if(QVector3D::dotProduct(clip.toVector3D(),corner)>clip.w())return false;
         }
-        return mount::backed(vertices+batch.first,batch.count,target,normal,foot,item);
+        return mount::backed(m_vertices.constData()+batch.first,batch.count,target,normal,foot,item);
     };
     bool snapped=false;
     if(!m_precision){
@@ -181,12 +236,14 @@ std::optional<QJsonObject> Viewport::mountPreview(const SurfaceHit &hit,const QJ
         candidate.setY(float(centre.y()+std::round((pin.y()-centre.y())/step)*step));
         if(supported(candidate)){pin=candidate;snapped=true;}
     }
-    m_mountGuide=MountGuide{pin,normal,foot.size};
+
     const auto old=item["restsOn"].toObject()["face"].toObject();
     const auto gap=m_mountGap.value_or(old["gap"].toDouble(.001));
     QJsonObject result;
     if(snapped || supported(pin))result=m_document.facePlacement(item,batch.object,{pin.x(),pin.z()},pin.y(),
                                                                {normal.x(),normal.z()},foot.socket,gap);
+    if(retained && result.isEmpty())return {};
+    m_mountGuide=MountGuide{pin,normal,foot.size};
     if(result.isEmpty())emit supportHint(tr("Choose a clear, solid mounting face."));
     else {
         m_supportName=host.value("name").toString();

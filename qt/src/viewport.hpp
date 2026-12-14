@@ -213,9 +213,11 @@ private:
     std::optional<MountGuide> m_mountGuide;
     std::optional<double> m_mountGap;
     std::optional<QRectF> m_mountPad;
+    QVector<QRectF> m_mountBands;
     QRectF mountPad(const QJsonObject &item);
     double previewGap() const;
-    std::optional<QJsonObject> mountPreview(const SurfaceHit &,const QJsonObject &,QPointF screen);
+    std::optional<QJsonObject> mountPreview(const std::optional<SurfaceHit> &,const QJsonObject &,QPointF screen);
+    QJsonObject mountAt(const Batch &,const QJsonObject &,QVector3D pin,QVector3D normal,bool retained=false);
     void paintMountGuide(QPainter &painter,bool valid) const;
     std::optional<SurfaceHit> pick(QPointF screen,const QString &ignore={},bool omitWalls=false) const;
     friend class WallCanvas;

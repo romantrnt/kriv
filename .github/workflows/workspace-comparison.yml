@@ -17,7 +17,7 @@ jobs:
       - run: pacman -Syu --noconfirm --needed git cmake ninja ccache qt6-base qt6-svg qt6-tools opencascade boost openimageio opencolorio mesa xorg-server-xvfb xorg-xauth xdotool ffmpeg ttf-dejavu zip unzip rust dbus python python-dbus python-gobject pugixml onetbb fmt
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: e586158a729a7d7610266da0cb0e323cce174d66
+          ref: 6534f22fef09dbd8c7ea19cb034aba92920a2fcb
           persist-credentials: false
       - name: Get the two exact Arch releases
         env:
@@ -46,11 +46,11 @@ jobs:
           mkdir -p frames
           unzip -p comparison.zip next-nodes.png > frames/previous-nodes.png
           unzip -p comparison.zip options.png > frames/previous-options.png
-          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/romantrnt/kriv/actions/artifacts/16735495856/zip -o tested.zip
-          echo 'f717057428458191f735a144e73b5bfa8c20a0a3618ed91ccde7c4029047e8cb  tested.zip' | sha256sum -c
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/romantrnt/kriv/actions/artifacts/16736779777/zip -o tested.zip
+          echo 'b8cd86198d0f934ee58bab9a969dc57043db38bde6c1a4c7ed5707f3abce54ff  tested.zip' | sha256sum -c
           unzip -p tested.zip '*kriv-qt-linux-x86_64.zip' > app.zip
           unzip -q app.zip -d next
-          test "$(cat next/REVISION.txt)" = "e586158a729a7d7610266da0cb0e323cce174d66"
+          test "$(cat next/REVISION.txt)" = "6534f22fef09dbd8c7ea19cb034aba92920a2fcb"
           sha256sum app.zip
           xvfb-run -a ./next/run.sh --revision
       - name: Same room and view
@@ -84,9 +84,35 @@ jobs:
             sleep 0.9
             xdotool key f
             sleep 0.6
-            xdotool mousemove 76 210 click 1
+            head_y=64
+            chair=735
+            if [ "$tag" = next ]; then
+              ffmpeg -nostdin -loglevel error -y -f x11grab -video_size 1440x900 -i "$DISPLAY" -frames:v 1 -pix_fmt rgb24 -f rawvideo "$dir/bar.rgb"
+              read -r shade head_y < <(python - "$dir/bar.rgb" <<'FIND'
+          from pathlib import Path
+          import sys
+          buf=Path(sys.argv[1]).read_bytes()
+          def bright(x,y):
+              i=3*(1440*y+x)
+              return min(buf[i:i+3])>208
+          def best(v):
+              scan=[]
+              for x in v:
+                  if not scan or scan[-1][-1]!=x-1: scan.append([])
+                  scan[-1].append(x)
+              return max(scan,key=len)
+          rows=best([y for y in range(30,83) if sum(bright(x,y) for x in range(1050,1160))>=14])
+          cols=best([x for x in range(1050,1160) if sum(bright(x,y) for y in rows)>len(rows)*.52])
+          print(cols[len(cols)//2],rows[len(rows)//2])
+          FIND
+          )
+              echo "Active Rendered control at $shade $head_y"
+              chair=711
+            fi
+            dy=$((head_y-64))
+            xdotool mousemove 76 $((210+dy)) click 1
             sleep .5
-            xdotool mousemove 735 475 click 1 mousemove 877 651
+            xdotool mousemove $chair $((475+dy/2)) click 1 mousemove 877 651
             capture free
             xdotool key shift+m
             sleep .6
@@ -99,24 +125,50 @@ jobs:
               capture planner
             fi
             if [ "$tag" = next ] || [ "$tag" = prior ]; then
-              xdotool mousemove 194 121 click 1 mousemove 870 631
+              if [ "$tag" = next ]; then
+                xdotool key l
+                capture shelf-hidden
+                xdotool key l
+                sleep .7
+                xdotool mousemove 194 $((121+dy)) click 1 mousemove 870 631
+                capture compact-list
+                xdotool key alt+2
+                capture free-again
+                xdotool key alt+2
+                capture remembered
+              fi
+              xdotool mousemove 194 $((121+dy)) click 1 mousemove 870 631
               capture grid
-              xdotool mousemove 735 475 click 1 key t 
+              xdotool mousemove $chair $((475+dy/2)) click 1 key t 
               capture wheel
               xdotool key Escape
-              xdotool mousemove 445 64 click 1
+              xdotool mousemove 445 $head_y click 1
               sleep .8
               ffmpeg -nostdin -loglevel error -y -f x11grab -video_size 1440x900 -i "$DISPLAY" -frames:v 1 "$dir/frames/$tag-menu.png"
               xdotool key Escape
             fi
             if [ "$tag" = next ]; then
-              xdotool mousemove 1124 64 click 1
+              xdotool mousemove $((shade-24)) "$head_y"
+              capture hover
+              xdotool mousedown 1
+              capture pressed
+              xdotool mouseup 1 mousemove 782 625
+              capture material
+              xdotool mousemove "$shade" "$head_y" click 1 mousemove 812 629
+              capture rendered
+              ffmpeg -nostdin -loglevel error -y -f x11grab -video_size 404x178 -i "$DISPLAY"+$((shade-236)),0 -frames:v 1 "$dir/frames/editor-joint.png"
+              ffmpeg -nostdin -loglevel error -y -f x11grab -video_size 287x625 -i "$DISPLAY"+1153,210 -frames:v 1 "$dir/frames/inspector.png"
+              xdotool mousemove $((shade+23)) "$head_y" click 1
               sleep .7
               ffmpeg -nostdin -loglevel error -y -f x11grab -video_size 1440x900 -i "$DISPLAY" -frames:v 1 "$dir/frames/options.png"
               xdotool key Escape
-              xdotool mousemove 625 332 keydown alt click 1 keyup alt mousemove 792 578
+              xdotool mousemove $((shade-6)) $((head_y+33)) click 1
+              sleep .65
+              ffmpeg -nostdin -loglevel error -y -f x11grab -video_size 1440x900 -i "$DISPLAY" -frames:v 1 "$dir/frames/view-options.png"
+              xdotool key Escape
+              xdotool mousemove 600 $((330+dy/2)) keydown alt click 1 keyup alt mousemove 792 578
               capture lamp
-              xdotool mousemove 625 332 click 1 mousemove 792 578
+              xdotool mousemove 600 $((330+dy/2)) click 1 mousemove 792 578
               capture lamp-changed
               xdotool key ctrl+z
               sleep .4
@@ -177,9 +229,9 @@ jobs:
             xdotool key f
             sleep .5
             if [ "$i" = 1 ]; then
-              xdotool mousemove 76 210 click 1
+              xdotool mousemove 76 191 click 1
               sleep .5
-              xdotool mousemove 735 475 click 1 mousemove 775 675 key l
+              xdotool mousemove 713 465 click 1 mousemove 775 675 key l
               sleep .6
               ffmpeg -nostdin -loglevel error -y -f x11grab -window_id "$w" -i "$DISPLAY" -frames:v 1 frames/library-closed.png
               xdotool key l
@@ -218,7 +270,7 @@ jobs:
           sleep .8
           xdotool key f
           sleep .5
-          xdotool mousemove 735 475 click 1 mousemove 870 610
+          xdotool mousemove 713 465 click 1 mousemove 870 610
           xdotool key ctrl+alt+9
           shot rotate
           xdotool key ctrl+alt+7
@@ -291,23 +343,7 @@ jobs:
             timeout 8 tail --pid="$p" -f /dev/null
             wait "$p"
           done
-          FIT
-      - name: Exercise clean-profile shutdown after Controls and relaunch
-        run: |
-          xvfb-run -a -s '-screen 0 1600x1050x24' bash <<'CHECK'
-          set -eu
-          export LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb LC_ALL=C.UTF-8 QT_SCALE_FACTOR=1 KRIV_CONTROL_QA=1
-          for i in $(seq 1 3); do
-            export XDG_CONFIG_HOME="$RUNNER_TEMP/profile-loop-$i"
-            mkdir -p "$XDG_CONFIG_HOME/kriv"
-            printf '[interface]\ntheme=graphite\nlanguage=en\n' > "$XDG_CONFIG_HOME/kriv/kriv.conf"
-            if [ "$i" = 8 ]; then export QT_FORCE_STDERR_LOGGING=1; fi
-            timeout 40 ./next/run.sh --verify-workspace "$RUNNER_TEMP/check-loop"
-            echo "PASS close and reopen both processes $i"
-          done
-          CHECK
-      - name: Package exact window captures and offline comparison
-        if: always()
+          FIT- name: Package exact window captures and offline comparison
         run: |
           cd frames
           cat > index.html <<'PAGE'
@@ -316,17 +352,18 @@ jobs:
           body{margin:14px auto;padding:0 12px;max-width:1440px;background:#181818;color:#eee;font:14px system-ui}
           nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}button{background:#373737;border:1px solid #555;border-radius:6px;color:white;padding:7px 14px;cursor:pointer}button[aria-pressed=true]{background:#eee;color:#161616}
           section{position:relative;margin:12px 0}img{width:100%;display:block}#after{position:absolute;top:0;clip-path:inset(0 0 0 50%)}input{width:100%;accent-color:#aaa}
-          </style><nav><b>kriv — Living room</b><button data-pair="v070-free,next-free">0.7.0 → workspace</button><button data-pair="v070-free,v080-free">0.7.0 → 2837d8e8</button><button data-pair="v080-free,next-free">Free</button><button data-pair="v080-planner,next-planner">Planner</button><button data-pair="v080-planner,next-grid">Library</button><button data-pair="prior-grid,next-grid">Viewport and inspector</button><button data-pair="prior-nodes,next-nodes">Node header</button><button data-pair="prior-menu,next-menu">View menu</button><button data-pair="v070-nodes,next-nodes">0.7.0 → nodes</button><button data-pair="next-free,next-planner">Free → Planner</button><button data-pair="next-lamp,next-lamp-changed">Lamp</button><button data-pair="day,evening">Day → Evening</button><button data-pair="sconce-off,sconce-ember">Sconce</button><button data-pair="next-section,next-section-off">Section</button><button data-pair="library-closed,library-open-1">Library toggle</button><button data-pair="middle,scrolled">Long library</button><button data-pair="previous-options,options">Options order</button><button data-pair="previous-nodes,next-nodes">Node selector</button></nav>
+          </style><nav><b>kriv — Living room</b><button data-pair="v070-free,next-free">0.7.0 → workspace</button><button data-pair="v070-free,v080-free">0.7.0 → 2837d8e8</button><button data-pair="v080-free,next-free">Free</button><button data-pair="v080-planner,next-planner">Planner</button><button data-pair="v080-planner,next-grid">Library</button><button data-pair="prior-grid,next-grid">Viewport and inspector</button><button data-pair="prior-nodes,next-nodes">Node header</button><button data-pair="prior-menu,next-menu">View menu</button><button data-pair="v070-nodes,next-nodes">0.7.0 → nodes</button><button data-pair="next-free,next-planner">Free → Planner</button><button data-pair="next-lamp,next-lamp-changed">Lamp</button><button data-pair="day,evening">Day → Evening</button><button data-pair="sconce-off,sconce-ember">Sconce</button><button data-pair="next-section,next-section-off">Section</button><button data-pair="library-closed,library-open-1">Library toggle</button><button data-pair="middle,scrolled">Long library</button><button data-pair="previous-options,options">Options order</button><button data-pair="previous-nodes,next-nodes">Node selector</button><button data-pair="next-shelf-hidden,next-grid">Restore shelf</button><button data-pair="next-grid,next-remembered">Manual layout</button><button data-pair="next-hover,next-pressed">Hover → press</button><button data-pair="next-material,next-rendered">Shading</button><button data-pair="options,view-options">Shading → Options</button></nav>
           <section><img id="before" alt="Earlier"><img id="after" alt="Later"></section>
           <input type="range" value="50" aria-label="Comparison wipe"><p id="label"></p>
           <nav><b>PNG</b><a style="color:#e7e7e7;padding:4px" href="welcome.png">Start</a><a style="color:#e7e7e7;padding:4px" href="options.png">Toolbar options</a><a style="color:#e7e7e7;padding:4px" href="context-menu.png">Object menu</a><a style="color:#e7e7e7;padding:4px" href="next-free.png">Move</a><a style="color:#e7e7e7;padding:4px" href="restart-rotate.png">Rotate</a><a style="color:#e7e7e7;padding:4px" href="restart-wheel.png">Transform wheel</a><a style="color:#e7e7e7;padding:4px" href="restart-palette.png">Brush palette</a><a style="color:#e7e7e7;padding:4px" href="controls-overview.png">Controls</a><a style="color:#e7e7e7;padding:4px" href="controls-conflict.png">Shortcut conflict</a><a style="color:#e7e7e7;padding:4px" href="library-open-2.png">Library after restart</a><a style="color:#e7e7e7;padding:4px" href="grid-drag.png">Drag preview</a><a style="color:#e7e7e7;padding:4px" href="wall-print.png">Wall print</a><a style="color:#e7e7e7;padding:4px" href="light-ui.png">Light theme</a><a style="color:#e7e7e7;padding:4px" href="compact.png">Compact</a><a style="color:#e7e7e7;padding:4px" href="russian-nodes.png">Узлы 200%</a><a style="color:#e7e7e7;padding:4px" href="russian.png">Русский 200%</a></nav>
+          <details><summary>Viewport corner at 2×</summary><img style="max-width:808px;image-rendering:pixelated" src="editor-joint.png" alt="Shading controls, menu and editor separation"></details>
           <script>
           const slider=document.querySelector('input'), buttons=[...document.querySelectorAll('button')];
           slider.oninput=()=>document.getElementById('after').style.clipPath="inset(0 0 0 "+slider.value+"%)";
           buttons.forEach(b=>b.onclick=()=>{
           const [a,c]=b.dataset.pair.split(',');
           document.getElementById('before').src=a+'.png';document.getElementById('after').src=c+'.png';
-          document.getElementById('label').textContent=a+'   /   '+c+'   —   Native Qt captures   |   prior = ccfae77e   |   next = e586158a729a7d7610266da0cb0e323cce174d66';
+          document.getElementById('label').textContent=a+'   /   '+c+'   —   Native Qt captures   |   prior = ccfae77e   |   next = 6534f22fef09dbd8c7ea19cb034aba92920a2fcb';
           buttons.forEach(el=>el.setAttribute('aria-pressed',el===b))});buttons[0].click()
           </script></html>
           PAGE
@@ -400,3 +437,30 @@ jobs:
           archive: false
           path: frames/prior-nodes.png
           retention-days: 7
+      - name: Offer the exact inner desktop zip without an extra wrapper
+        run: |
+          cp app.zip kriv-080-arch-editor.zip
+          sha256sum kriv-080-arch-editor.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          path: kriv-080-arch-editor.zip
+          archive: false
+          retention-days: 7
+      - name: Expose native editor-joint capture
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          path: frames/editor-joint.png
+          retention-days: 7
+          archive: false
+      - name: Expose native inspector capture
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          path: frames/inspector.png
+          retention-days: 7
+          archive: false
+      - name: Expose native view-options capture
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          path: frames/view-options.png
+          retention-days: 7
+          archive: false

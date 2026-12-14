@@ -14,7 +14,7 @@ void fittedTextile(QVector<Vertex> &mesh,const QJsonObject &item,QVector3D ancho
     using Ring=std::array<QVector3D,n>;
     const auto ring=[&](float y,float inset,float fall=0.f){
         Ring points;
-        const float shape=round?2.f:26.f;
+        const float shape=round?2.f:cushion?26.f:180.f;
         for(int i=0;i<n;++i){
             const float a=float(i*2*std::acos(-1.)/n);
             const float c=std::cos(a),s=std::sin(a);
@@ -29,7 +29,7 @@ void fittedTextile(QVector<Vertex> &mesh,const QJsonObject &item,QVector3D ancho
         }
         return points;
     };
-    auto outer=ring(h,cushion?piping:0.f);
+    auto outer=ring(h,cushion?piping:skirt>0.f?-.004f:0.f);
     for(int i=0;i<n;++i)
         triangle(mesh,anchor+QVector3D(0,h,0),outer[(i+1)%n],outer[i],{0,1,0},tint,7);
     auto strip=[&](const Ring &next,float value=1.f){

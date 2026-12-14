@@ -27,6 +27,11 @@ double finishedArea(const QJsonObject &room);
 QPainterPath finishedFloorFootprint(const QJsonObject &room);
 QPainterPath polygonPath(const QPolygonF &polygon);
 
+struct Replacement {
+    QJsonObject item;
+    QHash<QString,QJsonObject> poses;
+};
+
 struct PreparedFurniture {
     QByteArray bytes;
     QJsonObject item;
@@ -105,7 +110,7 @@ public:
     bool addTablecloth(QString *error);
     bool addMattress(QString *error);
     QJsonObject besideWall(QJsonObject item,bool precision,QString *label=nullptr) const;
-    QJsonObject replacement(QJsonObject model,const QString &targetId,QString *reason) const;
+    std::optional<Replacement> replacement(const PreparedFurniture &source,const QString &targetId,QString *reason) const;
     bool replaceFurniture(const PreparedFurniture &prepared,QString *reason,const QString &targetId={});
     bool setFurnitureMaterial(const QString &id,QJsonObject finish);
     bool addImported(const QByteArray &bytes,int node,double metresPerUnit,QString *reason);
@@ -136,7 +141,10 @@ signals:
     void selectionChanged();
 
 private:
-    bool commitPose(const QJsonObject &item,const PreparedFurniture *replacement,QString *reason);
+    QHash<QString,QJsonObject> carriedPoses(QJsonObject item,std::optional<double> newLevel) const;
+    bool fitsGroup(const QJsonObject &item,const QHash<QString,QJsonObject> &group,QString *reason) const;
+    bool commitPose(const QJsonObject &item,const PreparedFurniture *replacement,QString *reason,
+                    const QHash<QString,QJsonObject> *refit=nullptr);
     bool fitsAgainst(const QJsonObject &item,const QJsonArray &scene,QString *reason) const;
     bool resolveFurniturePosition(QJsonObject &item,std::optional<QPointF> position,QString *reason,bool fromPreview) const;
     friend class Edit;

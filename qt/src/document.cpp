@@ -1131,8 +1131,10 @@ bool Document::fitsAgainst(const QJsonObject &item,const QJsonArray &scene,QStri
     return true;
 }
 bool Document::fits(const QJsonObject &item,QString *reason) const {
+    return fitsGroup(item,m_plannerPlacement?placementGroup(item):contact::Poses{},reason);
+}
+bool Document::fitsGroup(const QJsonObject &item,const QHash<QString,QJsonObject> &group,QString *reason) const {
     auto scene=objects();
-    const auto group=m_plannerPlacement?placementGroup(item):contact::Poses{};
     if(group.isEmpty())return fitsAgainst(item,scene,reason);
     for(int i=0;i<scene.size();++i){
         const auto member=group.constFind(scene.at(i).toObject()["id"].toString());
@@ -1353,7 +1355,8 @@ static bool carryMotions(bool planner,QJsonObject &next,const QJsonObject &befor
 }
 
 #include "document_decor.inc"
-QJsonObject Document::replacement(QJsonObject model,const QString &targetId,QString *reason) const {
+std::optional<Replacement> Document::replacement(const PreparedFurniture &source,const QString &targetId,QString *reason) const {
+    auto model=source.item;
     const auto target=contact::find(objects(),targetId);
     if(target.isEmpty() || model.isEmpty() || isCad(target) || isCad(model) ||
        target["kind"]=="procedural" || model.value("kind")=="procedural" ||
@@ -1374,47 +1377,90 @@ QJsonObject Document::replacement(QJsonObject model,const QString &targetId,QStr
     if(target.contains("restsOn"))model.insert("restsOn",target["restsOn"]);
     if(target.contains("furnitureFinish") && hasFurnitureMaterial(model))model.insert("furnitureFinish",target["furnitureFinish"]);
     if(target.contains("materialGraph") && hasFurnitureMaterial(model))model.insert("materialGraph",target["materialGraph"]);
+    std::optional<double> level;
+    std::optional<contact::Deck> surface;
     if(m_plannerPlacement){
         if(contact::floorOnly(model) && model.contains("restsOn")){
             fail(reason,tr("This model needs floor space."));return {};
         }
+        const auto kind=model.value("kind").toString();
+        bool covered=false;
+        std::optional<double> previousPlane;
+        if(kind=="import")for(const auto &raw:objects()){
+            const auto child=raw.toObject();
+            if(contact::parent(child)!=targetId)continue;
+            covered|=child["textile"]=="tablecloth";
+            if(previousPlane && std::abs(*previousPlane-child["y"].toDouble())>.001){
+                // A single measured plane cannot safely replace a shelving unit.
+                fail(reason,tr("Move the fitted items off this surface first."));return {};
+            }
+            previousPlane=child["y"].toDouble();
+        }
         for(const auto &raw:objects()){
             const auto child=raw.toObject();
             if(contact::parent(child)!=targetId)continue;
-            const auto kind=model.value("kind").toString();
-            if((child["textile"]=="tablecloth" && kind!="table" && kind!="desk" && kind!="side_table") ||
-               (child["kind"]=="mattress" && kind!="bed") ||
-               (child["restsOn"].toObject()["level"].toDouble()<.9999 && target["kind"]!="bed")){
+            const bool cloth=child["textile"]=="tablecloth",pad=child["kind"]=="mattress";
+            if(kind=="import"){
+                // Do not infer a tabletop from the overall GLB bounding box.
+                // Keep the actual load at its existing x/z and dimensions,
+                // including off-centre loads. Reject holes and narrow tops.
+                if(!surface)surface=contact::exposedDeck(model,{},source.bytes,covered);
+                auto load=child;
+                if(!surface || !contact::fit(load,model,*surface,0.)){
+                    fail(reason,tr("The item no longer fits on its support."));return {};
+                }
+                // An existing hem must still fall *outside* the new sides.
+                // A larger top would poke through it, even if the bounds fit.
+                if(cloth && ((child["drape"]=="round")!=surface->round ||
+                   std::abs(surface->rect.width()-child["w"].toDouble()/.985)>.006 ||
+                   std::abs(surface->rect.height()-child["d"].toDouble()/.985)>.006 ||
+                   length(contact::rotate(contact::centre(child)-contact::centre(model),-model.value("angle").toDouble())-
+                          surface->rect.center())>.004)){
+                    fail(reason,tr("Move the fitted items off this surface first."));return {};
+                }
+                level=(surface->y-model.value("y").toDouble())/model.value("h").toDouble();
+            }else if((cloth && kind!="table" && kind!="desk" && kind!="side_table") ||
+                     (pad && kind!="bed") ||
+                     (!cloth && !pad && child["restsOn"].toObject()["level"].toDouble()<.9999 && target["kind"]!="bed")){
                 fail(reason,tr("Move the fitted items off this surface first."));return {};
+            }else if(cloth || pad){
+                level=kind=="bed"?(contact::deck(model).y-model.value("y").toDouble())/model.value("h").toDouble():1.;
             }
         }
     }
-    if(!canPlace(model,reason))return {};
-    return model;
+    if(level && (!std::isfinite(*level) || *level<=0 || *level>1.000001)){
+        fail(reason,tr("The item no longer fits on its support."));return {};
+    }
+    if(level)*level=std::min(*level,1.);
+    const auto poses=carriedPoses(model,level);
+    if(m_plannerPlacement ? !fitsGroup(model,poses,reason) : !canPlace(model,reason))return {};
+    return Replacement{model,poses};
 }
 bool Document::replaceFurniture(const PreparedFurniture &prepared,QString *reason,const QString &targetId) {
-    const auto item=replacement(prepared.item,targetId.isEmpty()?selection():targetId,reason);
-    if(item.isEmpty())return false;
+    const auto proposal=replacement(prepared,targetId.isEmpty()?selection():targetId,reason);
+    if(!proposal)return false;
+    const auto &item=proposal->item;
     if(item["kind"]=="import"){
         const auto hash=QString::fromLatin1(QCryptographicHash::hash(prepared.bytes,QCryptographicHash::Sha256).toHex());
         if(hash!=item["asset"].toString() || prepared.bytes.isEmpty())return fail(reason,tr("The model bytes have changed."));
     }else if(!prepared.bytes.isEmpty() || candidate(item["kind"].toString(),{}).isEmpty()){
         return fail(reason,tr("Unknown furniture model."));
     }
-    return commitPose(item,&prepared,reason);
+    return commitPose(item,&prepared,reason,&proposal->poses);
 }
 bool Document::move(const QJsonObject &item) {
     return commitPose(item,nullptr,nullptr);
 }
-bool Document::commitPose(const QJsonObject &item,const PreparedFurniture *replacement,QString *reason) {
-    if (!canPlace(item,reason))return false;
+bool Document::commitPose(const QJsonObject &item,const PreparedFurniture *replacement,QString *reason,
+                          const QHash<QString,QJsonObject> *refit) {
+    const auto group=refit?*refit:placementGroup(item);
+    if(item.isEmpty() || (m_plannerPlacement ? !fitsGroup(item,group,reason) : !canPlace(item,reason)))return false;
     auto list=objects();
     for (qsizetype index=0;index<list.size();++index) {
         const auto previous=list[index].toObject();
         if (previous.value("id")==item.value("id")) {
             if (previous==item) return true;
             if(item["kind"]=="procedural")for(const auto *field:{"w","h","d","geometryGraph"})if(previous[field]!=item[field])return false;
-            const auto group=placementGroup(item);
             const auto old=list;
             list.replace(index,item);
             for(int i=0;i<list.size();++i) {

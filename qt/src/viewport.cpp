@@ -864,6 +864,7 @@ Viewport::Viewport(Document &document,QWidget *parent)
     connect(&document,&Document::changed,this,[this] {
         // A pending move holds a snapshot. Never replay it over Undo or a new edit.
         if(!m_grabbed.isEmpty())clearGesture();
+        m_replacingId.clear();m_replacementPoses.clear();
         rebuild();
         syncRoomView(false);
         update();
@@ -1457,9 +1458,19 @@ void Viewport::drawScene(bool shadow,const QString &marked) {
             glDrawArrays(GL_TRIANGLES,run.first,run.count);
         }
     };
-    const bool preview=m_moving && !m_preview.isEmpty();
+    const bool replacing=!m_replacingId.isEmpty() && !m_preview.isEmpty() && !m_carriedMesh.isEmpty();
+    const bool preview=(m_moving || replacing) && !m_preview.isEmpty();
     const bool copy=m_duplicate && preview;
-    const auto group=preview && !copy?m_document.placementGroup(m_preview):QHash<QString,QJsonObject>{};
+    const auto group=replacing?m_replacementPoses:
+        preview && !copy?m_document.placementGroup(m_preview):QHash<QString,QJsonObject>{};
+    // The selection pass shifts the selected mesh by two screen pixels.
+    // Exclude pixels occupied by its load too, or that shift turns a 4 mm
+    // cloth into a solid orange patch at grazing angles.
+    QSet<QString> covered;
+    if(!marked.isEmpty())for(const auto &raw:m_document.objects()){
+        const auto load=raw.toObject();
+        if(load["restsOn"].toObject()["id"]==marked)covered.insert(load["id"].toString());
+    }
     QHash<QString,QJsonObject> old;
     if(preview)for(const auto &raw:m_document.objects()){
         const auto object=raw.toObject();
@@ -1467,7 +1478,7 @@ void Viewport::drawScene(bool shadow,const QString &marked) {
     }
     for (int pass=0;pass<=(copy?1:0);++pass) for (const auto &batch : m_batches) {
         if (pass==1 && batch.object!=m_grabbed)continue;
-        if(!m_replacingId.isEmpty() && !m_preview.isEmpty() && !m_carriedMesh.isEmpty() && batch.object==m_replacingId)continue;
+        if(replacing && batch.object==m_replacingId)continue;
         if (!shadow && editorHidden(batch)) continue;
         QMatrix4x4 turn;
         QVector3D offset;
@@ -1481,6 +1492,8 @@ void Viewport::drawScene(bool shadow,const QString &marked) {
             offset=centre(to)-pivot;
             turn.translate(pivot);
             turn.rotate(float(to["angle"].toDouble()),0,1,0);
+            if(replacing && from["textile"]=="tablecloth")
+                turn.scale(float(to["w"].toDouble()/from["w"].toDouble()),1.f,float(to["d"].toDouble()/from["d"].toDouble()));
             if((from["kind"]=="rug" || flatTextile(from)) && from["hung"].toBool()!=to["hung"].toBool())
                 turn.rotate(to["hung"].toBool()?90.f:-90.f,1,0,0);
             turn.rotate(-float(from["angle"].toDouble()),0,1,0);
@@ -1488,7 +1501,7 @@ void Viewport::drawScene(bool shadow,const QString &marked) {
         }
         program.setUniformValue("turnModel",turn);
         program.setUniformValue("modelOffset",offset);
-        if (!marked.isEmpty()) glStencilFunc(GL_ALWAYS,batch.object==marked?1:0,0xff);
+        if (!marked.isEmpty()) glStencilFunc(GL_ALWAYS,batch.object==marked || covered.contains(batch.object)?1:0,0xff);
         if (shadow) {
             glDrawArrays(GL_TRIANGLES,batch.first,batch.count);
             continue;
@@ -1689,15 +1702,10 @@ void Viewport::paintGL() {
     int index=0;
     auto litObjects=m_document.objects();
     if(sceneLighting && !m_preview.isEmpty()){
-        if(!m_replacingId.isEmpty()){
-            for(int i=0;i<litObjects.size();++i)if(litObjects.at(i).toObject()["id"]==m_replacingId){
-                litObjects.replace(i,m_preview);break;
-            }
-        }
-        else if(!m_carriedMesh.isEmpty() || m_duplicate)litObjects.append(m_preview);
-        else if(m_moving){
-            auto group=m_document.placementGroup(m_preview);
-            group.insert(m_grabbed,m_preview);
+        if(m_replacingId.isEmpty() && (!m_carriedMesh.isEmpty() || m_duplicate))litObjects.append(m_preview);
+        else if(m_moving || !m_replacingId.isEmpty()){
+            auto group=m_replacingId.isEmpty()?m_document.placementGroup(m_preview):m_replacementPoses;
+            group.insert(m_replacingId.isEmpty()?m_grabbed:m_replacingId,m_preview);
             for(int i=0;i<litObjects.size();++i){
                 const auto id=litObjects.at(i).toObject()["id"].toString();
                 if(group.contains(id))litObjects.replace(i,group.value(id));
@@ -1807,7 +1815,7 @@ void Viewport::paintSelection(QPainter &painter) {
         painter.setPen(QPen(tint,1.6,dashed?Qt::DashLine:Qt::SolidLine));
         painter.drawPolygon(path);
     };
-    const auto canDrop=m_document.canPlace(m_preview);
+    const bool canDrop=(!m_replacingId.isEmpty() && !m_preview.isEmpty()) || m_document.canPlace(m_preview);
     const auto support=m_preview.value("restsOn").toObject()["id"].toString();
     if(!support.isEmpty())for(const auto &raw:m_document.objects())if(raw.toObject()["id"]==support){
         auto deck=raw.toObject();
@@ -2585,7 +2593,7 @@ void Viewport::wheelEvent(QWheelEvent *e) {
 }
 void Viewport::releaseCarry(){
     m_precision=false;
-    m_replacingId.clear();m_supportName.clear();
+    m_replacingId.clear();m_replacementPoses.clear();m_supportName.clear();
     m_carriedHung=false;m_carriedMesh={};m_carriedRuns={};m_carriedSurfaces={};m_carriedDirty=true;
 }
 void Viewport::prepareCarry(const QMimeData &data){
@@ -2614,16 +2622,30 @@ void Viewport::prepareCarry(const QMimeData &data){
 void Viewport::previewFurniture(const QMimeData *mime,QPointF screen,Qt::KeyboardModifiers modifiers) {
     const bool precision=modifiers.testFlag(Qt::ControlModifier);
     m_precision=precision;
-    m_replacingId.clear();
-    m_supportName.clear();
     const auto point=floorPoint(screen);
     const auto *prepared=CatalogAssetDrag::find(*mime);
     const auto kind=QString::fromUtf8(mime->data(FurnitureMime));
     if(modifiers.testFlag(Qt::AltModifier)){
         const auto hit=pick(screen);
-        if(hit)m_replacingId=hit->batch->object;
+        QString target=hit?hit->batch->object:QString{};
+        // A fitted textile covers almost every visible pixel of its carrier.
+        // The user should not have to hunt for a table leg under the cloth.
+        if(!target.isEmpty())for(const auto &raw:m_document.objects()){
+            const auto item=raw.toObject();
+            if(item["id"]!=target)continue;
+            const auto parent=item["restsOn"].toObject()["id"].toString();
+            if(!parent.isEmpty() && (item["textile"]=="tablecloth" || item["kind"]=="mattress"))target=parent;
+            break;
+        }
+        // A GLB deck is measured once per hovered target, not once per
+        // mouse event. The actual drop independently validates it again.
+        if(!target.isEmpty() && target==m_replacingId)return;
+        m_replacingId=target;
+        m_supportName.clear();
         QString error;
-        m_preview=m_document.replacement(prepared?prepared->item:m_document.candidate(kind,{}),m_replacingId,&error);
+        const auto proposal=m_document.replacement(prepared?*prepared:PreparedFurniture{{},m_document.candidate(kind,{})},target,&error);
+        m_preview=proposal?proposal->item:QJsonObject{};
+        m_replacementPoses=proposal?proposal->poses:QHash<QString,QJsonObject>{};
         if(m_preview.isEmpty())emit notice(error);
         else {
             m_supportName=tr("Replace");
@@ -2631,6 +2653,7 @@ void Viewport::previewFurniture(const QMimeData *mime,QPointF screen,Qt::Keyboar
         }
         update();return;
     }
+    m_replacingId.clear();m_replacementPoses.clear();m_supportName.clear();
     const bool wallDrop=(prepared && (placementHint(prepared->item)=="wall" || flatTextile(prepared->item))) ||
                         kind=="rug" || kind=="picture";
     if (point || (m_document.plannerPlacement() && wallDrop)) {
@@ -2660,7 +2683,7 @@ void Viewport::dropEvent(QDropEvent *e) {
         if(replace){
             const auto *source=CatalogAssetDrag::find(*e->mimeData());
             if(!m_replacingId.isEmpty() && !m_preview.isEmpty())
-                ok=m_document.replaceFurniture({source?source->bytes:QByteArray{},m_preview},&error,m_replacingId);
+                ok=m_document.replaceFurniture(source?*source:PreparedFurniture{{},m_preview},&error,m_replacingId);
         }else ok=dropCatalog(m_document,*e->mimeData(),m_preview,&error);
         if(ok){
             e->acceptProposedAction();

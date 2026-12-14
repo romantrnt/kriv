@@ -217,9 +217,10 @@ void Viewport::updateSightLines() {
     if(m_wallMode!=ByAngle || m_wallPainting)return;
     QVector<QPointF> targets;
     if(m_focusRoom>=0)targets=m_rooms[m_focusRoom].targets;
+    // Only an actual selection or hover can reveal an obstruction. A
+    // projected floor point behind a wall is not a request to hide it.
     if(m_seeThrough && m_document.plannerPlacement() && !m_insideCamera){
-        if(m_dropTarget)targets.append(*m_dropTarget);
-        else if(m_focusRoom<0){
+        if(m_focusRoom<0 && m_carriedMesh.isEmpty()){
             const auto id=m_hoverSubject.isEmpty()?m_document.selection():m_hoverSubject;
             for(auto raw:m_document.objects()){
                 const auto object=raw.toObject();

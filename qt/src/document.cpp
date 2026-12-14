@@ -1011,7 +1011,7 @@ bool Document::checkRoomEdit(const QJsonObject &next,QString *reason,QJsonObject
         if ((item.value("roomPlaced").toBool() || previousFloor.contains(occupied)) &&
             !updatedFloor.contains(occupied))
             return fail(reason,"This edit would leave "+item.value("name").toString()+" outside the floor.");
-        if (item.value("solid").toBool(true) && item.value("y").toDouble()<next.value("height").toDouble() &&
+        if ((item["solid"].toBool(true) || rugTextile(item)) && item.value("y").toDouble()<next.value("height").toDouble() &&
             occupied.intersected(addedWalls).toFillPolygon().size()>2)
             return fail(reason,"The new wall would cross "+item.value("name").toString()+".");
     }
@@ -1133,14 +1133,15 @@ bool Document::fitsAgainst(const QJsonObject &item,const QJsonArray &scene,QStri
         if(!contact::fitsAnchor(item,support) || contact::related(support,item,scene))
             return fail(reason,tr("The item no longer fits on its support."));
     }
-    if (!item.value("solid").toBool(true)) return true;
-    if (base<shell.value("height").toDouble()) {
+    // A rug may run under furniture, not through a partition.
+    if ((item["solid"].toBool(true) || rugTextile(item)) && base<shell.value("height").toDouble()) {
         const auto walls=partitionWalls(shell);
         // A path whose fill rule was initialized can still carry only a
         // MoveTo at the origin. An empty partition must never block placement.
         if (!walls.isEmpty() && shape.intersects(walls))
             return fail(reason,"The item crosses a partition.");
     }
+    if(!item.value("solid").toBool(true))return true;
     for (const auto &value : scene) {
         const auto other=value.toObject();
         if (item.value("id")==other.value("id") || !other.value("solid").toBool(true)) continue;

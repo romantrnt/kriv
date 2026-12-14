@@ -141,7 +141,7 @@
     check(v->placeCamera({5.53,4.39},{3.45,2.6},1.34),"see the projecting pennant");QTest::qWait(145);
     slide(pin+turn.mapVector({.129f,.674f,.156f}),pin+turn.mapVector({.129f,.58f,.092f}),flagKey);
     // A wall sconce can move from a real finished wall onto the shelf
-    // without changing the click-to-switch and Alt-select gestures.
+    // without changing the click-to-select and Alt-switch gestures.
     // A window on the same run, with a seat below its sill. Both light
     // states and every stage of the hand-off use the same camera and room.
     check(d.setOpening({0,-1,true},{{"offset",2.22},{"width",1.8},{"height",1.3},{"sill",.98}},&error)
@@ -266,10 +266,10 @@
     d.setLighting(1);d.select({});frame("support-mount-overcast.png");
     check(v->grabFramebuffer()!=shelfOn,"cool and warm light differ at a fixed composition");
     d.undo.undo();check(d.data()==lampSide,"restore the warm composition without changing the mount");
-    QTest::mouseClick(v,Qt::LeftButton,Qt::AltModifier,target(lampCentre));
-    check(d.selection()==lampKey && d.data()==lampSide,"Alt selects the remounted light without toggling");
     QTest::mouseClick(v,Qt::LeftButton,{},target(lampCentre));
-    check(!d.lightState(lampKey).value_or(true),"short click still switches a mounted light");
+    check(d.selection()==lampKey && d.data()==lampSide,"click selects the remounted light without toggling");
+    QTest::mouseClick(v,Qt::LeftButton,Qt::AltModifier,target(lampCentre));
+    check(!d.lightState(lampKey).value_or(true),"Alt-click switches a mounted light");
     d.select({});QTest::qWait(1250);frame("support-mount-off.png");
     check(red(v->grabFramebuffer(),sideProbe)+4<sideC,"turning off removes reflected light below the socket");
     d.undo.undo();check(d.data()==lampSide,"restore light independently of mounting");

@@ -1100,7 +1100,7 @@ void Window::actions() {
                 tr("Plan and 3D   Alt+1 swaps views. Scroll to zoom. F fits the room. L, Alt+O and N toggle the library, scene and properties."),
                 tr("Plan   Drag with the middle or right button to pan. Click a dimension to edit it in millimetres. D draws a room, P a partition. Shift keeps edges square. Enter closes the room."),
                 tr("3D   Middle drag orbits. Shift + middle drag pans. Right-click for actions. Click an axis to align the view or drag the navigator to orbit."),
-                tr("Planner   Drag to place. Turn the wheel while dragging to rotate. Hold Ctrl for smooth movement on the same surface."),
+                tr("3D Planner   Click to select. Alt-click switches lights. Drag to place. Hold Ctrl for smooth movement on the same surface. Hold Alt while dragging a rug onto a wall to hang it. The wheel rotates held furniture or adjusts a mount gap."),
                 tr("Free   Alt+2 changes placement mode. Drag a Move arrow or plane. G starts a move, X, Y or Z locks the axis. R rotates. Enter confirms and Esc cancels."),
                 tr("T opens the transform wheel, Ctrl+T opens exact input. Double-click while painting to open the wall palette. Change shortcuts in Help → Controls.")
             }.join(QStringLiteral("\n\n")));

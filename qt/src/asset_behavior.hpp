@@ -12,6 +12,9 @@ inline bool flatTextile(const QJsonObject &item){
     const auto b=item["behavior"].toObject();
     return item["kind"]=="import" && b["type"]=="textile" && b["state"]=="flat";
 }
+inline bool rugTextile(const QJsonObject &item){
+    return (item["kind"]=="rug" && item["textile"]!="tablecloth") || flatTextile(item);
+}
 inline bool catalogLight(const QJsonObject &item){
     return item["kind"]=="import" && item["behavior"].toObject()["type"]=="light";
 }

@@ -69,7 +69,7 @@ public:
     QMatrix4x4 cameraView() const;
     void setPlannerGestures(bool reveal,bool rotate,double step){
         m_seeThrough=reveal;m_wheelRotate=rotate;m_wheelDegrees=step;
-        m_hoverSubject.clear();m_dropTarget.reset();update();
+        m_hoverSubject.clear();update();
     }
     bool holdingItem() const { return !m_grabbed.isEmpty(); }
     int moveAxis() const { return m_moveAxis; }
@@ -151,7 +151,7 @@ protected:
     void wheelEvent(QWheelEvent *) override;
     void keyPressEvent(QKeyEvent *) override;
     void keyReleaseEvent(QKeyEvent *) override;
-    bool refreshPrecision(bool down);
+    bool refreshPlacementModifier(int key,bool down);
     void dragEnterEvent(QDragEnterEvent *) override;
     void dragMoveEvent(QDragMoveEvent *) override;
     void dragLeaveEvent(QDragLeaveEvent *) override;
@@ -204,7 +204,6 @@ private:
     QVector<RoomFocus> m_rooms;
     QJsonObject m_layoutKey;
     QSet<int> m_manualWalls,m_obstacles;
-    std::optional<QPointF> m_dropTarget;
     QString m_hoverSubject;
     bool m_wheelRotate=true,m_seeThrough=true;
     double m_wheelDegrees=15;
@@ -212,7 +211,6 @@ private:
     QPointF m_flashAt;
     bool m_flashOn=false;
     bool movesOnFloor(const QJsonObject &item) const;
-    void targetFloor(QPointF screen);
     void hoverThroughPartition(QPointF screen);
     int m_focusRoom=-1;
     WallMode m_wallMode=ByAngle,m_beforeSection=ByAngle;
@@ -239,7 +237,8 @@ private:
     std::optional<QJsonObject> mountPreview(const std::optional<SurfaceHit> &,const QJsonObject &,QPointF screen);
     QJsonObject mountAt(const Batch &,const QJsonObject &,QVector3D pin,QVector3D normal,bool retained=false);
     void paintMountGuide(QPainter &painter,bool valid) const;
-    std::optional<SurfaceHit> pick(QPointF screen,const QString &ignore={},bool omitWalls=false) const;
+    enum class PickLayer { Scene, BehindWalls, Walls };
+    std::optional<SurfaceHit> pick(QPointF screen,const QString &ignore={},PickLayer layer=PickLayer::Scene) const;
     friend class WallCanvas;
     void ensureWallPalette();
     void paletteAt(QPoint cursor);
@@ -305,7 +304,7 @@ private:
     int m_moveAxis=-1,m_interactionTool=0;
     QJsonObject m_grabOriginal;
     QVector3D m_grabPoint;
-    bool m_precision=false;
+    bool m_precision=false,m_hangRug=false;
     QString m_supportName;
     ViewNavigation *m_navigation=nullptr;
     QWidget *m_feedback=nullptr;

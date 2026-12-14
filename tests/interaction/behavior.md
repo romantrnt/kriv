@@ -18,7 +18,7 @@ A surface lamp can use the following descriptor.
 
 Each position is a fraction of the local bounding box along X, Y and Z. The emitter follows resize and rotation. Use floor, surface, wall or ceiling for mount. A light may use placement instead of mount. When both fields are present they must agree. Use a visible wall face in 3D Planner for wall lights. Ceiling mounting is a hint, not a ceiling constraint. Set anchorSource to material or estimated. There are one to eight emitters per item. Intensity is relative, between 0 and 100. The Rendered view has eight local sources across the entire scene. Cycles and GLB use the full list. Older project-level motion lights keep their original binding. Their world coordinates are converted to local coordinates on the first move. The legacy 128-motion limit is separate from per-instance descriptors.
 
-For a plain imported mesh use Attach light in Item. Select the light with Alt-click in Planner. Click without dragging to switch power. The colour control for manually added lights is in kelvin. Detaching a light leaves the mesh and finish intact.
+For a plain imported mesh use Attach light in Item. Click to select the light and drag to place it. Switch power with Alt-click in 3D Planner or with the Item switch. The colour control for manually added lights is in kelvin. Detaching a light leaves the mesh and finish intact.
 
 A textile variant can use the following descriptor.
 

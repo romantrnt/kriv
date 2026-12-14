@@ -159,13 +159,13 @@
     QTest::qWait(170);
     const auto wallPoint=v->rect().center();
     QMimeData carpet;carpet.setData(FurnitureMime,"rug");
-    QDragEnterEvent wallEnter(wallPoint,Qt::CopyAction,&carpet,Qt::LeftButton,{});
+    QDragEnterEvent wallEnter(wallPoint,Qt::CopyAction,&carpet,Qt::LeftButton,Qt::AltModifier);
     QApplication::sendEvent(v,&wallEnter);QTest::qWait(100);
     const auto upright=v->placementPreview();
     check(upright["hung"].toBool() && near(upright["d"].toDouble(),.015) &&
           upright["wallAnchor"].toObject()["wall"]==0 && d.data()==afterCarry,
-          "direct rug preview rotates onto the picked wall");
-    QDropEvent hang(wallPoint,Qt::CopyAction,&carpet,Qt::LeftButton,{});
+          "Alt drag rotates the rug onto the picked wall");
+    QDropEvent hang(wallPoint,Qt::CopyAction,&carpet,Qt::LeftButton,Qt::AltModifier);
     QApplication::sendEvent(v,&hang);QTest::qWait(150);
     check(hang.isAccepted() && d.selectedObject()["z"]==upright["z"] &&
           d.selectedObject()["angle"]==upright["angle"],"rug drop commits preview on the wall");

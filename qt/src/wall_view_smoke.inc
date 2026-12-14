@@ -313,6 +313,7 @@ static void exerciseWallView(Window &w,const QDir &out) {
         if(recording.state()==QProcess::Running){recording.write("q\n");recording.waitForFinished(5000);}
         qInfo()<<"Planner X11 recording exit"<<recording.exitCode();
     }
+#include "planner_pointer_smoke.inc"
 #include "planner_support_smoke.inc"
     // Repeated use should navigate to the fitted model, not raise a duplicate
     // error or change the room. An Undo of its creation restores Add.

@@ -362,6 +362,7 @@ QJsonObject Document::besideWall(QJsonObject item,bool precision,QString *label)
     const auto perimeter=outline(shell).size();
     const auto n=perimeter+shell["partitions"].toArray().size();
     if(!n)return item;
+    const bool rug=rugTextile(item);
     const auto reach=precision?.006:std::clamp(preferenceNumber("snapping/furnitureStepMm",1,1000)*.0006,.012,.065);
     int first=-1;
     QPointF firstNormal;
@@ -389,14 +390,17 @@ QJsonObject Document::besideWall(QJsonObject item,bool precision,QString *label)
             double distance=1000.;
             for(auto p:corners)distance=std::min(distance,QPointF::dotProduct(p-axis.p1(),normal));
             const auto shift=depth+.001-distance;
-            if(std::abs(shift)>closest)continue;
+            // A flat rug has no solid body for the furniture collision
+            // solver. Keep it on this side as its leading edge meets the
+            // wall; do not attract it across open floor or through doors.
+            if(std::abs(shift)>closest && !(rug && shift>0.))continue;
             bool opening=false;
             for(const auto &o:roomOpenings(shell,wall)){
                 if(o.data["sill"].toDouble()>=item["h"].toDouble())continue;
                 if(std::abs(o.data["offset"].toDouble()-along)<o.data["width"].toDouble()*.5)opening=true;
             }
             if(opening)continue;
-            closest=std::abs(shift);adjustment=normal*shift;chosenNormal=normal;chosen=wall;
+            closest=std::min(closest,std::abs(shift));adjustment=normal*shift;chosenNormal=normal;chosen=wall;
         }
         if(chosen<0)break;
         const auto p=contact::centre(item)+adjustment;

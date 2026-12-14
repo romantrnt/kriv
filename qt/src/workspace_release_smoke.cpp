@@ -77,20 +77,27 @@ int runDirectLightSmoke(Window &w,const QString &directory) {
         expect(until([&]{return w.viewport()->ready();},5000),"real OpenGL scene ready");tool(w,"view-rendered");
         selectRow(w,id);w.viewport()->setFocus();QTest::keyClick(w.viewport(),Qt::Key_Period);QTest::qWait(200);
         QString other;for(const auto &v:w.document().objects())if(v.toObject().value("id")!=id){other=v.toObject().value("id").toString();break;}
-        selectRow(w,other);const auto camera=w.viewport()->cameraPosition();const auto selection=w.document().selection();
+        selectRow(w,other);const auto camera=w.viewport()->cameraPosition();const int history=w.document().undo.index();
         const auto p=w.viewport()->project(QVector3D(lamp.value("x").toDouble(),lamp.value("y").toDouble()+lamp.value("h").toDouble()*.84,lamp.value("z").toDouble())).toPoint();
         auto active=[&]{if(!bound)return w.document().lightState(id).value_or(false);for(const auto &v:w.document().data().value("motions").toArray()){const auto m=v.toObject();if(m.value("id")==id)return m.value("active").toBool();}return false;};
-        expect(!active(),"light starts off");const auto before=w.viewport()->grabFramebuffer();w.grab().save(out.filePath("light-off.png"));
-        QTest::mouseClick(w.viewport(),Qt::LeftButton,{},p);QTest::qWait(150);
-        expect(active(),"single physical object click turns the light on");
+        expect(!active(),"light starts off");
+        QTest::mouseClick(w.viewport(),Qt::LeftButton,{},p);QTest::qWait(80);
+        expect(!active() && w.document().selection()==id && w.document().data()==source &&
+               w.document().undo.index()==history,"ordinary Planner click selects without changing light or history");
+        QTest::mouseClick(w.viewport(),Qt::LeftButton,{},p);
+        expect(!active() && w.document().undo.index()==history,"reselecting a lamp never switches it");
+        selectRow(w,other);QTest::qWait(100);
+        const auto selection=w.document().selection();
+        const auto before=w.viewport()->grabFramebuffer();w.grab().save(out.filePath("light-off.png"));
+        QTest::mouseClick(w.viewport(),Qt::LeftButton,Qt::AltModifier,p);QTest::qWait(150);
+        expect(active() && w.document().undo.index()==history+1,"Alt-click turns the light on in one operation");
         bool itemOn=false;for(const auto &value:w.document().objects())if(value.toObject().value("id")==id)itemOn=value.toObject().value("on").toBool();expect(itemOn,"bound lamp on-state changes in the document");
         expect(w.document().selection()==selection&&w.viewport()->cameraPosition()==camera,"light click preserves selection and camera");
         const auto after=w.viewport()->grabFramebuffer();int changed=0;
         for(int y=0;y<before.height();y+=2)for(int x=0;x<before.width();x+=2)if(before.pixel(x,y)!=after.pixel(x,y))++changed;
         expect(changed>20,"actual rendered light pixels change from the same camera");w.grab().save(out.filePath("light-on.png"));
-        QTest::mouseClick(w.viewport(),Qt::LeftButton,{},p);QTest::qWait(100);
-        expect(!active()&&w.document().selection()==selection&&w.viewport()->cameraPosition()==camera,"second click turns light off without a jump");
-        QTest::mouseClick(w.viewport(),Qt::LeftButton,Qt::AltModifier,p);expect(w.document().selection()==id&&!active(),"Alt-click selects the control for editing without toggling");
+        QTest::mouseClick(w.viewport(),Qt::LeftButton,Qt::AltModifier,p);QTest::qWait(100);
+        expect(!active()&&w.document().selection()==selection&&w.viewport()->cameraPosition()==camera,"second Alt-click turns light off without a jump");
         policy->trigger();selectRow(w,other);
         QTest::mouseClick(w.viewport(),Qt::LeftButton,{},p);expect(w.document().selection()==id&&!active(),"free placement retains ordinary selection rather than interaction");policy->trigger();
         auto *control=w.findChild<QCheckBox *>("item-light-switch");

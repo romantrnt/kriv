@@ -43,13 +43,16 @@ bool Viewport::surfaceContact(const QJsonObject &item,const Batch &batch) const 
 QJsonObject Viewport::surfacePreview(QJsonObject item,QPointF screen) {
     m_supportName.clear();m_mountGuide.reset();
     if(item.isEmpty())return {};
+    // Pick what is visible, not a cutaway for the previous drag sample.
+    if(!m_grabbed.isEmpty()){m_hoverSubject.clear();updateSightLines();}
     const auto mount=placementHint(item);
-    const bool textile=(item.value("kind")=="rug" && item.value("textile")!="tablecloth") || flatTextile(item);
+    const bool textile=rugTextile(item);
     const bool frame=item.value("kind")=="picture";
     const bool direct=!m_grabbed.isEmpty() && !m_modalMove;
     const auto id=item.value("id").toString();
     std::optional<SurfaceHit> hit;
-    if(mount=="wall" || frame || textile || canHangImport(item)){
+    const bool floorRug=textile && !item.value("hung").toBool();
+    if((mount=="wall" || frame || textile || canHangImport(item)) && (!floorRug || m_hangRug)){
         hit=pick(screen,id);
         if(!textile && (frame || canHangImport(item))){
             if(auto side=mountPreview(hit,item,screen))return *side;
@@ -128,21 +131,47 @@ QJsonObject Viewport::surfacePreview(QJsonObject item,QPointF screen) {
         }
         return {};
     }
-    targetFloor(screen);
-    if(!m_surfaceMove && (movesOnFloor(item) || textile) && m_wallMode==ByAngle){
+    // A floor lamp held by its shade should follow the grip, not the
+    // floor a metre behind it. A real horizontal support still wins.
+    bool floorLamp=direct && item["kind"]=="lamp" && !item.contains("restsOn") && item["y"].toDouble()<.01;
+    if(floorLamp){
+        hit=pick(screen,id);
+        if(hit && !hit->batch->object.isEmpty() && m_vertices.at(hit->triangle).ny>.97f)floorLamp=false;
+    }
+    if(!m_surfaceMove && (floorRug || ((movesOnFloor(item) || floorLamp || textile) && m_wallMode==ByAngle))){
+        // The grip can be above a low wall, but never slip through it to a
+        // valid far floor. Only test wall batches, not every furniture mesh.
+        const auto barrier=pick(screen,{},PickLayer::Walls);
+        if(floorRug && barrier && barrier->batch->paintWall>=0){
+            if(m_hangRug){emit notice(tr("Point at the visible face of a wall."));return {};}
+            // Aim at the foot of the visible face, not at the ray's floor
+            // intersection behind it. Keep the tangential grip and original
+            // yaw; besideWall slides the whole footprint up to the finish.
+            const auto wall=barrier->batch->paintWall;
+            const auto axis=wallAxis(m_document.room(),wall);
+            const auto tangent=unit(axis.p2()-axis.p1());
+            const QPointF face(barrier->point.x(),barrier->point.z());
+            const auto at=face+tangent*QPointF::dotProduct(m_grabOffset,tangent);
+            item=m_document.atPosition(m_document.onSurface(item,{}),at,m_precision);
+            const QPointF rounded(item["x"].toDouble(),item["z"].toDouble());
+            const auto centre=face+tangent*QPointF::dotProduct(rounded-face,tangent);
+            item["x"]=centre.x();item["z"]=centre.y();
+            m_supportName=tr("Floor");
+            return m_document.besideWall(item,m_precision);
+        }
+        if(barrier && barrier->point.y()>(direct?m_grabPoint.y():0.)+.002){
+            emit notice(tr("Point at the floor or a horizontal surface."));return {};
+        }
         if(auto p=floorPoint(screen)){
             auto at=*p;
             item=m_document.onSurface(item,{});m_supportName=tr("Floor");
             if(direct)if(auto grip=floorPoint(screen,m_grabPoint.y()))at=*grip;
             item=m_document.atPosition(item,at+m_grabOffset,m_precision);
-            if(length(at-*p)>.12 && !m_document.canPlace(item)){
+            if(!barrier && length(at-*p)>.12 && !m_document.canPlace(item)){
                 const auto floor=m_document.atPosition(item,*p+m_grabOffset,m_precision);
                 if(m_document.canPlace(floor))item=floor;
             }
-            item=m_document.besideWall(item,m_precision,&m_supportName);
-            m_dropTarget=QPointF(item["x"].toDouble(),item["z"].toDouble());
-            updateSightLines();
-            return item;
+            return m_document.besideWall(item,m_precision,floorRug?nullptr:&m_supportName);
         }
         return {};
     }

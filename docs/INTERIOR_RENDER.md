@@ -17,7 +17,7 @@ camera; pan and wheel translate it subject to room/wall endpoint checks.
 These checks are not a continuous swept camera or furniture collision solver.
 
 Choose Interior lighting and Daylight, Overcast or Evening in the shading
-popover. Click a linked lamp in the scene to switch it. Use Render image to
+popover. Alt-click a linked lamp in 3D Planner or use the Item switch. Use Render image to
 choose a PNG path and render. Samples, threads and optical controls are under
 Advanced. This is the same final renderer in Planner, Shading and CAD.
 

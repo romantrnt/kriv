@@ -1285,7 +1285,6 @@
         <message><source>Fly  |  %1 m/s    Enter accept    Esc restore</source><translation>Полёт  |  %1 м/с    Enter принять    Esc назад</translation></message>
         <message><source>Choose a clear, solid mounting face.</source><translation>Выберите свободный участок сплошной поверхности.</translation></message>
         <message><source>Mount on %1 at %2 mm</source><translation>Крепление: %1, высота %2 мм</translation></message>
-        <message><source>    Wheel: gap %1 mm</source><translation>    Колесо: зазор %1 мм</translation></message>
         <message><source>    Gap %1 mm</source><translation>    Зазор %1 мм</translation></message>
         <message><source>Select support</source><translation>Выбрать опору</translation></message>
         <message><source>Paint this side…</source><translation>Покрасить эту сторону…</translation></message>
@@ -1298,8 +1297,6 @@
         <message><source>Double-click for the palette.</source><translation>Откройте палитру двойным щелчком.</translation></message>
         <message><source>%1 opens the palette.</source><translation>%1 открывает палитру.</translation></message>
         <message><source>Select a wall side, then drag to paint.</source><translation>Выберите сторону стены и рисуйте с зажатой кнопкой.</translation></message>
-        <message><source>    Smooth</source><translation>    Без шага</translation></message>
-        <message><source>    Ctrl  Smooth</source><translation>    Ctrl — плавно</translation></message>
         <message><source>Turn light off</source><translation>Выключить свет</translation></message>
         <message><source>Turn light on</source><translation>Включить свет</translation></message>
         <message><source>Quarter turn</source><translation>Четверть оборота</translation></message>
@@ -1324,7 +1321,7 @@
         <message><source>Point at the visible face of a wall.</source><translation>Укажите видимую сторону стены.</translation></message>
         <message><source>Ceiling</source><translation>Потолок</translation></message>
         <message><source>Wall %1</source><translation>Стена %1</translation></message>
-        <message><source>    %1°    Wheel rotates</source><translation>    %1°    Колесо вращает</translation></message>
+        <message><source>    %1°</source><translation>    %1°</translation></message>
         <message><source>Rotation blocked here. Try another angle.</source><translation>Здесь есть препятствие. Попробуйте другой угол.</translation></message>
         <message><source>Select a freestanding, unlinked furniture item to duplicate.</source><translation>Выберите отдельный предмет мебели без связей.</translation></message>
         <message><source>Copy   </source><translation>Копия   </translation></message>
@@ -1426,7 +1423,7 @@
         <message><source>Plan and 3D   Alt+1 swaps views. Scroll to zoom. F fits the room. L, Alt+O and N toggle the library, scene and properties.</source><translation>План и 3D   Alt+1 меняет вид. Колесо меняет масштаб. F вписывает комнату. L, Alt+O и N переключают библиотеку, сцену и свойства.</translation></message>
         <message><source>Plan   Drag with the middle or right button to pan. Click a dimension to edit it in millimetres. D draws a room, P a partition. Shift keeps edges square. Enter closes the room.</source><translation>План   Перетаскивайте средней или правой кнопкой для сдвига вида. Щёлкните по размеру, чтобы задать миллиметры. D рисует комнату, P — перегородку. Shift держит прямой угол. Enter замыкает комнату.</translation></message>
         <message><source>3D   Middle drag orbits. Shift + middle drag pans. Right-click for actions. Click an axis to align the view or drag the navigator to orbit.</source><translation>3D   Средняя кнопка вращает вид, с Shift сдвигает его. Правая кнопка открывает меню. Нажмите на ось навигатора для выравнивания или потяните за него для вращения.</translation></message>
-        <message><source>Planner   Drag to place. Turn the wheel while dragging to rotate. Hold Ctrl for smooth movement on the same surface.</source><translation>Планировщик   Перетащите предмет, во время движения поверните его колесом. Зажмите Ctrl для плавного движения по поверхности.</translation></message>
+        <message><source>3D Planner   Click to select. Alt-click switches lights. Drag to place. Hold Ctrl for smooth movement on the same surface. Hold Alt while dragging a rug onto a wall to hang it. The wheel rotates held furniture or adjusts a mount gap.</source><translation>3D-планировщик   Щелчок выделяет предмет, Alt + щелчок переключает свет. При перетаскивании Ctrl убирает шаг привязки. Чтобы повесить ковёр на стену, перетащите его с зажатой Alt. Колесо поворачивает предмет или меняет зазор крепления.</translation></message>
         <message><source>Free   Alt+2 changes placement mode. Drag a Move arrow or plane. G starts a move, X, Y or Z locks the axis. R rotates. Enter confirms and Esc cancels.</source><translation>Свободный режим   Alt+2 меняет режим расстановки. Потяните за стрелку или плоскость. G начинает перенос, X, Y или Z задаёт ось. R вращает. Enter подтверждает, Esc отменяет.</translation></message>
         <message><source>T opens the transform wheel, Ctrl+T opens exact input. Double-click while painting to open the wall palette. Change shortcuts in Help → Controls.</source><translation>T открывает колесо трансформаций, Ctrl+T — точный ввод. Во время рисования двойной щелчок открывает палитру. Сочетания меняются в разделе «Справка → Управление».</translation></message>
         <message><source>Light distribution</source><translation>Направленность света</translation></message>
@@ -1555,7 +1552,7 @@
         <message><source>The saved camera is no longer clear of the walls.</source><translation>Камера в сохранённом ракурсе оказалась за пределами комнаты или в стене.</translation></message>
         <message><source>Light on</source><translation>Свет включён</translation></message>
         <message><source>Cannot switch this light.</source><translation>Не удалось переключить свет.</translation></message>
-        <message><source>In Planner, click a light to switch it. Alt-click selects it.</source><translation>В планировщике щелчок переключает свет. Alt + щелчок выделяет светильник.</translation></message>
+        <message><source>Click to select a lamp. In 3D Planner, Alt-click switches it.</source><translation>Щелчок выделяет светильник. В 3D-планировщике Alt + щелчок переключает свет.</translation></message>
         <message><source>Free</source><translation>Свободно</translation></message>
         <message><source>Planner</source><translation>Планировщик</translation></message>
         <message><source>Select an object to set its exact transform.</source><translation>Выберите объект для точного преобразования.</translation></message>

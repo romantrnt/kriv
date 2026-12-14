@@ -275,7 +275,7 @@ void Window::buildProperties() {
     anchorField("gap",tr("Gap"),tr("Distance from the finished face. Wheel adjusts it while dragging; Shift for fine steps."));
     m_lightSwitch=new QCheckBox(tr("Light on"),context);
     m_lightSwitch->setObjectName("item-light-switch");
-    m_lightSwitch->setToolTip(tr("In Planner, click a light to switch it. Alt-click selects it."));
+    m_lightSwitch->setToolTip(tr("Click to select a lamp. In 3D Planner, Alt-click switches it."));
     auto *attach=new QPushButton(tr("Attach light"),context);
     attach->setObjectName("item-attach-light");selected->addWidget(attach);
     connect(attach,&QPushButton::clicked,this,[this]{
@@ -667,7 +667,7 @@ void Window::updateProperties() {
     profile->setVisible(isLuminaire(selected));
     profile->setCurrentIndex(std::max(0,profile->findData(selected.value("lightProfile").toString())));
     m_lightSwitch->setChecked(lightState.value_or(false));
-    m_lightSwitch->setToolTip(tr("In Planner, click a light to switch it. Alt-click selects it."));
+    m_lightSwitch->setToolTip(tr("Click to select a lamp. In 3D Planner, Alt-click switches it."));
     if(lightState.has_value()){
         auto note=m_lightSwitch->toolTip();
         if(catalogLight(selected) && selected["behavior"].toObject()["anchorSource"]=="estimated")

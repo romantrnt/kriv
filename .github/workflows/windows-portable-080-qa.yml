@@ -1,0 +1,36 @@
+name: Test existing Kriv0.8 Windows portable native window
+on:
+  push:
+    branches: ['qa/windows-candidate-2837d8e8-20261214']
+    paths: ['.github/workflows/windows-portable-080-qa.yml', '.github/scripts/test-portable-windows-080.ps1']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  existing-portable:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Download the unchanged accepted portable ZIP
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 49180859882 --repo romantrnt/kriv --name kriv-0.8.0-windows-x64-2837d8e8a9a83f4ebb32481c3b5d3a9e88826241 --dir portable
+          if ($LASTEXITCODE -ne 0) {throw "Portable download failed"}
+      - name: Launch the actual portable entry point and inspect native window
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory evidence | Out-Null
+          ./.github/scripts/test-portable-windows-080.ps1 -Archive (Get-Item portable/kriv-0.8.0-windows-x64.zip).FullName -Output evidence/portable-native-window-check.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: windows-portable-window-check-2837d8e8
+          path: evidence/portable-native-window-check.json
+          if-no-files-found: warn
+          retention-days: 7

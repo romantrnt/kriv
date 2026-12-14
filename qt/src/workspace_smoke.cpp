@@ -1,4 +1,5 @@
 #include <QDockWidget>
+#include <QFocusEvent>
 #include <QInputDialog>
 #include <QDragEnterEvent>
 #include <QMimeData>
@@ -62,6 +63,7 @@
 #include <stdexcept>
 namespace kriv {
 #include "wall_view_smoke.inc"
+#include "fly_camera_smoke.inc"
 #include "decor_smoke.inc"
 static bool dropLocalJson(QWidget *target,const QString &file){
     QMimeData mime;
@@ -92,6 +94,7 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         if(qEnvironmentVariableIsSet("KRIV_PUBLIC_LIGHT_FIXTURE"))return runDirectLightSmoke(window,directory);
         auto frame=[&](const char *name){QTest::qWait(150);require(window.grab().save(out.filePath(name)),"actual Qt window captured");};
         if(qEnvironmentVariableIsSet("KRIV_LIBRARY_QA")){exerciseLibrary(window,out);return 0;}
+        if(qEnvironmentVariableIsSet("KRIV_FLY_CAMERA_QA")){exerciseFlyCamera(window,out);return 0;}
         if(qEnvironmentVariableIsSet("KRIV_MOTION_QA")){exerciseMotion(window,out);runStudioProcesses(out);return 0;}
         if(qEnvironmentVariableIsSet("KRIV_WALL_VIEW_QA")){exerciseWallView(window,out);return 0;}
         if(qEnvironmentVariableIsSet("KRIV_CONTROL_QA")){

@@ -701,8 +701,8 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         auto *sceneSearch=window.findChild<QLineEdit *>("scene-search");require(sceneSearch,"native scene filter is available");sceneSearch->setText(object.value("name").toString());QTest::qWait(80);frame("03-scene-search.png");sceneSearch->clear();
         auto *shading=window.findChild<QToolButton *>("viewport-shading-settings");require(shading&&shading->isVisible()&&shading->visibleRegion().contains(shading->rect().center()),"shading settings reachable in editor header");
         bool popupChecked=false;
-        QTimer::singleShot(120,[&]{auto *menu=shading->menu();popupChecked=menu&&menu->isVisible()&&menu->findChild<QComboBox *>("shading-lighting");if(menu){menu->grab().save(out.filePath("shading-popup.png"));menu->close();}});
-        QTest::mouseClick(shading,Qt::LeftButton);QTest::qWait(180);require(popupChecked,"real shading popover exposes lighting controller");
+        QTimer::singleShot(120,[&]{auto *menu=shading->menu();popupChecked=menu&&menu->isVisible()&&menu->layoutDirection()==window.layoutDirection()&&menu->findChild<QComboBox *>("shading-lighting");if(menu){menu->grab().save(out.filePath("shading-popup.png"));menu->close();}});
+        QTest::mouseClick(shading,Qt::LeftButton);QTest::qWait(180);require(popupChecked,"shading popover keeps command direction and exposes lighting controller");
         auto *palette=window.findChild<QAction *>("open-wall-palette");require(palette&&!palette->isEnabled(),"radial palette unavailable outside painting");
         click("tool-orbit-camera");
         click("paint-wall-side");

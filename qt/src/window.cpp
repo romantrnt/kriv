@@ -781,15 +781,14 @@ void Window::actions() {
     optionsButton->setObjectName("viewport-shading-settings");
     optionsButton->setAccessibleName(tr("Viewport shading settings"));
     optionsButton->setToolTip(tr("Viewport shading settings"));
-    optionsButton->setIcon(outlineIcon("chevron-down"));
-    optionsButton->setIconSize({16,16});
+    // Use the shared trailing menu indicator. Mirroring the whole button also
+    // mirrors its popup, putting shortcuts before commands in LTR languages.
     optionsButton->setPopupMode(QToolButton::InstantPopup);
     optionsButton->setMenu(shadingOptions);
     optionsButton->setText(tr("Options"));
-    optionsButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    optionsButton->setLayoutDirection(Qt::RightToLeft);
+    optionsButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
     optionsButton->setFixedSize(optionsButton->fontMetrics().horizontalAdvance(optionsButton->text())+34,26);
-    optionsButton->setStyleSheet("QToolButton { padding: 0; } QToolButton::menu-indicator { image: none; width: 0; }");
+    optionsButton->setStyleSheet("QToolButton { padding: 0 18px 0 4px; }");
     row->addWidget(optionsButton);
     auto *viewportLayout=static_cast<QGridLayout *>(m_viewportPage->layout());
     viewportLayout->addWidget(m_shadingControls,0,0,Qt::AlignRight|Qt::AlignTop);

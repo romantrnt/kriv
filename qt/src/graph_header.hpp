@@ -25,7 +25,11 @@ inline void configureGraphHeader(QToolBar *bar) {
 inline QComboBox *graphContext(QToolBar *bar,QString domain,std::function<void(QString)> changed) {
     auto *close=new QToolButton(bar);
     close->setObjectName("close-node-editor");
-    close->setIcon(bar->style()->standardIcon(QStyle::SP_TitleBarCloseButton));
+    close->setText(QString(QChar(0x00d7)));
+    close->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    close->setFixedSize(24,24);
+    close->setFocusPolicy(Qt::StrongFocus);
+    close->setStyleSheet("QToolButton { padding:0; font-size:17px; color:palette(window-text); }");
     close->setToolTip(QCoreApplication::translate("kriv::Window","Close node editor"));
     close->setAccessibleName(close->toolTip());
     bar->addWidget(close);
@@ -41,7 +45,10 @@ inline QComboBox *graphContext(QToolBar *bar,QString domain,std::function<void(Q
     int width=0;
     for(int i=0;i<context->count();++i)
         width=qMax(width,context->fontMetrics().horizontalAdvance(context->itemText(i)));
-    context->setFixedWidth(width+52);
+    // Allow for both the leading domain glyph and the style's drop-down
+    // subcontrol. Some styles reserve a second arrow gutter inside the padding.
+    context->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    context->setFixedWidth(qMax(context->sizeHint().width()+4,width+context->iconSize().width()+62));
     bar->addWidget(context);
     bar->addSeparator();
     QObject::connect(context,&QComboBox::activated,bar,[context,changed](int i){changed(context->itemData(i).toString());});return context;

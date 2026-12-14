@@ -646,9 +646,9 @@ int runSmoke(Window &window,const QString &evidence) {
     action("section-plane");
     QTest::qWait(150);
     auto *distance=window.findChild<QDoubleSpinBox *>("section-offset");
-    if(distance)distance->setValue(120);
+    if(distance)distance->setValue(.12*displayUnitScale());
     QTest::qWait(150);
-    check(distance && view->wallMode()==Viewport::Section && std::abs(view->sectionOffset()-.12)<.00001 &&
+    check(distance && distance->suffix()==displayUnitSuffix() && view->wallMode()==Viewport::Section && std::abs(view->sectionOffset()-.12)<.00001 &&
           document.data()==uncutData && document.undo.index()==uncutIndex &&
           view->grabFramebuffer()!=beforeCut,"120 mm section clips only the live 3D room, with no document edit");
     check(frame("15-section"),"capture real 3D clipping section");

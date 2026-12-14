@@ -132,9 +132,9 @@ int runCadSmoke(Window &window,const QString &evidence) {
     const auto stateBeforeCut=document.data();const auto historyBeforeCut=document.undo.index();
     action("section-plane");
     auto *cutField=window.findChild<QDoubleSpinBox *>("section-offset");
-    if(cutField)cutField->setValue(50);
+    if(cutField)cutField->setValue(.05*displayUnitScale());
     QTest::qWait(150);
-    check(cutField && cutView->wallMode()==Viewport::Section && close(cutView->sectionOffset(),.05) &&
+    check(cutField && cutField->suffix()==displayUnitSuffix() && cutView->wallMode()==Viewport::Section && close(cutView->sectionOffset(),.05) &&
           bodyBeforeCut!=cutView->grabFramebuffer() && stateBeforeCut==document.data() &&
           historyBeforeCut==document.undo.index() && shot("03-section.png"),"50 mm live cut crosses bore without changing CAD history");
     cutView->setWallMode(Viewport::ByAngle);

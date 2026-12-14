@@ -51,6 +51,7 @@
 #include <cstddef>
 #include <cstring>
 #include <iterator>
+#include <utility>
 #include <limits>
 
 namespace kriv {
@@ -2256,6 +2257,9 @@ void Viewport::commitMove() {
 void Viewport::contextAt(QPointF where) {
     const auto hit=pick(where);
     const auto id=hit?hit->batch->object:QString{};
+    objectContextAt(id,mapToGlobal(where.toPoint()));
+}
+void Viewport::objectContextAt(const QString &id,QPoint globalPoint) {
     auto *menu=new QMenu(this);menu->setObjectName("viewport-context");
     connect(menu,&QMenu::aboutToHide,menu,&QObject::deleteLater);
     auto add=[this,menu](const char *key) {
@@ -2263,7 +2267,7 @@ void Viewport::contextAt(QPointF where) {
     };
     if(!id.isEmpty()){
         m_document.select(id);
-        add("frame-selection");menu->addSeparator();
+        add("frame-selection");add("cut-to-selection");menu->addSeparator();
         add("grab-selection");add("tool-turn-object");add("exact-transform");
         if(wheelFurniture())add("duplicate-furniture");
         if(m_document.lightState(id).has_value())
@@ -2274,7 +2278,7 @@ void Viewport::contextAt(QPointF where) {
         menu->addSeparator();add("section-plane");add("show-grid");add("window-light");
         menu->addSeparator();add("toggle-library");add("toggle-properties");add("focus-canvas");
     }
-    menu->popup(mapToGlobal(where.toPoint()));
+    menu->popup(globalPoint);
 }
 void Viewport::mousePressEvent(QMouseEvent *e) {
     setFocus(Qt::MouseFocusReason);

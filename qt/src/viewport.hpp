@@ -63,6 +63,7 @@ public:
     QJsonObject placementPreview() const {return m_preview;}
     void fit();
     void frameSelection();
+    void objectContextAt(const QString &id,QPoint globalPoint);
     void frameCatalogueItem();
     static QImage builtinPortrait(const QString &kind);
     enum WallMode { ByAngle, AllWalls, Section };
@@ -71,6 +72,7 @@ public:
     void toggleSection(){setWallMode(m_wallMode==Section?m_beforeSection:Section);}
     void setSectionView(int axis,double coordinate,bool reverse=false);
     void resetSection(int axis);
+    bool sectionAtSelection();
     int sectionAxis() const {return m_cutAxis;}
     double sectionYaw() const {return m_cutYaw;}
     double sectionTilt() const {return m_cutTilt;}

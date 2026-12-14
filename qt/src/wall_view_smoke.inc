@@ -204,6 +204,45 @@ static void exerciseWallView(Window &w,const QDir &out) {
           "lamp coordinates survive reopen, temporary cut does not");
     v->isometricView();v->axisView(1,1);frame("section-reopened.png");
 
+    // The outliner can select an object even with a wall in front of it.
+    // Cut to that item without orbiting, changing the camera or moving it.
+    v->setWallMode(Viewport::AllWalls);v->axisView(0,1);QTest::qWait(150);
+    const auto pinnedEye=v->cameraPosition();
+    const int pinnedHistory=d.undo.index();
+    auto *cutTo=w.findChild<QAction *>("cut-to-selection");
+    check(cutTo && cutTo->isEnabled(),"cut command available for the selected lamp");
+    auto *tree=w.findChild<QTreeWidget *>("scene-tree");
+    check(tree && tree->currentItem() && tree->currentItem()->data(0,Qt::UserRole)==id,
+          "outliner reaches the lamp behind a partition");
+    w.findChild<QDockWidget *>("outliner")->show();QTest::qWait(120);
+    tree->scrollToItem(tree->currentItem());
+    const auto click=tree->visualItemRect(tree->currentItem()).center();
+    QContextMenuEvent request(QContextMenuEvent::Mouse,click,tree->viewport()->mapToGlobal(click));
+    QApplication::sendEvent(tree->viewport(),&request);QTest::qWait(90);
+    auto *context=qobject_cast<QMenu *>(QApplication::activePopupWidget());
+    check(context && context->actions().contains(cutTo),"outliner offers the live viewport cut action");
+    QTest::mouseClick(context,Qt::LeftButton,{},context->actionGeometry(cutTo).center());
+    frame("section-to-selection.png");
+    const double fixedCut=v->sectionOffset();
+    check(v->wallMode()==Viewport::Section && !v->sectionHandlesVisible() &&
+          handles->isVisible() && !reset->isVisible() && !flip->isVisible() &&
+          std::abs(v->sectionYaw())<.01 && std::abs(v->sectionTilt())<.01 &&
+          fixedCut>snappedX && fixedCut<3.15 && v->cameraPosition()==pinnedEye,
+          "one command pins a clear camera-facing section between lamp and partition");
+    d.select({});v->orbitBy({22,-6});QTest::qWait(150);
+    check(!cutTo->isEnabled() && v->sectionOffset()==fixedCut && std::abs(v->sectionYaw())<.01,
+          "the cut stays in world space through deselection and orbit");
+    QTest::mouseClick(handles,Qt::LeftButton);QTest::qWait(70);
+    check(v->sectionHandlesVisible() && reset->isVisible() && flip->isVisible() &&
+          v->sectionOffset()==fixedCut,"Edit cut restores the same plane and precise controls");
+    auto *offsetEdit=w.findChild<QDoubleSpinBox *>("section-offset");
+    check(offsetEdit && offsetEdit->suffix()==displayUnitSuffix() &&
+          std::abs(offsetEdit->value()/displayUnitScale()-fixedCut)<.00001,
+          "precise section uses project units without rounding the pinned plane");
+    v->setFocus();QTest::keyClick(v,Qt::Key_C,Qt::ShiftModifier);QTest::qWait(100);
+    check(v->wallMode()==Viewport::AllWalls && d.data()==placed && d.undo.index()==pinnedHistory,
+          "Shift+C restores the previous view without dirtying the scene");
+
     // A one-metre-deep sightline through the divider. No room focus or cut.
     d.newModel();
     check(d.newRoom({{0,0},{4.6,0},{4.6,3.5},{0,3.5}},&error) &&

@@ -920,6 +920,14 @@ void Window::actions() {
     auto *section=view->addAction(tr("Section plane…"),QKeySequence("Shift+C"),this,&Window::editSection);
     section->setObjectName("section-plane");
     section->setAutoRepeat(false);
+    auto *cutToSelection=view->addAction(tr("Cut to selection"),this,[this]{
+        if(m_mode==ViewMode::Plan)return;
+        if(m_viewport->sectionAtSelection())m_viewport->setFocus();
+        else statusBar()->showMessage(tr("Finish the current edit and select a visible object."),3500);
+    });
+    cutToSelection->setObjectName("cut-to-selection");
+    cutToSelection->setAutoRepeat(false);
+    cutToSelection->setToolTip(tr("Cut just in front of this object and pin the plane while arranging furniture."));
     auto *handles=view->addAction(tr("Section handles"),QKeySequence("Alt+4"),this,[this](bool visible){
         m_viewport->showSectionHandles(visible);
     });
@@ -1042,7 +1050,7 @@ void Window::actions() {
     viewGroup({materialGraph,geometryGraph,lightGraph});
     viewGroup({m_swapView,planAction,findChild<QAction *>("return-to-3d"),placement,shading->menuAction()});
     for(auto *a:shading->actions())if(a->isCheckable())a->setIconVisibleInMenu(false);
-    viewGroup({grid,datumVisibility,section,handles});
+    viewGroup({grid,datumVisibility,section,cutToSelection,handles});
     viewGroup({fit,frameSelection,moveTool,turn,findChild<QAction *>("tool-orbit-camera"),findChild<QAction *>("tool-pan-camera")});
     viewGroup({placeCamera,eye,remember,recall,forget});
     viewGroup({interior,soft});

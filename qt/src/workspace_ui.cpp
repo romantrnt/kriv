@@ -45,6 +45,7 @@
 #include <QPushButton>
 #include <QPointer>
 #include "user_settings.hpp"
+#include "ui_preferences.hpp"
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <QWidgetAction>
@@ -590,11 +591,23 @@ void Window::buildWorkspaceShell() {
         form->addRow(label,input);return input;
     };
     auto *yaw=precise("section-yaw",tr("Rotation"),180,"°"),*tilt=precise("section-tilt",tr("Tilt"),90,"°");
-    auto *distance=precise("section-offset",tr("Offset"),1000000," mm");
+    auto *distance=precise("section-offset",tr("Offset"),1000,displayUnitSuffix());
+    auto syncDistance=[distance,this]{
+        // Keep 0.01 mm resolution even when project labels use whole metres.
+        // Changing display units must never move a pinned section.
+        const QSignalBlocker blocked(distance);
+        const auto scale=displayUnitScale();
+        distance->setDecimals(std::max(displayPrecision(),scale>1?2:5));
+        distance->setRange(-1000*scale,1000*scale);
+        distance->setSuffix(displayUnitSuffix());
+        distance->setSingleStep(.001*scale);
+        distance->setValue(m_viewport->sectionOffset()*scale);
+    };
+    connect(&UiPreferences::instance(),&UiPreferences::changed,distance,syncDistance);
     auto *inputs=new QWidgetAction(popup);inputs->setDefaultWidget(fields);popup->addAction(inputs);
     connect(yaw,&QDoubleSpinBox::valueChanged,this,[this](double a){m_viewport->rotateSection(a,m_viewport->sectionTilt());});
     connect(tilt,&QDoubleSpinBox::valueChanged,this,[this](double a){m_viewport->rotateSection(m_viewport->sectionYaw(),a);});
-    connect(distance,&QDoubleSpinBox::valueChanged,this,[this](double d){m_viewport->shiftSection(d/1000);});
+    connect(distance,&QDoubleSpinBox::valueChanged,this,[this](double d){m_viewport->shiftSection(d/displayUnitScale());});
     auto *flip=new QToolButton(bar);flip->setText(tr("Flip"));flip->setObjectName("cut-flip");barLayout->addWidget(flip);
     flip->setCheckable(true);connect(flip,&QToolButton::clicked,m_viewport,&Viewport::flipSection);
     auto *reset=new QToolButton(bar);reset->setText(tr("Reset"));reset->setObjectName("cut-reset");barLayout->addWidget(reset);
@@ -615,18 +628,20 @@ void Window::buildWorkspaceShell() {
         if(auto *entry=findChild<QAction *>("section-plane"))entry->setChecked(cut);
         const auto rooms=m_viewport->focusRooms();
         focus->clear();focus->addItem(tr("Focus on room"));focus->addItems(rooms);focus->setCurrentIndex(m_viewport->focusIndex()+1);
-        const QSignalBlocker by(yaw),bt(tilt),bd(distance);
-        yaw->setValue(m_viewport->sectionYaw());tilt->setValue(m_viewport->sectionTilt());distance->setValue(m_viewport->sectionOffset()*1000);
-        handles->setVisible(cut);handles->setChecked(m_viewport->sectionHandlesVisible());
+        const QSignalBlocker by(yaw),bt(tilt);
+        yaw->setValue(m_viewport->sectionYaw());tilt->setValue(m_viewport->sectionTilt());syncDistance();
+        const bool editing=cut && m_viewport->sectionHandlesVisible();
+        handles->setVisible(cut);handles->setChecked(editing);
+        handles->setText(editing?tr("Handles"):tr("Edit cut"));
         if(auto *a=findChild<QAction *>("toggle-section-handles")){
             a->setChecked(cut && m_viewport->sectionHandlesVisible());
             a->setEnabled(cut && m_mode!=ViewMode::Plan);
         }
-        flip->setChecked(m_viewport->sectionReversed());values->setVisible(cut);
+        flip->setChecked(m_viewport->sectionReversed());values->setVisible(editing);
         axis->setPlaceholderText(tr("Axis"));
         const auto a=m_viewport->sectionAxis();
         axis->setCurrentIndex(yaw->value()==(a==1?90:0) && tilt->value()==(a==2?90:0)?a:-1);
-        axis->setVisible(cut);flip->setVisible(cut);reset->setVisible(cut);focus->setVisible(!cut);
+        axis->setVisible(editing);flip->setVisible(editing);reset->setVisible(editing);focus->setVisible(!cut);
         bar->setVisible(cut || (!rooms.isEmpty() && m_viewport->wallMode()==Viewport::ByAngle));
         bar->layout()->activate();bar->adjustSize();bar->move(51,6);bar->raise();
     };
@@ -882,6 +897,7 @@ void Window::syncPlannerActions() {
     const bool painting=findChild<QAction *>("paint-wall-side")->isChecked();
     const bool turn=userPreference("navigation/turnWheel").toBool();
     const bool selected=!m_document.selectedObject().isEmpty();
+    if(auto *a=findChild<QAction *>("cut-to-selection"))a->setEnabled(selected && m_mode!=ViewMode::Plan && !painting);
     if(auto *help=findChild<QLabel *>("gesture-help")) {
         QList<QPair<QString,QString>> hints;
         auto key=[&](const char *id){
@@ -1071,7 +1087,7 @@ bool Window::eventFilter(QObject *watched,QEvent *event) {
             if(!(key->modifiers()&(Qt::ControlModifier|Qt::AltModifier|Qt::MetaModifier))){key->accept();return true;}
             const QKeySequence chord(key->keyCombination());
             for(const char *id:{"swap-plan-3d","placement-policy","swap-rendered","toggle-section-handles",
-                                "open-light-graph","open-geometry-graph","open-material-graph","section-plane",
+                                "open-light-graph","open-geometry-graph","open-material-graph","section-plane","cut-to-selection",
                                 "view-plan","view-solid","view-rendered","view-wireframe","view-material","return-to-3d",
                                 "open-wall-palette","paint-wall-side","open-wall-canvas","transform-wheel-action",
                                 "tool-orbit-camera","tool-pan-camera","tool-move-object","tool-turn-object","exact-transform"})

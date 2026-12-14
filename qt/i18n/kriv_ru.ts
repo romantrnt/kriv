@@ -891,6 +891,10 @@
         <message><source>Ember diffuser</source><translation>Красно-оранжевый рассеиватель</translation></message>
         <message><source>Plan / 3D</source><translation>План / 3D</translation></message>
         <message><source>Compare with Rendered</source><translation>Сравнить с освещённым видом</translation></message>
+        <message><source>Cut to selection</source><translation>Разрез до выделенного объекта</translation></message>
+        <message><source>Edit cut</source><translation>Изменить разрез</translation></message>
+        <message><source>Finish the current edit and select a visible object.</source><translation>Завершите правку и выделите объект в сцене.</translation></message>
+        <message><source>Cut just in front of this object and pin the plane while arranging furniture.</source><translation>Провести разрез перед объектом и закрепить плоскость на время расстановки мебели.</translation></message>
         <message><source>Section handles</source><translation>Ручки разреза</translation></message>
         <message><source>Detach from wall</source><translation>Открепить от стены</translation></message>
         <message><source>Drag the item in Planner. In Free, drag an arrow for one axis or a square for two. T opens the wheel. Ctrl+T opens exact input.</source><translation>В планировщике тяните сам предмет. В свободном режиме тяните за стрелку вдоль оси или за квадрат в плоскости. T открывает колесо, Ctrl+T — точный ввод.</translation></message>

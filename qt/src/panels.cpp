@@ -686,6 +686,16 @@ void Window::buildOutliner() {
     for(int i=0;i<4;++i)m_roomBranch->child(i)->setIcon(0,outlineIcon(roomIcons[i]));
     const QString viewIcons[]={"layout-dashboard","cube","cut"};
     for(int i=0;i<3;++i)m_viewsBranch->child(i)->setIcon(0,outlineIcon(viewIcons[i]));
+    // A partition can block all picks on the object. The outline offers the
+    // same contextual actions without requiring a visible triangle to hit.
+    m_sceneTree->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_sceneTree,&QTreeWidget::customContextMenuRequested,this,[this](QPoint at){
+        if(m_mode==ViewMode::Plan)return;
+        auto *row=m_sceneTree->itemAt(at);
+        if(!row || (row->parent()!=m_furnitureBranch && row->parent()!=m_bodyBranch))return;
+        const auto id=row->data(0,Qt::UserRole).toString();
+        if(!id.isEmpty())m_viewport->objectContextAt(id,m_sceneTree->viewport()->mapToGlobal(at));
+    });
     connect(m_sceneTree,&QTreeWidget::itemDoubleClicked,this,[this](QTreeWidgetItem *item){
         if(item->data(0,Qt::UserRole+4).isValid()) {
             const int index=item->data(0,Qt::UserRole+4).toInt();

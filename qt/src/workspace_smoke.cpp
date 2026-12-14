@@ -28,6 +28,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QComboBox>
+#include <QContextMenuEvent>
 #include <QTimer>
 #include <QPushButton>
 #include <QScreen>

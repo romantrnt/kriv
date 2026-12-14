@@ -37,6 +37,33 @@ QVector3D Viewport::cutCentre() const {
     }
     return (low+high)*.5f;
 }
+// Place a camera-facing cut just in front of the *actual* selected mesh.
+// A rotated AABB can extend through a wall in a tight room. Projecting the
+// vertices once keeps the entire item visible without exposing that wall.
+// The plane then lives in world space, not on the item or on the camera.
+bool Viewport::sectionAtSelection() {
+    const auto id=m_document.selection();
+    const auto n=viewDirection();
+    if(id.isEmpty() || n.isNull() || m_dragCut || holdingItem() || m_painting)return false;
+    float nearFace=-std::numeric_limits<float>::infinity();
+    const auto &mesh=std::as_const(m_vertices);
+    for(const auto &batch:std::as_const(m_batches)) {
+        if(batch.object!=id)continue;
+        for(int i=batch.first;i<batch.first+batch.count;++i) {
+            const auto &v=mesh[i];
+            nearFace=std::max(nearFace,QVector3D::dotProduct({v.x,v.y,v.z},n));
+        }
+    }
+    if(!std::isfinite(nearFace))return false;
+    const auto dx=std::abs(n.x()),dy=std::abs(n.y()),dz=std::abs(n.z());
+    m_cutAxis=dy>=std::max(dx,dz)?2:(dz>dx?1:0);
+    m_cutYaw=qRadiansToDegrees(std::atan2(double(n.z()),double(n.x())));
+    m_cutTilt=qRadiansToDegrees(std::atan2(double(n.y()),std::hypot(double(n.x()),double(n.z()))));
+    m_cutOffset=double(nearFace)+.002;
+    m_cutSet=true;m_cutReverse=false;m_showCutHandles=false;
+    setWallMode(Section);
+    return true;
+}
 void Viewport::resetSection(int axis) {
     const auto c=cutCentre();
     setSectionView(axis,axis==2?c.y():axis?c.z():c.x());
@@ -107,7 +134,7 @@ void Viewport::paintSection(QPainter &p) const {
         p.setPen(QPen(tilt?QColor("#b1d5ef"):QColor("#efad92"),3,Qt::SolidLine,Qt::RoundCap));p.drawPath(path);
         p.drawEllipse(path.pointAtPercent(.5),3,3);
     }
-    const auto label=QString("%1°   %2°     %3 mm").arg(m_cutYaw,0,'f',1).arg(m_cutTilt,0,'f',1).arg(qRound(m_cutOffset*1000));
+    const auto label=QString("%1°   %2°     %3").arg(m_cutYaw,0,'f',1).arg(m_cutTilt,0,'f',1).arg(displayLength(m_cutOffset));
     const int w=p.fontMetrics().horizontalAdvance(label)+14;
     QRectF tag(std::clamp(pt.x()-w*.5,2.,double(std::max(2,width()-w-2))),pt.y()+93<height()?pt.y()+71:pt.y()-85,w,22);
     p.setPen(Qt::NoPen);p.setBrush(QColor(35,36,38,230));p.drawRoundedRect(tag,3,3);

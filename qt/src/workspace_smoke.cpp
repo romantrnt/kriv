@@ -163,7 +163,16 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                        !field("alternate-view-rendered") || !field("shortcut-paint-wall-side")){
                         dialog->reject();return;
                     }
+                    auto *filter=dialog->findChild<QComboBox *>("keymap-filter");
+                    auto *guide=dialog->findChild<QToolButton *>("gesture-guide");
+                    if(!filter || !guide || filter->count()!=4){dialog->reject();return;}
                     dialog->grab().save(out.filePath("controls-overview.png"));
+                    guide->click();
+                    if(!guide->isChecked()){dialog->reject();return;}
+                    guide->click();
+                    filter->setCurrentIndex(2);
+                    if(field("shortcut-transform-wheel-action")->isVisible()){dialog->reject();return;}
+                    filter->setCurrentIndex(0);
                     scheme->setCurrentIndex(scheme->findData("middle"));
                     scheme->setFocus();
                     QTest::keyClick(scheme,Qt::Key_Down);
@@ -177,6 +186,12 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                     field("alternate-placement-policy")->setKeySequence(QKeySequence("Ctrl+Alt+6"));
                     field("alternate-view-rendered")->setKeySequence(QKeySequence("Ctrl+Alt+5"));
                     field("shortcut-paint-wall-side")->setKeySequence(QKeySequence("Ctrl+Alt+4"));
+                    filter->setCurrentIndex(3);
+                    if(!field("shortcut-transform-wheel-action")->isVisible() || edit->isVisible()){
+                        dialog->reject();return;
+                    }
+                    QTest::qWait(60);dialog->grab().save(out.filePath("controls-modified.png"));
+                    filter->setCurrentIndex(0);
                     search->setText("Rotate object");edit->setKeySequence(QKeySequence("Ctrl+S"));
                     conflict=!box->button(QDialogButtonBox::Ok)->isEnabled();
                     QTest::qWait(90);dialog->grab().save(out.filePath("controls-conflict.png"));

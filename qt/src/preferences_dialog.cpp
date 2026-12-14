@@ -17,6 +17,9 @@
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QKeySequenceEdit>
+#include <QFrame>
+#include <QScrollBar>
+#include <QToolButton>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -39,6 +42,12 @@ class PreferencesDialog final : public QDialog {
     struct Row {QWidget *widget;QString words,key;std::function<QVariant()> get;std::function<void(QVariant)> set;};
     struct Group {QGroupBox *widget;QVBoxLayout *layout;QVector<Row> rows;QString title;};
     UiPreferences &prefs;
+    QComboBox *assignment=nullptr;
+    QLabel *emptyBindings=nullptr;
+    QMap<QWidget *,QAction *> commandsByRow;
+    QFrame *keyHeader=nullptr;
+    QLabel *gestureNotes=nullptr;
+    QToolButton *guide=nullptr;
     QListWidget *categories;QLineEdit *search;QLabel *status,*noResults;QDialogButtonBox *buttons=nullptr;
     QComboBox *theme,*language;QListWidget *libraries;
     QVector<Group> groups;
@@ -50,9 +59,12 @@ public:
         setObjectName("interface-preferences");setWindowTitle(tr("Preferences"));
         resize(QSize(960,700).boundedTo(screen()->availableGeometry().size()-QSize(40,80)));setMinimumSize(660,450);
         auto *root=new QVBoxLayout(this);
-        search=new QLineEdit(this);search->setObjectName("preferences-search");search->setPlaceholderText(tr("Search preferences"));search->setClearButtonEnabled(true);root->addWidget(search);
+        search=new QLineEdit(this);search->setObjectName("preferences-search");search->setPlaceholderText(tr("Search preferences"));search->setClearButtonEnabled(true);
+        search->addAction(outlineIcon("search"),QLineEdit::LeadingPosition);
+        root->addWidget(search);
         auto *body=new QHBoxLayout;root->addLayout(body,1);
-        categories=new QListWidget(this);categories->setObjectName("preferences-categories");categories->setMinimumWidth(145);categories->setMaximumWidth(230);body->addWidget(categories);
+        categories=new QListWidget(this);categories->setObjectName("preferences-categories");categories->setMinimumWidth(145);categories->setMaximumWidth(190);
+        categories->setSpacing(1);categories->setIconSize({17,17});body->addWidget(categories);
         auto *scroll=new QScrollArea(this);scroll->setObjectName("preferences-content");scroll->setWidgetResizable(true);scroll->setFrameShape(QFrame::NoFrame);body->addWidget(scroll,1);
         auto *content=new QWidget(scroll);content->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);auto *pages=new QVBoxLayout(content);scroll->setWidget(content);
         auto group=[&](const QString &title,const QString &scope){auto *box=new QGroupBox(title,content);auto *layout=new QVBoxLayout(box);auto *note=new QLabel(scope,box);note->setWordWrap(true);layout->addWidget(note);pages->addWidget(box);categories->addItem(title);
@@ -85,6 +97,9 @@ public:
         check(navigation,tr("Rotate held items with the wheel in Planner"),"navigation/turnWheel");
         number(navigation,tr("Rotation per notch (°), Shift for 1°"),"navigation/turnDegrees",1,90,0,1);
         const int keys=group(tr("Controls"),tr("Search by name or key. Shortcuts can have a primary and an alternative. During a move or in the transform wheel, use one letter per axis."));
+        auto *controlPage=groups[keys].widget;
+        controlPage->setObjectName("controls-page");
+        groups[keys].layout->setSpacing(2);
         // Both pages stage the same value. Only Navigation persists it.
         auto *scheme=combo(keys,tr("Orbit / pan in 3D"),{},cameraGestures);
         scheme->setObjectName("controls-camera");
@@ -116,9 +131,38 @@ public:
             for(auto *item:axisEdits)chords.append(item->keySequence().toString());
             return chords.join(" ");
         },[](QVariant){});
-        auto *fixed=new QLabel(tr("Esc cancels, Enter confirms, Ctrl moves smoothly. Left drag selects or moves. Right click opens actions or cancels. Double-click opens the paint palette. System shortcuts stay with the OS."),this);
+        auto *fixed=gestureNotes=new QLabel(tr("Esc cancels, Enter confirms, Ctrl moves smoothly. Left drag selects or moves. Right click opens actions or cancels. Double-click opens the paint palette. System shortcuts stay with the OS."),this);
         fixed->setWordWrap(true);
-        row(keys,tr("Fixed gestures"),fixed,{},[fixed]{return fixed->text();},[](QVariant){});
+        guide=new QToolButton(controlPage);
+        guide->setObjectName("gesture-guide");
+        guide->setText(tr("Fixed gestures"));
+        guide->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        guide->setArrowType(Qt::RightArrow);guide->setCheckable(true);
+        guide->setAutoRaise(true);
+        groups[keys].layout->addWidget(guide,0,Qt::AlignLeft);
+        groups[keys].layout->addWidget(fixed);fixed->hide();
+        connect(guide,&QToolButton::toggled,this,[this](bool show){
+            guide->setArrowType(show?Qt::DownArrow:Qt::RightArrow);
+            gestureNotes->setVisible(show);
+        });
+        keyHeader=new QFrame(controlPage);keyHeader->setObjectName("keymap-columns");
+        auto *header=new QHBoxLayout(keyHeader);
+        header->setContentsMargins(0,4,0,4);header->setSpacing(6);
+        assignment=new QComboBox(keyHeader);assignment->setObjectName("keymap-filter");
+        assignment->addItems({tr("All commands"),tr("Assigned"),tr("Unassigned"),tr("Modified")});
+        assignment->setAccessibleName(tr("Filter shortcuts"));
+        assignment->setFixedWidth(180);
+        header->addWidget(assignment);
+        for(const auto &name:{tr("Primary"),tr("Alternative")}) {
+            auto *title=new QLabel(name,keyHeader);title->setAlignment(Qt::AlignCenter);
+            header->addWidget(title,1);
+        }
+        header->addSpacing(27);
+        groups[keys].layout->addWidget(keyHeader);
+        emptyBindings=new QLabel(tr("No shortcuts match this filter."),controlPage);
+        emptyBindings->setAlignment(Qt::AlignCenter);
+        groups[keys].layout->addWidget(emptyBindings);emptyBindings->hide();
+        connect(assignment,&QComboBox::currentIndexChanged,this,[this]{filter();});
 
         const QStringList first={"transform-wheel-action","open-wall-palette","open-wall-canvas",
             "placement-policy","swap-plan-3d","swap-rendered","section-plane","toggle-section-handles",
@@ -152,15 +196,39 @@ public:
             const QString label=QString(a->text()).remove('&');
             edit->setAccessibleName(label);alt->setAccessibleName(tr("Alternative for %1").arg(label));
             alt->setToolTip(alt->accessibleName());
-            auto *resetKey=new QPushButton(tr("Reset"),pair);resetKey->setObjectName("reset-"+a->objectName());
+            auto *resetKey=new QPushButton(outlineIcon("history"),QString(),pair);
+            resetKey->setObjectName("reset-"+a->objectName());
+            resetKey->setAccessibleName(tr("Reset %1").arg(label));
+            resetKey->setToolTip(resetKey->accessibleName());
+            resetKey->setAutoDefault(false);resetKey->setFixedSize(27,26);
+            line->setSpacing(6);
             line->addWidget(edit,1);line->addWidget(alt,1);line->addWidget(resetKey);
+            for(auto *key:{edit,alt}) {
+                if(auto *entry=key->findChild<QLineEdit *>()) {
+                    // Qt's normal recorder stays in charge of focus, shortcuts
+                    // and accessibility. Unbound slots need no repeated sentence.
+                    entry->setPlaceholderText("+");
+                    entry->setAlignment(Qt::AlignCenter);
+                }
+                key->setToolTip(key->accessibleName());
+            }
             const auto defaults=a->property("factoryShortcuts").toStringList();
             connect(resetKey,&QPushButton::clicked,this,[edit,alt,defaults]{
                 edit->setKeySequence(QKeySequence(defaults.value(0),QKeySequence::PortableText));
                 alt->setKeySequence(QKeySequence(defaults.value(1),QKeySequence::PortableText));
             });
             row(keys,label,pair,{},[edit,alt]{return edit->keySequence().toString()+" "+alt->keySequence().toString();},[](QVariant){});
-            for(auto *key:{edit,alt})connect(key,&QKeySequenceEdit::keySequenceChanged,this,[this]{validate();});
+            auto *wrap=groups[keys].rows.last().widget;
+            wrap->layout()->setContentsMargins(0,1,0,1);
+            commandsByRow.insert(wrap,a);
+            auto refreshReset=[this,resetKey,a] {resetKey->setEnabled(modified(a));};
+            refreshReset();
+            for(auto *key:{edit,alt}) {
+                connect(key,&QKeySequenceEdit::keySequenceChanged,this,[this,refreshReset]{refreshReset();validate();});
+                // Keep the edited row in place while recording a chord.
+                connect(key,&QKeySequenceEdit::editingFinished,this,[this]{if(assignment->currentIndex())filter();});
+            }
+            connect(resetKey,&QPushButton::clicked,this,[this]{filter();});
         }
         }
         const int units=group(tr("Units and snapping"),tr("Display units never rescale a model. Exact CAD drawing input stays in millimetres. Free placement still bypasses planner furniture snapping."));
@@ -252,7 +320,52 @@ public:
     }
     ~PreferencesDialog(){prefs.applyTheme(originalTheme);}
 private:
-    void filter(){int matches=0;const auto query=search->text().simplified().toCaseFolded();for(int i=0;i<groups.size();++i){auto &g=groups[i];bool any=query.isEmpty()?categories->currentRow()==i:g.title.toCaseFolded().contains(query);for(auto &r:g.rows){const bool hit=query.isEmpty()||g.title.toCaseFolded().contains(query)||r.words.contains(query)||(g.title==tr("Controls") && r.get().toString().toCaseFolded().contains(query));r.widget->setVisible(hit);if(hit&&!query.isEmpty())any=true;}g.widget->setVisible(any);if(any)++matches;}noResults->setVisible(matches==0); }
+    bool modified(QAction *action) const {
+        const auto defaults=action->property("factoryShortcuts").toStringList();
+        return shortcuts.value(action)->keySequence()!=QKeySequence(defaults.value(0),QKeySequence::PortableText) ||
+               alternates.value(action)->keySequence()!=QKeySequence(defaults.value(1),QKeySequence::PortableText);
+    }
+    void filter() {
+        const auto query=search->text().simplified().toCaseFolded();
+        int matches=0,commands=0;
+        for(int i=0;i<groups.size();++i) {
+            auto &g=groups[i];
+            const bool controls=g.widget->objectName()=="controls-page";
+            const bool entire=query.isEmpty() || g.title.toCaseFolded().contains(query);
+            bool any=query.isEmpty()?categories->currentRow()==i:entire;
+            for(auto &r:g.rows) {
+                bool hit=entire || r.words.contains(query) ||
+                         (controls && r.get().toString().toCaseFolded().contains(query));
+                if(auto *a=commandsByRow.value(r.widget)) {
+                    const bool bound=!shortcuts.value(a)->keySequence().isEmpty() ||
+                                     !alternates.value(a)->keySequence().isEmpty();
+                    switch(assignment->currentIndex()) {
+                    case 1:hit&=bound;break;
+                    case 2:hit&=!bound;break;
+                    case 3:hit&=modified(a);break;
+                    default:break;
+                    }
+                    if(hit)++commands;
+                }
+                r.widget->setVisible(hit);
+                if(hit && !query.isEmpty())any=true;
+            }
+            if(controls) {
+                const auto gestureHit=guide->text().toCaseFolded().contains(query) ||
+                    gestureNotes->text().toCaseFolded().contains(query);
+                if(!query.isEmpty() && (gestureHit || (assignment->currentIndex() && categories->currentRow()==i)))any=true;
+                guide->setVisible(entire || gestureHit);
+                gestureNotes->setVisible((entire && guide->isChecked()) || (!query.isEmpty() && gestureHit));
+                keyHeader->setVisible(entire || commands || assignment->currentIndex());
+                emptyBindings->setVisible(!commands && (entire || assignment->currentIndex()));
+            }
+            g.widget->setVisible(any);
+            if(any)++matches;
+        }
+        noResults->setVisible(matches==0);
+        if(auto *scroll=findChild<QScrollArea *>("preferences-content"))
+            if(!query.isEmpty() || categories->currentRow()!=2)scroll->verticalScrollBar()->setValue(0);
+    }
     void resetAxes(){
         for(int i=0;i<3;++i)axisEdits[i]->setKeySequence(QKeySequence(QStringLiteral("XYZ").mid(i,1)));
     }
@@ -260,7 +373,7 @@ private:
         const auto defaults=i.key()->property("factoryShortcuts").toStringList();
         i.value()->setKeySequence(QKeySequence(defaults.value(0),QKeySequence::PortableText));
         alternates[i.key()]->setKeySequence(QKeySequence(defaults.value(1),QKeySequence::PortableText));
-    }if(index==library)libraries->clear();validate();}
+    }if(index==library)libraries->clear();validate();filter();}
     QString problem() const {
         QList<QPair<QAction *,QKeySequence>> values;
         for(auto i=shortcuts.begin();i!=shortcuts.end();++i){

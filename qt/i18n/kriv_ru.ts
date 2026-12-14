@@ -459,6 +459,15 @@
     </context>
     <context>
         <name>kriv::PreferencesDialog</name>
+        <message><source>All commands</source><translation>Все команды</translation></message>
+        <message><source>Assigned</source><translation>Сочетание задано</translation></message>
+        <message><source>Unassigned</source><translation>Без сочетания</translation></message>
+        <message><source>Modified</source><translation>Изменённые</translation></message>
+        <message><source>Filter shortcuts</source><translation>Фильтр сочетаний</translation></message>
+        <message><source>Primary</source><translation>Основное</translation></message>
+        <message><source>Alternative</source><translation>Дополнительное</translation></message>
+        <message><source>No shortcuts match this filter.</source><translation>Нет подходящих сочетаний.</translation></message>
+        <message><source>Reset %1</source><translation>Сбросить: %1</translation></message>
         <message><source>Reduce motion</source><translation>Уменьшить движение</translation></message>
         <message><source>Check a pack to enable it. Changes apply to the catalog only. Projects keep placed models. Keep each manifest with its files.</source><translation>Отметьте набор, чтобы включить его в каталоге. Расставленные модели сохранятся в проектах. Храните манифест вместе с файлами набора.</translation></message>
         <message><source>%1    Models %2    Categories %3</source><translation>%1    Моделей %2    Категорий %3</translation></message>

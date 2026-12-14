@@ -538,6 +538,32 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         auto *roomQuick=window.findChild<QToolButton *>("quick-tool-room");
         require(roomQuick && roomQuick->isVisible() && roomQuick->isEnabled(),"Plan offers Draw room next to the drawing");
         frame("01-planning.png");
+        {
+            auto *door=window.findChild<QToolButton *>("quick-insert-door");
+            auto *opening=window.findChild<QAction *>("insert-window");
+            auto *measure=window.findChild<QToolButton *>("quick-assign-measurement");
+            auto *partition=window.findChild<QToolButton *>("quick-tool-partition");
+            require(door && opening && door->menu() && door->menu()->actions().contains(opening) &&
+                    door->defaultAction()==window.findChild<QAction *>("insert-door") &&
+                    measure && partition && !partition->menu() && partition->parentWidget()==roomQuick->parentWidget() &&
+                    roomQuick->parentWidget()!=measure->parentWidget() &&
+                    partition->y()==roomQuick->y()+roomQuick->height(),
+                    "Plan groups adjoining walls and exposes real opening alternatives");
+            QSignalSpy primary(door->defaultAction(),&QAction::triggered),alternative(opening,&QAction::triggered);
+            const auto before=window.document().data();
+            QTest::mouseClick(door,Qt::LeftButton,{},door->rect().bottomRight()-QPoint(2,2));
+            require(wait([&]{return door->menu()->isVisible();},500) && primary.isEmpty(),"corner opens variants without arming a door");
+            QTest::keyClick(door->menu(),Qt::Key_Escape);
+            door->setFocus();QTest::keyClick(door,Qt::Key_Down,Qt::AltModifier);
+            require(wait([&]{return door->menu()->isVisible();},500),"variants reachable from the keyboard");
+            QTest::keyClick(door->menu(),Qt::Key_Down);QTest::keyClick(door->menu(),Qt::Key_Return);
+            require(wait([&]{return alternative.size()==1;},600) && primary.isEmpty(),"window alternative invokes only its shared command");
+            QTest::keyClick(window.plan(),Qt::Key_Escape);
+            QTest::mouseClick(door,Qt::LeftButton);
+            QTest::keyClick(window.plan(),Qt::Key_Escape);
+            require(primary.size()==1 && alternative.size()==1 && window.document().data()==before,
+                    "centre retains the primary action; cancelling either tool preserves the room");
+        }
         auto *search=window.findChild<QLineEdit *>("catalog-search");require(search,"library search remains available");
         const auto original=window.document().data();search->setFocus();QTest::keyClicks(search,"dvpq12345");
         require(search->text()=="dvpq12345"&&window.viewMode()==ViewMode::Plan&&window.document().data()==original,"plain typing does not fire canvas shortcuts");search->clear();QTest::qWait(100);
@@ -902,8 +928,13 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         QTimer::singleShot(120,[&]{auto *menu=shading->menu();popupChecked=menu&&menu->isVisible()&&menu->layoutDirection()==window.layoutDirection()&&menu->findChild<QComboBox *>("shading-lighting");if(menu){menu->grab().save(out.filePath("shading-popup.png"));menu->close();}});
         QTest::mouseClick(shading,Qt::LeftButton);QTest::qWait(180);require(popupChecked,"shading popover keeps command direction and exposes lighting controller");
         auto *palette=window.findChild<QAction *>("open-wall-palette");require(palette&&!palette->isEnabled(),"radial palette unavailable outside painting");
+        const auto hasWheelVariant=[&]{
+            return railMove->menu() && railMove->menu()->actions().contains(window.findChild<QAction *>("transform-wheel-action"));
+        };
+        require(hasWheelVariant(),"Move offers the transform wheel outside painting");
         click("tool-orbit-camera");
         click("paint-wall-side");
+        require(palette->isEnabled() && !hasWheelVariant(),"Move does not label the brush palette as a transform");
         require(window.findChild<QAction *>("tool-move-object")->isChecked(),"painting takes the pointer back from Orbit");
         auto *tile=window.findChild<QToolButton *>("brush-tile-3");
         require(tile && tile->isVisible(),"brush presets visible when painting");
@@ -987,6 +1018,15 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
             require(ink,"native paint action renders visible SVG pixels");
         }
         require(popup->grab().save(out.filePath("radial-palette.png")),"radial palette actual frame captured");QTest::keyClick(popup,Qt::Key_Escape);click("paint-wall-side");
+        require(!palette->isEnabled() && hasWheelVariant(),"leaving paint restores the Move menu");
+        focusViewport();QTest::keyClick(window.viewport(),Qt::Key_T);
+        QWidget *restoredWheel=nullptr;
+        require(wait([&]{
+            for(auto *w:window.viewport()->findChildren<QWidget *>("transform-wheel"))
+                if(w->isVisible()){restoredWheel=w;return true;}
+            return false;
+        },600),"T opens the actual transform wheel again after paint");
+        QTest::keyClick(restoredWheel,Qt::Key_Escape);
         auto *storeView=window.findChild<QAction *>("save-camera-view");
         auto *recallView=window.findChild<QAction *>("recall-camera-view");
         auto *removeView=window.findChild<QAction *>("remove-camera-view");

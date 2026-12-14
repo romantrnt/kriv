@@ -282,6 +282,8 @@ static QImage readArtwork(const QByteArray &data,bool embedded=false) {
         reader.setScaledSize(size.scaled(1536,1536,Qt::KeepAspectRatio));
     return reader.read();
 }
+#include "document_surfaces.inc"
+
 static bool validDocument(const QJsonObject &json, QString *error) {
     const int version=json.value("version").toInt();
     if ((version<1 || version>5) || json.value("units").toString()!="m" ||
@@ -364,6 +366,7 @@ static bool validDocument(const QJsonObject &json, QString *error) {
                 return fail(error,"The CAD body's dimensions do not match its features.");
         }
     }
+    if (!contact::validLinks(objects))return fail(error,"Invalid or cyclic furniture support.");
     if (json.contains("drafting")) {
         if (version<4 || !json.value("drafting").isArray())
             return fail(error,"Exact drafting requires a version 4 document and an entity array.");
@@ -984,34 +987,6 @@ QJsonObject Document::moved(QPointF position,bool precision) const {
     auto item=atPosition(selectedObject(),position,precision);
     return m_plannerPlacement && (!isCad(item)||item.value("roomPlaced").toBool())?onHighestSurface(item):item;
 }
-// Support uses the same oriented footprint and metre-based bounds as collision checks.
-// The complete footprint must fit; an overhanging item is never silently supported.
-QJsonObject Document::onSurface(QJsonObject item,const QString &supportId) const {
-    if(item.isEmpty())return {};
-    if(supportId.isEmpty()){item.insert("y",0);return item;}
-    for(const auto &raw:objects()) {
-        const auto support=raw.toObject();
-        if(support["id"].toString()!=supportId || supportId==item["id"].toString())continue;
-        if(!support.value("solid").toBool(true) || !objectFootprint(support).contains(objectFootprint(item)))return {};
-        item.insert("y",support["y"].toDouble()+support["h"].toDouble());
-        return item;
-    }
-    return {};
-}
-QJsonObject Document::onHighestSurface(QJsonObject item) const {
-    if (item.isEmpty()) return {};
-    if(flatTextile(item)){item["y"]=0;return item;}
-    const auto footprint=objectFootprint(item);
-    double elevation=0;
-    for (const auto &raw:objects()) {
-        const auto support=raw.toObject();
-        if (support.value("id")==item.value("id") || !support.value("solid").toBool(true)) continue;
-        const auto top=support.value("y").toDouble()+support.value("h").toDouble();
-        if (top>elevation && objectFootprint(support).contains(footprint)) elevation=top;
-    }
-    item.insert("y",elevation);
-    return item;
-}
 QJsonObject Document::cadRoomPlacement(QPointF position) const {
     auto item=selectedObject();
     if (!isCad(item) || !item.value("solid").toBool() || outline(room()).isEmpty()) return {};
@@ -1025,7 +1000,7 @@ bool Document::releaseCadRoomPlacement() {
     item.remove("roomPlaced");
     return move(item);
 }
-bool Document::fits(const QJsonObject &item,QString *reason) const {
+bool Document::fitsAgainst(const QJsonObject &item,const QJsonArray &scene,QString *reason) const {
     if (item.isEmpty()) return false;
     const auto shape=objectFootprint(item);
     const auto shell=room();
@@ -1042,6 +1017,11 @@ bool Document::fits(const QJsonObject &item,QString *reason) const {
         return fail(reason,"The body must fit between the floor and the ceiling.");
     if (hasRoom && !isCad(item) && top>shell.value("height").toDouble()+.000001)
         return fail(reason,"The item would extend through the ceiling.");
+    if(item.contains("restsOn")){
+        const auto support=contact::find(scene,contact::parent(item));
+        if(!contact::fitsAnchor(item,support) || contact::related(support,item,scene))
+            return fail(reason,tr("The item no longer fits on its support."));
+    }
     if (!item.value("solid").toBool(true)) return true;
     if (base<shell.value("height").toDouble()) {
         const auto walls=partitionWalls(shell);
@@ -1050,14 +1030,28 @@ bool Document::fits(const QJsonObject &item,QString *reason) const {
         if (!walls.isEmpty() && shape.intersects(walls))
             return fail(reason,"The item crosses a partition.");
     }
-    for (const auto &value : objects()) {
+    for (const auto &value : scene) {
         const auto other=value.toObject();
         if (item.value("id")==other.value("id") || !other.value("solid").toBool(true)) continue;
         const auto otherBase=other.value("y").toDouble();
         if (base >= otherBase+other.value("h").toDouble()-.0001 || top<=otherBase+.0001) continue;
+        // A nested shelf or mattress lies inside the carrier's bounding
+        // box. Only its own support chain is exempt, never nearby furniture.
+        if(contact::related(item,other,scene) || contact::related(other,item,scene))continue;
         if (shape.intersected(objectFootprint(other)).toFillPolygon().size()>2)
             return fail(reason,"Blocked by "+other.value("name").toString()+".");
     }
+    return true;
+}
+bool Document::fits(const QJsonObject &item,QString *reason) const {
+    auto scene=objects();
+    const auto group=m_plannerPlacement?placementGroup(item):contact::Poses{};
+    if(group.isEmpty())return fitsAgainst(item,scene,reason);
+    for(int i=0;i<scene.size();++i){
+        const auto member=group.constFind(scene.at(i).toObject()["id"].toString());
+        if(member!=group.cend())scene[i]=member.value();
+    }
+    for(const auto &member:group)if(!fitsAgainst(member,scene,reason))return false;
     return true;
 }
 bool Document::canPlace(const QJsonObject &item,QString *reason) const {
@@ -1272,10 +1266,22 @@ bool Document::move(const QJsonObject &item) {
         if (previous.value("id")==item.value("id")) {
             if (previous==item) return true;
             if(item["kind"]=="procedural")for(const auto *field:{"w","h","d","geometryGraph"})if(previous[field]!=item[field])return false;
+            const auto group=placementGroup(item);
+            const auto old=list;
             list.replace(index,item);
+            for(int i=0;i<list.size();++i) {
+                const auto member=group.constFind(list.at(i).toObject()["id"].toString());
+                if(member!=group.cend())list[i]=member.value();
+            }
             auto next=data();
             next.insert("objects",list);
-            if (!carryMotions(m_plannerPlacement,next,previous,item)) return false;
+            if (!carryMotions(m_plannerPlacement,next,previous,list.at(index).toObject()))return false;
+            if(m_plannerPlacement && group.size()>1 && !next.value("motions").toArray().isEmpty()){
+                for(int i=0;i<list.size();++i){
+                    if(i==index || !group.contains(list.at(i).toObject()["id"].toString()))continue;
+                    if(!carryMotions(true,next,old.at(i).toObject(),list.at(i).toObject()))return false;
+                }
+            }
             QString label=isCad(item)?"Transform body":"Move furniture";
             if (previous.value("roomPlaced").toBool()!=item.value("roomPlaced").toBool())
                 label=item.value("roomPlaced").toBool()?"Place CAD body in room":"Release room placement";
@@ -1421,8 +1427,12 @@ bool Document::placeFurniture(const PreparedFurniture &prepared,std::optional<QP
 void Document::removeSelection() {
     if (m_selected.isEmpty()) return;
     QJsonArray list;
-    for (const auto &raw : objects())
-        if (raw.toObject().value("id").toString()!=m_selected) list.append(raw);
+    for (const auto &raw : objects()) {
+        auto other=raw.toObject();
+        if(other.value("id").toString()==m_selected)continue;
+        if(contact::parent(other)==m_selected)other.remove("restsOn");
+        list.append(other);
+    }
     auto next=data();
     next.insert("objects",list);
     if(next.contains("motions")){

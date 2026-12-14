@@ -299,4 +299,5 @@ static void exerciseWallView(Window &w,const QDir &out) {
         if(recording.state()==QProcess::Running){recording.write("q\n");recording.waitForFinished(5000);}
         qInfo()<<"Planner X11 recording exit"<<recording.exitCode();
     }
+#include "planner_support_smoke.inc"
 }

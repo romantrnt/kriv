@@ -14,27 +14,11 @@ jobs:
       run:
         shell: bash
     steps:
-      - run: pacman -Syu --noconfirm --needed git cmake ninja ccache qt6-base qt6-svg qt6-tools opencascade boost openimageio opencolorio mesa xorg-server-xvfb xorg-xauth xdotool ffmpeg ttf-dejavu zip unzip rust dbus python pugixml onetbb fmt
+      - run: pacman -Syu --noconfirm --needed git cmake ninja ccache qt6-base qt6-svg qt6-tools opencascade boost openimageio opencolorio mesa xorg-server-xvfb xorg-xauth xdotool ffmpeg ttf-dejavu zip unzip rust dbus python python-dbus python-gobject pugixml onetbb fmt
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: cf2957ef5af5083276f3392df123c1cd30cb6b97
+          ref: 1306195c13b6384807b65c948a2e360922ac47b6
           persist-credentials: false
-      - name: Reuse compiler objects
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ${{ runner.temp }}/kriv-ccache
-          key: arch-qt-070-${{ github.sha }}
-          restore-keys: arch-qt-070-
-      - name: Compile the exact native editor
-        run: |
-          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$PWD"
-          export CCACHE_DIR="$RUNNER_TEMP/kriv-ccache" CMAKE_CXX_COMPILER_LAUNCHER=ccache
-          test "$(git rev-parse HEAD)" = "cf2957ef5af5083276f3392df123c1cd30cb6b97"
-          ./qt/package-linux.sh build/qt "$RUNNER_TEMP/dist" 3
-          unzip -q "$RUNNER_TEMP/dist/kriv-qt-linux-x86_64.zip" -d next
-          cat next/REVISION.txt
-          test "$(cat next/REVISION.txt)" = "cf2957ef5af5083276f3392df123c1cd30cb6b97"
-          ccache -s
       - name: Get the two exact Arch releases
         env:
           GH_TOKEN: ${{ github.token }}
@@ -51,6 +35,12 @@ jobs:
           test "$(cat v080/REVISION.txt)" = 2837d8e8a9a83f4ebb32481c3b5d3a9e88826241
           cp v070/living-room.kriv scene.kriv
           sha256sum scene.kriv
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/romantrnt/kriv/actions/artifacts/16729173545/zip -o tested.zip
+          unzip -p tested.zip '*kriv-qt-linux-x86_64.zip' > app.zip
+          unzip -q app.zip -d next
+          test "$(cat next/REVISION.txt)" = "1306195c13b6384807b65c948a2e360922ac47b6"
+          sha256sum app.zip
+          xvfb-run -a ./next/run.sh --revision
       - name: Same room and view
         run: |
           xvfb-run -a -s '-screen 0 1600x1050x24' bash <<'COMPARE'
@@ -88,6 +78,7 @@ jobs:
             capture free
             if [ "$tag" != v070 ]; then
               xdotool key alt+2
+              sleep 1.25
               capture planner
             fi
             if [ "$tag" = next ]; then
@@ -101,6 +92,18 @@ jobs:
               ffmpeg -nostdin -loglevel error -y -f x11grab -video_size 1440x900 -i "$DISPLAY" -frames:v 1 "$dir/frames/view-menu.png"
               xdotool key Escape
             fi
+            if [ "$tag" = next ]; then
+              xdotool mousemove 625 332 keydown alt click 1 keyup alt mousemove 792 578
+              capture lamp
+              xdotool mousemove 625 332 click 1 mousemove 792 578
+              capture lamp-changed
+              xdotool key ctrl+z
+              sleep .4
+              xdotool mousemove 710 505 click 3
+              sleep .7
+              ffmpeg -nostdin -loglevel error -y -f x11grab -video_size 1440x900 -i "$DISPLAY" -frames:v 1 "$dir/frames/context-menu.png"
+              xdotool key Escape
+            fi
             xdotool key Escape
             xdotool key ctrl+q
             sleep 0.5
@@ -111,9 +114,96 @@ jobs:
           run v080
           run next
           COMPARE
+      - name: Test binding persistence in a fresh process
+        run: |
+          xvfb-run -a -s '-screen 0 1600x1050x24' bash <<'KEYS'
+          set -eu
+          export LC_ALL=C.UTF-8 QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 QT_SCALE_FACTOR=1
+          dir="$PWD"
+          export XDG_CONFIG_HOME="$dir/profile-keys"
+          mkdir -p "$XDG_CONFIG_HOME/kriv"
+          printf '[interface]\ntheme=graphite\nlanguage=en\n' > "$XDG_CONFIG_HOME/kriv/kriv.conf"
+          KRIV_CONTROL_QA=1 timeout 40 ./next/run.sh --verify-workspace "$dir/frames"
+          grep -Ei '(tool-turn-object|transform-wheel-action|open-wall-palette|orbitScheme|placement-policy|paint-wall-side|view-rendered)' "$XDG_CONFIG_HOME/kriv/kriv.conf"
+          ./next/run.sh "$dir/scene.kriv" &
+          pid=$!
+          w=$(timeout 14 xdotool search --sync --onlyvisible --class 'kriv' | head -1)
+          test -n "$w"
+          xdotool windowsize "$w" 1440 900 windowmove "$w" 0 0 windowfocus "$w" mousemove 740 405
+          shot() {
+            sleep .6
+            ffmpeg -nostdin -loglevel error -y -f x11grab -window_id "$w" -i "$DISPLAY" -frames:v 1 "$dir/frames/restart-$1.png"
+          }
+          sleep 1
+          xdotool key Escape ctrl+alt+5
+          sleep .8
+          xdotool key f
+          sleep .5
+          xdotool mousemove 735 475 click 1 mousemove 870 610
+          xdotool key ctrl+alt+9
+          shot rotate
+          xdotool key ctrl+alt+7
+          shot wheel
+          xdotool key Escape ctrl+alt+6
+          sleep 1.4
+          shot planner
+          xdotool mousemove 578 342 key ctrl+alt+4
+          sleep .3
+          xdotool key ctrl+alt+8
+          shot palette
+          xdotool key Escape ctrl+q
+          sleep 0.4
+          kill "$pid" 2>/dev/null || true
+          wait "$pid" || true
+          KEYS
+      - name: Recheck the actual public GLB thumbnails and lamp in the tested binary
+        run: |
+          set -eu
+          export LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb LC_ALL=C.UTF-8 QT_SCALE_FACTOR=1
+          export KRIV_TABLE_PACK="$RUNNER_TEMP/table-pack/pack.json"
+          python "$GITHUB_WORKSPACE/tests/interaction/local_pack.py" "$RUNNER_TEMP/table-pack"
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/test-graphite"
+          xvfb-run -a -s '-screen 0 2304x1600x24' bash <<'REPLAY'
+          set -eu
+          cd next
+          KRIV_WORKSPACE_EDIT_ONLY=1 KRIV_VERIFY_SYSTEM_DARK=1 KRIV_CI_XVFB_DRAG=1 \
+            timeout 180 dbus-run-session -- python "$GITHUB_WORKSPACE/tests/appearance/portal.py" ./run.sh 1 --exec \
+            --verify-workspace "$RUNNER_TEMP/graphite"
+          for shot in middle scrolled grid-drag lit-wall wall-print sconce-ember sconce-off system-brushes; do
+            if [ -f "$RUNNER_TEMP/graphite/$shot.png" ]; then cp "$RUNNER_TEMP/graphite/$shot.png" "../frames/$shot.png"; fi
+          done
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/test-motion"
+          mkdir -p "$XDG_CONFIG_HOME/kriv"
+          printf '[interface]\ntheme=graphite\nlanguage=en\n' > "$XDG_CONFIG_HOME/kriv/kriv.conf"
+          KRIV_MOTION_QA=1 timeout 90 ./run.sh --verify-workspace "$RUNNER_TEMP/motion"
+          cp "$RUNNER_TEMP/motion"/{welcome,day,evening,overcast,light-ui}.png ../frames/
+          REPLAY
+      - name: Package exact window captures and offline comparison
+        run: |
+          cd frames
+          cat > index.html <<'PAGE'
+          <!DOCTYPE html><html lang="en"><meta charset="utf-8"><title>kriv — Living room</title>
+          <style>
+          body{margin:14px auto;padding:0 12px;max-width:1440px;background:#181818;color:#eee;font:14px system-ui}
+          nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}button{background:#373737;border:1px solid #555;border-radius:6px;color:white;padding:7px 14px;cursor:pointer}button[aria-pressed=true]{background:#eee;color:#161616}
+          section{position:relative;margin:12px 0}img{width:100%;display:block}#after{position:absolute;top:0;clip-path:inset(0 0 0 50%)}input{width:100%;accent-color:#aaa}
+          </style><nav><b>kriv — Living room</b><button data-pair="v070-free,v080-free">0.7.0 → 2837d8e8</button><button data-pair="v080-free,next-free">Free</button><button data-pair="v080-planner,next-planner">Planner</button><button data-pair="v080-planner,next-grid">Library</button><button data-pair="next-free,next-planner">Free → Planner</button><button data-pair="next-lamp,next-lamp-changed">Lamp</button><button data-pair="day,evening">Day → Evening</button><button data-pair="sconce-off,sconce-ember">Sconce</button></nav>
+          <section><img id="before" alt="Earlier"><img id="after" alt="Later"></section>
+          <input type="range" value="50" aria-label="Comparison wipe"><p id="label"></p>
+          <script>
+          const slider=document.querySelector('input'), buttons=[...document.querySelectorAll('button')];
+          slider.oninput=()=>document.getElementById('after').style.clipPath="inset(0 0 0 "+slider.value+"%)";
+          buttons.forEach(b=>b.onclick=()=>{
+          const [a,c]=b.dataset.pair.split(',');
+          document.getElementById('before').src=a+'.png';document.getElementById('after').src=c+'.png';
+          document.getElementById('label').textContent=a+'   /   '+c+'   —   Native Qt captures   |   next = 1306195c13b6384807b65c948a2e360922ac47b6';
+          buttons.forEach(el=>el.setAttribute('aria-pressed',el===b))});buttons[3].click()
+          </script></html>
+          PAGE
+          sha256sum *.png > SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          path: frames/*.png
+          path: frames/
           name: workspace-comparison
           retention-days: 7

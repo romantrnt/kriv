@@ -138,29 +138,50 @@ jobs:
             # Xvfb is isolated. Only synthetic data is present in this profile.
             startup() (
                 set -eu
+                local test="$1"; shift
                 export XDG_CONFIG_HOME="$RUNNER_TEMP/profile-startup"
                 mkdir -p "$XDG_CONFIG_HOME/kriv"
-                printf '[interface]\nlanguage=en\ntheme=graphite\n' > "$XDG_CONFIG_HOME/kriv/kriv.conf"
+                if [ ! -f "$XDG_CONFIG_HOME/kriv/kriv.conf" ]; then
+                    printf '[interface]\nlanguage=en\ntheme=graphite\n' > "$XDG_CONFIG_HOME/kriv/kriv.conf"
+                fi
                 ./run.sh "$@" &
                 app=$!
                 trap 'kill "$app" 2>/dev/null || true; wait "$app" || true' EXIT
-                for i in {1..80}; do
-                    xdotool search --all --onlyvisible --pid "$app" --name . >/dev/null && break
-                    sleep .1
-                done
-                sleep 1
-                visible(){ xdotool search --all --onlyvisible --pid "$app" --name '^Welcome$' >/dev/null; }
-                if [ "$#" = 0 ]; then
-                    visible || exit 1
-                    xdotool mousemove 5 5 click 1
-                    sleep .4
-                    if visible; then echo "::error::Outside click did not close Welcome";exit 1;fi
-                elif visible;then echo "::error::Welcome intercepted the project";exit 1;fi
+                visible(){ xdotool search --all --onlyvisible --pid "$app" --name "$1"; }
+                wait_for(){
+                    for i in {1..80}; do
+                        visible "$1" && return 0
+                        kill -0 "$app" || return 1
+                        sleep .1
+                    done
+                    return 1
+                }
+                editor=$(wait_for .) || exit 1
+                sleep .5
+                if visible '^Welcome'; then echo "::error::Welcome owns a separate window";exit 1;fi
+                timeout 5 xdotool windowfocus --sync "$editor" || exit 1
+                # Exercise the real child UI, without a test-only window title.
+                if [ "$test" = show ]; then
+                    xdotool key --delay 80 Tab Return || exit 1
+                    wait_for '^Create new project' || exit 1
+                else
+                    case "$test" in
+                        outside) xdotool mousemove --window "$editor" 5 5 click 1 || exit 1 ;;
+                        escape) xdotool key Escape || exit 1 ;;
+                        file) : ;;
+                    esac
+                    # The editor shortcut is blocked while Welcome owns input.
+                    xdotool key ctrl+comma || exit 1
+                    wait_for '^Preferences' || exit 1
+                fi
                 kill -0 "$app" || exit 1
-                echo "PASS real startup $*"
+                echo "PASS real startup $test $*"
             )
-            if ! (set -e; startup); then failed=1; fi
-            if ! (set -e; startup living-room.kriv); then failed=1; fi
+            for test in show outside escape; do
+                if ! (set -e; startup "$test"); then failed=1; fi
+            done
+            if ! (set -e; startup show --); then failed=1; fi
+            if ! (set -e; startup file living-room.kriv); then failed=1; fi
             KRIV_CONTROL_QA=1 scenario controls --verify-workspace
             (
               set -e

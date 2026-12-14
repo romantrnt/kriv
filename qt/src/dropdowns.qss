@@ -307,12 +307,19 @@ QComboBox QAbstractItemView { border: 1px solid palette(mid); padding: 3px; back
 QComboBox QAbstractItemView::item { min-height: 21px; padding: 2px 4px; border-radius: 3px; }
 QComboBox QAbstractItemView::item:selected { background: palette(highlight); color: palette(highlighted-text); }
 
-QDialog#welcome { background: transparent; border: none; }
-QDialog#welcome QToolButton { text-align: left; border-radius: 5px; padding: 5px 9px; }
-QDialog#welcome QToolButton#welcome-arrange { background: palette(highlight); color: palette(highlighted-text); }
-QDialog#welcome QToolButton:hover { background: palette(midlight); }
-QDialog#welcome QToolButton:focus { border: 1px solid palette(text); }
-QDialog#welcome QToolButton#welcome-arrange:focus { border: 1px solid palette(highlighted-text); }
+/* One embedded welcome surface. The outline belongs to the sheet; commands
+   share an edge and only the row with keyboard or pointer focus is filled. */
+QWidget#welcome QToolButton {
+    text-align: left; padding: 3px 7px; border: 1px solid transparent;
+    border-radius: 3px; background: transparent; color: palette(button-text);
+}
+QWidget#welcome QToolButton:focus { background: @railActive@; border-color: palette(mid); }
+QWidget#welcome QToolButton:hover { background: @highlight@; color: palette(highlighted-text); }
+QWidget#welcome QToolButton:pressed { background: @well@; color: palette(text); }
+QWidget#welcome QLabel[welcomeHeading="true"] {
+    color: palette(placeholder-text); font-weight: 600; padding: 0 8px 3px;
+}
+QWidget#welcome QLabel#welcome-empty { color: palette(placeholder-text); padding: 0 8px; }
 
 QDialog#interface-preferences QDialogButtonBox QPushButton {
     background: @value@; border: 1px solid transparent; border-radius: 3px;

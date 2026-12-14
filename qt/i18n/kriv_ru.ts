@@ -1456,6 +1456,8 @@
         <message><source>Drag to pan. By default Shift and the middle button also pan. Scroll to zoom.</source><translation>Тяните для сдвига вида. По умолчанию также работают Shift и средняя кнопка. Колесо меняет масштаб.</translation></message>
         <message><source>Close</source><translation>Закрыть</translation></message>
         <message><source>Anomalous Move</source><translation>Аномальный переезд</translation></message>
+        <message><source>Start</source><translation>Начало</translation></message>
+        <message><source>Click outside or press Esc to return to the editor.</source><translation>Щёлкните рядом или нажмите Esc, чтобы вернуться в редактор.</translation></message>
         <message><source>Welcome</source><translation>Добро пожаловать</translation></message>
         <message><source>Arrange furniture</source><translation>Расставить мебель</translation></message>
         <message><source>Start drawing…</source><translation>Начать чертёж…</translation></message>

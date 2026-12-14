@@ -4,20 +4,34 @@ static void exerciseMotion(Window &w,const QDir &out){
     check(qEnvironmentVariableIsSet("GITHUB_ACTIONS") && QApplication::platformName()=="xcb","isolated X11 runner required for popup captures");
     auto *v=w.viewport();auto &d=w.document();
     auto frame=[&](QString name){QTest::qWait(185);check(w.grab().save(out.filePath(name+".png")),"captured native editor");};
+    w.activateWindow();w.raise();
+    check(QTest::qWaitForWindowActive(&w,1800),"editor active after isolated appearance processes");
     w.showWelcome();QTest::qWait(270);
-    auto *welcome=w.findChild<QDialog *>("welcome");
-    check(welcome && welcome->isVisible(),"welcome appears over the initial document");
-    const auto shape=welcome->mask();
-    check(!shape.isEmpty() && !shape.contains(QPoint(0,0)) && shape.contains(welcome->rect().center()),
-          "native X11 greeting clips its actual window, not only the painted background");
-    for(int y=0;y<10;++y)for(int x=0;x<10;++x)
-        if(shape.contains(QPoint(x,y))!=shape.contains(QPoint(welcome->width()-1-x,welcome->height()-1-y)))
-            throw std::runtime_error("asymmetric greeting corner");
+    auto *welcome=w.findChild<QWidget *>("welcome");
+    check(welcome && welcome->isVisible() && !welcome->isWindow() && welcome->window()==&w &&
+          !QApplication::activePopupWidget() && !QApplication::activeModalWidget(),
+          "welcome is part of the editor, not a second window or popup");
+    auto *first=welcome->findChild<QToolButton *>("welcome-arrange");
+    auto *second=welcome->findChild<QToolButton *>("welcome-new");
+    check(first && second && first->hasFocus(),"keyboard starts on Arrange furniture");
+    QTest::keyClick(first,Qt::Key_Tab);
+    check(second->hasFocus(),"Tab reaches Start drawing");
+    QTest::keyClick(second,Qt::Key_Escape);QTest::qWait(100);
+    check(!w.findChild<QWidget *>("welcome") && w.plan()->hasFocus(),"Escape returns to the initial plan");
+    const auto original=d.data();
+    const auto originalItem=d.selection();
+    const auto originalHistory=d.undo.index();
+    const auto origin=w.plan()->fromWorld({0,0});
+    w.showWelcome();QTest::qWait(100);
+    frame("welcome");
     auto *screen=w.screen();
-    const auto full=screen->grabWindow(0,w.mapToGlobal(QPoint(0,0)).x(),w.mapToGlobal(QPoint(0,0)).y(),w.width(),w.height());
-    check(!full.isNull() && full.save(out.filePath("welcome.png")),"native app and greeting captured");
-    QTest::keyClick(welcome,Qt::Key_Escape);QTest::qWait(100);
-    check(!w.findChild<QDialog *>("welcome"),"escape closes welcome");
+    // Go through hit-testing, as opposed to calling a button/slot directly.
+    QTest::mouseClick(w.windowHandle(),Qt::LeftButton,{},w.menuBar()->actionGeometry(w.menuBar()->actions().first()).center());
+    QTest::qWait(100);
+    check(!w.findChild<QWidget *>("welcome") && !QApplication::activePopupWidget() &&
+          w.plan()->hasFocus() && d.data()==original && d.selection()==originalItem &&
+          d.undo.index()==originalHistory && w.plan()->fromWorld({0,0})==origin,
+          "outside click dismisses once without opening menus or changing the plan");
     w.activateWindow();w.raise();
     w.setViewMode(ViewMode::Plan);frame("01-planning");
     w.setViewMode(ViewMode::Rendered);

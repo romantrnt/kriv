@@ -106,8 +106,10 @@ int main(int argc,char **argv) {
         if(!parser.isSet(verifyInterface)&&!parser.isSet(verifyWorkspace))window.enableRecovery();
     }
     window.show();
-    if(paths.isEmpty() && application.arguments().size()==1 && !window.document().dirty())
-        QTimer::singleShot(0,&window,&kriv::Window::showWelcome);
+    // A launcher may supply an end-of-options marker without a document.
+    // Neither that nor the number of raw arguments determines the startup UI.
+    if(paths.isEmpty() && parser.optionNames().isEmpty())
+        window.showWelcome();
     if(parser.isSet(verifyNavigation)){const auto output=parser.value(verifyNavigation);QTimer::singleShot(180,&window,[&application,&window,output]{application.exit(kriv::runViewportSmoke(window,output));});}
     if(parser.isSet(verifyWorkspace)) {
         const auto evidence=parser.value(verifyWorkspace);

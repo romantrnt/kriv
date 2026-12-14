@@ -5,6 +5,7 @@
 #include "editor_colors.hpp"
 
 #include <QApplication>
+#include <QAction>
 #include <QBoxLayout>
 #include <QCache>
 #include <QCheckBox>
@@ -24,6 +25,8 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
+#include <QMouseEvent>
+#include <limits>
 #include <QPainter>
 #include <QPointer>
 #include <QPushButton>
@@ -186,26 +189,84 @@ public:
         p->restore();
     }
 private:
-    void schedule(int id,QPersistentModelIndex index) const {
+    // During a fast scroll only two reads can be outstanding. Before
+    // launching another decode, drop requests for rows that left the view.
+    void schedule(int id,const QModelIndex &index) const {
         if(m_pending.contains(id))return;
-        m_pending.insert(id);
-        QPointer<Tiles> guard(const_cast<Tiles *>(this));
-        m_workers.start([guard,id,index,entry=m_entries.at(id),builtin=m_builtin] {
-            const auto image=thumbnail(entry,builtin);
-            QMetaObject::invokeMethod(qApp,[guard,id,index,image]{
-                if(!guard)return;
-                guard->m_pending.remove(id);
-                guard->m_cache.insert(id,new QPixmap(QPixmap::fromImage(image)));
-                if(index.isValid())guard->m_list->viewport()->update(guard->m_list->visualRect(index));
-            },Qt::QueuedConnection);
-        });
+        m_waiting.insert(id,index);
+        if(m_dispatch)return;
+        m_dispatch=true;
+        QTimer::singleShot(20,this,[this]{m_dispatch=false;dispatch();});
+    }
+    void dispatch() const {
+        while(!m_waiting.isEmpty() && m_pending.size()<2){
+            const int id=m_waiting.firstKey();
+            const auto index=m_waiting.take(id);
+            if(!index.isValid() || m_cache.contains(id) || !m_list->isVisible() ||
+               !m_list->visualRect(index).intersects(m_list->viewport()->rect()))continue;
+            m_pending.insert(id);
+            QPointer<Tiles> guard(const_cast<Tiles *>(this));
+            m_workers.start([guard,id,entry=m_entries.at(id),builtin=m_builtin] {
+                const auto image=thumbnail(entry,builtin);
+                QMetaObject::invokeMethod(qApp,[guard,id,image]{
+                    if(!guard)return;
+                    guard->m_pending.remove(id);
+                    guard->m_cache.insert(id,new QPixmap(QPixmap::fromImage(image)));
+                    if(auto *item=guard->m_list->item(id);item && !item->isHidden()){
+                        const auto dirty=guard->m_list->visualItemRect(item).intersected(guard->m_list->viewport()->rect());
+                        if(!dirty.isEmpty())guard->m_list->viewport()->update(dirty);
+                    }
+                    guard->dispatch();
+                },Qt::QueuedConnection);
+            });
+        }
     }
     QListWidget *m_list;
     const QVector<Entry> &m_entries;
     Builtin m_builtin;
     mutable QCache<int,QPixmap> m_cache;
     mutable QSet<int> m_pending;
+    mutable QMap<int,QPersistentModelIndex> m_waiting;
+    mutable bool m_dispatch=false;
     mutable QThreadPool m_workers;
+};
+
+// Preserve ordinary spin-box keyboard and text selection. The axis label is
+// a second, continuous control with a single undo step and an Esc rollback.
+class AxisScrub final : public QLabel {
+public:
+    AxisScrub(const QString &axis,QDoubleSpinBox *field):QLabel(axis),m_field(field){
+        setFocusPolicy(Qt::ClickFocus);setAlignment(Qt::AlignCenter);
+        setCursor(Qt::SizeHorCursor);setFixedWidth(20);
+        setToolTip(label("Drag to adjust. Shift: fine. Ctrl: coarse. Esc: cancel."));
+    }
+    std::function<void(double,bool)> change;
+protected:
+    void mousePressEvent(QMouseEvent *e) override {
+        if(e->button()!=Qt::LeftButton || !m_field->isEnabled())return;
+        setFocus();m_active=true;m_x=e->globalPosition().x();
+        m_value=m_field->value();
+    }
+    void mouseMoveEvent(QMouseEvent *e) override {
+        if(!m_active || !change)return;
+        const double rate=e->modifiers().testFlag(Qt::ShiftModifier)?.1:
+                          e->modifiers().testFlag(Qt::ControlModifier)?10.:1.;
+        const auto x=e->globalPosition().x();
+        m_value=std::clamp(m_value+(x-m_x)*rate,m_field->minimum(),m_field->maximum());
+        m_x=x;change(m_value,false);
+    }
+    void mouseReleaseEvent(QMouseEvent *e) override {
+        if(m_active && change && e->button()==Qt::LeftButton){m_active=false;change(m_value,true);}
+    }
+    void keyPressEvent(QKeyEvent *e) override {
+        if(m_active && e->key()==Qt::Key_Escape){
+            m_active=false;if(change)change(std::numeric_limits<double>::quiet_NaN(),true);
+        } else QLabel::keyPressEvent(e);
+    }
+private:
+    QDoubleSpinBox *m_field;
+    bool m_active=false;
+    double m_x=0,m_value=0;
 };
 
 class Grid final : public QListWidget {
@@ -285,19 +346,34 @@ public:
         connect(m_pages,&QStackedWidget::currentChanged,this,[this](int page){
             setWindowTitle(page?label("Object editor"):label("Furniture library"));
         });
-        auto *find=new QShortcut(QKeySequence::Find,this);
-        connect(find,&QShortcut::activated,this,[this]{if(!editing()){m_search->setFocus();m_search->selectAll();}});
-        auto *save=new QShortcut(QKeySequence::Save,this);
-        connect(save,&QShortcut::activated,this,[this]{if(editing())saveCopy(false);});
-        auto *undo=new QShortcut(QKeySequence::Undo,this),*redo=new QShortcut(QKeySequence::Redo,this);
-        connect(undo,&QShortcut::activated,this,[this]{history(-1);});
-        connect(redo,&QShortcut::activated,this,[this]{history(1);});
-        auto *duplicate=new QShortcut(QKeySequence("Ctrl+D"),this);
-        connect(duplicate,&QShortcut::activated,this,[this]{if(editing() && m_part>=0)append(-1);});
-        auto *remove=new QShortcut(QKeySequence::Delete,m_parts);remove->setContext(Qt::WidgetShortcut);
-        connect(remove,&QShortcut::activated,this,[this]{removePart();});
-        auto *edit=new QShortcut(QKeySequence("Ctrl+E"),this);
-        connect(edit,&QShortcut::activated,this,[this]{if(!editing() && m_edit->isEnabled())openEditor();});
+        // Mirror the active profile, including cleared shortcuts and second
+        // bindings, without invoking the scene's QAction or its undo stack.
+        auto bind=[this,parent](const char *id,QKeySequence fallback,QWidget *hint,QString title,auto run){
+            auto *source=parent->findChild<QAction *>(id);
+            const auto keys=source?source->shortcuts():QList<QKeySequence>{fallback};
+            auto *shortcut=new QShortcut(this);
+            shortcut->setKeys(keys);
+            connect(shortcut,&QShortcut::activated,this,run);
+            QStringList labels;
+            for(const auto &k:keys)if(!k.isEmpty())labels.append(k.toString(QKeySequence::NativeText));
+            if(hint)hint->setToolTip(labels.isEmpty()?title:title+"  ("+labels.join(" / ")+")");
+            return labels.value(0);
+        };
+        bind("library-find",QKeySequence::Find,m_search,label("Search models, tags and categories"),
+             [this]{if(!editing()){m_search->setFocus();m_search->selectAll();}});
+        bind("library-edit-model",QKeySequence("Ctrl+E"),m_edit,label("Edit a copy without changing the source"),
+             [this]{if(!editing() && m_edit->isEnabled())openEditor();});
+        bind("file-save",QKeySequence::Save,findChild<QPushButton *>("studio-save"),label("Save to My models without replacing the original"),
+             [this]{if(editing())saveCopy(false);});
+        bind("library-save-place",QKeySequence("Ctrl+Return"),findChild<QPushButton *>("studio-save-place"),
+             label("Save && place").replace("&&","&"),[this]{if(editing())saveCopy(true);});
+        bind("edit-undo",QKeySequence::Undo,m_undo,label("Undo"),[this]{history(-1);});
+        bind("edit-redo",QKeySequence::Redo,m_redo,label("Redo"),[this]{history(1);});
+        bind("duplicate-furniture",QKeySequence("Ctrl+D"),m_duplicate,label("Duplicate part"),
+             [this]{if(editing() && m_part>=0)append(-1);});
+        bind("edit-delete",QKeySequence::Delete,m_remove,label("Remove part"),[this]{if(editing())removePart();});
+        m_frameKey=bind("frame-room",QKeySequence("F"),findChild<QToolButton *>("studio-fit"),label("Frame model"),
+             [this]{(editing()?m_canvas:m_sample)->resetView();});
     }
     ~Studio() override {m_loader.clear();m_loader.waitForDone();}
     void reject() override {
@@ -346,9 +422,10 @@ private:
     int m_part=-1;
     struct Step { Assembly assembly;int selected; };
     QVector<Step> m_past,m_future;
-    std::optional<Assembly> m_beforeDrag;
+    std::optional<Step> m_beforeDrag;
+    QVector3D m_gestureSize;
     Assembly m_initial;
-    QString m_defaultName,m_defaultGroup;
+    QString m_defaultName,m_defaultGroup,m_frameKey;
     bool editing() const {return m_pages->currentIndex()==1;}
     static QTreeWidget *tree(const QString &name) {
         auto *view=new QTreeWidget;view->setObjectName(name);
@@ -388,7 +465,7 @@ private:
         bar->addWidget(scene);bar->addSpacing(5);bar->addWidget(heading(label("Library")));bar->addStretch(1);
         m_search=new QLineEdit;m_search->setObjectName("studio-search");
         m_search->setPlaceholderText(label("Search models, tags and categories"));
-        m_search->setToolTip(label("Search models, tags and categories")+"  (Ctrl+F)");
+        m_search->setToolTip(label("Search models, tags and categories"));
         m_search->setClearButtonEnabled(true);m_search->addAction(outlineIcon("search"),QLineEdit::LeadingPosition);
         bar->addWidget(m_search,3);bar->addStretch(1);
         auto *scale=new QSlider(Qt::Horizontal);scale->setRange(103,220);scale->setValue(154);
@@ -420,7 +497,7 @@ private:
         m_facts=plain();m_facts->setWordWrap(true);m_facts->setMinimumHeight(50);info->addWidget(m_facts);
         auto *actions=line();
         m_edit=action("studio-edit","pencil",label("Edit model"));
-        m_edit->setToolTip(label("Edit a copy without changing the source")+"  (Ctrl+E)");
+        m_edit->setToolTip(label("Edit a copy without changing the source"));
         m_placeButton=action("studio-place","cube-plus",label("Place"));
         m_placeButton->setToolTip(label("Place in the scene")+"  (Enter)");
         m_placeButton->setProperty("primary",true);
@@ -577,8 +654,11 @@ private:
             field->setDecimals(group==2?1:2);field->setSingleStep(group==2?5:1);
             field->setSuffix(group==2?QString("°"):label(" mm"));field->setAlignment(Qt::AlignRight);
             auto *row=line();
-            auto *axisName=plain(QString("XYZ").mid(axis,1));axisName->setFixedWidth(14);
-            axisName->setAlignment(Qt::AlignCenter);
+            auto *axisName=new AxisScrub(QString("XYZ").mid(axis,1),field);
+            axisName->setObjectName(field->objectName()+"-drag");
+            axisName->change=[this,group,axis](double value,bool done){
+                gesture(done,[&]{if(std::isfinite(value))applyValue(group,axis,value,m_gestureSize);});
+            };
             if(editor::graphite(palette()))axisName->setStyleSheet("color:"+QStringList{"#e57476","#96c66b","#78a6ee"}[axis]);
             row->addWidget(axisName);row->addWidget(field,1);stack->addLayout(row);
             m_values[group][axis]=field;
@@ -595,8 +675,8 @@ private:
         bar->addWidget(browser);bar->addSpacing(6);
         m_editorTitle=heading(label("Object editor"));bar->addWidget(m_editorTitle);
         bar->addSpacing(8);
-        m_undo=tool("studio-undo","arrow-back-up",label("Undo")+"  (Ctrl+Z)");
-        m_redo=tool("studio-redo","arrow-forward-up",label("Redo")+"  (Ctrl+Shift+Z)");
+        m_undo=tool("studio-undo","arrow-back-up",label("Undo"));
+        m_redo=tool("studio-redo","arrow-forward-up",label("Redo"));
         connect(m_undo,&QToolButton::clicked,this,[this]{history(-1);});
         connect(m_redo,&QToolButton::clicked,this,[this]{history(1);});
         bar->addWidget(m_undo);bar->addWidget(m_redo);bar->addStretch();
@@ -610,16 +690,17 @@ private:
         m_category->setToolTip(label("Select a category or type a new one"));
         bar->addWidget(m_category,1);
         auto *save=action("studio-save","device-floppy",label("Save copy"));
-        save->setToolTip(label("Save to My models without replacing the original")+"  (Ctrl+S)");
+        save->setToolTip(label("Save to My models without replacing the original"));
         auto *place=action("studio-save-place","cube-plus",label("Save && place"));place->setProperty("primary",true);
+        place->setToolTip(place->text().replace("&&","&"));
         connect(save,&QPushButton::clicked,this,[this]{saveCopy(false);});
         connect(place,&QPushButton::clicked,this,[this]{saveCopy(true);});
         bar->addWidget(save);bar->addWidget(place);layout->addWidget(top);
         auto *body=split(layout);
         auto *rail=panel();auto *list=column(rail);rail->setMinimumWidth(152);
         auto *partTools=line(2);partTools->addWidget(heading(label("Parts")),1);
-        m_duplicate=tool("studio-duplicate","stack-2",label("Duplicate part")+"  (Ctrl+D)");
-        m_remove=tool("studio-remove","trash",label("Remove part")+"  (Del)");
+        m_duplicate=tool("studio-duplicate","stack-2",label("Duplicate part"));
+        m_remove=tool("studio-remove","trash",label("Remove part"));
         connect(m_duplicate,&QToolButton::clicked,this,[this]{append(-1);});
         connect(m_remove,&QToolButton::clicked,this,[this]{removePart();});
         partTools->addWidget(m_duplicate);partTools->addWidget(m_remove);list->addLayout(partTools);
@@ -635,7 +716,7 @@ private:
         add->addWidget(cube,1);add->addWidget(cylinder,1);list->addLayout(add);body->addWidget(rail);
         auto *middle=panel("studioWell");auto *view=column(middle,3);
         auto *views=line(2);
-        auto *fit=tool("studio-fit","focus-2",label("Frame model")+"  (F)");
+        auto *fit=tool("studio-fit","focus-2",label("Frame model"));
         auto *grid=tool("studio-grid-lines","grid-4x4",label("Show grid"));
         grid->setCheckable(true);grid->setChecked(true);
         views->addWidget(fit);views->addWidget(grid);
@@ -648,6 +729,7 @@ private:
         view->addLayout(views);
         m_canvas=new Preview;m_canvas->setObjectName("studio-canvas");m_canvas->showHandles(true);
         m_canvas->selected=[this](int part){selectPart(part);};
+        m_canvas->orbited=[direction]{direction->setCurrentIndex(0);};
         m_canvas->dragged=[this](QVector3D move,bool done){drag(move,done);};
         connect(fit,&QToolButton::clicked,this,[this,direction]{m_canvas->resetView();direction->setCurrentIndex(0);});
         connect(grid,&QToolButton::toggled,m_canvas,&Preview::showGrid);
@@ -734,7 +816,9 @@ private:
         m_category->setEditText(m_defaultGroup);
         m_pages->setCurrentIndex(1);
         m_canvas->display(m_model->evaluate());refreshParts();m_canvas->setFocus();
-        m_message->setText(label("Click a part    |    Drag to orbit    |    Shift-drag to pan    |    Wheel to zoom    |    F to frame"));
+        auto hint=label("Click a part    |    Drag to orbit    |    Shift-drag to pan    |    Wheel to zoom");
+        if(!m_frameKey.isEmpty())hint+="    |    "+label("%1 to frame").arg(m_frameKey);
+        m_message->setText(hint);
     }
     bool discard(){
         if(!m_model || (m_model->state==m_initial && m_name->text()==m_defaultName &&
@@ -818,7 +902,7 @@ private:
         m_offset->setVisible(piece);
         m_visible->setVisible(piece);
         if(piece)m_visible->setChecked(m_model->state.pieces.at(m_part).visible);
-        const auto dims=m_model->size(m_part);
+        const auto dims=selectedSize();
         const QVector3D values[]={t.translation*1000.f,dims*1000.f,t.rotation};
         for(int group=0;group<3;++group)for(int axis=0;axis<3;axis++){
             auto *field=m_values[group][axis];QSignalBlocker lock(field);
@@ -839,14 +923,14 @@ private:
         m_future.clear();
     }
     template<class F> void change(F action,bool parts=false){
-        if(!m_model)return;
+        if(!m_model || m_beforeDrag)return;
         Step before{m_model->state,m_part};
         action();
         if(before.assembly==m_model->state)return;
         push(std::move(before));updateModel(parts);
     }
     void history(int delta){
-        if(!editing() || !m_model)return;
+        if(!editing() || !m_model || m_beforeDrag)return;
         auto &from=delta<0?m_past:m_future;
         auto &to=delta<0?m_future:m_past;
         if(from.isEmpty())return;
@@ -854,34 +938,50 @@ private:
         m_model->state=next.assembly;m_part=next.selected;updateModel(true);
     }
     void setFinish(QColor color){change([&]{transform().finish=color;});}
-    void editValue(int group,int axis,double value){
-        if(!m_model)return;
-        change([&]{
-            auto &t=transform();
-            if(group==0)t.translation[axis]=value*.001;
-            if(group==1){
-                const auto base=m_model->size(m_part)[axis];
-                if(base<=.000001f)return;
-                const float ratio=value*.001/base;
-                for(int j=0;j<3;++j)if(j==axis || m_lock->isChecked())
-                    t.scale[j]=std::clamp(t.scale[j]*ratio,.00001f,1.e6f);
-            }
-            if(group==2)t.rotation[axis]=value;
-        });
+    QVector3D selectedSize() const {
+        if(m_part<0 && !m_canvas->model().mesh.isEmpty())return m_canvas->model().localSize;
+        return m_model->size(m_part);
     }
-    void drag(QVector3D move,bool done){
-        if(!m_model || m_part<0)return;
-        if(!m_beforeDrag)m_beforeDrag=m_model->state;
-        const auto &world=m_model->state.world;
-        const auto local=QQuaternion::fromEulerAngles(world.rotation).conjugated().rotatedVector(move)/world.scale;
-        auto offset=m_beforeDrag->pieces.at(m_part).transform.translation+local;
-        for(int i=0;i<3;++i)offset[i]=std::clamp(offset[i],-30.f,30.f);
-        transform().translation=offset;
+    void applyValue(int group,int axis,double value,QVector3D dimensions) {
+        auto &t=transform();
+        if(group==0)t.translation[axis]=value*.001;
+        if(group==1){
+            if(dimensions[axis]<=.000001f)return;
+            const float ratio=value*.001/dimensions[axis];
+            for(int j=0;j<3;++j)if(j==axis || m_lock->isChecked())
+                t.scale[j]=std::clamp(t.scale[j]*ratio,.00001f,1.e6f);
+        }
+        if(group==2)t.rotation[axis]=value;
+    }
+    void editValue(int group,int axis,double value){
+        if(m_model)change([&]{applyValue(group,axis,value,selectedSize());});
+    }
+    // Re-evaluate from the press snapshot so a back-and-forth gesture never
+    // accumulates roundoff or creates dozens of tiny undo records.
+    template<class F> void gesture(bool done,F adjust){
+        if(!m_model)return;
+        if(!m_beforeDrag){
+            m_beforeDrag=Step{m_model->state,m_part};
+            m_gestureSize=selectedSize();
+        }
+        if(m_beforeDrag->selected!=m_part){m_beforeDrag.reset();return;}
+        m_model->state=m_beforeDrag->assembly;
+        adjust();
         if(done){
-            if(*m_beforeDrag!=m_model->state)push({*m_beforeDrag,m_part});
+            if(m_beforeDrag->assembly!=m_model->state)push(*m_beforeDrag);
             m_beforeDrag.reset();
         }
         updateModel(false);
+    }
+    void drag(QVector3D move,bool done){
+        if(m_part<0)return;
+        gesture(done,[&]{
+            const auto &world=m_model->state.world;
+            const auto local=QQuaternion::fromEulerAngles(world.rotation).conjugated().rotatedVector(move)/world.scale;
+            auto offset=transform().translation+local;
+            for(int i=0;i<3;++i)offset[i]=std::clamp(offset[i],-30.f,30.f);
+            transform().translation=offset;
+        });
     }
     void append(int source){
         if(!m_model || (source<0 && m_part<0))return;

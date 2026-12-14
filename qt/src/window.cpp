@@ -657,6 +657,15 @@ void Window::actions() {
     auto *browse=file->addAction(outlineIcon("layout-grid"),QCoreApplication::translate("LibraryStudio","Browse models…"),
                                  QKeySequence("Ctrl+Shift+L"),this,&Window::openLibraryStudio);
     browse->setObjectName("browse-furniture-library");
+    // These bindings are discoverable under Controls even when the model
+    // editor is closed. Only its own native workspace activates them.
+    const auto localCommand=[this](const char *id,const char *text,const QKeySequence &key){
+        auto *binding=new QAction(QCoreApplication::translate("LibraryStudio",text),this);
+        binding->setObjectName(id);binding->setShortcut(key);
+    };
+    localCommand("library-find","Library: find models",QKeySequence::Find);
+    localCommand("library-edit-model","Library: edit model",QKeySequence("Ctrl+E"));
+    localCommand("library-save-place","Library: save and place",QKeySequence("Ctrl+Return"));
     auto *openLibrary=file->addAction(tr("Open furniture library…"),this,&Window::openFurnitureLibrary);
     openLibrary->setObjectName("open-furniture-library");
     auto *forgetLibrary=file->addAction(tr("Remove a furniture library…"),this,[this]{

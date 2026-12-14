@@ -286,6 +286,7 @@ Evaluation Model::evaluate() const {
     result.materials=materials;
     const auto &whole=state.world;
     const auto frame=QQuaternion::fromEulerAngles(whole.rotation);
+    QVector3D localMin,localMax;
     for(int i=0;i<state.pieces.size();++i){
         const auto &piece=state.pieces[i];
         if(!piece.visible)continue;
@@ -299,8 +300,11 @@ Evaluation Model::evaluate() const {
         const QVector3D rgb(linear(paint.redF()),linear(paint.greenF()),linear(paint.blueF()));
         result.owners.append(QVector<int>(part.vertices.size()/3,i));
         for(auto v:part.vertices){
-            const auto p=frame.rotatedVector(whole.scale*(t.translation+part.centre+
-                local.rotatedVector((pos(v)-part.centre)*t.scale)));
+            const auto assembled=whole.scale*(t.translation+part.centre+
+                local.rotatedVector((pos(v)-part.centre)*t.scale));
+            if(result.mesh.isEmpty())localMin=localMax=assembled;
+            else {localMin=low(localMin,assembled);localMax=high(localMax,assembled);}
+            const auto p=frame.rotatedVector(assembled);
             // Non-uniform scale requires an inverse transpose for normals.
             const auto n=frame.rotatedVector(local.rotatedVector(QVector3D(v.nx,v.ny,v.nz)/t.scale)/whole.scale).normalized();
             v.x=p.x();v.y=p.y();v.z=p.z();v.nx=n.x();v.ny=n.y();v.nz=n.z();
@@ -310,6 +314,7 @@ Evaluation Model::evaluate() const {
             result.mesh.append(v);
         }
     }
+    result.localSize=localMax-localMin;
     return result;
 }
 

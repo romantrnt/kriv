@@ -20,7 +20,7 @@ public:
     const Evaluation &model() const {return m_model;}
     std::function<void(int)> selected;
     std::function<void(QVector3D,bool)> dragged;
-    std::function<void()> activated;
+    std::function<void()> activated,orbited;
     void showHandles(bool on){m_handles=on;update();}
     void showGrid(bool on){m_grid=on;update();}
 private:

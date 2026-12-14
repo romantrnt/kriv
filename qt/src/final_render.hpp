@@ -20,6 +20,7 @@ class QPushButton;
 class QResizeEvent;
 class QSaveFile;
 class QSpinBox;
+class QStackedWidget;
 class QTemporaryDir;
 class QThread;
 class QTimer;
@@ -70,6 +71,7 @@ private:
     bool m_dragPhoto=false;
     double m_exposure=1;
     QDoubleSpinBox *m_fov=nullptr,*m_focus=nullptr,*m_aperture=nullptr;
+    QStackedWidget *m_command;
     QPushButton *m_browse,*m_start,*m_cancel;
     QLabel *m_status,*m_preview;
     QProgressBar *m_progress;

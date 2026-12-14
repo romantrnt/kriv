@@ -60,14 +60,32 @@ int runRenderSmoke(Window &window,const QString &evidence) {
         auto *cancel=dialog->findChild<QPushButton *>("render-cancel");
         require(output && width && height && samples && threads && start && cancel,"Render controls are missing.");
         QSignalSpy finished(dialog,&FinalRenderDialog::completed);
+        // Exercise the displayed command, not a hidden widget. In particular
+        // the previous job's completion can precede the next layout pass.
+        auto clickCommand=[&](QPushButton *button) {
+            QCoreApplication::processEvents();
+            require(until([&]{
+                const auto pt=button->mapTo(&window,button->rect().center());
+                return button->isVisible() && button->isEnabled() && !button->rect().isEmpty()
+                    && window.childAt(pt)==button;
+            },1500),"Render or cancel command is obscured.");
+            if(button==start && QFile::exists(output->text()))approveOverwrite();
+            QSignalSpy click(button,&QPushButton::clicked);
+            QTest::mouseClick(button,Qt::LeftButton);
+            require(click.size()==1,"Render command missed a native mouse click.");
+        };
+        auto render=[&]{
+            require(!dialog->running() && finished.isEmpty(),"Previous render did not settle.");
+            clickCommand(start);
+            require(dialog->running() || !finished.isEmpty(),"Render command did not start a job.");
+        };
         const auto frame=QDir(evidence).absoluteFilePath("Native render frame.png");
         // Limit only the review frames, not users' renders or ordinary acceptance.
         const bool quickReview=qEnvironmentVariableIntValue("KRIV_REVIEW_CAPTURE")==1;
         const int roomSamples=quickReview?20:32;
         const int seatedSamples=quickReview?20:64;
         output->setText(frame);width->setValue(640);height->setValue(400);samples->setValue(roomSamples);threads->setValue(2);
-        if (QFile::exists(frame)) approveOverwrite();
-        QTest::mouseClick(start,Qt::LeftButton);
+        render();
         if(qEnvironmentVariableIsSet("KRIV_EXPECT_PROGRESS")){
             auto *preview=dialog->findChild<QLabel *>("render-preview");
             require(until([&]{return preview->property("liveSample").toInt()>0 || !finished.isEmpty();}),"Cycles progress timed out");
@@ -97,21 +115,20 @@ int runRenderSmoke(Window &window,const QString &evidence) {
         require(dialog->grab().save(QDir(evidence).filePath("native-render-dialog.png")),"Could not capture render dialog.");
         require(window.grab().save(QDir(evidence).filePath("native-window.png")),"Could not capture native window.");
         const auto before=bytes(frame);
-        finished.clear();samples->setValue(4096);threads->setValue(1);approveOverwrite();
-        QTest::mouseClick(start,Qt::LeftButton);
+        finished.clear();samples->setValue(4096);threads->setValue(1);
+        render();
         require(until([&]{
             for (auto *process:dialog->findChildren<QProcess *>()) if (process->state()==QProcess::Running) return true;
             return false;
         },5000),"No real CPU render process started for the cancellation check.");
-        QTest::mouseClick(cancel,Qt::LeftButton);
+        clickCommand(cancel);
         require(until([&]{return !finished.isEmpty();},10000),"Cancel did not stop the render.");
         require(finished.size()==1 && !finished[0][0].toBool() && finished[0][1].toBool(),"Cancellation was reported as a completed image.");
         require(bytes(frame)==before,"Cancellation overwrote the previous image.");
         for (auto *process:dialog->findChildren<QProcess *>()) require(process->state()==QProcess::NotRunning,"A render process survived cancellation.");
         finished.clear();const auto retry=QDir(evidence).absoluteFilePath("Retry frame.png");
         output->setText(retry);width->setValue(128);height->setValue(96);samples->setValue(4);threads->setValue(2);
-        if (QFile::exists(retry)) approveOverwrite();
-        QTest::mouseClick(start,Qt::LeftButton);
+        render();
         require(until([&]{return !finished.isEmpty();}),"Retry did not finish.");
         require(finished.size()==1 && finished[0][0].toBool() && QImage(retry).size()==QSize(128,96),"Retry after cancellation failed.");
         auto *style=dialog->findChild<QComboBox *>("render-style");
@@ -119,8 +136,7 @@ int runRenderSmoke(Window &window,const QString &evidence) {
         const auto second=QDir(evidence).absoluteFilePath("window-light.png");
         output->setText(second);width->setValue(640);height->setValue(400);samples->setValue(roomSamples);
         style->setCurrentIndex(2);finished.clear();
-        if(QFile::exists(second))approveOverwrite();
-        QTest::mouseClick(start,Qt::LeftButton);
+        render();
         require(until([&]{return !finished.isEmpty();}),"Window light timed out");
         require(finished[0][0].toBool() && QImage(second).size()==image.size() && QImage(second)!=image &&
                 window.document().data()==original,"Window light did not make an independent frame");
@@ -130,8 +146,7 @@ int runRenderSmoke(Window &window,const QString &evidence) {
             const auto prior=QDir(evidence).absoluteFilePath("legacy-window.png");
             require(window.document().setWindowLook({{"exposure",.35},{"windows",1.},{"lamps",1.15}}),"legacy Window light setup");
             output->setText(prior);finished.clear();
-            if(QFile::exists(prior))approveOverwrite();
-            QTest::mouseClick(start,Qt::LeftButton);
+            render();
             require(until([&]{return !finished.isEmpty();}) && finished[0][0].toBool() && QImage(prior).size()==image.size() && QImage(prior)!=QImage(second),"legacy and new lighting compared at fixed camera and samples");
             window.document().undo.undo();
             require(window.document().data()==original,"lighting A/B left original document intact");
@@ -154,8 +169,7 @@ int runRenderSmoke(Window &window,const QString &evidence) {
             auto inside=[&](QString name){
                 const auto path=QDir(evidence).absoluteFilePath(name+".png");
                 output->setText(path);finished.clear();
-                if(QFile::exists(path))approveOverwrite();
-                QTest::mouseClick(start,Qt::LeftButton);
+                render();
                 require(until([&]{return !finished.isEmpty();}) && finished[0][0].toBool() &&
                     QImage(path).size()==image.size() && view->cameraView()==camera &&
                     view->photoCamera().fieldOfView==44. && view->photoCamera().fStop==0.,"inside comparison failed");
@@ -186,8 +200,7 @@ int runRenderSmoke(Window &window,const QString &evidence) {
         finished.clear();const auto missing=QDir(evidence).absoluteFilePath("missing-runtime.png");
         output->setText(missing);const auto runtime=qgetenv("KRIV_CYCLES_RUNTIME");
         qputenv("KRIV_CYCLES_RUNTIME",QDir(evidence).absoluteFilePath("no-such-renderer").toUtf8());
-        if (QFile::exists(missing)) approveOverwrite();
-        QTest::mouseClick(start,Qt::LeftButton);
+        render();
         if (runtime.isNull()) qunsetenv("KRIV_CYCLES_RUNTIME");else qputenv("KRIV_CYCLES_RUNTIME",runtime);
         require(finished.size()==1 && !finished[0][0].toBool() && !finished[0][1].toBool() && !QFile::exists(missing),"Missing runtime was reported as a successful render.");
         require(!dialog->running() && start->isEnabled(),"A failed render left the dialog stuck.");

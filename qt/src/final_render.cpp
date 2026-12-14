@@ -11,7 +11,7 @@
 #include <QDoubleSpinBox>
 #include <QToolButton>
 #include <QCoreApplication>
-#include <QDialogButtonBox>
+#include <QStackedWidget>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
@@ -353,16 +353,18 @@ FinalRenderDialog::FinalRenderDialog(Viewport &viewport,QWidget *parent,Document
     m_details->hide();
     view->addWidget(m_details);
 
-    auto *buttons=new QDialogButtonBox(top);
-    m_start=buttons->addButton(tr("&Render"),QDialogButtonBox::ActionRole);
-    m_start->setObjectName("render-start");m_start->setIcon(outlineIcon("camera"));
-    m_start->setDefault(true);
-    m_cancel=buttons->addButton(tr("Cancel render"),QDialogButtonBox::ActionRole);
+    // Keep one stable hit target across render, cancellation and retry.
+    // Swapping visible buttons in a dialog button box relayouts both the box
+    // and its parent, leaving a transient stale mouse target at completion.
+    m_command=new QStackedWidget(top);
+    m_command->setSizePolicy(QSizePolicy::Fixed,QSizePolicy::Fixed);
+    m_start=new QPushButton(outlineIcon("camera"),tr("&Render"),m_command);
+    m_start->setObjectName("render-start");m_start->setDefault(true);
+    m_cancel=new QPushButton(tr("Cancel render"),m_command);
     m_cancel->setObjectName("render-cancel");
-    m_cancel->setAutoDefault(false);
-    m_cancel->setEnabled(false);
-    m_cancel->hide();
-    line->addWidget(buttons);
+    m_cancel->setAutoDefault(false);m_cancel->setEnabled(false);
+    m_command->addWidget(m_start);m_command->addWidget(m_cancel);
+    line->addWidget(m_command);
     connect(m_start,&QPushButton::clicked,this,&FinalRenderDialog::start);
     connect(m_cancel,&QPushButton::clicked,this,&FinalRenderDialog::cancel);
     connect(m_browse,&QPushButton::clicked,this,[this] {
@@ -498,8 +500,7 @@ void FinalRenderDialog::setControlsEnabled(bool enabled) {
         m_snapshot->setToolTip(m_image.isNull()?tr("Save a clean viewport PNG, without starting Cycles."):
                                             tr("Save this Cycles result at full resolution."));
     }
-    m_cancel->setVisible(!enabled);
-    m_start->setVisible(enabled);
+    m_command->setCurrentWidget(enabled?m_start:m_cancel);
     m_style->setEnabled(enabled);m_advanced->setEnabled(enabled);m_advancedToggle->setEnabled(enabled);
     m_output->setEnabled(enabled);
     m_browse->setEnabled(enabled);

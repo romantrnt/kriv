@@ -31,8 +31,8 @@ Draw a room from inside measurements, build a constrained part and place it besi
 - **Alt+1** swaps Plan and the last 3D view. **Alt+2** switches Free and Planner. **Alt+3** compares the current view with Rendered. **Alt+4** hides or restores the handles of an active section. Toggle material, geometry and light nodes with **Shift+M**, **Shift+G** and **Shift+L**.
 - In **Properties**, aim a light down, forward or up. The beam turns with the fixture. Choose **Ember diffuser** for orange-red light on just this item. **Original light** restores its own emitters. [Lighting and catalogue settings](docs/INTERIOR_RENDER.md#light-distribution)
 - Double-click while painting to bring the palette to your pointer. **Wall canvas** lays the face flat. Press **Esc** to see your strokes in the room.
-- Use the middle button to orbit, **Shift** and the middle button to pan, and right-click for context actions. In **Help → Controls** you can change shortcuts. The checked View commands and the panel close buttons both dismiss node editors.
-- Use **Updates → Check for updates** on demand. Startup notifications are off by default. The app verifies downloads against the release checksums and leaves installation to you. Use pacman for the system package.
+- Use the middle button to orbit, **Shift** and the middle button to pan, and right-click for context actions. Use **Help → Controls** to change the orbit and pan scheme, movement axis keys and primary or alternate shortcuts. Resolve any conflicts before applying. The checked View commands and the panel close buttons both dismiss node editors.
+- Open **Updates → Update center** to check GitHub Releases. Startup checks are off by default. After SHA-256 verification, installed Windows Setup builds and writable AppImages in a directory you own offer **Update and restart** with confirmation. Portable ZIP, tar.gz and read-only AppImage users can save a verified copy. Use pacman for the system package. [Update and recovery details](docs/UPDATE_CENTER.md)
 
 ## Packages and platform status
 

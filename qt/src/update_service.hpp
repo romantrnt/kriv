@@ -11,6 +11,7 @@ struct UpdateInfo {
     QUrl page, download, checksums;
     qint64 size=0;
     bool managed=false;
+    QString notes;
 };
 struct UpdateCheck { bool newer=false; UpdateInfo release; QString error; };
 UpdateCheck inspectRelease(const QByteArray &json,const QString &current,UpdatePlatform platform);

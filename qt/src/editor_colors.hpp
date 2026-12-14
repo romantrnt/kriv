@@ -10,6 +10,7 @@ namespace kriv::editor {
 // An uninterrupted band between the application bars and every editor.
 // The menu's native corner widget is outside the QSS content box.
 inline constexpr int divider=6;
+inline constexpr int menuRadius=6;
 inline constexpr auto desktop="#181818";
 inline constexpr auto seam="#161616";
 inline constexpr auto canvas="#3f3f3f";
@@ -35,6 +36,9 @@ inline QColor toolbar(const QPalette &p) {
 }
 inline QString style(QString sheet,bool dark) {
     return sheet.replace("@divider@",QString::number(divider)+"px")
+        .replace("@menuRadius@",QString::number(menuRadius)+"px")
+        .replace("@workspaceActive@",dark?panel:"#cfcfcf")
+        .replace("@toolActive@",dark?section:"#d8d8d8")
         .replace("@railHover@",dark?"#3a3a3a":"#dfdfdf")
         .replace("@railActive@",dark?"#494949":"#cfcfcf")
         .replace("@desktop@",dark?desktop:"palette(window)")

@@ -179,6 +179,14 @@ void UiPreferences::scheduleRefresh() {
     });
 }
 bool UiPreferences::eventFilter(QObject *object,QEvent *event) {
+    // Wayland masks define input, not the surface's alpha. Ask for an
+    // alpha channel before the first native handle exists; QSS can then
+    // expose the scene at the curve instead of an opaque rectangular
+    // backing. Keep an integer window shape on non-composited X11.
+    if(event->type()==QEvent::Polish && QGuiApplication::platformName()!="xcb") {
+        if(auto *menu=qobject_cast<QMenu *>(object);menu && menu->isWindow())
+            menu->setAttribute(Qt::WA_TranslucentBackground);
+    }
     // The native popup surface can remain rectangular underneath styled
     // contents. Clip only widget menus and embedded dock frames. Floating
     // docks retain their platform-managed resize border and window shape.
@@ -192,7 +200,7 @@ bool UiPreferences::eventFilter(QObject *object,QEvent *event) {
             if(dock && dock->isFloating()) {
                 if(!dock->mask().isEmpty())dock->clearMask();
             } else if(widget->width()>20 && widget->height()>20) {
-                const int r=menu?4:6;
+                const int r=menu?editor::menuRadius:6;
                 const auto shape=editor::popupShape(widget->size(),r);
                 if(widget->mask()!=shape)widget->setMask(shape);
             }

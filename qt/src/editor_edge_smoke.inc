@@ -8,7 +8,9 @@ static void exerciseEditorEdges(Window &w,const QDir &out) {
     auto *shell=w.findChild<QWidget *>("inspector-shell");
     auto *scene=w.findChild<QTreeWidget *>("scene-tree");
     auto *commands=w.menuBar()->cornerWidget(Qt::TopRightCorner);
-    check(head && tabs && shell && scene && commands,"editor surfaces are present");
+    auto *coord=w.findChild<QLabel *>("workspace-coordinate");
+    auto *workspace=w.findChild<QTabBar *>("workspace-tabs");
+    check(head && tabs && shell && scene && commands && coord && workspace,"editor surfaces are present");
     auto host=[](QWidget *child)->QDockWidget *{
         while(child && !qobject_cast<QDockWidget *>(child))child=child->parentWidget();
         return qobject_cast<QDockWidget *>(child);
@@ -45,6 +47,24 @@ static void exerciseEditorEdges(Window &w,const QDir &out) {
             check(w.size()==extent && head->height()==30 && top==upper->y() &&
                   available>=editor::divider && lower->y()-middle==editor::divider &&
                   lower->geometry().bottom()+1==end,"consistent editor and status spacing");
+            check(top==w.menuBar()->geometry().bottom()+1 && commands->isVisible() &&
+                  w.menuBar()->rect().contains(commands->geometry()) && workspace->isVisible() &&
+                  workspace->visibleRegion().contains(workspace->tabRect(2).center()),
+                  "no orphan toolbar row or missing workspace selector after resizing or switching theme");
+            check(head->parentWidget()->rect().contains(head->geometry()) &&
+                  w.width()-1-coord->mapTo(&w,coord->contentsRect().topRight()).x()>=10,
+                  "entire header fits the canvas and maximised coordinates leave a trailing inset");
+            const auto *group=head->findChild<QWidget *>("editor-header");
+            check(group,"viewport command group is present");
+            int icons=0;
+            for(auto *b:group->findChildren<QToolButton *>(QString{},Qt::FindDirectChildrenOnly)) {
+                if(!b->defaultAction())continue;
+                ++icons;
+                check(b->isVisible() && b->size()==QSize(20,20) && b->iconSize()==QSize(16,16) &&
+                      !b->icon().isNull() && b->visibleRegion().contains(b->rect().center()),
+                      "viewport commands retain a square icon and a complete click target");
+            }
+            check(icons==3,"tools, focus and frame controls are all present");
             for(const char *id:{"editor-kind","placement-mode","wall-visibility"}) {
                 auto *selector=head->findChild<QComboBox *>(id);
                 check(selector && selector->isVisible() && selector->width()>=selector->sizeHint().width() &&
@@ -80,6 +100,29 @@ static void exerciseEditorEdges(Window &w,const QDir &out) {
                   qAbs(face-seam)>6 && qAbs(tone(x+2,cap.y()+4)-face)<=2 &&
                   qAbs(tone(x+2,end-12)-face)<=2,
                   "right dock returns to one surface under Light, with both outside corners eased");
+            const auto start=rail->mapTo(&w,rail->tabRect(0).topLeft());
+            const auto right=rail->mapTo(&w,rail->tabRect(2).bottomRight());
+            check(start.x()-x>=3 && qAbs(tone(right.x(),right.y())-face)<=2 &&
+                  qAbs(tone(right.x(),start.y())-face)<=2,
+                  "neither exposed end of the inspector rail has a square inner corner");
+            if(extent.width()==1260) {
+                auto *button=head->findChild<QToolButton *>("overlay-menu-button");
+                check(button && button->menu(),"overlay menu accessible from the header");
+                auto *menu=button->menu();
+                menu->popup(button->mapToGlobal(QPoint(0,button->height())));QTest::qWait(80);
+                const auto shape=menu->mask();
+                check(menu->isVisible() && shape.contains(menu->rect().center()) &&
+                      !shape.contains(menu->rect().bottomLeft()) && !shape.contains(menu->rect().bottomRight()),
+                      "the native Overlays popup clips both lower corners");
+                if(QGuiApplication::platformName().startsWith("wayland")) {
+                    const auto popup=menu->grab().toImage();
+                    check(popup.hasAlphaChannel() && !popup.pixelColor(popup.rect().bottomLeft()).alpha() &&
+                          !popup.pixelColor(popup.rect().bottomRight()).alpha(),
+                          "the compositor sees transparent pixels beyond the Overlays curve");
+                }
+                QTest::keyClick(menu,Qt::Key_Escape);QTest::qWait(30);
+                check(!menu->isVisible(),"Escape closes Overlays");
+            }
         }
     }
 }

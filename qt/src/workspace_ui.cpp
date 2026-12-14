@@ -104,14 +104,19 @@ protected:
     }
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
-        // One inverse path, one backing colour. No dark underlay and
-        // second inset outline behind the corner of a translucent child.
+        // One path for the hit region, backing and fine inner rim.
         const QRectF bounds(rect());
         QPainterPath edge;
         edge.setFillRule(Qt::OddEvenFill);
         edge.addRect(bounds);
         edge.addRoundedRect(bounds,radius,radius);
         p.fillPath(edge,editor::gutter(palette()));
+        // Tint the *actual* pane rather than tracing every editor in
+        // the same opaque colour. One physical pixel, even at high DPI.
+        const qreal line=1./devicePixelRatioF(),half=line/2;
+        p.setPen(QPen(editor::graphite(palette())?QColor(255,255,255,13):QColor(0,0,0,17),line));
+        p.setBrush(Qt::NoBrush);
+        p.drawRoundedRect(bounds.adjusted(half,half,-half,-half),radius-half,radius-half);
     }
 };
 
@@ -197,13 +202,15 @@ class DockSymbol final:public QWidget {
     QAction *action;
 public:
     DockSymbol(QAction *icon,QWidget *parent):QWidget(parent),action(icon) {
-        setFixedSize(22,20);
+        setFixedSize(24,20);
         setAttribute(Qt::WA_TransparentForMouseEvents);
     }
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);
         // Re-rasterise for the active theme and screen scale, not the startup one.
-        p.drawPixmap(0,1,action->icon().pixmap(QSize(17,17),devicePixelRatioF()));
+        const auto icon=action->icon().pixmap(QSize(18,18),devicePixelRatioF());
+        const auto size=icon.deviceIndependentSize();
+        p.drawPixmap(QPointF((width()-size.width())/2,(height()-size.height())/2),icon);
     }
 };
 class DockCaption final : public QLabel {
@@ -621,7 +628,6 @@ void Window::buildWorkspaceShell() {
         // The corner toolbar must end before the shared editor gutter,
         // not cover its right half. Keep the controls at their native size.
         menuBar()->setFixedHeight(row+editor::divider);m_toolbar->setFixedHeight(row);
-        removeToolBar(m_toolbar);
         menuBar()->setCornerWidget(m_toolbar,Qt::TopRightCorner);
         m_toolbar->show();
     }
@@ -639,7 +645,7 @@ void Window::buildWorkspaceShell() {
     // Two ordinary layouts, not QToolBars: no Qt extension button can
     // displace a command or move it into an overflow menu while resizing.
     auto *headerLayout=new QHBoxLayout(m_editorHeaderGroup);
-    headerLayout->setContentsMargins(4,0,0,0);headerLayout->setSpacing(4);
+    headerLayout->setContentsMargins(5,0,0,0);headerLayout->setSpacing(4);
     m_editorHeaderGroup->setFixedHeight(qMax(30,fontMetrics().height()+12));
     auto headerPart=[this](const char *name){
         auto *row=new QFrame(m_editorHeaderGroup);row->setObjectName(name);row->setProperty("editorRow",true);
@@ -647,17 +653,22 @@ void Window::buildWorkspaceShell() {
         return row;
     };
     m_editorHeader=headerPart("editor-header");
-    auto addIcon=[this](QToolButton *button){
-        button->setFixedSize(20,22);m_editorHeader->layout()->addWidget(button);
+    // Match the other end of this row. A styled QToolButton can squeeze
+    // a 16×16 glyph into a 12×18 content box on a narrow display.
+    auto addIcon=[this](QAction *action){
+        auto *button=new ViewportTool(m_editorHeader);
+        button->setDefaultAction(action);button->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        button->setIconSize({16,16});button->setFixedSize(20,20);
+        m_editorHeader->layout()->addWidget(button);
+        return button;
     };
-    addIcon(actionButton(findChild<QAction *>("toggle-viewport-tools"),m_editorHeader));
-    auto *focusButton=actionButton(findChild<QAction *>("focus-canvas"),m_editorHeader);
-    focusButton->setObjectName("focus-toggle");addIcon(focusButton);
+    addIcon(findChild<QAction *>("toggle-viewport-tools"));
+    addIcon(findChild<QAction *>("focus-canvas"))->setObjectName("focus-toggle");
     m_editorMode=new HeaderChoice(m_editorHeader,{"layout-dashboard","cube"});m_editorMode->setObjectName("editor-kind");
     m_editorMode->addItem(tr("Plan"));m_editorMode->addItem(tr("3D View"));
     m_editorMode->setAccessibleName(tr("Editor"));m_editorHeader->layout()->addWidget(m_editorMode);
     connect(m_editorMode,&QComboBox::activated,this,[this](int i){setViewMode(i==0?ViewMode::Plan:m_last3D);});
-    if(auto *fit=findChild<QAction *>("frame-room"))addIcon(actionButton(fit,m_editorHeader));
+    if(auto *fit=findChild<QAction *>("frame-room"))addIcon(fit);
     auto *nav=new QMenu(m_editorHeader);nav->setObjectName("view-commands");
     if(auto *a=findChild<QAction *>("toggle-viewport-tools"))nav->addAction(a);
     for(auto *dock:{m_library,m_outliner,m_properties})nav->addAction(dock->toggleViewAction());
@@ -680,7 +691,7 @@ void Window::buildWorkspaceShell() {
         if(auto *a=findChild<QAction *>(id))nav->addAction(a);
     auto *viewMenu=popupButton(tr("View"),nav,m_editorHeader);
     viewMenu->setObjectName("view-menu-button");
-    viewMenu->setFixedWidth(viewMenu->fontMetrics().horizontalAdvance(viewMenu->text())+22);
+    viewMenu->setIcon(outlineIcon("camera"));viewMenu->setToolTip(viewMenu->text());
     m_editorHeader->layout()->addWidget(viewMenu);
     auto *overlay=new QMenu(m_editorHeader);overlay->setObjectName("overlay-options");
     for(const auto *id:{"show-grid","show-datums","section-plane","toggle-section-handles"})if(auto *a=findChild<QAction *>(id))overlay->addAction(a);
@@ -949,7 +960,9 @@ void Window::buildWorkspaceShell() {
     inspector->setObjectName("inspector-shell");
     inspector->setAttribute(Qt::WA_StyledBackground);
     auto *inspectorLayout=new QVBoxLayout(inspector);
-    inspectorLayout->setContentsMargins(0,0,0,0);inspectorLayout->setSpacing(0);
+    // The rail and the property sections start on the same baseline;
+    // keep clearance on both exposed sides of the tab run.
+    inspectorLayout->setContentsMargins(3,3,0,0);inspectorLayout->setSpacing(0);
     auto *caption=new QFrame(inspector);caption->setObjectName("inspector-context");
     // Item adds two tool buttons. Keep their height when switching to
     // Room or Lighting so the tab strip never moves under the pointer.
@@ -1235,22 +1248,29 @@ void Window::arrangeEditorHeader() {
     const bool plan=m_shadingControls->isHidden();
     constexpr int icon=HeaderChoice::iconWidth;
     // Margins + three frame buttons + View + Overlays + the group gaps.
-    const int fixed=(plan?8:4)+3*20+view->width()+icon+10+12;
+    const int fixed=(plan?9:5)+3*20+2*icon+10+12;
     const int minimum=fixed+2*icon+(plan?0:5+icon+m_shadingControls->sizeHint().width());
     if(m_editorHeaderGroup->minimumWidth()!=minimum)m_editorHeaderGroup->setMinimumWidth(minimum);
     int space=qMax(0,m_editorHeaderGroup->width()-minimum);
     const auto spend=[&](int n){if(n>space)return false;space-=qMax(0,n);return true;};
+    // Keep View readable whenever possible; in the smallest split it
+    // yields its text before any part of the shading control is clipped.
+    const auto arrangeMenu=[&](QToolButton *button){
+        const int full=qMax(icon,button->fontMetrics().horizontalAdvance(button->text())+26);
+        const bool label=spend(full-icon);
+        const auto style=label?Qt::ToolButtonTextOnly:Qt::ToolButtonIconOnly;
+        if(button->toolButtonStyle()!=style)button->setToolButtonStyle(style);
+        if(button->width()!=(label?full:icon))button->setFixedWidth(label?full:icon);
+        return label;
+    };
+    arrangeMenu(view);
     const bool showPolicy=spend(mode->normalWidth()-icon);
     const bool showKind=spend(kind->normalWidth()-icon);
     const bool showWalls=plan||spend(walls->normalWidth()-icon);
-    const int labelWidth=qMax(icon,overlays->fontMetrics().horizontalAdvance(overlays->text())+26);
-    const bool label=spend(labelWidth-icon);
+    const bool label=arrangeMenu(overlays);
     const bool both=showPolicy && label && showWalls && showKind && spend(mode->wideWidth()-mode->normalWidth());
     mode->arrange(both?mode->wideWidth():showPolicy?mode->normalWidth():0);
     kind->compact(!showKind);walls->compact(!showWalls);
-    const auto style=label?Qt::ToolButtonTextOnly:Qt::ToolButtonIconOnly;
-    if(overlays->toolButtonStyle()!=style)overlays->setToolButtonStyle(style);
-    if(overlays->width()!=(label?labelWidth:icon))overlays->setFixedWidth(label?labelWidth:icon);
     // When a compact header grows, the child labels have already switched
     // back but the layout normally keeps the icon slots until its next event.
     // Measure both groups before painting this frame, even on a busy GL view.
@@ -1274,7 +1294,7 @@ bool Window::eventFilter(QObject *watched,QEvent *event) {
         }
     }
     if(!m_finalRender && ((watched==this && (event->type()==QEvent::Resize || event->type()==QEvent::Show)) ||
-                          (watched==m_toolbar && event->type()==QEvent::Show))) {
+                          (watched==m_toolbar && (event->type()==QEvent::Show || event->type()==QEvent::LayoutRequest)))) {
         auto *menus=menuBar();
         if(m_workspaces && menus->cornerWidget(Qt::TopRightCorner)==m_toolbar) {
             // Never reparent or move the global toolbar to a different row.
@@ -1307,7 +1327,12 @@ bool Window::eventFilter(QObject *watched,QEvent *event) {
             if(changed || m_toolbar->minimumWidth()==0) {
                 m_toolbar->layout()->invalidate();
                 m_toolbar->layout()->activate();
-                m_toolbar->setFixedWidth(m_toolbar->sizeHint().width());
+            }
+            // Live theme/font changes can alter the native toolbar hint
+            // without changing the labels or resizing the main window.
+            const QSize wanted(m_toolbar->sizeHint().width(),menus->height()-editor::divider);
+            if(m_toolbar->minimumSize()!=wanted) {
+                m_toolbar->setFixedSize(wanted);
                 menus->setCornerWidget(m_toolbar,Qt::TopRightCorner);
             }
         }

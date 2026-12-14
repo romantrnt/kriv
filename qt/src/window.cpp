@@ -510,7 +510,8 @@ Window::Window(QWidget *parent) : QMainWindow(parent),m_document(this) {
     m_placementWarning->setObjectName("placement-warning");
     m_placementWarning->hide();
     statusBar()->addPermanentWidget(m_placementWarning);
-    m_coordinate->setMinimumWidth(122);
+    m_coordinate->setMinimumWidth(132);
+    m_coordinate->setContentsMargins(0,0,10,0);
     m_coordinate->setAlignment(Qt::AlignRight|Qt::AlignVCenter);
     statusBar()->addPermanentWidget(m_summary);
     statusBar()->addPermanentWidget(m_objectCount);
@@ -629,7 +630,10 @@ void Window::actions() {
         }
     });
     auto *help=menuBar()->addMenu(tr("&Help"));
-    m_toolbar=addToolBar(tr("Tools"));
+    // A non-native menu owns its corner controls for their entire lifetime.
+    // Never give the main-window toolbar layout an empty row to restore.
+    m_toolbar=new QToolBar(tr("Tools"),menuBar());
+    if(menuBar()->isNativeMenuBar())addToolBar(m_toolbar);
     m_toolbar->setObjectName("tools");
     m_toolbar->setMovable(false);
     m_toolbar->setFloatable(false);

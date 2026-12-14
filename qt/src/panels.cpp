@@ -179,7 +179,7 @@ QVBoxLayout *tab(QTabWidget *tabs,const QString &label) {
     body->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
     auto *layout=new QVBoxLayout(body);
     layout->setSizeConstraint(QLayout::SetNoConstraint);
-    layout->setContentsMargins(3,3,5,5);
+    layout->setContentsMargins(3,0,5,5);
     layout->setSpacing(2);
     scroll->setWidget(body);
     tabs->addTab(scroll,label);
@@ -193,7 +193,8 @@ void Window::buildProperties() {
     m_properties->setAllowedAreas(Qt::LeftDockWidgetArea|Qt::RightDockWidgetArea);
     m_propertiesTabs=new PropertyTabs(m_properties);
     m_propertiesTabs->setObjectName("properties-tabs");
-    m_propertiesTabs->setMinimumWidth(218);
+    // Include the tab rail inset in this budget, not on top of it.
+    m_properties->setMinimumWidth(218);
 
     auto *roomTab=tab(m_propertiesTabs,tr("Room"));
     auto *room=section(roomTab,tr("Dimensions"),"room-dimensions-section");

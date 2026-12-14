@@ -78,13 +78,14 @@ QMainWindow QMenuBar::item:selected { background: @header@; }
 QMainWindow QMenuBar::item:pressed { background: @section@; }
 QLabel#wordmark { font-size: 16px; font-weight: 600; padding: 0 9px 0 1px; }
 QMainWindow QToolBar#tools { spacing: 1px; padding: 1px 4px 0 2px; }
-QToolBar#tools QToolButton { padding: 1px 2px; }
+QToolBar#tools QToolButton { padding: 1px; }
 QTabBar#workspace-tabs::tab {
     border: none; border-top-left-radius: 4px; border-top-right-radius: 4px;
     background: transparent; padding: 2px 3px; margin: 2px 0 0 0;
 }
-QTabBar#workspace-tabs::tab:selected { background: @panel@; }
-QTabBar#workspace-tabs::tab:hover { background: @section@; color: palette(window-text); }
+QTabBar#workspace-tabs::tab:hover { background: @railHover@; color: palette(window-text); }
+QTabBar#workspace-tabs::tab:selected { background: @workspaceActive@; }
+QToolBar#tools QToolButton:checked:!hover:!pressed { background: @toolActive@; }
 QTabBar#workspace-tabs::tab:focus { color: palette(text); }
 QFrame#wall-divider { background: @seam@; border: none; }
 QToolBar#tools::separator {
@@ -195,16 +196,15 @@ QTabWidget#properties-tabs QTabBar {
     border-top: 6px solid transparent; border-bottom: 6px solid transparent;
 }
 QTabWidget#properties-tabs QTabBar::tab:left { background: @well@; border: none; padding: 4px; }
-QTabWidget#properties-tabs QTabBar::tab:left:enabled:hover:!selected { background: @railHover@; }
-QTabWidget#properties-tabs QTabBar::tab:left:selected {
-    background: @railActive@; border-top-left-radius: 4px; border-bottom-left-radius: 4px;
+QTabWidget#properties-tabs QTabBar::tab:left:enabled:hover:!selected {
+    background: @railHover@; border-radius: 4px;
 }
-/* Leave the sheet edge joined. The two exposed ends track the visible
-   run of tabs, including the single-tab and no-selection states. */
+QTabWidget#properties-tabs QTabBar::tab:left:selected { background: @railActive@; border-radius: 4px; }
+/* The property sheet is inset, so both sides of the rail are exposed. */
 QTabWidget#properties-tabs QTabBar::tab:left:first,
-QTabWidget#properties-tabs QTabBar::tab:left:only-one { border-top-left-radius: 6px; }
+QTabWidget#properties-tabs QTabBar::tab:left:only-one { border-top-left-radius: 6px; border-top-right-radius: 6px; }
 QTabWidget#properties-tabs QTabBar::tab:left:last,
-QTabWidget#properties-tabs QTabBar::tab:left:only-one { border-bottom-left-radius: 6px; }
+QTabWidget#properties-tabs QTabBar::tab:left:only-one { border-bottom-left-radius: 6px; border-bottom-right-radius: 6px; }
 QTabWidget#properties-tabs QTabBar::tab:left:selected:focus { border-left: 1px solid palette(placeholder-text); }
 QLabel#selected-name, QLabel#catalog-title { font-weight: 500; }
 QLabel#selected-dimensions, QLabel#catalog-details { padding: 1px 0 2px 0; }
@@ -296,7 +296,7 @@ QDockWidget#properties QWidget#look-controls QDoubleSpinBox:focus,
 QDockWidget#properties QWidget#item-emitter QDoubleSpinBox:focus { background: @input@; }
 
 QMenu, QMainWindow QMenu {
-    background: @desktop@; color: @ink@; border: 1px solid @seam@; border-radius: 4px; padding: 4px;
+    background: @desktop@; color: @ink@; border: 1px solid @seam@; border-radius: @menuRadius@; padding: 5px;
 }
 QMenu::item { padding: 4px 24px 4px 8px; border-radius: 3px; }
 QMenu::item:selected { background: @highlight@; color: palette(highlighted-text); }

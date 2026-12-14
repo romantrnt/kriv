@@ -190,6 +190,22 @@ jobs:
           path: ${{ runner.temp }}/kriv-motion/*.png
           if-no-files-found: warn
           retention-days: 5
+      - name: Retain the pinned section reached from the Scene tree
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name == 'push' && contains(github.event.head_commit.message, '[review-ui]') }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: kriv-section-${{ github.sha }}
+          path: ${{ runner.temp }}/kriv-wallview/*.png
+          if-no-files-found: warn
+          retention-days: 5
+      - name: Retain the actual radial selection before invoking Exact
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name == 'push' && contains(github.event.head_commit.message, '[review-ui]') }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: kriv-wheel-exact-${{ github.sha }}
+          path: ${{ runner.temp }}/kriv-graphite/*-wheel-exact.png
+          if-no-files-found: warn
+          retention-days: 5
       - name: Retain the isolated English Planner recording
         if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name == 'push' && contains(github.event.head_commit.message, '[review-ui]') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

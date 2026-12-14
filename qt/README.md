@@ -1,6 +1,6 @@
 # kriv 0.8.0 desktop
 
-For the portable Arch x86-64 archive, extract the whole folder and start `./run.sh`. This edition includes Qt, CAD, Cycles and OpenImageIO, needs no FUSE and still requires a compatible host and graphics driver. [Package choices and checksums](../README.md#packages-and-platform-status)
+For the portable Arch x86-64 archive, extract the whole folder and start `./run.sh`. This edition includes Qt, CAD, Cycles and OpenImageIO, needs no FUSE and still requires a compatible host and graphics driver. [Downloads and checksums](https://github.com/romantrnt/kriv/releases)
 
 The smaller Arch x86-64 review tarball and pacman package built by `qt/arch/package.sh` include the standalone CPU renderer. They use Arch system libraries. Install the following on a current, fully updated Arch installation with a working OpenGL driver.
 

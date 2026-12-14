@@ -190,6 +190,7 @@ jobs:
               KRIV_PREF_PHASE=startup-check timeout 45 ./run.sh --verify-workspace "$RUNNER_TEMP/kriv-defaults-check"
             ) || { echo "::error::Startup defaults did not survive restart"; failed=1; }
             KRIV_DECOR_QA=1 scenario textiles --verify-workspace
+            KRIV_PLANNER_FIXTURE_QA=1 scenario planner-fixture --verify-workspace
             KRIV_RECORD_PUBLIC_GESTURE=1 KRIV_WINDOW_LIGHT_QA=1 scenario look --verify-workspace
             KRIV_PUBLIC_LIGHT_FIXTURE=1 scenario lamp --verify-workspace living-room.kriv
             KRIV_PUBLIC_LIGHT_FIXTURE=1 scenario binding --verify-workspace "$RUNNER_TEMP/light-control.kriv"

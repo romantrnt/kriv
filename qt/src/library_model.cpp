@@ -129,6 +129,61 @@ QVector<int> components(const QVector<Vertex> &mesh) {
     return group;
 }
 
+// The portable GLB writer batches triangles by material slot. Keep an
+// addressed shade in its own slot so a shared finish on the stem will
+// not be folded into it. Only explicit run filters need this treatment.
+QVector<int> isolateDiffusers(GlbRoot &part,const QJsonObject &behavior) {
+    const auto emitters=behavior["emitters"].toArray();
+    const int initial=part.materials.size();
+    QVector<int> assigned;
+    for(int i=0;i<emitters.size();++i) {
+        const auto mask=emitters.at(i).toObject()["diffuser"].toObject();
+        int remaining=mask["materialOccurrence"].toInt(-1);
+        if(remaining<0)continue;
+        if(assigned.isEmpty())assigned.fill(-1,emitters.size());
+        for(int j=0;j<part.mesh.size();) {
+            const int start=j,slot=part.mesh.at(j).appearance;
+            do {j+=3;} while(j<part.mesh.size() && part.mesh.at(j).appearance==slot);
+            if(slot<0 || part.materials.at(slot).name!=mask["material"].toString())continue;
+            if(remaining--!=0)continue;
+            if(slot>=initial)assigned[i]=slot; // multiple sources can share one cap
+            else {
+                const auto finish=part.materials.at(slot);
+                assigned[i]=part.materials.size();
+                part.materials.append(finish);
+                for(int k=start;k<j;++k)part.mesh[k].appearance=assigned[i];
+            }
+            break;
+        }
+    }
+    return assigned;
+}
+
+// encodeGlb emits the used slots in increasing order. Hidden or repainted
+// parts no longer occupy a slot; never redirect their glow to a sibling.
+QJsonObject copyFixture(QJsonObject behavior,const QVector<int> &assigned,const Evaluation &result) {
+    if(assigned.isEmpty())return behavior;
+    QSet<int> visible;
+    for(int i=0;i<result.mesh.size();i+=3)visible.insert(result.mesh.at(i).appearance);
+    auto emitters=behavior["emitters"].toArray();
+    for(int i=0;i<assigned.size();++i) {
+        auto emitter=emitters.at(i).toObject();
+        auto mask=emitter["diffuser"].toObject();
+        if(!mask.contains("materialOccurrence"))continue;
+        const int slot=assigned.at(i);
+        if(slot<0 || !visible.contains(slot))emitter.remove("diffuser");
+        else {
+            int occurrence=0;
+            for(int j=0;j<slot;++j)
+                if(visible.contains(j) && result.materials.at(j).name==mask["material"].toString())++occurrence;
+            mask["materialOccurrence"]=occurrence;emitter["diffuser"]=mask;
+        }
+        emitters[i]=emitter;
+    }
+    behavior["emitters"]=emitters;
+    return behavior;
+}
+
 QJsonArray xyz(QVector3D v){return {v.x(),v.y(),v.z()};}
 QJsonObject encode(const Transform &t) {
     QJsonObject o{{"offset",xyz(t.translation)},{"degrees",xyz(t.rotation)},{"scale",xyz(t.scale)}};
@@ -168,19 +223,20 @@ QString Model::manifestPath() {
         .filePath("models/library.json");
 }
 
-std::optional<Model> Model::decode(QByteArray bytes,int root,double unit,QString &error) {
+std::optional<Model> Model::decode(QByteArray bytes,int root,double unit,
+                                   const QJsonObject &behavior,QString &error) {
     if(!std::isfinite(unit) || unit<.001 || unit>1000){error=tr("Invalid source scale.");return {};}
-    const auto roots=readGlb(bytes,&error);
+    auto roots=readGlb(bytes,&error);
     if(roots.isEmpty())return {};
     if(root<0 || root>=roots.size() || roots[root].architecture || roots[root].mesh.isEmpty()){
         error=tr("Select a furniture mesh.");return {};
     }
-    const auto &original=roots.at(root);
+    auto &original=roots[root];
     Model model;
     model.source=std::move(bytes);
     model.rootIndex=root;
     model.scale=unit;
-    model.materials=original.materials;
+    model.behavior=behavior;
     model.sourceSize=(original.maximum-original.minimum)*float(unit);
     const auto centre=original.minimum+(original.maximum-original.minimum)*.5f;
     for(int axis=0;axis<3;++axis)
@@ -188,6 +244,8 @@ std::optional<Model> Model::decode(QByteArray bytes,int root,double unit,QString
             error=tr("The model exceeds 30 m.");return {};
         }
     const auto groups=components(original.mesh);
+    model.diffuserSlots=isolateDiffusers(original,behavior);
+    model.materials=original.materials;
     QVector<QVector<Vertex>> chunks(*std::max_element(groups.begin(),groups.end())+1);
     for(int i=0;i<original.mesh.size();++i){
         auto v=original.mesh[i];
@@ -267,12 +325,18 @@ std::optional<Model> Model::open(const LibraryAsset &asset,const QByteArray &byt
         root=native["root"].toInt(-1);
         unit=native["metresPerUnit"].toDouble();
     }
-    auto model=decode(std::move(original),root,unit,error);
+    auto behavior=asset.behavior;
+    if(native.contains("sourceFixture")){
+        behavior=native["sourceFixture"].toObject();
+        if(behavior["type"]!="light" || asset.behavior["type"]!="light" || !validBehavior(behavior)){
+            error=tr("This model's edit history is invalid.");return {};
+        }
+    }
+    auto model=decode(std::move(original),root,unit,behavior,error);
     if(!model || (personal && !model->restore(native,error)))return {};
     model->originId=personal?native["originId"].toString():asset.id;
     model->tags=asset.tags;
     model->light=asset.light;
-    model->behavior=asset.behavior;
     return model;
 }
 
@@ -458,7 +522,7 @@ std::optional<LibraryAsset> Model::saveCopy(const QString &requested,const QStri
     const auto checksum=hash(data);
     QJsonObject row{{"id",id},{"name",name},{"category",category},{"file",glb},{"root",0},
         {"metresPerUnit",1},{"sha256",checksum},{"tags",QJsonArray::fromStringList(tags)}};
-    auto ownBehavior=behavior;
+    auto ownBehavior=copyFixture(behavior,diffuserSlots,result);
     // This is a separate design; other copies are not textile variants.
     if(ownBehavior.value("type")=="textile")ownBehavior["familyId"]=id;
     if(!ownBehavior.isEmpty())row.insert("behavior",ownBehavior);
@@ -476,6 +540,7 @@ std::optional<LibraryAsset> Model::saveCopy(const QString &requested,const QStri
         {"source",QString::fromLatin1(source.toBase64())},{"sourceHash",hash(source)},
         {"root",rootIndex},{"metresPerUnit",scale},{"whole",encode(state.world)},
         {"pieces",pieces},{"resultHash",checksum}};
+    if(!diffuserSlots.isEmpty())native.insert("sourceFixture",behavior);
     if(widthGuides>0)native.insert("widthGuides",widthGuides);
     const auto nativeBytes=QJsonDocument(native).toJson(QJsonDocument::Compact);
     if(nativeBytes.size()>30'000'000)return reject(tr("The editable model is too large."));

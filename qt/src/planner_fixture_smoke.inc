@@ -28,7 +28,12 @@ static QByteArray sampleFixture() {
     }
     SurfaceMaterial paint;paint.name="Lacquer";paint.baseColor={.65f,.024f,.013f};paint.roughness=.32f;
     SurfaceMaterial trim;trim.name="Trim";trim.baseColor={.74f,.46f,.19f};trim.metallic=.67f;
-    return furnitureGlb("Table light",mesh,{paint,trim,paint});
+    // The encoder normally batches by slot. Reuse the FIRST slot for
+    // the final primitive without changing the chunk length, to emulate
+    // an imported GLB whose two separate parts share one material.
+    auto bytes=furnitureGlb("Table light",mesh,{paint,trim,paint});
+    if(bytes.count("\"material\":5")!=1)throw std::runtime_error("Unexpected sample GLB");
+    return bytes.replace("\"material\":5","\"material\":3");
 }
 static void exercisePlannerFixture(Window &w,const QDir &out) {
     auto check=[](bool ok,const char *label){if(!ok)throw std::runtime_error(label);qInfo().noquote()<<"PASS"<<label;};
@@ -151,6 +156,36 @@ static void exercisePlannerFixture(Window &w,const QDir &out) {
     const auto split=grab("10-warm-cap-neutral-beam");
     check(probe(split,cap)==probe(lit,cap) && probe(split,table)==probe(unlit,table)+white,
           "the shade can glow warm while the source projects neutral light");
+#if defined(Q_OS_LINUX)
+    {
+        // Never open the user's model shelf for this regression.
+        QTemporaryDir shelf;
+        const auto dataHome=qgetenv("XDG_DATA_HOME");
+        const auto restore=qScopeGuard([&]{
+            if(dataHome.isNull())qunsetenv("XDG_DATA_HOME");
+            else qputenv("XDG_DATA_HOME",dataHome);
+        });
+        check(shelf.isValid() && qputenv("XDG_DATA_HOME",shelf.path().toUtf8()) &&
+              studio::Model::manifestPath().startsWith(shelf.path()+"/"),"isolated test model shelf");
+        const auto pack=read(light(red,mask));
+        if(!pack)throw std::runtime_error("Load shared finish");
+        auto fixture=pack->assets.first();
+        for(int pass=0;pass<2;++pass){
+            QFile file(fixture.file);
+            if(!file.open(QIODevice::ReadOnly))throw std::runtime_error("Read lamp GLB");
+            const auto model=studio::Model::open(fixture,file.readAll(),pass!=0,error);
+            if(!model)throw std::runtime_error("Open lamp in model studio");
+            const auto copy=model->saveCopy("Desk light","Lighting",{},error);
+            if(!copy)throw std::runtime_error("Save lamp from model studio");
+            fixture=copy.value();
+            const auto prepared=prepareLibraryAsset(d,fixture,error);
+            if(!prepared || !d.replaceFurniture(*prepared,&error,id))throw std::runtime_error("Place personal lamp");
+            const auto again=grab({});
+            check(probe(again,cap)==probe(lit,cap) && probe(again,pedestal)==probe(point,pedestal),
+                  "saving an editable copy does not merge the shade with a lacquered stand");
+        }
+    }
+#endif
     install({});
     check(!d.lightState(id).has_value() && grab({})==unlit,"plain red furniture has no implicit light");
     install(light(red,mask,false));

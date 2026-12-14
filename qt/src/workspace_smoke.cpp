@@ -32,6 +32,7 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QTemporaryDir>
+#include <QScopeGuard>
 #include <QProcess>
 #include <QJsonDocument>
 #include <QLineEdit>

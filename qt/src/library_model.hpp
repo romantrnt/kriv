@@ -69,7 +69,8 @@ public:
     Assembly state;
     QString originId;
 private:
-    static std::optional<Model> decode(QByteArray bytes,int root,double unit,QString &error);
+    static std::optional<Model> decode(QByteArray bytes,int root,double unit,
+                                       const QJsonObject &behavior,QString &error);
     bool restore(const QJsonObject &native,QString &error);
     QByteArray source;
     int rootIndex=0;
@@ -78,6 +79,7 @@ private:
     QVector3D sourceSize;
     QVector<SurfaceMaterial> materials;
     QJsonObject behavior,light;
+    QVector<int> diffuserSlots;
     QStringList tags;
 };
 }

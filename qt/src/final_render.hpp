@@ -22,21 +22,26 @@ class QSaveFile;
 class QSpinBox;
 class QTemporaryDir;
 class QThread;
+class QTimer;
 
 namespace kriv {
 class Viewport;
+class Document;
 class FinalRenderDialog final : public QDialog {
     Q_OBJECT
 public:
-    explicit FinalRenderDialog(Viewport &,QWidget *parent=nullptr);
+    explicit FinalRenderDialog(Viewport &,QWidget *parent=nullptr,Document *document=nullptr);
     ~FinalRenderDialog() override;
     bool running() const { return m_running; }
+    bool savePreview(const QString &path,QString *error);
+    void refreshPhoto();
 public slots:
     void done(int result) override;
     void reject() override;
 signals:
     void completed(bool success,bool cancelled);
 protected:
+    bool eventFilter(QObject *,QEvent *) override;
     void closeEvent(QCloseEvent *) override;
     void resizeEvent(QResizeEvent *) override;
 private:
@@ -55,7 +60,14 @@ private:
     QToolButton *m_advancedToggle=nullptr;
     QCheckBox *m_dof=nullptr,*m_ceiling=nullptr,*m_smooth=nullptr;
     QDoubleSpinBox *m_compensation=nullptr;
-    QComboBox *m_style=nullptr;
+    QComboBox *m_style=nullptr,*m_time=nullptr;
+    QWidget *m_sidebar=nullptr;
+    QTimer *m_refresh=nullptr;
+    QPushButton *m_snapshot=nullptr;
+    QLabel *m_info=nullptr;
+    QImage m_photo;
+    QPointF m_lastPhoto;
+    bool m_dragPhoto=false;
     double m_exposure=1;
     QDoubleSpinBox *m_fov=nullptr,*m_focus=nullptr,*m_aperture=nullptr;
     QPushButton *m_browse,*m_start,*m_cancel;

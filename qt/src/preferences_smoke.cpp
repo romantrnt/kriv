@@ -28,6 +28,7 @@
 #include <QStandardPaths>
 #include <QTest>
 #include <QTimer>
+#include <QToolButton>
 #include <QWheelEvent>
 #include <stdexcept>
 namespace kriv {
@@ -39,6 +40,69 @@ int runPreferencesSmoke(Window &w,const QString &directory) {
         QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
         QDir().mkpath(directory);w.activateWindow();w.raise();need(QTest::qWaitForWindowActive(&w,1500),"actual editor active");
         const auto document=w.document().data();const auto undo=w.document().undo.index();
+        auto *placementDefault=w.findChild<QAction *>("placement-policy");
+        auto *densityDefault=w.findChild<QToolButton *>("catalog-tiles");
+        auto *quickCatalog=w.findChild<QListWidget *>("catalog-list");
+        auto gridActive=[quickCatalog]{return quickCatalog->viewMode()==QListView::IconMode;};
+        need(placementDefault && densityDefault && quickCatalog,"real consumer controls exist");
+        const bool originalPlacement=placementDefault->isChecked(),originalGrid=gridActive();
+        auto exerciseStartupConsumers=[&]{
+            // Switching Plan/3D must restore the prior view and its catalog override.
+            w.setViewMode(ViewMode::MaterialPreview);
+            densityDefault->click();
+            need(!gridActive(),"manual list override applies to current Planner workspace");
+            w.setViewMode(ViewMode::Plan);
+            need(gridActive(),"Plan keeps its own catalog layout");
+            QTest::keyClick(&w,Qt::Key_1,Qt::ControlModifier);
+            need(w.viewMode()==ViewMode::MaterialPreview && !gridActive(),
+                 "Ctrl+1 restores the previous 3D view and its catalog layout");
+            placementDefault->setChecked(false);
+            bool created=false;
+            QTimer::singleShot(100,&w,[&]{
+                if(auto *dialog=qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                   dialog && dialog->objectName()=="new-project-dialog"){
+                    auto *create=dialog->findChild<QPushButton *>("create-project");
+                    created=create!=nullptr;
+                    if(create)create->click();else dialog->reject();
+                }
+            });
+            w.findChild<QAction *>("new-project")->trigger();
+            need(created && w.viewMode()==ViewMode::Plan && placementDefault->isChecked() && gridActive(),
+                 "New project applies Planner and Grid while leaving the Plan entry intact");
+        };
+        if(phase=="startup-seed"){
+            quickCatalog->setCurrentRow(2);
+            auto *selected=quickCatalog->currentItem();
+            need(selected,"catalog selection exists before changing profile defaults");
+            bool visited=false;
+            QTimer::singleShot(100,&w,[&]{
+                auto *dialog=qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                if(!dialog || dialog->objectName()!="interface-preferences")return;
+                auto *policy=dialog->findChild<QComboBox *>("preference-viewport/defaultPlacement");
+                auto *layout=dialog->findChild<QComboBox *>("preference-catalog/defaultDensity");
+                auto *buttons=dialog->findChild<QDialogButtonBox *>();
+                if(!policy || !layout || !buttons || !buttons->button(QDialogButtonBox::Ok)){
+                    dialog->reject();return;
+                }
+                policy->setCurrentIndex(policy->findData(QStringLiteral("planner")));
+                layout->setCurrentIndex(layout->findData(QStringLiteral("grid")));
+                visited=true;buttons->button(QDialogButtonBox::Ok)->click();
+            });
+            QTest::keyClick(&w,Qt::Key_Comma,Qt::ControlModifier);
+            need(visited && userPreference("viewport/defaultPlacement").toString()=="planner" &&
+                 userPreference("catalog/defaultDensity").toString()=="grid","ordinary Preferences persist both defaults");
+            need(placementDefault->isChecked()==originalPlacement && gridActive()==originalGrid &&
+                 quickCatalog->currentItem()==selected &&
+                 w.document().data()==document && w.document().undo.index()==undo,
+                 "saving defaults preserves active layout, catalog selection, model and Undo");
+            return 0;
+        }
+        if(phase=="startup-check"){
+            need(originalPlacement && w.document().plannerPlacement() && originalGrid,
+                 "fresh process consumed Planner and Grid defaults");
+            exerciseStartupConsumers();
+            return 0;
+        }
         if(phase=="defaults"){
             for(auto i=preferenceDefaults().begin();i!=preferenceDefaults().end();++i)need(userPreference(i.key()).toString()==i.value().toString(),qPrintable("factory default survives restart: "+i.key()));
             need(w.findChild<QAction *>("file-save")->shortcut()==QKeySequence::Save,"factory shortcut restored after restart");need(QSettings().value("catalog/manifests").toStringList().isEmpty()&&QFileInfo::exists(qEnvironmentVariable("KRIV_PREF_LIBRARY")),"reset removes registration without deleting library files");w.grab().save(out.filePath("factory-restarted.png"));return 0;
@@ -47,6 +111,8 @@ int runPreferencesSmoke(Window &w,const QString &directory) {
             need(UiPreferences::instance().effectiveLanguage()=="ru"&&UiPreferences::instance().theme()=="graphite","language and theme survive process restart");
             need(displayUnitScale()==1000&&displayPrecision()==3&&userPreference("navigation/orbitSensitivity").toDouble()==1.7,"navigation and unit preferences survive restart");
             need(w.findChild<QAction *>("file-save")->shortcut()==QKeySequence("Ctrl+Alt+S"),"custom shortcut restored to real QAction");
+            need(originalPlacement && w.document().plannerPlacement() && originalGrid,
+                 "Planner and catalog Grid are active consumers after process restart");
         }
         bool visited=false;QString error;
         QTimer::singleShot(100,&w,[&]{
@@ -68,11 +134,12 @@ int runPreferencesSmoke(Window &w,const QString &directory) {
                     number("navigation/orbitSensitivity",1.7);combo("navigation/orbitScheme",1);auto *invert=d->findChild<QCheckBox *>("preference-navigation/invertY");visible(invert);QTest::mouseClick(invert,Qt::LeftButton,{},QPoint(8,invert->height()/2));need(invert->isChecked(),"native inversion checkbox changes state");d->grab().save(out.filePath("preferences-navigation.png"));
                     select(3);combo("display/units",1);number("display/precision",3);number("snapping/furnitureStepMm",50);number("snapping/captureRadius",15);d->grab().save(out.filePath("preferences-units.png"));
                     select(4);number("recovery/idleMs",1000);
+                    select(5);combo("viewport/defaultPlacement",1);
                     select(6);number("render/width",960);number("render/height",600);number("render/samples",32);number("render/threads",2);
                     auto *file=d->findChild<QLineEdit *>("preference-render/fileName");file->setText("review.png");d->grab().save(out.filePath("preferences-render.png"));
                     select(2);auto *save=d->findChild<QKeySequenceEdit *>("shortcut-file-save");need(save,"actual save action is remappable");visible(save);save->setFocus();QTest::keyClick(save,Qt::Key_S,Qt::ControlModifier|Qt::ShiftModifier);QTest::qWait(1100);
                     need(!buttons->button(QDialogButtonBox::Ok)->isEnabled(),"duplicate shortcut blocks saving");d->grab().save(out.filePath("preferences-conflict.png"));save->clear();save->setFocus();QTest::keyClick(save,Qt::Key_S,Qt::ControlModifier|Qt::AltModifier);QTest::qWait(1100);need(buttons->button(QDialogButtonBox::Ok)->isEnabled(),qPrintable(d->findChild<QLabel *>("preferences-status")->text()));
-                    select(7);auto *libraries=d->findChild<QListWidget *>("preferences-libraries");
+                    select(7);combo("catalog/defaultDensity",2);auto *libraries=d->findChild<QListWidget *>("preferences-libraries");
                     bool picked=false;QTimer::singleShot(120,d,[&]{if(auto *fileDialog=qobject_cast<QFileDialog *>(QApplication::activeModalWidget())){picked=true;auto *name=fileDialog->findChild<QLineEdit *>("fileNameEdit");if(name){name->setFocus();QTest::keyClick(name,Qt::Key_A,Qt::ControlModifier);QTest::keyClicks(name,qEnvironmentVariable("KRIV_PREF_LIBRARY"));}auto *box=fileDialog->findChild<QDialogButtonBox *>();if(box&&box->button(QDialogButtonBox::Open))QTest::mouseClick(box->button(QDialogButtonBox::Open),Qt::LeftButton);else QTest::keyClick(fileDialog,Qt::Key_Escape);}});
                     QTest::mouseClick(d->findChild<QPushButton *>("preferences-library-add"),Qt::LeftButton);need(picked&&libraries->count()==1,"native file picker registers a real public library");
                     select(0);auto *theme=d->findChild<QComboBox *>("interface-theme");theme->setCurrentIndex(theme->findData("graphite"));auto *language=d->findChild<QComboBox *>("interface-language");language->setCurrentIndex(language->findData("ru"));
@@ -90,6 +157,11 @@ int runPreferencesSmoke(Window &w,const QString &directory) {
         need(displayUnitScale()==1000&&displayPrecision()==3,"saved units apply without restart and Cancel preserves them");
         need(w.findChild<QAction *>("file-save")->shortcut()==QKeySequence("Ctrl+Alt+S"),"shortcut mapping is connected to actual save action");
         if(phase=="save") {
+            need(userPreference("viewport/defaultPlacement").toString()=="planner" &&
+                 userPreference("catalog/defaultDensity").toString()=="grid",
+                 "default preferences saved through the native form");
+            need(placementDefault->isChecked()==originalPlacement && gridActive()==originalGrid,
+                 "saving startup defaults leaves the active workspace untouched");
             need(QSettings().value("catalog/manifests").toStringList().contains(qEnvironmentVariable("KRIV_PREF_LIBRARY")),"library registration persisted");
             auto *tree=w.findChild<QTreeWidget *>("scene-tree");QTreeWidgetItem *item=nullptr;const auto object=w.document().objects().first().toObject();for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole).toString()==object.value("id").toString()){item=*it;break;}need(item,"existing object available for property units");tree->scrollToItem(item);QTest::qWait(40);QTest::mouseClick(tree->viewport(),Qt::LeftButton,{},tree->visualItemRect(item).center());
             auto *x=w.findChild<QDoubleSpinBox *>("item-transform-x");need(x&&std::abs(x->value()-object.value("x").toDouble()*1000)<.001,"property input displays selected millimetre units without rescaling the object");
@@ -109,6 +181,7 @@ int runPreferencesSmoke(Window &w,const QString &directory) {
             w.findChild<QAction *>("final-render")->trigger();auto *render=w.findChild<FinalRenderDialog *>("final-render-dialog");need(render&&render->findChild<QSpinBox *>("render-width")->value()==960&&render->findChild<QSpinBox *>("render-height")->value()==600&&render->findChild<QSpinBox *>("render-samples")->value()==32,"saved render defaults populate the real PNG dialog");need(render->findChild<QLineEdit *>("render-output")->text().endsWith("review.png"),"PNG file-name default connected");render->grab().save(out.filePath("configured-png.png"));render->reject();
         } else {
             need(userPreference("render/width").toInt()==960&&UiPreferences::instance().theme()=="graphite","Cancel rolls back reset and palette preview");
+            exerciseStartupConsumers();
             // Re-activate the editor after modal palette/style preview before keyboard input.
             w.activateWindow();w.raise();need(QTest::qWaitForWindowActive(&w,1500),"editor active again after Cancel");
             bool resetVisited=false;

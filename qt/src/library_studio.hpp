@@ -14,11 +14,12 @@ struct Entry {
 };
 using Builtin=std::function<QVector<Vertex>(const QString &)>;
 using Place=std::function<bool(const Entry &,QString &error)>;
+using Import=std::function<QVector<Entry>(const QString &)>;
 using Saved=std::function<void(const AssetLibrary &)>;
 
 // A separate native workspace: the browser and part editor share one surface,
 // while the scene, quick shelf, undo stack and shortcuts retain their state.
 QDialog *createLibraryStudio(QWidget *parent,QVector<Entry> entries,const QString &initial,
-                            Builtin builtin,Place place,Saved saved);
+                            Builtin builtin,Place place,Saved saved,Import import={});
 QString builtinCategory(const QString &kind);
 }

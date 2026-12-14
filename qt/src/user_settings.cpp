@@ -20,7 +20,8 @@ const QMap<QString,QVariant> &preferenceDefaults() {
         {"navigation/zoomSensitivity",1.0},{"navigation/invertZoom",false},{"navigation/planZoomAnchor","cursor"},
         {"display/units","m"},{"display/precision",2},
         {"snapping/furnitureStepMm",100.0},{"snapping/captureRadius",11},
-        {"recovery/idleMs",450},{"viewport/defaultMode","plan"},{"viewport/grid",true},{"viewport/datums",true},
+        {"recovery/idleMs",450},{"viewport/defaultMode","plan"},{"viewport/defaultPlacement","free"},
+        {"viewport/grid",true},{"viewport/datums",true},{"catalog/defaultDensity","auto"},
         {"render/width",1280},{"render/height",720},{"render/samples",256},{"render/threads",std::min(4,std::max(1,QThread::idealThreadCount()))},
         {"render/outputDirectory",QString()},{"render/fileName","kriv-render.png"}
     };return values;

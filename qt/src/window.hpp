@@ -63,6 +63,9 @@ protected:
     void paintEvent(QPaintEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
     bool eventFilter(QObject *,QEvent *) override;
+signals:
+    void startupDefaultsRequested();
+
 private:
     void applyUserPreferences();
     bool m_rememberWorkspace=false;
@@ -79,6 +82,7 @@ private:
     void arrangeEditorHeader();
     void buildLibrary();
     void openFurnitureLibrary();
+    bool openFurnitureLibraryPath(const QString &path,QWidget *source=nullptr);
     void openLibraryStudio();
     void updatePlacementWarning();
     void buildProperties();
@@ -119,7 +123,8 @@ private:
     Viewport *m_viewport=nullptr;
     FinalRenderDialog *m_finalRender=nullptr;
     QStackedWidget *m_stack=nullptr;
-    QToolBar *m_toolbar=nullptr,*m_editorHeader=nullptr,*m_policyHeader=nullptr;
+    QToolBar *m_toolbar=nullptr;
+    QWidget *m_editorHeader=nullptr,*m_policyHeader=nullptr;
     QTabBar *m_workspaces=nullptr;
     QComboBox *m_editorMode=nullptr;
     QWidget *m_viewportPage=nullptr,*m_shadingControls=nullptr,*m_editorHeaderGroup=nullptr;

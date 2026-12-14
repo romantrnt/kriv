@@ -63,6 +63,14 @@ int runWallPaintSmoke(Window &window,const QString &evidence) {
         QCursor::setPos(view->mapToGlobal(corner));QTest::keyClick(view,Qt::Key_Q);QTest::qWait(80);
         auto *popup=view->findChild<QWidget *>("wall-palette");
         if(!popup || !popup->isVisible() || !screen.contains(popup->geometry()))return fail("Cursor palette escaped the private screen bounds.");
+        auto *strip=popup->findChild<QWidget *>("wall-palette-controls");
+        auto *ring=popup->findChild<QWidget *>("krita-preset-ring");
+        if(!strip || !ring || popup->mask().contains(strip->geometry().topLeft()) ||
+           popup->mask().contains(strip->geometry().bottomRight()) ||
+           !popup->mask().contains(strip->geometry().center()) ||
+           strip->y()-ring->geometry().bottom()!=3)return fail("The native palette footer is not clipped at its own contour.");
+        for(auto *c:strip->findChildren<QWidget *>(QString{},Qt::FindDirectChildrenOnly))
+            if(c->isVisible() && !strip->rect().contains(c->geometry()))return fail("Palette control clipped at a screen edge.");
         if(!popup->grab().save(output.filePath(corner.x()<10?"palette-top-left.png":"palette-bottom-right.png")))return fail("Could not capture popup bounds.");
         QTest::keyClick(popup,Qt::Key_Escape);QTest::qWait(40);
         if(popup->isVisible() || doc.data()!=unchanged || doc.undo.index()!=unchangedUndo)return fail("Escape changed a wall or created an Undo entry.");

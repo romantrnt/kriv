@@ -12,6 +12,7 @@
 #include <QOpenGLVertexArrayObject>
 #include <QOpenGLWidget>
 #include <optional>
+#include <functional>
 #include <QSet>
 
 class QMimeData;
@@ -40,6 +41,10 @@ public:
     void setShading(ViewMode mode);
     void showGrid(bool enabled) {m_showGrid=enabled;update();}
     bool gridVisible() const {return m_showGrid;}
+    // A temporary shoot may move the eye or lens. Returning to the editor
+    // restores the entire working view without adding a document edit.
+    std::function<void()> workingCamera();
+    QImage quickPhoto(QSize target,int lighting,int style,double exposureTrim);
     void axisView(int axis,int sign);
     void isometricView();
     void orbitBy(QPointF delta);
@@ -112,7 +117,7 @@ public:
     QVector3D cameraPosition() const { return m_eye; }
     QPointF project(QVector3D v) const;
     bool exportBlender(const QString &path,QString *error);
-    bool exportCycles(const QString &path,const QSize &size,QString *error,int style=0,bool ceiling=false);
+    bool exportCycles(const QString &path,const QSize &size,QString *error,int style=0,bool ceiling=false,int lighting=-1);
     void setWallPainting(bool enabled);
     void showWallPalette();
     void openWallCanvas();
@@ -139,7 +144,7 @@ protected:
     void dragLeaveEvent(QDragLeaveEvent *) override;
     void dropEvent(QDropEvent *) override;
 private:
-    bool exportScene(const QString &path,QString *error,const QSize &cyclesSize={},int style=0,bool ceiling=false);
+    bool exportScene(const QString &path,QString *error,const QSize &cyclesSize={},int style=0,bool ceiling=false,int lighting=-1);
     void rebuild();
     void drawGrid();
     QJsonObject surfacePreview(QJsonObject item,QPointF screen);
@@ -250,6 +255,8 @@ private:
     QMatrix4x4 m_projection;
     QVector3D m_eye,m_target;
     PhotoCamera m_photoCamera;
+    int m_photoLight=-1,m_photoStyle=0;
+    double m_photoAspect=0,m_photoTrim=0;
     bool m_eyeLevel=false,m_insideCamera=false;
     QVector3D m_insidePosition;
     QPointF m_last,m_press,m_grabOffset;

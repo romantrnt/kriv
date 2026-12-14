@@ -191,7 +191,8 @@ static void exerciseMotion(Window &w,const QDir &out){
             && (control->objectName()=="placement-mode"
                 ?head->rect().contains(control->mapTo(head,control->rect().center()))
                 :control->visibleRegion().contains(control->rect().center()));};
-        auto observe=[&](const char *name,bool joined) {
+        const int rowHeight=head->height(),menuHeight=w.menuBar()->height();
+        auto observe=[&](const char *name) {
             frame(name);
             check(head && usable(shade) && usable(viewButton) && usable(mode) && usable(walls)
                   && strip && strip->isVisible() && usable(exact),"header, wall mode and exact input remain reachable");
@@ -199,15 +200,133 @@ static void exerciseMotion(Window &w,const QDir &out){
             qInfo()<<"Header at"<<w.size()<<head->size()<<center(viewButton)<<center(mode)<<center(shade);
             check(qAbs(center(mode)-center(shade))<7 && qAbs(center(walls)-center(shade))<7,
                   "shading never occupies an orphan row");
-            if(joined)check(qAbs(center(viewButton)-center(shade))<7,"View, placement and shading in one line");
+            check(qAbs(center(viewButton)-center(shade))<7 && head->height()==rowHeight &&
+                  w.menuBar()->height()==menuHeight,"View, placement and shading on a single stable row");
+            for(auto *button:w.findChildren<QToolButton *>())if(button->isVisible() &&
+                  (head->isAncestorOf(button)||w.menuBar()->isAncestorOf(button)))
+                check(!button->objectName().contains("_ext_button"),"no overflow button above the room");
+            for(auto *a:w.menuBar()->actions())if(a->isVisible())
+                check(w.menuBar()->actionGeometry(a).right()<w.menuBar()->cornerWidget(Qt::TopRightCorner)->x(),
+                      "all menu names remain beside the workspace controls");
         };
-        w.resize(1260,820);QTest::qWait(230);observe("header-1260",true);
+        w.resize(1260,820);QTest::qWait(230);observe("header-1260");
         check(bar && !bar->isVisible(),"angle mode has no floating focus selector");
         section->trigger();v->showSectionHandles(true);QTest::qWait(160);
-        observe("header-1260-section",true);
+        observe("header-1260-section");
         check(v->wallMode()==Viewport::Section && bar->isVisible(),"section tools only while cutting");
         v->showSectionHandles(false);section->trigger();
-        w.resize(980,720);QTest::qWait(230);observe("header-narrow",false);
+        w.resize(980,720);QTest::qWait(230);observe("header-narrow");
+        w.resize(620,680);QTest::qWait(230);observe("header-minimum");
+        for(int width:{1080,1210,1160,980,1280}){
+            w.resize(width,780);QTest::qWait(90);
+            check(head->height()==rowHeight && w.menuBar()->height()==menuHeight &&
+                  usable(viewButton) && usable(mode) && usable(shade),"resizing either way never changes the header height");
+        }
+        w.resize(1260,820);QTest::qWait(190);
+        const auto camera=v->cameraView();const auto eye=v->cameraPosition();
+        const auto lens=v->photoCamera();const auto selection=d.selection();const auto modeBefore=w.viewMode();
+        const int baseline=d.undo.index();const auto untouched=d.data();
+        v->setFocus();QTest::keyClick(v,Qt::Key_F12);QTest::qWait(450);
+        auto *photo=w.findChild<FinalRenderDialog *>("final-render-dialog");
+        check(photo && photo->isVisible() && !photo->isWindow() && !photo->isModal() && photo->window()==&w,
+              "F12 is a page of this editor, not a modal window");
+        auto *preview=photo->findChild<QLabel *>("render-preview");
+        auto *time=photo->findChild<QComboBox *>("photo-time");
+        auto *advanced=photo->findChild<QToolButton *>("render-advanced-toggle");
+        auto *reset=photo->findChild<QToolButton *>("photo-reset");
+        auto *save=photo->findChild<QPushButton *>("save-quick-photo");
+        check(preview && time && advanced && reset && save && save->isEnabled()
+              && !preview->pixmap().isNull() && v->cameraView()==camera && v->cameraPosition()==eye,
+              "opening frame is the existing camera before a CPU render");
+        frame("photo-entry");
+        time->setCurrentIndex(1);QTest::qWait(300);
+        const auto day=preview->pixmap().toImage();
+        time->setCurrentIndex(3);QTest::qWait(300);
+        const auto dusk=preview->pixmap().toImage();
+        const auto sample=[](const QImage &image){return image.scaled(32,24,Qt::IgnoreAspectRatio,Qt::SmoothTransformation);};
+        const auto am=sample(day),pm=sample(dusk);
+        int distinct=0,different=0;
+        if(!am.isNull() && !pm.isNull())for(int y=3;y<21;++y)for(int x=4;x<28;++x){
+            distinct+=am.pixel(x,y)!=am.pixel(0,0);
+            different+=am.pixel(x,y)!=pm.pixel(x,y);
+        }
+        check(distinct>15 && different>15 && d.data()==untouched && d.undo.index()==baseline,
+              "photo time changes real GL pixels without changing room lighting");
+        QTest::mouseClick(advanced,Qt::LeftButton);QTest::qWait(130);
+        const auto at=preview->rect().center();
+        QTest::mousePress(preview,Qt::LeftButton,{},at);
+        QTest::mouseMove(preview,at+QPoint(24,6),40);
+        QTest::mouseRelease(preview,Qt::LeftButton,{},at+QPoint(24,6));
+        QTest::qWait(220);
+        check(v->cameraView()!=camera && photo->findChild<QSpinBox *>("render-samples")->isVisible(),
+              "aim photo directly with advanced parameters in the same workspace");
+        frame("photo-manual");
+        QString photoError;
+        const auto quick=out.filePath("photo-quick.png");
+        check(photo->savePreview(quick,&photoError) && !QImage(quick).isNull() &&
+              !photo->savePreview(out.filePath("not-an-image.kriv"),&photoError) &&
+              !QFile::exists(out.filePath("not-an-image.kriv")),"save viewport as a separate PNG; never replace a project");
+        QTest::mouseClick(reset,Qt::LeftButton);QTest::qWait(180);
+        check(v->cameraView()==camera,"reset photo framing without moving the user's eye");
+        // Record an actual named preset, then import an independent JSON
+        // derivative via the same dialog used by the Photo workspace.
+        auto *presets=photo->findChild<QPushButton *>("render-presets");
+        auto *fov=photo->findChild<QDoubleSpinBox *>("photo-fov");
+        check(presets && fov,"render profiles available on the main page");
+        bool savedNamed=false;
+        QTimer::singleShot(70,photo,[&]{
+            auto *dialog=qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            if(!dialog)return;
+            auto *button=dialog->findChild<QPushButton *>("save-render-preset");
+            auto *list=dialog->findChild<QListWidget *>("render-preset-list");
+            if(button && list){
+                QTimer::singleShot(70,dialog,[]{
+                    if(auto *input=qobject_cast<QInputDialog *>(QApplication::activeModalWidget())){
+                        input->setTextValue("Dusk");input->accept();
+                    }
+                });
+                button->click();
+                savedNamed=list->currentItem() && list->currentItem()->text()=="Dusk";
+            }
+            dialog->reject();
+        });
+        presets->click();
+        const auto stored=QSettings().value("renderPresets/itemsV1").toList();
+        check(savedNamed && !stored.isEmpty() && d.data()==untouched,"named photo preset saved without applying");
+        auto preset=QJsonDocument::fromJson(stored.last().toByteArray()).object();
+        check(preset["lighting"].toInt()==2,"saved preset includes the photo lighting override");
+        preset["name"]="Late afternoon";preset["lighting"]=d.room()["lighting"].toInt()==1?0:1;
+        auto settings=preset["render"].toObject();settings["fov"]=49.5;settings["samples"]=12;preset["render"]=settings;
+        QTemporaryDir exchange;
+        QFile profile(exchange.filePath("afternoon.json"));
+        const auto bytes=QJsonDocument(preset).toJson();
+        check(exchange.isValid() && profile.open(QIODevice::WriteOnly) && profile.write(bytes)==bytes.size(),"prepare portable preset");
+        profile.close();
+        bool imported=false;
+        QTimer::singleShot(70,photo,[&]{
+            auto *dialog=qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            if(!dialog)return;
+            auto *apply=dialog->findChild<QPushButton *>("apply-render-preset");
+            auto *list=dialog->findChild<QListWidget *>("render-preset-list");
+            imported=list && apply && dropLocalJson(dialog,profile.fileName()) && list->currentItem() &&
+                list->currentItem()->text()=="Late afternoon" && d.data()==untouched && apply->isEnabled();
+            if(imported)apply->click();else dialog->reject();
+        });
+        presets->click();QTest::qWait(240);
+        check(imported && photo->isVisible() && time->currentIndex()==0 && fov->value()==49.5 &&
+              d.room()["lighting"]==preset["lighting"] && d.data()["objects"]==untouched["objects"] &&
+              v->cameraPosition()==eye && d.selection()==selection && d.undo.index()==baseline+1,
+              "drop is inert until Apply, lighting is undoable, camera position and geometry stay put");
+        d.undo.undo();QTest::qWait(150);
+        check(d.data()==untouched,"one undo reverses imported project lighting");
+        w.resize(980,720);QTest::qWait(180);frame("photo-narrow");
+        photo->findChild<QDoubleSpinBox *>("photo-fov")->setValue(57);QTest::qWait(160);
+        auto *back=photo->findChild<QToolButton *>("back-to-editor");
+        QTest::mouseClick(back,Qt::LeftButton);QTest::qWait(300);
+        check(w.viewMode()==modeBefore && v->isVisible() && v->cameraView()==camera &&
+              v->photoCamera().fieldOfView==lens.fieldOfView && d.selection()==selection &&
+              d.undo.index()==baseline && d.data()==untouched && usable(exact),
+              "leaving Photo restores the editor, lens, camera, selection and history");
         w.resize(fullSize);QTest::qWait(190);
     }
     auto *preset=w.findChild<QComboBox *>("light-preset");

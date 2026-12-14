@@ -1725,6 +1725,23 @@ bool Document::setWindowLook(QJsonObject look,bool storeCopy) {
     state["room"]=shell;
     edit(state,storeCopy?tr("Save lighting copy"):tr("Window light"),selection());return true;
 }
+bool Document::applyRenderPreset(int lighting, bool interior, const QJsonObject &look) {
+    auto shell=room();
+    if(outline(shell).isEmpty() || lighting<0 || lighting>2 || !validWindowLook(look))return false;
+    auto state=data();
+    shell["lighting"]=lighting;
+    auto merged=shell["windowLook"].toObject();
+    const auto known=defaultWindowLook();
+    for(auto it=known.begin();it!=known.end();++it)merged.remove(it.key());
+    for(auto it=look.begin();it!=look.end();++it)if(known.contains(it.key()))merged.insert(it.key(),it.value());
+    shell["windowLook"]=merged;
+    if(interior)shell["renderStyle"]="interior";
+    else shell.remove("renderStyle");
+    state["version"]=std::max(5,state.value("version").toInt());
+    state["room"]=shell;
+    edit(state,tr("Apply render preset"),selection());
+    return true;
+}
 void Document::setLighting(int preset) {
     auto next=data(), properties=room();
     properties.insert("lighting",std::clamp(preset,0,2));

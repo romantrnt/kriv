@@ -1,4 +1,5 @@
 #include "ui_icons.hpp"
+#include "shortcut_text.hpp"
 #include "ui_preferences.hpp"
 #include "user_settings.hpp"
 #include "asset_library.hpp"
@@ -16,7 +17,10 @@
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QKeySequenceEdit>
+#include <QMouseEvent>
+#include <QSignalBlocker>
 #include <QFrame>
 #include <QScrollBar>
 #include <QToolButton>
@@ -34,9 +38,117 @@
 #include <QThread>
 #include <QVBoxLayout>
 #include <functional>
+#include <initializer_list>
+#include <utility>
 #include <algorithm>
 namespace kriv {
 namespace {
+// Keep Qt's layout-aware recorder and two-stroke timer. A click arms the
+// current cell without first clearing it. Its staged value survives Esc.
+class ShortcutCell final : public QKeySequenceEdit {
+    Q_DECLARE_TR_FUNCTIONS(kriv::PreferencesDialog)
+    QLineEdit *entry;
+    QKeySequence before;
+    QString issue;
+    bool armed=false,pending=false;
+public:
+    ShortcutCell(const QKeySequence &keys,const QString &title,int limit,QWidget *parent)
+        :QKeySequenceEdit(keys,parent),entry(findChild<QLineEdit *>()){
+        setAccessibleName(title);
+#if QT_VERSION >= QT_VERSION_CHECK(6,5,0)
+        setMaximumSequenceLength(limit);
+#endif
+        setClearButtonEnabled(limit>1);
+        entry->setAlignment(Qt::AlignCenter);
+        entry->setCursor(Qt::PointingHandCursor);
+        entry->installEventFilter(this);
+        connect(this,&QKeySequenceEdit::keySequenceChanged,this,[this]{if(!armed)display();});
+        connect(this,&QKeySequenceEdit::editingFinished,this,[this]{finish();});
+        connect(entry,&QLineEdit::textEdited,this,[this](const QString &text){
+            if(text.isEmpty() && armed){clear();finish();}
+        });
+        finish();
+    }
+    // Even assigning the same sequence resets Qt's own prompt and display.
+    void resetTo(const QKeySequence &keys){setKeySequence(keys);finish();}
+    void warn(const QString &message){issue=message;feedback();}
+private:
+    void feedback(){
+        const auto hint=armed?tr("Press a shortcut. Esc cancels."):
+            issue.isEmpty()?tr("Click or press Enter to record a shortcut."):issue;
+        setAccessibleDescription(hint);
+        setToolTip(accessibleName()+"\n"+hint);
+        entry->setToolTip(toolTip());
+        const auto style=armed?QStringLiteral("QLineEdit { border-color:palette(text); background:palette(button); }"):
+            issue.isEmpty()?QString{}:QStringLiteral("QLineEdit { border-color:#c7824f; }");
+        if(entry->styleSheet()!=style)entry->setStyleSheet(style);
+    }
+    void display(){
+        // Setting the visual spelling must not clear or rebind a Qt key.
+        const QSignalBlocker guard(entry);
+        entry->setPlaceholderText("+");
+        const auto prompt=isClearButtonEnabled()?tr("Press keys…"):QStringLiteral("…");
+        entry->setText(armed && !pending?prompt:shortcutText(keySequence()));
+        entry->deselect();
+    }
+    void arm(){
+        if(armed)return;
+        before=keySequence();armed=true;pending=false;
+        setProperty("recording",true);display();feedback();
+    }
+    void finish(){
+        armed=pending=false;setProperty("recording",false);display();feedback();
+    }
+    bool eventFilter(QObject *object,QEvent *event) override {
+        if(object==entry && (event->type()==QEvent::MouseButtonPress || event->type()==QEvent::MouseButtonDblClick) &&
+           static_cast<QMouseEvent *>(event)->button()==Qt::LeftButton){
+            setFocus(Qt::MouseFocusReason);arm();return true;
+        }
+        return QKeySequenceEdit::eventFilter(object,event);
+    }
+    void mousePressEvent(QMouseEvent *event) override {
+        if(event->button()==Qt::LeftButton){setFocus(Qt::MouseFocusReason);arm();event->accept();}
+        else QKeySequenceEdit::mousePressEvent(event);
+    }
+    void keyPressEvent(QKeyEvent *event) override {
+        if(event->isAutoRepeat()){event->accept();return;}
+        const auto key=event->key();
+        if((key==Qt::Key_Tab || key==Qt::Key_Backtab) && !(event->modifiers()&~Qt::ShiftModifier)){
+            focusNextPrevChild(key==Qt::Key_Tab && !(event->modifiers()&Qt::ShiftModifier));
+            event->accept();return;
+        }
+        if(!event->modifiers()){
+            if(key==Qt::Key_Escape){
+                if(!armed){event->ignore();return;}
+                setKeySequence(before);finish();event->accept();return;
+            }
+            if(key==Qt::Key_Return || key==Qt::Key_Enter || (!armed && key==Qt::Key_Space)){
+                if(armed && pending){
+                    // Stop Qt's pending second stroke, just as its timer would.
+                    const auto keys=keySequence();setKeySequence(keys);
+                    emit keySequenceChanged(keys);emit editingFinished();
+                }
+                else arm();
+                event->accept();return;
+            }
+            if(!armed && key==Qt::Key_Backspace && isClearButtonEnabled()){
+                clear();emit editingFinished();event->accept();return;
+            }
+        }
+        arm();
+        // A modifier on its own isn't a replacement. In particular, moving
+        // focus after holding Ctrl or Super must leave the old binding intact.
+        if(key==Qt::Key_Control || key==Qt::Key_Shift || key==Qt::Key_Alt || key==Qt::Key_Meta ||
+           key==Qt::Key_AltGr){event->accept();return;}
+        pending=true;
+        // Qt briefly clears the old binding before constructing the first chord.
+        // Validate on completion, not against that intermediate empty sequence.
+        const QSignalBlocker guard(this);
+        QKeySequenceEdit::keyPressEvent(event);
+        display();
+    }
+};
+
 class PreferencesDialog final : public QDialog {
     Q_DECLARE_TR_FUNCTIONS(kriv::PreferencesDialog)
     struct Row {QWidget *widget;QString words,key;std::function<QVariant()> get;std::function<void(QVariant)> set;};
@@ -51,8 +163,10 @@ class PreferencesDialog final : public QDialog {
     QListWidget *categories;QLineEdit *search;QLabel *status,*noResults;QDialogButtonBox *buttons=nullptr;
     QComboBox *theme,*language;QListWidget *libraries;
     QVector<Group> groups;
-    QMap<QAction *,QKeySequenceEdit *> shortcuts,alternates;
-    QKeySequenceEdit *axisEdits[3]{};
+    QMap<QAction *,ShortcutCell *> shortcuts,alternates;
+    ShortcutCell *axisEdits[3]{};
+    QMap<ShortcutCell *,QLabel *> keyWarnings;
+    QList<ShortcutCell *> invalidKeys;
     QString originalTheme;
 public:
     PreferencesDialog(UiPreferences &p,QWidget *parent):QDialog(parent),prefs(p),originalTheme(p.theme()) {
@@ -96,7 +210,7 @@ public:
         check(navigation,tr("Reveal furniture behind walls in Planner (By angle)"),"navigation/reveal");
         check(navigation,tr("Rotate held items with the wheel in Planner"),"navigation/turnWheel");
         number(navigation,tr("Rotation per notch (°), Shift for 1°"),"navigation/turnDegrees",1,90,0,1);
-        const int keys=group(tr("Controls"),tr("Search by name or key. Shortcuts can have a primary and an alternative. During a move or in the transform wheel, use one letter per axis."));
+        const int keys=group(tr("Controls"),tr("Click a binding or press Enter. Esc cancels. Use one letter per axis."));
         auto *controlPage=groups[keys].widget;
         controlPage->setObjectName("controls-page");
         groups[keys].layout->setSpacing(2);
@@ -112,14 +226,10 @@ public:
         for(int i=0;i<3;++i){
             const auto axis=QStringLiteral("XYZ").mid(i,1);
             const auto key="controls/axis"+axis;
-            auto *edit=axisEdits[i]=new QKeySequenceEdit(axes);
+            auto *edit=axisEdits[i]=new ShortcutCell(QKeySequence(userPreference(key).toString(),QKeySequence::PortableText),
+                                                    tr("Move axis %1").arg(axis),1,axes);
             edit->setObjectName("preference-"+key);
-            edit->setAccessibleName(tr("Move axis %1").arg(axis));
-            edit->setKeySequence(QKeySequence(userPreference(key).toString(),QKeySequence::PortableText));
-#if QT_VERSION >= QT_VERSION_CHECK(6,5,0)
-            edit->setMaximumSequenceLength(1);
-#endif
-            connect(edit,&QKeySequenceEdit::keySequenceChanged,this,[this]{validate();});
+            connect(edit,&QKeySequenceEdit::keySequenceChanged,this,[this,edit]{validate(edit);});
             auto *marker=new QLabel(axis,axes);marker->setBuddy(edit);
             axisLine->addWidget(marker);axisLine->addWidget(edit,1);
         }
@@ -131,6 +241,7 @@ public:
             for(auto *item:axisEdits)chords.append(item->keySequence().toString());
             return chords.join(" ");
         },[](QVariant){});
+        warningRow(groups[keys].rows.last().widget,{axisEdits[0],axisEdits[1],axisEdits[2]});
         auto *fixed=gestureNotes=new QLabel(tr("Esc cancels, Enter confirms, Ctrl moves smoothly. Left drag selects or moves. Right click opens actions or cancels. Double-click opens the paint palette. System shortcuts stay with the OS."),this);
         fixed->setWordWrap(true);
         guide=new QToolButton(controlPage);
@@ -180,51 +291,38 @@ public:
                 const auto stored=path+(slot?"-alt":"");
                 return config.contains(path)?QKeySequence(config.value(stored).toString(),QKeySequence::PortableText):a->shortcuts().value(slot);
             };
-            auto *edit=new QKeySequenceEdit(binding(0),this);edit->setObjectName("shortcut-"+a->objectName());edit->setClearButtonEnabled(true);
-#if QT_VERSION >= QT_VERSION_CHECK(6,5,0)
-            edit->setMaximumSequenceLength(2);
-#endif
-            shortcuts.insert(a,edit);
+            const QString label=QString(a->text()).remove('&');
             auto *pair=new QWidget(this);
             auto *line=new QHBoxLayout(pair);line->setContentsMargins(0,0,0,0);
-            auto *alt=new QKeySequenceEdit(binding(1),pair);
-            alt->setObjectName("alternate-"+a->objectName());alt->setClearButtonEnabled(true);
-#if QT_VERSION >= QT_VERSION_CHECK(6,5,0)
-            alt->setMaximumSequenceLength(2);
-#endif
-            alternates.insert(a,alt);
-            const QString label=QString(a->text()).remove('&');
-            edit->setAccessibleName(label);alt->setAccessibleName(tr("Alternative for %1").arg(label));
-            alt->setToolTip(alt->accessibleName());
+            auto *edit=new ShortcutCell(binding(0),label,2,pair);
+            auto *alt=new ShortcutCell(binding(1),tr("Alternative for %1").arg(label),2,pair);
+            edit->setObjectName("shortcut-"+a->objectName());
+            alt->setObjectName("alternate-"+a->objectName());
+            shortcuts.insert(a,edit);alternates.insert(a,alt);
             auto *resetKey=new QPushButton(outlineIcon("history"),QString(),pair);
             resetKey->setObjectName("reset-"+a->objectName());
             resetKey->setAccessibleName(tr("Reset %1").arg(label));
             resetKey->setToolTip(resetKey->accessibleName());
-            resetKey->setAutoDefault(false);resetKey->setFixedSize(27,26);
+            resetKey->setAutoDefault(false);resetKey->setFlat(true);resetKey->setFixedSize(27,26);
             line->setSpacing(6);
             line->addWidget(edit,1);line->addWidget(alt,1);line->addWidget(resetKey);
-            for(auto *key:{edit,alt}) {
-                if(auto *entry=key->findChild<QLineEdit *>()) {
-                    // Qt's normal recorder stays in charge of focus, shortcuts
-                    // and accessibility. Unbound slots need no repeated sentence.
-                    entry->setPlaceholderText("+");
-                    entry->setAlignment(Qt::AlignCenter);
-                }
-                key->setToolTip(key->accessibleName());
-            }
             const auto defaults=a->property("factoryShortcuts").toStringList();
             connect(resetKey,&QPushButton::clicked,this,[edit,alt,defaults]{
-                edit->setKeySequence(QKeySequence(defaults.value(0),QKeySequence::PortableText));
-                alt->setKeySequence(QKeySequence(defaults.value(1),QKeySequence::PortableText));
+                edit->resetTo(QKeySequence(defaults.value(0),QKeySequence::PortableText));
+                alt->resetTo(QKeySequence(defaults.value(1),QKeySequence::PortableText));
             });
-            row(keys,label,pair,{},[edit,alt]{return edit->keySequence().toString()+" "+alt->keySequence().toString();},[](QVariant){});
+            row(keys,label,pair,{},[edit,alt]{
+                return shortcutText(edit->keySequence())+" "+shortcutText(alt->keySequence())+" "+
+                       edit->keySequence().toString()+" "+alt->keySequence().toString();
+            },[](QVariant){});
             auto *wrap=groups[keys].rows.last().widget;
             wrap->layout()->setContentsMargins(0,1,0,1);
             commandsByRow.insert(wrap,a);
+            warningRow(wrap,{edit,alt});
             auto refreshReset=[this,resetKey,a] {resetKey->setEnabled(modified(a));};
             refreshReset();
             for(auto *key:{edit,alt}) {
-                connect(key,&QKeySequenceEdit::keySequenceChanged,this,[this,refreshReset]{refreshReset();validate();});
+                connect(key,&QKeySequenceEdit::keySequenceChanged,this,[this,key,refreshReset]{refreshReset();validate(key);});
                 // Keep the edited row in place while recording a chord.
                 connect(key,&QKeySequenceEdit::editingFinished,this,[this]{if(assignment->currentIndex())filter();});
             }
@@ -240,6 +338,7 @@ public:
         number(recovery,tr("Write recovery after idle (ms)"),"recovery/idleMs",250,60000,0,250);
         const int viewport=group(tr("Viewport"),tr("Default view is used in new application windows. Grid and construction-axis visibility apply to the current plan as well."));
         combo(viewport,tr("Initial view"),"viewport/defaultMode",{{tr("Plan"),"plan"},{tr("Solid"),"solid"},{tr("Material"),"material"}});
+        combo(viewport,tr("Initial furniture placement"),"viewport/defaultPlacement",{{tr("Free"),"free"},{tr("Planner"),"planner"}});
         check(viewport,tr("Show plan grid"),"viewport/grid");check(viewport,tr("Show construction axes"),"viewport/datums");
         const int render=group(tr("Rendering and output"),tr("Defaults for newly opened PNG dialogs. Project lighting, materials and camera remain in the document."));
         number(render,tr("Width (px)"),"render/width",32,8192,0,16);number(render,tr("Height (px)"),"render/height",32,8192,0,16);
@@ -249,6 +348,8 @@ public:
         connect(directory,&QLineEdit::textChanged,this,[this]{validate();});connect(fileName,&QLineEdit::textChanged,this,[this]{validate();});
         const int library=group(tr("Libraries"),tr("Check a pack to enable it. Changes apply to the catalog only. Projects keep placed models. Keep each manifest with its files."));
         auto *page=groups[library].layout;
+        combo(library,tr("Quick catalog layout for new projects"),"catalog/defaultDensity",
+              {{tr("Remember by view"),"auto"},{tr("List"),"list"},{tr("Grid"),"grid"}});
         libraries=new QListWidget(this);libraries->setObjectName("preferences-libraries");
         libraries->setMinimumHeight(108);libraries->setTextElideMode(Qt::ElideMiddle);page->addWidget(libraries);
         auto *libraryButtons=new QHBoxLayout;
@@ -324,6 +425,13 @@ public:
     }
     ~PreferencesDialog(){prefs.applyTheme(originalTheme);}
 private:
+    void warningRow(QWidget *row,std::initializer_list<ShortcutCell *> fields){
+        auto *note=new QLabel(row);
+        note->setObjectName("key-conflict");note->setTextFormat(Qt::PlainText);
+        note->setWordWrap(true);note->hide();
+        static_cast<QFormLayout *>(row->layout())->setWidget(1,QFormLayout::FieldRole,note);
+        for(auto *field:fields)keyWarnings.insert(field,note);
+    }
     bool modified(QAction *action) const {
         const auto defaults=action->property("factoryShortcuts").toStringList();
         return shortcuts.value(action)->keySequence()!=QKeySequence(defaults.value(0),QKeySequence::PortableText) ||
@@ -367,58 +475,78 @@ private:
             if(any)++matches;
         }
         noResults->setVisible(matches==0);
+        if(!invalidKeys.isEmpty())validate();
         if(auto *scroll=findChild<QScrollArea *>("preferences-content"))
             if(!query.isEmpty() || categories->currentRow()!=2)scroll->verticalScrollBar()->setValue(0);
     }
     void resetAxes(){
-        for(int i=0;i<3;++i)axisEdits[i]->setKeySequence(QKeySequence(QStringLiteral("XYZ").mid(i,1)));
+        for(int i=0;i<3;++i)axisEdits[i]->resetTo(QKeySequence(QStringLiteral("XYZ").mid(i,1)));
     }
     void reset(int index,int keys,int library){if(index<0||index>=groups.size())return;for(auto &r:groups[index].rows)if(!r.key.isEmpty())r.set(preferenceDefaults().value(r.key));if(index==0){theme->setCurrentIndex(0);language->setCurrentIndex(0);}if(index==keys){resetAxes();findChild<QComboBox *>("controls-camera")->setCurrentIndex(1);}if(index==keys)for(auto i=shortcuts.begin();i!=shortcuts.end();++i){
         const auto defaults=i.key()->property("factoryShortcuts").toStringList();
-        i.value()->setKeySequence(QKeySequence(defaults.value(0),QKeySequence::PortableText));
-        alternates[i.key()]->setKeySequence(QKeySequence(defaults.value(1),QKeySequence::PortableText));
+        i.value()->resetTo(QKeySequence(defaults.value(0),QKeySequence::PortableText));
+        alternates[i.key()]->resetTo(QKeySequence(defaults.value(1),QKeySequence::PortableText));
     }if(index==library)libraries->clear();validate();filter();}
-    QString problem() const {
-        QList<QPair<QAction *,QKeySequence>> values;
+    struct Issue {QString message;ShortcutCell *first=nullptr,*second=nullptr;};
+    Issue problem() const {
+        struct Binding {QAction *action;QKeySequence key;ShortcutCell *field;};
+        QList<Binding> values;
         for(auto i=shortcuts.begin();i!=shortcuts.end();++i){
             const auto primary=i.value()->keySequence(),alternate=alternates.value(i.key())->keySequence();
             if(!primary.isEmpty() && !alternate.isEmpty() &&
                (primary.matches(alternate)!=QKeySequence::NoMatch || alternate.matches(primary)!=QKeySequence::NoMatch))
-                return tr("Shortcut conflict: %1 / %2").arg(i.key()->text(),alternate.toString());
-            values.append({i.key(),primary});values.append({i.key(),alternate});
+                return {tr("Shortcut conflict: %1 / %2").arg(i.key()->text(),shortcutText(alternate)),
+                        i.value(),alternates.value(i.key())};
+            values.append({i.key(),primary,i.value()});values.append({i.key(),alternate,alternates.value(i.key())});
         }
-        if(parentWidget())for(auto *a:parentWidget()->findChildren<QAction *>())if(!shortcuts.contains(a)&&!a->shortcut().isEmpty())for(const auto &sequence:a->shortcuts())values.append({a,sequence});
+        if(parentWidget())for(auto *a:parentWidget()->findChildren<QAction *>())if(!shortcuts.contains(a)&&!a->shortcut().isEmpty())for(const auto &sequence:a->shortcuts())values.append({a,sequence,nullptr});
         for(int i=0;i<3;++i) {
             const auto seq=axisEdits[i]->keySequence();
             if(seq.count()!=1 || seq[0].keyboardModifiers() || seq[0].key()<Qt::Key_A || seq[0].key()>Qt::Key_Z)
-                return tr("Use a single letter A–Z for each movement axis.");
+                return {tr("Use a single letter A–Z for each movement axis."),axisEdits[i]};
             for(int j=0;j<i;++j)if(axisEdits[j]->keySequence()==seq)
-                return tr("Shortcut conflict: %1 / %2").arg(axisEdits[j]->accessibleName(),axisEdits[i]->accessibleName());
-            for(const auto &[action,binding]:values)if(!binding.isEmpty() && seq.matches(binding)!=QKeySequence::NoMatch)
-                return tr("Shortcut conflict: %1 / %2").arg(axisEdits[i]->accessibleName(),action->text());
+                return {tr("Shortcut conflict: %1 / %2").arg(axisEdits[j]->accessibleName(),axisEdits[i]->accessibleName()),axisEdits[j],axisEdits[i]};
+            for(const auto &[action,binding,field]:values)if(!binding.isEmpty() && seq.matches(binding)!=QKeySequence::NoMatch)
+                return {tr("Shortcut conflict: %1 / %2").arg(axisEdits[i]->accessibleName(),action->text()),axisEdits[i],field};
         }
-        for(const auto &[a,seq]:values)if(!seq.isEmpty()){
+        for(const auto &[a,seq,field]:values)if(!seq.isEmpty()){
             if(!shortcuts.contains(a) || a->property("factoryShortcuts").toStringList().contains(seq.toString(QKeySequence::PortableText)))continue;
             const auto chord=seq[0];
             if((!chord.keyboardModifiers() && (chord.key()==Qt::Key_Escape || chord.key()==Qt::Key_Enter ||
                 chord.key()==Qt::Key_Return || chord.key()==Qt::Key_Tab || chord.key()==Qt::Key_Backtab)) ||
                 (chord.key()==Qt::Key_F4 && chord.keyboardModifiers()==Qt::AltModifier))
-                return tr("Reserved shortcut %1").arg(seq.toString(QKeySequence::NativeText));
+                return {tr("Reserved shortcut %1").arg(shortcutText(seq)),field};
         }
         for(int i=0;i<values.size();++i)for(int j=i+1;j<values.size();++j){
-            const auto &[a,first]=values.at(i);const auto &[b,second]=values.at(j);
+            const auto &[a,first,left]=values.at(i);const auto &[b,second,right]=values.at(j);
             if(a==b || first.isEmpty() || second.isEmpty())continue;
             if(first.matches(second)==QKeySequence::NoMatch && second.matches(first)==QKeySequence::NoMatch)continue;
             if(first==QKeySequence("G") && first==second &&
                ((a->objectName()=="grab-selection" && b->objectName()=="draw-profile") ||
                 (b->objectName()=="grab-selection" && a->objectName()=="draw-profile")))continue;
-            return tr("Shortcut conflict: %1 / %2").arg(QString(a->text()).remove('&'),QString(b->text()).remove('&'));
+            return {tr("Shortcut conflict: %1 / %2").arg(QString(a->text()).remove('&'),QString(b->text()).remove('&')),left,right};
         }
-        for(const auto &g:groups)for(const auto &r:g.rows){if(r.key=="render/fileName"){const auto name=r.get().toString();if(name.isEmpty()||QFileInfo(name).fileName()!=name||!name.endsWith(".png",Qt::CaseInsensitive))return tr("Use a PNG file name without folders.");}if(r.key=="render/outputDirectory"){const auto path=r.get().toString();if(!path.isEmpty()&&(!QFileInfo(path).isDir()||!QFileInfo(path).isWritable()))return tr("Choose an existing writable output folder.");}}
+        for(const auto &g:groups)for(const auto &r:g.rows){if(r.key=="render/fileName"){const auto name=r.get().toString();if(name.isEmpty()||QFileInfo(name).fileName()!=name||!name.endsWith(".png",Qt::CaseInsensitive))return {tr("Use a PNG file name without folders.")};}if(r.key=="render/outputDirectory"){const auto path=r.get().toString();if(!path.isEmpty()&&(!QFileInfo(path).isDir()||!QFileInfo(path).isWritable()))return {tr("Choose an existing writable output folder.")};}}
         return {};
     }
-    void validate(){if(!buttons)return;const auto error=problem();status->setText(error);buttons->button(QDialogButtonBox::Ok)->setEnabled(error.isEmpty());buttons->button(QDialogButtonBox::Apply)->setEnabled(error.isEmpty());}
-    bool save(){const auto error=problem();if(!error.isEmpty()){status->setText(error);return false;}QSettings s;for(const auto &g:groups)for(const auto &r:g.rows)if(!r.key.isEmpty())s.setValue("preferences/"+r.key,r.get());for(auto i=shortcuts.begin();i!=shortcuts.end();++i){const auto key="preferences/shortcuts/"+i.key()->objectName();const auto value=i.value()->keySequence().toString(QKeySequence::PortableText);const auto second=alternates[i.key()]->keySequence().toString(QKeySequence::PortableText);
+    void validate(ShortcutCell *changed=nullptr){
+        if(!buttons)return;
+        const auto error=problem();
+        for(auto *key:std::as_const(invalidKeys)){
+            key->warn({});keyWarnings.value(key)->hide();
+        }
+        invalidKeys.clear();
+        QLabel *nearby=nullptr;
+        for(auto *key:{error.first,error.second})if(key){
+            key->warn(error.message);invalidKeys.append(key);
+            if(key->isVisibleTo(this) && (!nearby || key==changed || (!changed && key->hasFocus())))nearby=keyWarnings.value(key);
+        }
+        if(nearby){nearby->setText(error.message);nearby->show();}
+        status->setText(nearby?QString():error.message);
+        buttons->button(QDialogButtonBox::Ok)->setEnabled(error.message.isEmpty());
+        buttons->button(QDialogButtonBox::Apply)->setEnabled(error.message.isEmpty());
+    }
+    bool save(){if(!problem().message.isEmpty()){validate();return false;}QSettings s;for(const auto &g:groups)for(const auto &r:g.rows)if(!r.key.isEmpty())s.setValue("preferences/"+r.key,r.get());for(auto i=shortcuts.begin();i!=shortcuts.end();++i){const auto key="preferences/shortcuts/"+i.key()->objectName();const auto value=i.value()->keySequence().toString(QKeySequence::PortableText);const auto second=alternates[i.key()]->keySequence().toString(QKeySequence::PortableText);
         const auto defaults=i.key()->property("factoryShortcuts").toStringList();
         if(value==defaults.value(0) && second==defaults.value(1)){s.remove(key);s.remove(key+"-alt");}
         else{s.setValue(key,value);s.setValue(key+"-alt",second);}}

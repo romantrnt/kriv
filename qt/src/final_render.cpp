@@ -1,6 +1,7 @@
 #include "ui_icons.hpp"
 #include "user_settings.hpp"
 #include "final_render.hpp"
+#include "render_presets.hpp"
 #include "cycles_display.hpp"
 #include "render_colour.hpp"
 #include "viewport.hpp"
@@ -28,6 +29,13 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QResizeEvent>
+#include <QScrollArea>
+#include <QMouseEvent>
+#include <QWheelEvent>
+#include <QShortcut>
+#include <QSplitter>
+#include <QDateTime>
+#include <QBoxLayout>
 #include <QSaveFile>
 #include <QSpinBox>
 #include <QStandardPaths>
@@ -140,15 +148,57 @@ private:
 };
 }
 
-FinalRenderDialog::FinalRenderDialog(Viewport &viewport,QWidget *parent)
+FinalRenderDialog::FinalRenderDialog(Viewport &viewport,QWidget *parent,Document *document)
     : QDialog(parent),m_viewport(viewport) {
     setWindowTitle(tr("Final render"));
-    resize(720,640);
-    auto *layout=new QVBoxLayout(this);
+    // Keep the existing cancellation and output lifecycle but own no native
+    // top-level window. All controls belong to the main editor's page stack.
+    setWindowFlags(Qt::Widget);
+    auto *page=new QVBoxLayout(this);page->setContentsMargins(0,0,0,0);page->setSpacing(2);
+    auto *top=new QFrame(this);top->setObjectName("photo-header");
+    auto *line=new QHBoxLayout(top);line->setContentsMargins(6,3,8,3);line->setSpacing(8);
+    auto *back=new QToolButton(top);back->setObjectName("back-to-editor");
+    back->setArrowType(Qt::LeftArrow);back->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    back->setText(tr("Back to editor"));back->setToolTip(tr("Return to the working camera (Esc)"));
+    line->addWidget(back);
+    m_info=new QLabel(tr("Photo"),top);m_info->setObjectName("photo-frame-info");
+    m_info->setMinimumWidth(0);m_info->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+    line->addWidget(m_info,1);
+    auto *reset=new QToolButton(top);reset->setObjectName("photo-reset");
+    reset->setText(tr("Reset camera"));line->addWidget(reset);
+    connect(reset,&QToolButton::clicked,this,[this,restore=m_viewport.workingCamera()]{
+        if(m_running)return;
+        restore();
+        const auto lens=m_viewport.photoCamera();
+        m_fov->setValue(lens.fieldOfView);m_focus->setValue(lens.focusDistance*1000);
+        m_aperture->setValue(lens.fStop>0?lens.fStop:2.8);m_dof->setChecked(lens.fStop>0);
+        refreshPhoto();
+    });
+    m_snapshot=new QPushButton(tr("Save preview…"),top);m_snapshot->setObjectName("save-quick-photo");
+    m_snapshot->setToolTip(tr("Save a clean viewport PNG, without starting Cycles."));
+    m_snapshot->setAutoDefault(false);line->addWidget(m_snapshot);
+    connect(back,&QToolButton::clicked,this,&FinalRenderDialog::reject);
+    auto *escape=new QShortcut(QKeySequence(Qt::Key_Escape),this);
+    escape->setContext(Qt::WidgetWithChildrenShortcut);connect(escape,&QShortcut::activated,this,&FinalRenderDialog::reject);
+    page->addWidget(top);
+    auto *split=new QSplitter(Qt::Horizontal,this);split->setChildrenCollapsible(false);split->setHandleWidth(3);
+    page->addWidget(split,1);
+    auto *stage=new QWidget(split);
+    auto *view=new QVBoxLayout(stage);view->setContentsMargins(0,0,0,0);view->setSpacing(3);
+    auto *scroll=new QScrollArea(split);scroll->setObjectName("photo-inspector");
+    scroll->setWidgetResizable(true);scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setMinimumWidth(255);
+    m_sidebar=new QWidget;scroll->setWidget(m_sidebar);
+    split->addWidget(stage);split->addWidget(scroll);
+    split->setStretchFactor(0,1);split->setStretchFactor(1,0);
+    split->setSizes({820,338});
+    auto *layout=new QVBoxLayout(m_sidebar);layout->setContentsMargins(10,9,10,9);layout->setSpacing(7);
     auto *backend=new QLabel(tr("Cycles runs locally on the CPU"),this);
 
     auto *form=new QFormLayout;
     form->setRowWrapPolicy(QFormLayout::WrapLongRows);
+    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    form->setVerticalSpacing(5);form->setHorizontalSpacing(8);
     auto *outputRow=new QHBoxLayout;
     auto directory=QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
     if (directory.isEmpty() || !QDir(directory).exists()) directory=QDir::homePath();
@@ -160,7 +210,11 @@ FinalRenderDialog::FinalRenderDialog(Viewport &viewport,QWidget *parent)
     outputRow->addWidget(m_browse);
     auto *outputLabel=new QLabel(tr("&PNG output"),this);
     outputLabel->setBuddy(m_output);
-    form->addRow(outputLabel,outputRow);
+    form->addRow(outputLabel);form->addRow(outputRow);
+    m_time=new QComboBox(this);m_time->setObjectName("photo-time");
+    m_time->addItems({tr("From project"),tr("Daylight"),tr("Overcast"),tr("Evening")});
+    m_time->setToolTip(tr("Change the light in this photo without editing the room."));
+    form->addRow(tr("Time of day"),m_time);
     m_style=new QComboBox(this);m_style->setObjectName("render-style");
     m_style->addItems({tr("Scene lighting"),tr("Neutral"),tr("Window light")});
     m_style->setToolTip(tr("This choice affects this render only."));
@@ -187,7 +241,8 @@ FinalRenderDialog::FinalRenderDialog(Viewport &viewport,QWidget *parent)
     details->addRow(backend);details->addRow(tr("&Width"),m_width);details->addRow(tr("&Height"),m_height);details->addRow(tr("&Samples"),m_samples);details->addRow(tr("CPU &threads"),m_threads);
     auto number=[this](const char *name,double low,double high,double value,int decimals){auto *field=new QDoubleSpinBox(m_advanced);field->setObjectName(name);field->setRange(low,high);field->setDecimals(decimals);field->setValue(value);field->setKeyboardTracking(false);return field;};
     m_compensation=number("photo-compensation",-3.,3.,0.,2);m_compensation->setSuffix(" EV");
-    details->addRow(tr("Exposure trim"),m_compensation);
+    m_compensation->setParent(m_sidebar);m_compensation->setSingleStep(.1);
+    form->addRow(tr("Exposure trim"),m_compensation);
     m_smooth=new QCheckBox(tr("Reduce grain"),m_advanced);m_smooth->setObjectName("photo-smooth");
     m_smooth->setToolTip(tr("Apply an edge-aware filter to the final linear image. Fine texture may soften."));
     m_ceiling=new QCheckBox(tr("Interior ceiling"),m_advanced);m_ceiling->setObjectName("photo-ceiling");
@@ -200,47 +255,75 @@ FinalRenderDialog::FinalRenderDialog(Viewport &viewport,QWidget *parent)
     };
     connect(m_style,&QComboBox::currentIndexChanged,this,photoLook);photoLook();
     const auto photo=m_viewport.photoCamera();
-    m_fov=number("photo-fov",15,100,photo.fieldOfView,1);m_fov->setSuffix(tr(" °"));details->addRow(tr("Field of view"),m_fov);
-    auto *eyeRow=new QHBoxLayout;auto *height=number("photo-eye-height",200,10000,1250,0);height->setSuffix(tr(" mm"));auto *eye=new QPushButton(tr("Eye level"),m_advanced);eye->setObjectName("photo-eye-level");eyeRow->addWidget(height);eyeRow->addWidget(eye);details->addRow(tr("Eye height"),eyeRow);connect(eye,&QPushButton::clicked,this,[this,height]{m_viewport.eyeLevel(height->value()/1000);});
+    m_fov=number("photo-fov",15,100,photo.fieldOfView,1);m_fov->setSuffix(tr(" °"));
+    m_fov->setParent(m_sidebar);form->addRow(tr("Field of view"),m_fov);
+    auto *eyeRow=new QHBoxLayout;auto *height=number("photo-eye-height",200,10000,1250,0);height->setSuffix(tr(" mm"));auto *eye=new QPushButton(tr("Eye level"),m_advanced);eye->setObjectName("photo-eye-level");eyeRow->addWidget(height);eyeRow->addWidget(eye);details->addRow(tr("Eye height"),eyeRow);connect(eye,&QPushButton::clicked,this,[this,height]{m_viewport.eyeLevel(height->value()/1000);refreshPhoto();});
     m_dof=new QCheckBox(tr("Depth of field"),m_advanced);m_dof->setObjectName("photo-dof");m_dof->setChecked(photo.fStop>0);details->addRow(m_dof);
     m_focus=number("photo-focus",50,1000000,photo.focusDistance*1000,1);m_focus->setSuffix(tr(" mm"));auto *focusRow=new QHBoxLayout;focusRow->addWidget(m_focus);auto *target=new QPushButton(tr("Focus target"),m_advanced);target->setObjectName("photo-focus-target");target->setIcon(outlineIcon("focus-2"));focusRow->addWidget(target);details->addRow(tr("Focus distance"),focusRow);
     m_aperture=number("photo-aperture",.7,32,photo.fStop>0?photo.fStop:2.8,1);details->addRow(tr("f-stop"),m_aperture);
     const auto changed=[this]{m_focus->setEnabled(m_dof->isChecked());m_aperture->setEnabled(m_dof->isChecked());m_viewport.setPhotoCamera({m_fov->value(),m_focus->value()/1000,m_dof->isChecked()?m_aperture->value():0});};
     connect(m_fov,&QDoubleSpinBox::editingFinished,this,changed);connect(m_focus,&QDoubleSpinBox::editingFinished,this,changed);connect(m_aperture,&QDoubleSpinBox::editingFinished,this,changed);connect(m_dof,&QCheckBox::toggled,this,changed);
-    connect(target,&QPushButton::clicked,this,[this,changed]{m_focus->setValue(m_viewport.focusDistance()*1000);changed();});changed();
+    connect(target,&QPushButton::clicked,this,[this,changed]{m_focus->setValue(m_viewport.focusDistance()*1000);changed();});
+    m_focus->setEnabled(m_dof->isChecked());m_aperture->setEnabled(m_dof->isChecked());
     layout->addWidget(m_advanced);m_advanced->hide();
+    if(document) {
+        auto *presets=new QPushButton(tr("Render presets…"),this);
+        presets->setObjectName("render-presets");
+        presets->setAutoDefault(false);
+        form->addRow(presets);
+        connect(presets,&QPushButton::clicked,this,[this,document,photoLook,changed]{
+            if(running())return;
+            openRenderPresets(this,*document,[this]{
+                return QJsonObject{{"width",m_width->value()},{"height",m_height->value()},
+                    {"samples",m_samples->value()},{"compensation",m_compensation->value()},
+                    {"style",m_style->currentIndex()},{"fov",m_fov->value()},
+                    {"dof",m_dof->isChecked()},{"focusMm",m_focus->value()},{"fStop",m_aperture->value()}};
+            },[this,photoLook,changed](const QJsonObject &o){
+                m_width->setValue(o["width"].toInt());m_height->setValue(o["height"].toInt());
+                m_samples->setValue(o["samples"].toInt());m_compensation->setValue(o["compensation"].toDouble());
+                m_style->setCurrentIndex(o["style"].toInt());m_fov->setValue(o["fov"].toDouble());
+                m_focus->setValue(o["focusMm"].toDouble());m_aperture->setValue(o["fStop"].toDouble());
+                m_dof->setChecked(o["dof"].toBool());changed();photoLook();
+            },m_time->currentIndex()-1,[this]{m_time->setCurrentIndex(0);});
+            refreshPhoto();
+        });
+    }
     connect(m_advancedToggle,&QToolButton::toggled,this,[this](bool open){m_advanced->setVisible(open);m_advancedToggle->setArrowType(open?Qt::DownArrow:Qt::RightArrow);});
 
-    m_preview=new QLabel(tr("The finished image appears here."),this);
+    layout->addStretch();
+    m_preview=new QLabel(tr("Preparing camera…"),stage);
     m_preview->setObjectName("render-preview");
+    m_preview->setCursor(Qt::OpenHandCursor);
+    m_preview->setToolTip(tr("Drag to aim the camera. Scroll to change the field of view."));
+    m_preview->installEventFilter(this);
     m_preview->setAccessibleName(tr("Rendered image preview"));
     m_preview->setAlignment(Qt::AlignCenter);
     m_preview->setWordWrap(true);
-    m_preview->setFrameShape(QFrame::StyledPanel);
+    m_preview->setFrameShape(QFrame::NoFrame);
     m_preview->setMinimumSize(320,180);
     m_preview->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Expanding);
-    layout->addWidget(m_preview,1);
+    view->addWidget(m_preview,1);
     m_status=new QLabel(tr("Choose a PNG destination, then render the current view."),this);
     m_status->setObjectName("render-status");
     m_status->setTextFormat(Qt::PlainText);
     m_status->setWordWrap(true);
     m_status->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    layout->addWidget(m_status);
+    view->addWidget(m_status);
     m_progress=new QProgressBar(this);
     m_progress->setObjectName("render-progress");
     m_progress->setRange(0,1);
     m_progress->setValue(0);
     m_progress->setTextVisible(false);
-    layout->addWidget(m_progress);
+    view->addWidget(m_progress);
     m_details=new QPlainTextEdit(this);
     m_details->setObjectName("render-details");
     m_details->setAccessibleName(tr("Renderer diagnostics"));
     m_details->setReadOnly(true);
     m_details->setMaximumHeight(120);
     m_details->hide();
-    layout->addWidget(m_details);
+    view->addWidget(m_details);
 
-    auto *buttons=new QDialogButtonBox(QDialogButtonBox::Close,this);
+    auto *buttons=new QDialogButtonBox(top);
     m_start=buttons->addButton(tr("&Render"),QDialogButtonBox::ActionRole);
     m_start->setObjectName("render-start");m_start->setIcon(outlineIcon("camera"));
     m_start->setDefault(true);
@@ -248,10 +331,8 @@ FinalRenderDialog::FinalRenderDialog(Viewport &viewport,QWidget *parent)
     m_cancel->setObjectName("render-cancel");
     m_cancel->setAutoDefault(false);
     m_cancel->setEnabled(false);
-    buttons->button(QDialogButtonBox::Close)->setAutoDefault(false);
-    buttons->button(QDialogButtonBox::Close)->setText(tr("Close"));
-    layout->addWidget(buttons);
-    connect(buttons,&QDialogButtonBox::rejected,this,&FinalRenderDialog::reject);
+    m_cancel->hide();
+    line->addWidget(buttons);
     connect(m_start,&QPushButton::clicked,this,&FinalRenderDialog::start);
     connect(m_cancel,&QPushButton::clicked,this,&FinalRenderDialog::cancel);
     connect(m_browse,&QPushButton::clicked,this,[this] {
@@ -268,7 +349,30 @@ FinalRenderDialog::FinalRenderDialog(Viewport &viewport,QWidget *parent)
     QWidget::setTabOrder(m_samples,m_threads);
     QWidget::setTabOrder(m_threads,m_start);
     QWidget::setTabOrder(m_start,m_cancel);
-    QWidget::setTabOrder(m_cancel,buttons->button(QDialogButtonBox::Close));
+    m_refresh=new QTimer(this);m_refresh->setSingleShot(true);m_refresh->setInterval(85);
+    connect(m_refresh,&QTimer::timeout,this,&FinalRenderDialog::refreshPhoto);
+    auto schedule=[this]{if(!m_running)m_refresh->start(85);};
+    for(auto *list:{m_style,m_time})connect(list,&QComboBox::currentIndexChanged,this,schedule);
+    for(auto *spin:{m_width,m_height})connect(spin,&QSpinBox::valueChanged,this,schedule);
+    for(auto *spin:{m_fov,m_compensation})connect(spin,&QDoubleSpinBox::valueChanged,this,schedule);
+    connect(m_snapshot,&QPushButton::clicked,this,[this]{
+        if(m_running)return;
+        if(m_refresh->isActive() || m_photo.isNull())refreshPhoto();
+        if(m_photo.isNull())return;
+        const auto dest=QFileInfo(m_output->text()).absoluteDir().filePath(
+            QStringLiteral("kriv-")+QDateTime::currentDateTime().toString("yyyyMMdd-HHmmss")+".png");
+        auto path=QFileDialog::getSaveFileName(this,tr("Save preview"),dest,tr("PNG image (*.png)"));
+        if(path.isEmpty())return;
+        if(QFileInfo(path).suffix().isEmpty()){
+            path+=".png";
+            if(QFileInfo::exists(path) && QMessageBox::question(this,tr("Save preview"),
+                tr("Replace the existing PNG?"),QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
+        }
+        QString error;
+        m_status->setText(savePreview(path,&error)?tr("Preview saved: %1").arg(path):error);
+    });
+    m_snapshot->setEnabled(false);
+    QTimer::singleShot(0,this,&FinalRenderDialog::refreshPhoto);
 }
 
 FinalRenderDialog::~FinalRenderDialog() {
@@ -291,7 +395,71 @@ FinalRenderDialog::~FinalRenderDialog() {
     if (interrupted) emit completed(false,true);
 }
 
+bool FinalRenderDialog::savePreview(const QString &path,QString *error) {
+    const QFileInfo file(path),source(m_viewport.documentPath());
+    if(m_running || m_photo.isNull() || file.isSymLink() || file.isDir() ||
+       file.suffix().compare("png",Qt::CaseInsensitive)!=0 ||
+       (!m_viewport.documentPath().isEmpty() && (file.absoluteFilePath()==source.absoluteFilePath() ||
+        (!source.canonicalFilePath().isEmpty() && file.canonicalFilePath()==source.canonicalFilePath())))){
+        if(error)*error=tr("Choose a PNG output file that is not a project or symbolic link.");
+        return false;
+    }
+    QSaveFile out(path);out.setDirectWriteFallback(false);
+    if(!out.open(QIODevice::WriteOnly) || !m_photo.save(&out,"PNG") || !out.commit()){
+        if(error)*error=tr("Could not save preview: %1").arg(out.errorString());
+        return false;
+    }
+    return true;
+}
+
+void FinalRenderDialog::refreshPhoto() {
+    if(m_running || !isVisible())return;
+    m_refresh->stop();
+    auto lens=m_viewport.photoCamera();lens.fieldOfView=m_fov->value();
+    if(!m_viewport.setPhotoCamera(lens))return;
+    m_photo=m_viewport.quickPhoto({m_width->value(),m_height->value()},
+        m_time->currentIndex()-1,m_style->currentIndex(),m_compensation->isEnabled()?m_compensation->value():0.);
+    m_snapshot->setEnabled(!m_photo.isNull());
+    if(m_photo.isNull()){
+        m_preview->setText(tr("Live preview is unavailable. Render is still available."));
+        return;
+    }
+    m_image={};m_livePreview={};
+    m_info->setText(tr("Photo preview  %1 × %2").arg(m_photo.width()).arg(m_photo.height()));
+    m_status->setText(tr("Drag to aim   |   Scroll for lens   |   Depth of field, ceiling and grain reduction use Cycles."));
+    m_details->hide();m_progress->hide();updatePreview();
+}
+
+bool FinalRenderDialog::eventFilter(QObject *watched,QEvent *event) {
+    if(watched!=m_preview || m_running || m_photo.isNull())return QDialog::eventFilter(watched,event);
+    if(event->type()==QEvent::MouseButtonPress){
+        const auto *mouse=static_cast<QMouseEvent *>(event);
+        if(mouse->button()==Qt::LeftButton || mouse->button()==Qt::MiddleButton){
+            m_lastPhoto=mouse->position();m_dragPhoto=true;m_preview->setCursor(Qt::ClosedHandCursor);return true;
+        }
+    }else if(event->type()==QEvent::MouseMove && m_dragPhoto){
+        const auto at=static_cast<QMouseEvent *>(event)->position();
+        m_viewport.orbitBy(at-m_lastPhoto);m_lastPhoto=at;
+        if(!m_refresh->isActive())m_refresh->start(16);
+        return true;
+    }else if(event->type()==QEvent::MouseButtonRelease && m_dragPhoto){
+        m_dragPhoto=false;m_preview->setCursor(Qt::OpenHandCursor);refreshPhoto();return true;
+    }else if(event->type()==QEvent::Wheel){
+        const auto *wheel=static_cast<QWheelEvent *>(event);
+        auto dy=wheel->angleDelta().y();
+        if(!dy)dy=wheel->pixelDelta().y()*3;
+        m_fov->setValue(m_fov->value()-double(dy)/60.);
+        return true;
+    }
+    return QDialog::eventFilter(watched,event);
+}
+
 void FinalRenderDialog::setControlsEnabled(bool enabled) {
+    m_dragPhoto=false;m_preview->setCursor(enabled?Qt::OpenHandCursor:Qt::ArrowCursor);
+    if(auto *button=findChild<QToolButton *>("photo-reset"))button->setEnabled(enabled);
+    m_sidebar->setEnabled(enabled);
+    m_snapshot->setEnabled(enabled && !m_photo.isNull());m_cancel->setVisible(!enabled);
+    m_start->setVisible(enabled);
     m_style->setEnabled(enabled);m_advanced->setEnabled(enabled);m_advancedToggle->setEnabled(enabled);
     m_output->setEnabled(enabled);
     m_browse->setEnabled(enabled);
@@ -302,7 +470,8 @@ void FinalRenderDialog::setControlsEnabled(bool enabled) {
 
 void FinalRenderDialog::start() {
     if (m_running) return;
-    ++m_run;
+    ++m_run;m_refresh->stop();m_progress->show();
+    m_info->setText(tr("Cycles  %1 × %2").arg(m_width->value()).arg(m_height->value()));
     m_running=true;
     m_cancelled=false;
     m_closeWhenFinished=false;
@@ -386,7 +555,7 @@ void FinalRenderDialog::start() {
     }
     QString error;
     const auto scene=m_directory->filePath("scene.xml");
-    if (!m_viewport.exportCycles(scene,m_size,&error,style,m_ceiling->isChecked())) {
+    if (!m_viewport.exportCycles(scene,m_size,&error,style,m_ceiling->isChecked(),m_time->currentIndex()-1)) {
         finish(false,error.isEmpty()?tr("Unable to export the current view for Cycles."):error);
         return;
     }
@@ -606,8 +775,8 @@ void FinalRenderDialog::resizeEvent(QResizeEvent *event) {
 }
 
 void FinalRenderDialog::updatePreview() {
-    if (m_image.isNull() && !m_running) return;
-    const auto &display=m_image.isNull()?m_livePreview:m_image;
+    if (!m_preview) return;
+    const auto &display=m_image.isNull()?(m_running?m_livePreview:m_photo):m_image;
     if (!display.isNull())
         m_preview->setPixmap(QPixmap::fromImage(display.scaled(m_preview->contentsRect().size(),
                                                              Qt::KeepAspectRatio,Qt::SmoothTransformation)));

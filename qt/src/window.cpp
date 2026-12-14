@@ -1,3 +1,4 @@
+#include "shortcut_text.hpp"
 #include "editor_colors.hpp"
 #include "editor_shapes.hpp"
 #include <QDialogButtonBox>
@@ -9,6 +10,7 @@
 #include "light_graph.hpp"
 #include "user_settings.hpp"
 #include "window.hpp"
+#include "local_json_drop.hpp"
 #include <initializer_list>
 #include "ui_preferences.hpp"
 #include "asset_library.hpp"
@@ -268,8 +270,11 @@ public:
     void detachLibrary(const QString &manifest) { m_libraries.remove(manifest); }
     QStringList libraries() const { return m_libraries.keys(); }
     const auto &attached() const {return m_libraries;}
-    int refreshLibraries(QComboBox &category) {
+    void refreshBuiltInUnits() {
         for(int i=0;i<m_builtInCount;++i){const auto &entry=catalog()[i];item(i)->setToolTip(tr("%1 × %2 × %3  (W × D × H)").arg(displayLength(entry.width),displayLength(entry.depth),displayLength(entry.height)));}
+    }
+    int refreshLibraries(QComboBox &category) {
+        refreshBuiltInUnits();
         const auto last=category.currentData().toString();
         QSet<QString> categories;
         QVector<LibraryAsset> assets;
@@ -512,7 +517,7 @@ QIcon toolIcon(Glyph glyph) {
 
 Window::Window(QWidget *parent) : QMainWindow(parent),m_document(this) {
     setObjectName("kriv");
-    m_document.setPlannerPlacement(false);
+    m_document.setPlannerPlacement(userPreference("viewport/defaultPlacement").toString()=="planner");
     setWindowIcon(QIcon(":/assets/branding/kriv-mark.svg"));
     setDockOptions(AnimatedDocks|AllowTabbedDocks);
     resize(1260,820);
@@ -587,7 +592,7 @@ void Window::applyUserPreferences() {
     applyUserShortcuts(this);
     auto hint=[this](QWidget *widget,const char *id,QString label){
         if(auto *a=findChild<QAction *>(id);widget && a){
-            const auto keys=a->shortcut().toString(QKeySequence::NativeText);
+            const auto keys=kriv::shortcutText(a->shortcut());
             widget->setToolTip(keys.isEmpty()?label:label+"  ("+keys+")");
         }
     };
@@ -602,11 +607,24 @@ void Window::applyUserPreferences() {
     if(auto *grid=findChild<QAction *>("show-grid"))grid->setChecked(userPreference("viewport/grid").toBool());
     if(auto *axes=findChild<QAction *>("show-datums"))axes->setChecked(userPreference("viewport/datums").toBool());
     if(m_recoveryTimer)m_recoveryTimer->setInterval(int(preferenceNumber("recovery/idleMs",250,60000)));
+    m_catalog->refreshBuiltInUnits();
     if(m_rememberWorkspace){
-        const auto wanted=enabledManifests(QSettings());
-        for(const auto &path:m_catalog->libraries())if(path!=studio::Model::manifestPath() && !wanted.contains(path))m_catalog->detachLibrary(path);
-        for(const auto &path:wanted.first(std::min<qsizetype>(32,wanted.size())))if(!m_catalog->libraries().contains(path)){QString error;auto library=loadAssetLibrary(path,error);if(library)m_catalog->attachLibrary(path,std::move(*library));}
-        m_catalog->refreshLibraries(*m_catalogCategory);
+        auto wanted=enabledManifests(QSettings());
+        wanted=wanted.first(std::min<qsizetype>(32,wanted.size()));
+        const auto loaded=m_catalog->libraries();
+        bool librariesChanged=false;
+        for(const auto &path:loaded)if(path!=studio::Model::manifestPath() && !wanted.contains(path)){
+            m_catalog->detachLibrary(path);librariesChanged=true;
+        }
+        for(const auto &path:wanted)if(!loaded.contains(path)){
+            QString error;
+            if(auto library=loadAssetLibrary(path,error)){
+                m_catalog->attachLibrary(path,std::move(*library));librariesChanged=true;
+            }
+        }
+        // Profile changes that do not add/remove assets must not recreate
+        // catalog rows and discard the current scroll or selection.
+        if(librariesChanged)m_catalog->refreshLibraries(*m_catalogCategory);
     }
     syncPlannerActions();
     m_plan->update();m_viewport->update();
@@ -1127,7 +1145,7 @@ void Window::buildLibrary() {
     m_library=new QDockWidget(tr("Furniture library"),this);
     m_library->setObjectName("library");
     m_library->setAllowedAreas(Qt::LeftDockWidgetArea|Qt::RightDockWidgetArea);
-    auto *content=new QWidget(m_library);
+    auto *content=new LocalJsonDropTarget<QWidget>(m_library,[this](const QString &path){openFurnitureLibraryPath(path);});
     content->setAutoFillBackground(true);
     auto *layout=new QVBoxLayout(content);
     layout->setContentsMargins(6,5,6,6);
@@ -1429,17 +1447,29 @@ void Window::openLibraryStudio(){
         }
         bar->setValue(scroll);
     };
-    auto *dialog=studio::createLibraryStudio(this,std::move(entries),key,Viewport::builtinGeometry,place,saved);
+    auto import=[this](const QString &path){
+        QVector<studio::Entry> imported;
+        auto *source=findChild<QDialog *>("library-studio");
+        if(!openFurnitureLibraryPath(path,source))return imported;
+        const auto manifest=QFileInfo(path).canonicalFilePath();
+        const auto it=m_catalog->attached().constFind(manifest);
+        if(it==m_catalog->attached().cend())return imported;
+        for(const auto &asset:it->assets)imported.append({manifest,it->name,{},asset});
+        return imported;
+    };
+    auto *dialog=studio::createLibraryStudio(this,std::move(entries),key,Viewport::builtinGeometry,place,saved,import);
     dialog->open();
 }
 void Window::openFurnitureLibrary() {
     const auto path=QFileDialog::getOpenFileName(this,tr("Open furniture library"),{},tr("Asset library (*.json)"));
-    if (path.isEmpty()) return;
+    if (!path.isEmpty()) openFurnitureLibraryPath(path);
+}
+bool Window::openFurnitureLibraryPath(const QString &path,QWidget *source) {
     QString error;
     auto library=loadAssetLibrary(path,error);
-    if (!library) { QMessageBox::warning(this,tr("Furniture library"),error); return; }
+    if (!library) { QMessageBox::warning(source?source:this,tr("Furniture library"),error.toHtmlEscaped()); return false; }
     const auto manifest=QFileInfo(path).canonicalFilePath();
-    if (manifest.isEmpty()) return;
+    if (manifest.isEmpty()) return false;
     const auto name=library->name;
     m_catalog->attachLibrary(manifest,std::move(*library));
     const int count=m_catalog->refreshLibraries(*m_catalogCategory);
@@ -1450,9 +1480,9 @@ void Window::openFurnitureLibrary() {
         if (!paths.contains(manifest)) paths.append(manifest);
         settings.setValue("catalog/manifests",paths);
     }
-    m_library->show();
-    m_library->raise();
+    if(!source){m_library->show();m_library->raise();}
     statusBar()->showMessage(tr("%1 added. %2 models across loaded libraries").arg(name).arg(count),5000);
+    return true;
 }
 #include "welcome.inc"
 bool Window::openPath(const QString &path) {
@@ -1537,6 +1567,13 @@ void Window::restoreWorkspace() {
     showWorkbench();
 }
 void Window::closeEvent(QCloseEvent *event) {
+    // A running job has its own cooperative shutdown and atomic save.
+    // Cancel it before considering the user's unsaved project.
+    if(m_finalRender){
+        const bool busy=m_finalRender->running();
+        m_finalRender->reject();
+        if(busy || m_finalRender){event->ignore();return;}
+    }
     if (!canReplace()) { event->ignore(); return; }
     if (m_rememberWorkspace) {
         QSettings settings;
@@ -1653,6 +1690,9 @@ void Window::newProject() {
     removeRecovery();
     if(m_recoveryTimer && m_document.dirty())m_recoveryTimer->start();
     setViewMode(ViewMode::Plan);
+    if(auto *placement=findChild<QAction *>("placement-policy"))
+        placement->setChecked(userPreference("viewport/defaultPlacement").toString()=="planner");
+    emit startupDefaultsRequested();
     m_plan->drawRoom(false);
     m_selectAction->setChecked(true);
     m_plan->fit();
@@ -1701,17 +1741,40 @@ void Window::updatePlacementWarning() {
     m_placementWarning->setVisible(!warning.isEmpty());
 }
 void Window::renderImage() {
-    if(m_mode==ViewMode::Plan)setViewMode(ViewMode::Rendered);
-    if (!m_finalRender) {
-        m_finalRender=new FinalRenderDialog(*m_viewport,this);
-        m_finalRender->setObjectName("final-render-dialog");
-        m_finalRender->setAttribute(Qt::WA_DeleteOnClose);
-        m_finalRender->setWindowModality(Qt::WindowModal);
-        connect(m_finalRender,&QObject::destroyed,this,[this]{m_finalRender=nullptr;});
+    if(m_finalRender){m_finalRender->setFocus();return;}
+    if(m_viewport->holdingItem() || !m_viewport->placementPreview().isEmpty()){
+        statusBar()->showMessage(tr("Finish placement or press Esc before opening Photo."),3000);return;
     }
-    m_finalRender->show();
-    m_finalRender->raise();
-    m_finalRender->activateWindow();
+    const auto previous=m_mode;
+    const auto last3D=m_last3D;
+    const auto comparison=m_compareView;
+    if(previous==ViewMode::Plan)setViewMode(ViewMode::Rendered);
+    const auto camera=m_viewport->workingCamera();
+    const auto docks=saveState(1);
+    QList<QPointer<QWidget>> chrome;
+    auto park=[&chrome](QWidget *widget){
+        if(widget && !widget->isHidden()){chrome<<widget;widget->hide();}
+    };
+    // Reuse the main editor surface rather than overlaying a modal window.
+    // Save the dock layout first, including splitters, tabs and float state.
+    park(m_toolbar);park(menuBar());park(statusBar());
+    park(m_editorHeaderGroup);park(findChild<QWidget *>("viewport-toolbar"));
+    for(auto *dock:findChildren<QDockWidget *>(QString{},Qt::FindDirectChildrenOnly))dock->hide();
+    auto *page=new FinalRenderDialog(*m_viewport,m_stack,&m_document);
+    m_finalRender=page;page->setObjectName("final-render-dialog");
+    m_stack->addWidget(page);m_stack->setCurrentWidget(page);
+    connect(page,&QDialog::finished,this,[this,page,camera,previous,last3D,comparison,docks,chrome](int){
+        if(m_finalRender!=page)return;
+        m_finalRender=nullptr;
+        page->setObjectName({});m_stack->removeWidget(page);page->deleteLater();
+        camera();
+        for(const auto &control:chrome)if(control)control->show();
+        restoreState(docks,1);
+        setViewMode(previous);m_last3D=last3D;m_compareView=comparison;
+        if(previous!=ViewMode::Plan)m_viewport->update();
+    });
+    page->show();
+    page->findChild<QToolButton *>("back-to-editor")->setFocus(Qt::OtherFocusReason);
 }
 
 }

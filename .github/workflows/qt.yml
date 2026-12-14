@@ -70,7 +70,7 @@ jobs:
       - name: Check the upstream CADCraft bridge
         run: CARGO_TARGET_DIR="$PWD/build/qt/cadcraft-target" cargo test --manifest-path qt/cadcraft/Cargo.toml --locked --release --jobs 2
       - name: Validate areas, walls and object graphs
-        run: ctest --test-dir build/qt -R '^(area-zones|wall-layers|object-graphs)$' --output-on-failure
+        run: ctest --test-dir build/qt -R '^(area-zones|wall-layers|object-graphs|render-preset-exchange)$' --output-on-failure
       - name: Run the extracted desktop package
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: bash
@@ -162,6 +162,12 @@ jobs:
             if ! (set -e; startup); then failed=1; fi
             if ! (set -e; startup living-room.kriv); then failed=1; fi
             KRIV_CONTROL_QA=1 scenario controls --verify-workspace
+            (
+              set -e
+              export KRIV_PREFERENCES_QA=1 XDG_CONFIG_HOME="$RUNNER_TEMP/profile-startup-defaults"
+              KRIV_PREF_PHASE=startup-seed timeout 45 ./run.sh --verify-workspace "$RUNNER_TEMP/kriv-defaults-seed" &&
+              KRIV_PREF_PHASE=startup-check timeout 45 ./run.sh --verify-workspace "$RUNNER_TEMP/kriv-defaults-check"
+            ) || { echo "::error::Startup defaults did not survive restart"; failed=1; }
             KRIV_DECOR_QA=1 scenario textiles --verify-workspace
             KRIV_RECORD_PUBLIC_GESTURE=1 KRIV_WINDOW_LIGHT_QA=1 scenario look --verify-workspace
             KRIV_PUBLIC_LIGHT_FIXTURE=1 scenario lamp --verify-workspace living-room.kriv

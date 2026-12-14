@@ -38,6 +38,7 @@ void runStudioProcesses(const QDir &out){
         env.insert("XDG_DATA_HOME",tmp.filePath("data"));
         env.insert("XDG_CACHE_HOME",tmp.filePath("cache"));
         env.insert("KRIV_LIBRARY_QA",mode);
+        env.insert("KRIV_LIBRARY_QA_MANIFEST",manifest);
         child.setProcessEnvironment(env);child.setProcessChannelMode(QProcess::ForwardedChannels);
         child.start(QCoreApplication::applicationFilePath(),QStringList{"--verify-workspace",out.absolutePath()});
         requireStudio(child.waitForFinished(35000) && child.exitStatus()==QProcess::NormalExit && child.exitCode()==0,
@@ -167,5 +168,29 @@ void exerciseLibrary(Window &window,const QDir &out){
     requireStudio(next && next->assets.size()==2 && next->assets.last().id!=copy.id &&
                   doc.objects().size()==3 && studioBytes(copy.file)==bytes,
                   "continued edit saves and places a third design without replacing the first copy");
+    // Drop two independent manifests beside the existing GLB. Do it at the
+    // end to preserve the original browser, placement and reopen fixtures.
+    const auto source=QString::fromUtf8(qgetenv("KRIV_LIBRARY_QA_MANIFEST"));
+    const auto unchanged=doc.data();
+    auto manifest=[&](QString name){
+        auto json=QJsonDocument::fromJson(studioBytes(source)).object();
+        auto item=json["assets"].toArray().first().toObject();
+        item["name"]=name;item["id"]=name.toLower();
+        json["assets"]=QJsonArray{item};json["name"]=name;
+        QFile file(QFileInfo(source).absoluteDir().filePath(name+".json"));
+        const auto raw=QJsonDocument(json).toJson();
+        requireStudio(file.open(QIODevice::WriteOnly) && file.write(raw)==raw.size(),"create independent catalogue");
+        file.close();
+        return file.fileName();
+    };
+    auto *sidebar=window.findChild<QDockWidget *>("library")->widget();
+    requireStudio(dropLocalJson(sidebar,manifest("Willow")),"quick shelf accepts local JSON with copy semantics");
+    auto *browser=open("Willow");
+    requireStudio(dropLocalJson(browser,manifest("Birch")),"expanded browser accepts local JSON with copy semantics");
+    auto *tiles=browser->findChild<QListWidget *>("studio-grid");
+    requireStudio(tiles && tiles->findItems("Birch",Qt::MatchExactly).size()==1 &&
+                  shelf->findItems("Birch",Qt::MatchExactly).size()==1 && doc.data()==unchanged,
+                  "both catalogues refresh without changing the project");
+    browser->reject();
 }
 }

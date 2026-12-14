@@ -1,5 +1,7 @@
+#include "shortcut_text.hpp"
 #include "editor_colors.hpp"
 #include "editor_shapes.hpp"
+#include "editor_strip.hpp"
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QCloseEvent>
@@ -34,6 +36,7 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QScreen>
+#include <QScopedValueRollback>
 #include <QTimer>
 #include <QDragEnterEvent>
 #include <QFile>
@@ -1021,6 +1024,35 @@ void Viewport::eyeLevel(double height) {
     const auto shell=outline(m_document.room());if(shell.isEmpty())return;
     m_orthographic=false;m_eyeLevel=true;m_frameSpan=0;m_target=position(shell.boundingRect().center(),height);m_pitch=0;m_zoom=.20;update();
 }
+std::function<void()> Viewport::workingCamera() {
+    return [this,inside=m_insideCamera,level=m_eyeLevel,ortho=m_orthographic,
+        pos=m_insidePosition,eye=m_eye,target=m_target,yaw=m_yaw,pitch=m_pitch,
+        span=m_frameSpan,zoom=m_zoom,photo=m_photoCamera]{
+        m_insideCamera=inside;m_eyeLevel=level;m_orthographic=ortho;
+        m_insidePosition=pos;m_eye=eye;m_target=target;
+        m_yaw=yaw;m_pitch=pitch;m_frameSpan=span;m_zoom=zoom;m_photoCamera=photo;update();
+    };
+}
+QImage Viewport::quickPhoto(QSize target,int lighting,int style,double exposureTrim) {
+    if(!m_ready || target.isEmpty() || m_moving || m_turning || !m_carriedMesh.isEmpty())return {};
+    // Reuse the actual GL scene, aspect-correct projection and wall visibility.
+    // Only the preview pass omits grid and selection ink. No scene edits,
+    // temporary files, CPU ray jobs or screenshots of the desktop.
+    QScopedValueRollback mode(m_shading,ViewMode::Rendered);
+    QScopedValueRollback preset(m_photoLight,lighting<0?m_document.room()["lighting"].toInt():lighting);
+    QScopedValueRollback look(m_photoStyle,style);
+    QScopedValueRollback trim(m_photoTrim,exposureTrim);
+    QScopedValueRollback aspect(m_photoAspect,double(target.width())/target.height());
+    QScopedValueRollback projection(m_projection);
+    auto frame=grabFramebuffer();
+    if(frame.isNull())return {};
+    frame.setDevicePixelRatio(1.);
+    // The GL widget keeps its existing buffer dimensions. Unsqueeze the
+    // frame to the requested ratio without claiming any extra resolution.
+    return frame.scaled(target.scaled(frame.size().boundedTo(QSize(2560,1600)),Qt::KeepAspectRatio).expandedTo(QSize(1,1)),
+                        Qt::IgnoreAspectRatio,Qt::SmoothTransformation);
+}
+
 bool Viewport::saveCameraView() {
     auto triple=[](QVector3D v){return QJsonArray{v.x(),v.y(),v.z()};};
     return m_document.setSavedCamera({
@@ -1316,11 +1348,12 @@ void Viewport::rebuild() {
 bool Viewport::exportBlender(const QString &path,QString *error) {
     return exportScene(path,error);
 }
-bool Viewport::exportCycles(const QString &path,const QSize &size,QString *error,int style,bool ceiling) {
-    return exportScene(path,error,size,style,ceiling);
+bool Viewport::exportCycles(const QString &path,const QSize &size,QString *error,int style,bool ceiling,int lighting) {
+    return exportScene(path,error,size,style,ceiling,lighting);
 }
-bool Viewport::exportScene(const QString &path,QString *error,const QSize &cyclesSize,int style,bool ceiling) {
+bool Viewport::exportScene(const QString &path,QString *error,const QSize &cyclesSize,int style,bool ceiling,int lighting) {
     auto room=m_document.room();
+    if(lighting>=0)room["lighting"]=std::clamp(lighting,0,2);
     if(style==1)room.remove("renderStyle");
     if(style==2){room["renderStyle"]="interior";if(!room.contains("windowLook"))room["windowLook"]=defaultWindowLook();}
     const auto span=m_frameSpan>0?m_frameSpan:sceneSpan();
@@ -1556,7 +1589,19 @@ void Viewport::paintGL() {
         return;
     }
     QElapsedTimer timer; timer.start();
-    const auto room=m_document.room();
+    auto room=m_document.room();
+    if(m_photoLight>=0){
+        room["lighting"]=m_photoLight;
+        if(m_photoStyle==1)room.remove("renderStyle");
+        if(m_photoStyle==2){
+            room["renderStyle"]="interior";
+            if(!room.contains("windowLook"))room["windowLook"]=defaultWindowLook();
+        }
+        if(room.contains("windowLook")){
+            auto look=room["windowLook"].toObject();look["exposure"]=look["exposure"].toDouble()+m_photoTrim;
+            room["windowLook"]=look;
+        }
+    }
     const auto shell=outline(room);
     const auto bounds=shell.boundingRect();
     const auto span=sceneSpan();
@@ -1577,8 +1622,9 @@ void Viewport::paintGL() {
     updateSightLines();
     QMatrix4x4 view,perspective,lightView,lightProject;
     view=cameraView();
-    perspective.perspective(float(m_photoCamera.fieldOfView),float(width())/std::max(1,height()),float(std::min(.035,framing*.025)),400.0f);
-    if(m_orthographic){const float half=radius*std::tan(qDegreesToRadians(m_photoCamera.fieldOfView*.5));const float aspect=float(width())/std::max(1,height());perspective.setToIdentity();perspective.ortho(-half*aspect,half*aspect,-half,half,.035f,400.f);}
+    const float frameAspect=m_photoAspect>0?float(m_photoAspect):float(width())/std::max(1,height());
+    perspective.perspective(float(m_photoCamera.fieldOfView),frameAspect,float(std::min(.035,framing*.025)),400.0f);
+    if(m_orthographic){const float half=radius*std::tan(qDegreesToRadians(m_photoCamera.fieldOfView*.5));const float aspect=frameAspect;perspective.setToIdentity();perspective.ortho(-half*aspect,half*aspect,-half,half,.035f,400.f);}
     m_projection=perspective*view;
     m_navigation->update();
     const QVector3D lightDirection=sunVector(!m_catalogueOnly && m_shading==ViewMode::Rendered && room["renderStyle"]=="interior"?room["windowLook"].toObject():QJsonObject{});
@@ -1733,7 +1779,7 @@ void Viewport::paintGL() {
     glBindTexture(GL_TEXTURE_2D,m_shadowTexture);
     m_program.setUniformValue("shadowDepth",0);
     m_program.setUniformValue("baseColorTexture",1);
-    const auto marked=(m_moving||m_catalogueOnly||!m_carriedMesh.isEmpty())?QString{}:m_document.selection();
+    const auto marked=(m_photoLight>=0||m_moving||m_catalogueOnly||!m_carriedMesh.isEmpty())?QString{}:m_document.selection();
     if (!marked.isEmpty()) {
         glEnable(GL_STENCIL_TEST);
         glStencilMask(0xff);
@@ -1745,7 +1791,7 @@ void Viewport::paintGL() {
     if (wireframe) glPolygonMode(GL_FRONT_AND_BACK,GL_FILL);
     m_program.release();
     m_array.release();
-    if(m_showGrid)drawGrid();
+    if(m_showGrid && m_photoLight<0)drawGrid();
     glDisable(GL_DEPTH_TEST);
     m_feedback->update();
     m_cpuPaintMs=double(timer.nsecsElapsed())/1.0e6;
@@ -1938,7 +1984,7 @@ std::optional<Viewport::SurfaceHit> Viewport::pick(QPointF screen,const QString 
 #include "wall_canvas.inc"
 static QString paintKeyHint(QWidget *view) {
     auto *a=view->window()->findChild<QAction *>("open-wall-palette");
-    const auto key=a?a->shortcut().toString(QKeySequence::NativeText):QString();
+    const auto key=a?kriv::shortcutText(a->shortcut()):QString();
     return key.isEmpty()?Viewport::tr("Double-click for the palette."):Viewport::tr("%1 opens the palette.").arg(key);
 }
 void Viewport::setWallPainting(bool enabled) {
@@ -1986,14 +2032,20 @@ public:
     explicit RadialPalette(QWidget *parent):QFrame(parent,Qt::Popup) {
         ring=new KisPopupPalette(this);
         ring->setObjectName("krita-preset-ring");
-        footer=new QWidget(this);
+        footer=new CanvasStrip(this);
         footer->setObjectName("wall-palette-controls");
-        footer->setAutoFillBackground(true);
-        footer->setGeometry(0,ring->height()+4,ring->width(),94);
-        setFixedSize(ring->width(),footer->geometry().bottom()+1);
-        setMask(QRegion(ring->geometry(),QRegion::Ellipse).united(
-            editor::popupShape(footer->size(),5).translated(footer->pos())));
         setFocusProxy(ring);
+    }
+    void arrange() {
+        // Keep the real Krita selector centred at the pointer. Size the
+        // separate command strip for translated controls, not painted slots.
+        footer->layout()->activate();
+        const int w=qMax(ring->width(),footer->minimumSizeHint().width());
+        ring->move((w-ring->width())/2,0);
+        footer->setGeometry(0,ring->height()+2,w,footer->sizeHint().height());
+        setFixedSize(w,footer->geometry().bottom()+1);
+        setMask(QRegion(ring->geometry(),QRegion::Ellipse).united(
+            editor::popupShape(footer->size(),CanvasStrip::Radius).translated(footer->pos())));
     }
 };
 
@@ -2032,12 +2084,13 @@ void Viewport::ensureWallPalette() {
         auto *ring=popup->ring;
         ring->setAccessibleName(tr("Brush presets"));
         auto *controls=popup->footer;
+        auto *grid=new QGridLayout(controls);
+        grid->setContentsMargins(8,5,8,7);grid->setHorizontalSpacing(5);grid->setVerticalSpacing(2);
+        auto *swatchRow=new QHBoxLayout;swatchRow->setSpacing(3);
+        grid->addLayout(swatchRow,0,0,1,3);
         auto *target=new QLabel(controls);
         target->setObjectName("wall-palette-target");
-        auto targetFont=target->font();
-        targetFont.setBold(true);
-        target->setFont(targetFont);
-        target->setAlignment(Qt::AlignVCenter|Qt::AlignLeft);target->setGeometry(10,5,193,24);
+        target->setAlignment(Qt::AlignVCenter|Qt::AlignLeft);swatchRow->addWidget(target,1);
         auto *selector=new KoTriangleColorSelector(ring);
         selector->setObjectName("wall-colour-triangle");
         selector->setGeometry(ring->selectorRect());
@@ -2054,8 +2107,9 @@ void Viewport::ensureWallPalette() {
         size->setSuffix(tr(" mm"));
         size->setValue(m_brushDiameter*1000);
         connect(size,&QDoubleSpinBox::valueChanged,this,[this](double mm) { m_brushDiameter=mm/1000; });
-        auto *sizeLabel=new QLabel(tr("Size"),controls);sizeLabel->setGeometry(10,32,101,22);
-        size->setGeometry(9,55,102,29);size->setAccessibleName(tr("Brush size"));
+        auto *sizeLabel=new QLabel(tr("Size"),controls);sizeLabel->setBuddy(size);
+        grid->addWidget(sizeLabel,1,0);grid->addWidget(size,2,0);
+        size->setAccessibleName(tr("Brush size"));
         auto *opacity=new QDoubleSpinBox(controls);
         opacity->setObjectName("wall-brush-opacity");
         opacity->setDecimals(0);
@@ -2063,8 +2117,9 @@ void Viewport::ensureWallPalette() {
         opacity->setSuffix("%");
         opacity->setValue(m_brushOpacity*100);
         connect(opacity,&QDoubleSpinBox::valueChanged,this,[this](double value) { m_brushOpacity=value/100; });
-        auto *opacityLabel=new QLabel(tr("Opacity"),controls);opacityLabel->setGeometry(120,32,130,22);
-        opacity->setGeometry(119,55,118,29);opacity->setAccessibleName(tr("Opacity"));
+        auto *opacityLabel=new QLabel(tr("Opacity"),controls);opacityLabel->setBuddy(opacity);
+        grid->addWidget(opacityLabel,1,1);grid->addWidget(opacity,2,1);
+        opacity->setAccessibleName(tr("Opacity"));
         // These are physical wall presets. Only the PNG previews come from
         // Krita. No brush engine, tablet dynamics or texture data is loaded.
         struct WallPreset { int mm, percent; };
@@ -2120,14 +2175,16 @@ void Viewport::ensureWallPalette() {
                 }
             });
         });
-        fill->setGeometry(245,55,130,29);
+        grid->addWidget(fill,2,2);
+        for(int i=0;i<3;++i)grid->setColumnStretch(i,i==2?5:4);
+        fill->setMinimumHeight(23);size->setMinimumHeight(23);opacity->setMinimumHeight(23);
         const QStringList swatches={"#e2dfd6","#8b9995","#607d87","#c18d72","#b8a58b","#424548"};
         for(int i=0;i<swatches.size();++i) {
             auto *b=new PaletteSwatch(controls);const auto colour=swatches[i];
             b->setAccessibleName(tr("Set brush colour %1").arg(colour));b->setToolTip(colour);
-            const int x=211+28*i,y=5;
             b->setObjectName("wall-preset-"+QString::number(i));
-            b->setGeometry(x,y,24,24);auto swatchPalette=b->palette();swatchPalette.setColor(QPalette::Window,QColor(colour));swatchPalette.setColor(QPalette::Mid,QColor(colour).darker(115));b->setPalette(swatchPalette);
+            b->setFixedSize(24,24);swatchRow->addWidget(b);
+            auto swatchPalette=b->palette();swatchPalette.setColor(QPalette::Window,QColor(colour));swatchPalette.setColor(QPalette::Mid,QColor(colour).darker(115));b->setPalette(swatchPalette);
             connect(b,&QAbstractButton::clicked,this,[this,selector,colour]{m_paintColor=QColor(colour);selector->setColor(m_paintColor);});
         }
         m_wallPalette=popup;
@@ -2145,11 +2202,13 @@ void Viewport::paletteAt(QPoint cursor) {
     m_wallPalette->findChild<QLabel *>("wall-palette-target")->setText(wall<0?tr("Select a wall side"):
         tr("Wall %1, side %2").arg(wall+1).arg(m_wallFace.side==1?"A":"B"));
 
+    auto *palette=static_cast<RadialPalette *>(m_wallPalette);
+    palette->ensurePolished();palette->arrange();
     const auto *targetScreen=QGuiApplication::screenAt(cursor);
     const auto area=(targetScreen?targetScreen:screen())->availableGeometry();
     const auto w=m_wallPalette->width(),h=m_wallPalette->height();
     m_wallPalette->move(qBound(area.left(),cursor.x()-w/2,qMax(area.left(),area.right()-w+1)),
-                        qBound(area.top(),cursor.y()-w/2,qMax(area.top(),area.bottom()-h+1)));
+                        qBound(area.top(),cursor.y()-palette->ring->height()/2,qMax(area.top(),area.bottom()-h+1)));
     m_wallPalette->show();
 }
 void Viewport::sampleWallStroke(QPointF screen) {

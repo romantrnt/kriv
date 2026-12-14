@@ -1,5 +1,10 @@
 #include <QDockWidget>
+#include <QInputDialog>
+#include <QDragEnterEvent>
+#include <QMimeData>
+#include <QUrl>
 #include "user_settings.hpp"
+#include "shortcut_text.hpp"
 #include "library_model.hpp"
 #include <QCryptographicHash>
 #include "ui_preferences.hpp"
@@ -58,6 +63,16 @@
 namespace kriv {
 #include "wall_view_smoke.inc"
 #include "decor_smoke.inc"
+static bool dropLocalJson(QWidget *target,const QString &file){
+    QMimeData mime;
+    mime.setUrls({QUrl::fromLocalFile(file)});
+    QDragEnterEvent enter({5,5},Qt::CopyAction|Qt::MoveAction,&mime,Qt::NoButton,Qt::NoModifier);
+    QApplication::sendEvent(target,&enter);
+    if(!enter.isAccepted() || enter.dropAction()!=Qt::CopyAction)return false;
+    QDropEvent drop({5,5},Qt::CopyAction|Qt::MoveAction,&mime,Qt::NoButton,Qt::NoModifier);
+    QApplication::sendEvent(target,&drop);
+    return drop.isAccepted() && drop.dropAction()==Qt::CopyAction;
+}
 #include "motion_smoke.inc"
 #include "library_studio_smoke.inc"
 int runPreferencesSmoke(Window &,const QString &);
@@ -85,7 +100,14 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
             auto *notify=window.findChild<QAction *>("notify-about-updates");
             require(updates && checkUpdates && checkUpdates->isEnabled() && updates->actions().contains(checkUpdates) &&
                 notify && notify->isCheckable() && !notify->isChecked(),"Updates is accessible and startup notifications are opt-in");
+            const QKeySequence meta("Meta+T",QKeySequence::PortableText);
+            require(shortcutText(meta,KeyPlatform::Linux)=="Super+T" && shortcutText(meta,KeyPlatform::Windows)=="Windows+T"
+                    && meta.toString(QKeySequence::PortableText)=="Meta+T","platform names do not alter shortcut storage");
             if(qEnvironmentVariableIsSet("KRIV_CONTROL_RESTART")){
+                auto *wheelAction=window.findChild<QAction *>("transform-wheel-action");
+                require(wheelAction && wheelAction->shortcuts().contains(meta) &&
+                        QSettings().value("preferences/shortcuts/transform-wheel-action-alt").toString()=="Meta+T",
+                        "recorded Super/Windows alternative survives a process restart as portable Meta");
                 auto &doc=window.document();
                 const auto before=doc.data();
                 const auto count=doc.undo.index();
@@ -151,7 +173,7 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                 require(before==doc.data() && count==doc.undo.index(),"shortcut rehearsal does not edit the scene");
                 return 0;
             }
-            bool conflict=false,reset=false,applied=false;
+            bool recorded=false,conflict=false,reset=false,applied=false;
             QTimer::singleShot(220,&window,[&]{
                 auto *dialog=qobject_cast<QDialog *>(QApplication::activeModalWidget());
                 if(!dialog)return;
@@ -186,7 +208,31 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                     if(box->button(QDialogButtonBox::Ok)->isEnabled()){dialog->reject();return;}
                     axis->clear();axis->setFocus();QTest::keyClick(axis,Qt::Key_J);search->setFocus();
                     if(axis->keySequence()!=QKeySequence("J")){dialog->reject();return;}
-                    field("shortcut-transform-wheel-action")->setKeySequence(QKeySequence("Ctrl+Alt+7"));
+                    auto *wheel=field("shortcut-transform-wheel-action");
+                    auto *alt=field("alternate-transform-wheel-action");
+                    auto *line=wheel->findChild<QLineEdit *>();
+                    if(!line || !alt || !alt->findChild<QLineEdit *>()){dialog->reject();return;}
+                    const auto original=wheel->keySequence();
+                    QTest::mouseClick(line,Qt::LeftButton);
+                    if(!wheel->property("recording").toBool() || wheel->keySequence()!=original){dialog->reject();return;}
+                    QTest::qWait(80);dialog->grab().save(out.filePath("controls-recording.png"));
+                    QTest::keyClick(wheel,Qt::Key_H,Qt::ControlModifier);
+                    QTest::keyClick(wheel,Qt::Key_Escape);
+                    if(wheel->property("recording").toBool() || wheel->keySequence()!=original ||
+                       !dialog->isVisible()){dialog->reject();return;}
+                    QTest::keyClick(wheel,Qt::Key_Return);
+                    if(!wheel->property("recording").toBool()){dialog->reject();return;}
+                    QTest::keyClick(wheel,Qt::Key_7,Qt::ControlModifier|Qt::AltModifier);
+                    QTest::keyClick(wheel,Qt::Key_Tab);
+                    if(!alt->hasFocus()){dialog->reject();return;}
+                    QTest::keyClick(alt,Qt::Key_Backtab,Qt::ShiftModifier);
+                    if(!wheel->hasFocus()){dialog->reject();return;}
+                    auto *altLine=alt->findChild<QLineEdit *>();
+                    QTest::mouseClick(altLine,Qt::LeftButton);
+                    QTest::keyClick(alt,Qt::Key_T,Qt::MetaModifier);
+                    search->setFocus();
+                    recorded=wheel->keySequence()==QKeySequence("Ctrl+Alt+7") && alt->keySequence()==meta &&
+                             !alt->property("recording").toBool() && altLine->text()==shortcutText(meta);
                     field("shortcut-open-wall-palette")->setKeySequence(QKeySequence("Ctrl+Alt+8"));
                     field("alternate-placement-policy")->setKeySequence(QKeySequence("Ctrl+Alt+6"));
                     field("alternate-view-rendered")->setKeySequence(QKeySequence("Ctrl+Alt+5"));
@@ -197,8 +243,13 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                     }
                     QTest::qWait(60);dialog->grab().save(out.filePath("controls-modified.png"));
                     filter->setCurrentIndex(0);
-                    search->setText("Rotate object");edit->setKeySequence(QKeySequence("Ctrl+S"));
-                    conflict=!box->button(QDialogButtonBox::Ok)->isEnabled();
+                    search->setText("Rotate object");
+                    QTest::mouseClick(edit,Qt::LeftButton);
+                    QTest::keyClick(edit,Qt::Key_S,Qt::ControlModifier);
+                    QTest::keyClick(edit,Qt::Key_Return);
+                    const auto *note=edit->parentWidget()->parentWidget()->findChild<QLabel *>("key-conflict",Qt::FindDirectChildrenOnly);
+                    conflict=note && note->isVisible() && !note->text().isEmpty() &&
+                             !box->button(QDialogButtonBox::Ok)->isEnabled() && !box->button(QDialogButtonBox::Apply)->isEnabled();
                     QTest::qWait(90);dialog->grab().save(out.filePath("controls-conflict.png"));
                     restore->click();reset=edit->keySequence().isEmpty();
                     edit->setKeySequence(QKeySequence("Ctrl+Alt+9"));
@@ -213,7 +264,8 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                 dialog->reject();
             });
             window.findChild<QAction *>("controls-dialog")->trigger();
-            require(conflict && reset && applied,"Controls catches conflicts and permits a reset and a non-conflicting alternative");
+            require(recorded,"inline shortcut capture, Escape rollback, keyboard entry, Tab and platform display");
+            require(conflict && reset && applied,"Controls flags the conflict beside the binding and permits a reset");
             auto *turn=window.findChild<QAction *>("tool-turn-object");
             require(turn->shortcuts().contains(QKeySequence("R")) && turn->shortcuts().contains(QKeySequence("Ctrl+Alt+9")),"both key sequences available");
             window.activateWindow();window.raise();QTest::qWait(100);

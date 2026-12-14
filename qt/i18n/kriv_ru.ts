@@ -847,7 +847,31 @@
             <source> mm</source>
             <translation> мм</translation>
         </message>
-    </context>
+        <message><source>Back to editor</source><translation>К редактору</translation></message>
+    <message><source>Return to the working camera (Esc)</source><translation>Вернуться к рабочей камере (Esc)</translation></message>
+    <message><source>Photo</source><translation>Фото</translation></message>
+    <message><source>Reset camera</source><translation>Сбросить камеру</translation></message>
+    <message><source>Save preview…</source><translation>Сохранить кадр…</translation></message>
+    <message><source>Save a clean viewport PNG, without starting Cycles.</source><translation>Сохранить вид без инструментов в PNG, не запуская Cycles.</translation></message>
+    <message><source>From project</source><translation>Из проекта</translation></message>
+    <message><source>Daylight</source><translation>День</translation></message>
+    <message><source>Overcast</source><translation>Пасмурно</translation></message>
+    <message><source>Evening</source><translation>Вечер</translation></message>
+    <message><source>Change the light in this photo without editing the room.</source><translation>Изменить свет в кадре, не меняя комнату.</translation></message>
+    <message><source>Time of day</source><translation>Время суток</translation></message>
+    <message><source>Render presets…</source><translation>Пресеты рендера…</translation></message>
+    <message><source>Presets</source><translation>Пресеты</translation></message>
+    <message><source>Preparing camera…</source><translation>Подготовка камеры…</translation></message>
+    <message><source>Drag to aim the camera. Scroll to change the field of view.</source><translation>Перетащите для поворота камеры. Колесо меняет угол обзора.</translation></message>
+    <message><source>Save preview</source><translation>Сохранить кадр</translation></message>
+    <message><source>Replace the existing PNG?</source><translation>Заменить существующий PNG?</translation></message>
+    <message><source>Preview saved: %1</source><translation>Снимок сохранён: %1</translation></message>
+    <message><source>Choose a PNG output file that is not a project or symbolic link.</source><translation>Выберите файл PNG вместо проекта или символьной ссылки.</translation></message>
+    <message><source>Could not save preview: %1</source><translation>Не удалось сохранить снимок: %1</translation></message>
+    <message><source>Live preview is unavailable. Render is still available.</source><translation>Предпросмотр недоступен. Можно запустить рендер.</translation></message>
+    <message><source>Photo preview  %1 × %2</source><translation>Предпросмотр  %1 × %2</translation></message>
+    <message><source>Drag to aim   |   Scroll for lens   |   Depth of field, ceiling and grain reduction use Cycles.</source><translation>Перетаскивание: поворот   |   Колесо: угол обзора   |   Глубина резкости, потолок и подавление шума доступны в Cycles.</translation></message>
+</context>
     <context>
         <name>kriv::PreferencesDialog</name>
         <message><source>All commands</source><translation>Все команды</translation></message>
@@ -867,7 +891,10 @@
         <message><source>Rotate held items with the wheel in Planner</source><translation>Вращать предмет колесом при переносе в Планировщике</translation></message>
         <message><source>Rotation per notch (°), Shift for 1°</source><translation>Шаг поворота (°), с Shift — 1°</translation></message>
         <message><source>Controls</source><translation>Управление</translation></message>
-        <message><source>Search by name or key. Shortcuts can have a primary and an alternative. During a move or in the transform wheel, use one letter per axis.</source><translation>Ищите по имени или клавише. Можно назначить основное и дополнительное сочетания. Для каждой оси при переносе и в колесе трансформаций задайте одну букву.</translation></message>
+        <message><source>Click a binding or press Enter. Esc cancels. Use one letter per axis.</source><translation>Щёлкните по сочетанию или нажмите Enter. Esc отменяет запись. Для оси нужна одна буква.</translation></message>
+        <message><source>Press keys…</source><translation>Клавиши…</translation></message>
+        <message><source>Press a shortcut. Esc cancels.</source><translation>Нажмите сочетание клавиш. Esc отменяет запись.</translation></message>
+        <message><source>Click or press Enter to record a shortcut.</source><translation>Щёлкните или нажмите Enter, чтобы записать сочетание.</translation></message>
         <message><source>Orbit / pan in 3D</source><translation>Вращение / сдвиг в 3D</translation></message>
         <message><source>Middle pans, Shift + middle orbits</source><translation>Средняя сдвигает, Shift + средняя вращает</translation></message>
         <message><source>Middle orbits, Alt + middle pans</source><translation>Средняя вращает, Alt + средняя сдвигает</translation></message>

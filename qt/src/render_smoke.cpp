@@ -49,7 +49,8 @@ int runRenderSmoke(Window &window,const QString &evidence) {
         require(action,"The native File menu render action is missing.");
         action->trigger();QTest::qWait(80);
         auto *dialog=window.findChild<FinalRenderDialog *>("final-render-dialog");
-        require(dialog && dialog->isVisible(),"The native render dialog did not open.");
+        require(dialog && dialog->isVisible() && !dialog->isWindow() && !dialog->isModal() &&
+                dialog->window()==&window,"F12 did not open in the main window.");
         auto *output=dialog->findChild<QLineEdit *>("render-output");
         auto *width=dialog->findChild<QSpinBox *>("render-width");
         auto *height=dialog->findChild<QSpinBox *>("render-height");

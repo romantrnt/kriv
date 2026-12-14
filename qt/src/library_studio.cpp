@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+#include "shortcut_text.hpp"
+#include "local_json_drop.hpp"
 #include "library_studio.hpp"
 #include "library_preview.hpp"
 #include "ui_icons.hpp"
@@ -302,10 +304,19 @@ private:
 
 // Never let editor shortcuts operate on the parent document. Window-modal
 // sheets have their own native focus chain and do not spin a nested event loop.
-class Studio final : public QDialog {
+class Studio final : public LocalJsonDropTarget<QDialog> {
 public:
-    Studio(QWidget *parent,QVector<Entry> entries,const QString &key,Builtin builtin,Place place,Saved saved)
-        :QDialog(parent),m_entries(std::move(entries)),m_builtin(std::move(builtin)),
+    Studio(QWidget *parent,QVector<Entry> entries,const QString &key,Builtin builtin,Place place,Saved saved,Import import)
+        :LocalJsonDropTarget<QDialog>(parent,[this,import=std::move(import)](const QString &path){
+            if(editing()||!import)return;
+            auto incoming=import(path);
+            if(incoming.isEmpty())return;
+            const auto manifest=incoming.first().manifest;
+            m_entries.removeIf([&](const Entry &entry){return entry.manifest==manifest;});
+            const auto key=incoming.first().key();
+            m_entries.append(incoming);
+            populate(key);
+        }),m_entries(std::move(entries)),m_builtin(std::move(builtin)),
          m_place(std::move(place)),m_saved(std::move(saved)){
         setObjectName("library-studio");setWindowTitle(label("Furniture library"));
         setWindowModality(Qt::WindowModal);setAttribute(Qt::WA_DeleteOnClose);
@@ -357,7 +368,7 @@ public:
             shortcut->setKeys(keys);
             connect(shortcut,&QShortcut::activated,this,run);
             QStringList labels;
-            for(const auto &k:keys)if(!k.isEmpty())labels.append(k.toString(QKeySequence::NativeText));
+            for(const auto &k:keys)if(!k.isEmpty())labels.append(kriv::shortcutText(k));
             if(hint)hint->setToolTip(labels.isEmpty()?title:title+"  ("+labels.join(" / ")+")");
             return labels.value(0);
         };
@@ -1024,7 +1035,7 @@ QString builtinCategory(const QString &kind){
 }
 
 QDialog *createLibraryStudio(QWidget *parent,QVector<Entry> entries,const QString &initial,
-                            Builtin builtin,Place place,Saved saved) {
-    return new Studio(parent,std::move(entries),initial,std::move(builtin),std::move(place),std::move(saved));
+                            Builtin builtin,Place place,Saved saved,Import import) {
+    return new Studio(parent,std::move(entries),initial,std::move(builtin),std::move(place),std::move(saved),std::move(import));
 }
 }

@@ -1,0 +1,85 @@
+name: Workspace comparison
+on:
+  push:
+    branches: [qa/workspace-compare-080]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    container: archlinux:base-devel
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: pacman -Syu --noconfirm --needed git cmake ninja ccache qt6-base qt6-svg qt6-tools opencascade boost openimageio opencolorio mesa xorg-server-xvfb xorg-xauth xdotool ffmpeg ttf-dejavu zip unzip rust dbus python pugixml onetbb fmt
+      - name: Get the two exact Arch releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL --retry 3 https://github.com/romantrnt/kriv/releases/download/v0.7.0/kriv-0.7.0-arch-x86_64.tar.gz -o old.tgz
+          echo '52853d8870f624595f9d8c719e2d6363f27cc2744b849a4e34cc985d77b1f88f  old.tgz' | sha256sum -c
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/romantrnt/kriv/actions/artifacts/16704198112/zip -o new.zip
+          unzip -p new.zip '*kriv-0.8.0-arch-x86_64.tar.gz' > new.tgz
+          echo 'eb75c5245fb6818f4b68433a7717fa788fe8220baa94df2be6b85595690d742b  new.tgz' | sha256sum -c
+          mkdir v070 v080
+          tar -xf old.tgz -C v070 --strip-components=1
+          tar -xf new.tgz -C v080 --strip-components=1
+          test "$(cat v070/REVISION.txt)" = a1eabbab4c911ecbe95782dc3b2bd6083ce2387a
+          test "$(cat v080/REVISION.txt)" = 2837d8e8a9a83f4ebb32481c3b5d3a9e88826241
+          cp v070/living-room.kriv scene.kriv
+          sha256sum scene.kriv
+      - name: Same room and view
+        run: |
+          xvfb-run -a -s '-screen 0 1600x1050x24' bash <<'COMPARE'
+          set -eu
+          export LC_ALL=C.UTF-8 QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 QT_SCALE_FACTOR=1
+          dir="$PWD"
+          mkdir -p "$dir/frames"
+          capture() {
+            local dst="$dir/frames/$tag-$1"
+            sleep 0.85
+            ffmpeg -nostdin -loglevel error -y -f x11grab -video_size 1440x900 -i "$DISPLAY" -frames:v 1 "$dst.png"
+            ffmpeg -nostdin -loglevel error -y -i "$dst.png" -pix_fmt yuvj444p -q:v 3 "$dst.jpg"
+            echo "CAPTURE $tag-$1"
+            base64 -w 4096 "$dst.jpg"
+            echo "ENDCAP $tag-$1"
+          }
+          run() {
+            tag=$1
+            export XDG_CONFIG_HOME=$dir/profile-$tag
+            mkdir -p "$XDG_CONFIG_HOME/kriv"
+            printf '[interface]\ntheme=%s\nlanguage=en\n' "${2:-graphite}" > "$XDG_CONFIG_HOME/kriv/kriv.conf"
+            "$dir/$tag/run.sh" "$dir/scene.kriv" &
+            pid=$!
+            w=$(timeout 14 xdotool search --sync --onlyvisible --class 'kriv' | head -1)
+            test -n "$w"
+            xdotool windowsize "$w" 1440 900 windowmove "$w" 0 0 windowfocus "$w" mousemove 740 405
+            sleep 1.5
+            xdotool key Escape 3
+            sleep 0.9
+            xdotool key f
+            sleep 0.6
+            xdotool mousemove 616 445 click 1 mousemove 877 651
+            capture free
+            if [ "$tag" != v070 ]; then
+              xdotool key alt+2
+              capture planner
+            fi
+            xdotool key Escape
+            xdotool key ctrl+q
+            sleep 0.5
+            kill "$pid" 2>/dev/null || true
+            wait "$pid" || true
+          }
+          run v070
+          run v080
+          COMPARE
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          path: frames/*.png
+          name: workspace-comparison
+          retention-days: 7

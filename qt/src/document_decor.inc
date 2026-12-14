@@ -86,12 +86,13 @@ bool Document::layRug(QString *error) {
 }
 // Measure the broad, exposed patch of an imported tabletop or bed in its
 // own coordinate system. Mesh names and catalogue language are irrelevant.
-// This scan runs only when requesting a fitted textile, never per mouse move.
+// Scan on an explicit fit or when the replacement target changes. A new
+// asset is measured directly from the prepared bytes, before committing it.
 namespace contact {
-std::optional<Deck> exposedDeck(const QJsonObject &support,const QJsonObject &assets) {
+std::optional<Deck> exposedDeck(const QJsonObject &support,const QJsonObject &assets,const QByteArray &source={},bool coverEdges=false) {
     if(support["kind"]!="import")return deck(support);
     if(!support.value("solid").toBool(true) || support["hung"].toBool() || support.contains("behavior"))return {};
-    const auto bytes=QByteArray::fromBase64(assets[support["asset"].toString()].toString().toLatin1());
+    const auto bytes=source.isEmpty()?QByteArray::fromBase64(assets[support["asset"].toString()].toString().toLatin1()):source;
     const auto roots=readGlb(bytes);
     const int index=support["node"].toInt(-1);
     if(index<0 || index>=roots.size())return {};
@@ -154,6 +155,19 @@ std::optional<Deck> exposedDeck(const QJsonObject &support,const QJsonObject &as
         }
     }
     if(count<N*N*.25 || best.rect.width()<.15 || best.rect.height()<.15)return {};
+    // A cloth can cross a narrow bevel before it falls over the rim. Only
+    // expand when the entire inner grid is planar and the rim is present;
+    // a headboard, a central hole or a raised rail must still fail the fit.
+    if(coverEdges && best.y>=support["y"].toDouble()+h-.0005 && count>=(N-2)*(N-2)){
+        bool rim=true;
+        for(int z=0;z<N && rim;++z)for(int x=0;x<N;++x){
+            const bool end=x==0 || x==N-1,side=z==0 || z==N-1;
+            if(end && side)continue; // rounded corner
+            const auto y=depth[z*N+x];
+            if(y<=.002f || h-y>((end || side) ? .012 : .004)){rim=false;break;}
+        }
+        if(rim)best.rect=QRectF(-w*.5,-d*.5,w,d);
+    }
     return best;
 }
 }
@@ -182,7 +196,7 @@ bool Document::addTablecloth(QString *error) {
     const auto table=selectedObject();const auto kind=table["kind"].toString();
     if(kind!="desk" && kind!="side_table" && kind!="table" && kind!="import")
         return fail(error,tr("Select a table first."));
-    const auto surface=contact::exposedDeck(table,data()["assets"].toObject());
+    const auto surface=contact::exposedDeck(table,data()["assets"].toObject(),{},true);
     if(!surface)return fail(error,tr("A clear, level tabletop is required."));
     const auto at=contact::centre(table)+contact::rotate(surface->rect.center(),table["angle"].toDouble());
     auto cloth=candidate("rug",at,true);

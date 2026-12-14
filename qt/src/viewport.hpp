@@ -218,6 +218,7 @@ private:
     bool directLight(const QString &id) const;
     void previewFurniture(const QMimeData *mime,QPointF screen,Qt::KeyboardModifiers modifiers);
     QString m_replacingId;
+    QHash<QString,QJsonObject> m_replacementPoses;
     Document &m_document;
     QHash<QString,QVector<Vertex>> m_catalog;
     QHash<QString,QVector<GlbRoot>> m_imported;

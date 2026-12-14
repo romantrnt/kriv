@@ -17,8 +17,8 @@ bool Document::setWallLayers(int wall,bool positive,const QJsonArray &layers,QSt
         if(existing>=0)assignments[existing]=replacement;else assignments.append(replacement);
     }
     if(assignments.isEmpty())nextRoom.remove("wallLayers");else nextRoom.insert("wallLayers",assignments);
-    if(!walllayers::validate(nextRoom,error) || !checkRoomEdit(nextRoom,error))return false;
-    auto next=data();next.insert("room",nextRoom);if(!layers.isEmpty())next.insert("version",std::max(5,next.value("version").toInt()));
+    QJsonObject next;
+    if(!walllayers::validate(nextRoom,error) || !checkRoomEdit(nextRoom,error,&next))return false;
     edit(next,"Set wall layers",selection());return true;
 }
 }

@@ -186,12 +186,15 @@ QJsonObject Document::onHighestSurface(QJsonObject item) const {
 // Build the entire preview without mutating the project. A support tree moves
 // rigidly; only a change in deck height changes a child's relative elevation.
 QHash<QString,QJsonObject> Document::placementGroup(QJsonObject item) const {
+    return carriedPoses(std::move(item),{});
+}
+QHash<QString,QJsonObject> Document::carriedPoses(QJsonObject item,std::optional<double> newLevel) const {
     contact::Poses poses;
     const auto root=item.value("id").toString();
     if(root.isEmpty())return poses;
     const auto list=objects();
     const auto source=contact::find(list,root);
-    if(source.isEmpty() || !contact::changed(source,item))return poses;
+    if(source.isEmpty() || (!newLevel && !contact::changed(source,item)))return poses;
     const auto yaw=item["angle"].toDouble()-source["angle"].toDouble();
     QMultiHash<QString,QString> children;
     contact::Poses original;
@@ -203,6 +206,7 @@ QHash<QString,QJsonObject> Document::placementGroup(QJsonObject item) const {
     }
     if(!m_plannerPlacement){
         item.remove("restsOn");
+        if(item.value("wallAnchor")==source.value("wallAnchor"))item.remove("wallAnchor");
         poses.insert(root,item);
         for(const auto &key:children.values(root)){
             auto child=original.value(key);
@@ -234,6 +238,11 @@ QHash<QString,QJsonObject> Document::placementGroup(QJsonObject item) const {
                 child["w"]=after["w"].toDouble()*.985;child["d"]=after["d"].toDouble()*.985;
                 child["x"]=after["x"];child["z"]=after["z"];child["angle"]=after["angle"];
                 child["drape"]=after["kind"]=="side_table"?"round":"straight";
+            }
+            if(parent==root && newLevel){
+                auto link=child["restsOn"].toObject();
+                link["level"]=*newLevel;
+                child["restsOn"]=link;
             }
             child["y"]=contact::heightOn(child,after);
             poses.insert(key,child);queue.append(key);

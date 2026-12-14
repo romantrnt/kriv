@@ -879,7 +879,9 @@ void Window::buildWorkspaceShell() {
         auto *title=new QLabel(tr("Scene lighting"),panel);title->setProperty("sectionHeading",true);form->addWidget(title);
         auto *preset=new QComboBox(panel);preset->setObjectName("shading-lighting");preset->addItems({tr("Daylight"),tr("Overcast"),tr("Evening")});
         preset->setAccessibleName(tr("Scene lighting"));form->addWidget(preset);
+        preset->setToolTip(m_lighting->toolTip());
         connect(preset,&QComboBox::activated,&m_document,&Document::setLighting);
+        connect(preset,&QComboBox::activated,this,&Window::previewSceneLighting);
         connect(menu,&QMenu::aboutToShow,this,[this,preset]{const QSignalBlocker guard(preset);preset->setCurrentIndex(m_lighting->currentIndex());});
         auto *embedded=new QWidgetAction(menu);embedded->setDefaultWidget(panel);menu->addAction(embedded);
     }

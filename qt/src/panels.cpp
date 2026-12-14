@@ -26,6 +26,7 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QPushButton>
+#include <QPointer>
 #include <QScrollArea>
 #include <QSignalBlocker>
 #include <QStatusBar>
@@ -185,6 +186,26 @@ QVBoxLayout *tab(QTabWidget *tabs,const QString &label) {
     tabs->addTab(scroll,label);
     return layout;
 }
+}
+
+// Only a lighting gesture may change shading. Project loads, inspector
+// refreshes and Undo must not pull a user out of a chosen working view.
+void Window::previewSceneLighting() {
+    if(m_mode==ViewMode::Plan || m_mode==ViewMode::Rendered || m_finalRender)return;
+    QPointer<QWidget> field=focusWidget();
+    const bool editing=field && m_propertiesTabs->isAncestorOf(field);
+    setViewMode(ViewMode::Rendered);
+    if(editing && field && field->isVisible())field->setFocus(Qt::OtherFocusReason);
+}
+
+void Window::useWindowLight(bool enabled) {
+    const auto saved=m_document.room()["windowLook"].toObject();
+    QString error;
+    const bool applied=enabled
+        ? m_document.setWindowLook(saved.isEmpty()?defaultWindowLook():saved)
+        : m_document.setInteriorLighting(false,&error);
+    if(applied)previewSceneLighting();
+    else if(!error.isEmpty())statusBar()->showMessage(error,4500);
 }
 
 void Window::buildProperties() {
@@ -509,16 +530,12 @@ void Window::buildProperties() {
     lightForm->setRowWrapPolicy(QFormLayout::WrapLongRows);
     m_lighting=new QComboBox(light);
     m_lighting->setObjectName("light-preset");
+    m_lighting->setToolTip(tr("In 3D, choosing a preset switches to Rendered shading."));
     m_lighting->addItems({tr("Daylight"),tr("Overcast"),tr("Evening")});
     lightForm->addRow(tr("Preset"),m_lighting);
     auto *look=new QComboBox(light);look->setObjectName("scene-look");
     look->addItems({tr("Neutral"),tr("Window light")});lightForm->addRow(tr("Look"),look);
-    connect(look,&QComboBox::activated,this,[this](int i){
-        auto settings=m_document.room()["windowLook"].toObject();QString error;
-        if(i==1)m_document.setWindowLook(settings.isEmpty()?defaultWindowLook():settings);
-        else m_document.setInteriorLighting(false,&error);
-        setViewMode(ViewMode::Rendered);
-    });
+    connect(look,&QComboBox::activated,this,[this](int i){useWindowLight(i==1);});
     auto *controls=new QWidget(light);controls->setObjectName("look-controls");
     auto *params=new QFormLayout(controls);
     params->setLabelAlignment(Qt::AlignRight|Qt::AlignVCenter);
@@ -530,7 +547,8 @@ void Window::buildProperties() {
         auto *v=new QDoubleSpinBox(controls);v->setObjectName("look-"+key);v->setRange(low,high);
         v->setSingleStep(step);if(high>4)v->setSuffix("°");v->setKeyboardTracking(false);params->addRow(name,v);
         connect(v,&QDoubleSpinBox::valueChanged,this,[this,key](double x){
-            auto p=m_document.room()["windowLook"].toObject();p[key]=x;m_document.setWindowLook(p);
+            auto p=m_document.room()["windowLook"].toObject();p[key]=x;
+            if(m_document.setWindowLook(p))previewSceneLighting();
         });
     };
     param("exposure",tr("Exposure (EV)"),-4);param("windows",tr("Windows"),0);param("lamps",tr("Lamps"),0);
@@ -544,8 +562,12 @@ void Window::buildProperties() {
     auto *load=new QPushButton(tr("Use copy"),controls);load->setObjectName("look-recall");
     auto *resetLook=new QPushButton(tr("Reset look"),controls);resetLook->setObjectName("look-reset");
     connect(save,&QPushButton::clicked,this,[this]{m_document.setWindowLook(m_document.room()["windowLook"].toObject(),true);});
-    connect(load,&QPushButton::clicked,this,[this]{m_document.setWindowLook(m_document.room()["windowLookCopy"].toObject());});
-    connect(resetLook,&QPushButton::clicked,this,[this]{m_document.setWindowLook(defaultWindowLook());});
+    connect(load,&QPushButton::clicked,this,[this]{
+        if(m_document.setWindowLook(m_document.room()["windowLookCopy"].toObject()))previewSceneLighting();
+    });
+    connect(resetLook,&QPushButton::clicked,this,[this]{
+        if(m_document.setWindowLook(defaultWindowLook()))previewSceneLighting();
+    });
     params->addRow(save,load);params->addRow(resetLook);
     lightForm->addRow(controls);
     auto *graph=new QPushButton(tr("Edit lighting nodes…"),light);
@@ -563,6 +585,8 @@ void Window::buildProperties() {
         }
     });
     connect(m_lighting,&QComboBox::currentIndexChanged,&m_document,&Document::setLighting);
+    // activated also fires for an explicit re-selection of the current preset.
+    connect(m_lighting,&QComboBox::activated,this,&Window::previewSceneLighting);
     for(auto *form:m_propertiesTabs->findChildren<QFormLayout *>()) {
         form->setLabelAlignment(Qt::AlignRight|Qt::AlignVCenter);
         form->setHorizontalSpacing(7);

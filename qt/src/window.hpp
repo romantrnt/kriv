@@ -86,6 +86,8 @@ private:
     void openLibraryStudio();
     void updatePlacementWarning();
     void buildProperties();
+    void previewSceneLighting();
+    void useWindowLight(bool enabled);
     void buildOutliner();
     void rebuildOutliner();
     void syncOutliner();

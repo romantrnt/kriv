@@ -16,8 +16,13 @@ Fit room returns to the external CAD orbit. Orbit gestures turn the inside
 camera; pan and wheel translate it subject to room/wall endpoint checks.
 These checks are not a continuous swept camera or furniture collision solver.
 
-Choose Interior lighting and Daylight, Overcast or Evening in the shading
-popover. Alt-click a linked lamp in 3D Planner or use the Item switch. Use Render image to
+Choose Daylight, Overcast or Evening in the shading popover or Properties >
+Lighting. In 3D this switches to Rendered shading to preview the light in
+the viewport. Compare with Rendered (Alt+3 by default) returns to the previous
+shading. Editing lighting in Plan keeps the 2D view. Window light adds controls
+for exposure, daylight and lamps. None of these previews starts a final render.
+
+Alt-click a linked lamp in 3D Planner or use the Item switch. Use Render image to
 choose a PNG path and render. Samples, threads and optical controls are under
 Advanced. This is the same final renderer in Planner, Shading and CAD.
 

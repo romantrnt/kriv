@@ -1493,6 +1493,7 @@
         <message><source>Intensity</source><translation>Интенсивность</translation></message>
         <message><source>Emitter height</source><translation>Высота источника</translation></message>
         <message><source>Temperature</source><translation>Температура</translation></message>
+        <message><source>In 3D, choosing a preset switches to Rendered shading.</source><translation>В 3D выбор пресета включает вид «С освещением».</translation></message>
         <message><source>Sun bearing</source><translation>Азимут солнца</translation></message>
         <message><source>Sun height</source><translation>Высота солнца</translation></message>
         <message><source>Sun diameter</source><translation>Диаметр солнца</translation></message>

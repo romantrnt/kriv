@@ -989,16 +989,11 @@ void Window::actions() {
     });
     auto *eye=view->addAction(tr("Eye level"),this,[this]{setViewMode(ViewMode::Rendered);m_viewport->eyeLevel();});eye->setObjectName("eye-level");
     auto *interior=view->addAction(tr("Interior lighting"));interior->setObjectName("interior-lighting");interior->setCheckable(true);
-    connect(interior,&QAction::triggered,this,[this](bool enabled){QString error;if(m_document.setInteriorLighting(enabled,&error))setViewMode(ViewMode::Rendered);else statusBar()->showMessage(error,4500);});
+    connect(interior,&QAction::triggered,this,[this](bool enabled){QString error;if(m_document.setInteriorLighting(enabled,&error))previewSceneLighting();else statusBar()->showMessage(error,4500);});
     connect(&m_document,&Document::changed,this,[this,interior]{const QSignalBlocker guard(interior);interior->setChecked(m_document.room().value("renderStyle")=="interior");interior->setEnabled(!outline(m_document.room()).isEmpty());});
 
     auto *soft=view->addAction(outlineIcon("sun"),tr("Window light"));soft->setObjectName("window-light");soft->setCheckable(true);
-    connect(soft,&QAction::triggered,this,[this](bool on){
-        const auto p=m_document.room()["windowLook"].toObject();QString error;
-        if(on)m_document.setWindowLook(p.isEmpty()?defaultWindowLook():p);
-        else m_document.setInteriorLighting(false,&error);
-        setViewMode(ViewMode::Rendered);
-    });
+    connect(soft,&QAction::triggered,this,&Window::useWindowLight);
     connect(&m_document,&Document::changed,this,[this,soft]{
         soft->setEnabled(!outline(m_document.room()).isEmpty());
         soft->setChecked(m_document.room()["renderStyle"]=="interior" && m_document.room().contains("windowLook"));

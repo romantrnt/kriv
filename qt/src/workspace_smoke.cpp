@@ -339,9 +339,51 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
             require(look && look->isVisible() && ev,"lighting look is accessible in Properties");
             window.setViewMode(ViewMode::Rendered);frame("neutral.png");
             const auto neutral=v->grabFramebuffer();
+            auto *preset=window.findChild<QComboBox *>("light-preset");
+            auto *shading=window.findChild<QToolButton *>("viewport-shading-settings");
+            require(preset && preset->isVisible() && shading && shading->isVisible() && shading->menu() &&
+                    !neutral.isNull(),"visible lighting controls and a live 3D view");
+            const auto eye=v->cameraPosition();
+            const auto edits=d.undo.index();
+            window.setViewMode(ViewMode::Solid);
+            QTest::keyClick(preset,Qt::Key_End);frame("evening.png");
+            const auto evening=v->grabFramebuffer();
+            require(d.room()["lighting"]==2 && d.undo.index()==edits+1 && window.viewMode()==ViewMode::Rendered &&
+                    evening.size()==neutral.size() && evening!=neutral && v->cameraPosition()==eye,
+                    "choosing Evening in Properties shows the actual room lighting without moving the camera");
+            window.findChild<QAction *>("swap-rendered")->trigger();
+            require(window.viewMode()==ViewMode::Solid,"Compare returns to the previous working view");
+            d.undo.undo();
+            require(d.data()==original && window.viewMode()==ViewMode::Solid,"Undo restores the project without switching shading");
+            window.setViewMode(ViewMode::MaterialPreview);
+            bool picked=false;
+            QTimer pick;pick.setSingleShot(true);
+            QObject::connect(&pick,&QTimer::timeout,shading,[&]{
+                auto *menu=shading->menu();
+                auto *choice=menu->findChild<QComboBox *>("shading-lighting");
+                if(menu->isVisible() && choice && choice->isVisible()){
+                    choice->setFocus();QTest::keyClick(choice,Qt::Key_End);picked=choice->currentIndex()==2;
+                }
+                menu->close();
+            });
+            pick.start(80);
+            QTest::mouseClick(shading,Qt::LeftButton);QTest::qWait(140);
+            window.activateWindow();
+            require(QTest::qWaitForWindowActive(&window,1500),"keyboard focus returns after closing the shading menu");
+            require(picked && window.viewMode()==ViewMode::Rendered && d.undo.index()==edits+1 &&
+                    v->grabFramebuffer()==evening,"the shading menu shows the same live Evening from Material");
+            d.undo.undo();
+            window.setViewMode(ViewMode::Plan);
+            QTest::keyClick(preset,Qt::Key_End);
+            require(d.room()["lighting"]==2 && window.viewMode()==ViewMode::Plan,"editing the preset leaves Draft in 2D");
+            d.undo.undo();
+            window.setViewMode(ViewMode::Rendered);
             QTest::keyClick(look,Qt::Key_Down);QTest::qWait(180);
             require(d.room().contains("windowLook") && v->grabFramebuffer()!=neutral && ev->isVisible(),"window lighting changes the room view");
             frame("soft.png");
+            window.setViewMode(ViewMode::MaterialPreview);
+            ev->setFocus();QTest::keyClick(ev,Qt::Key_Up);
+            require(window.viewMode()==ViewMode::Rendered && ev->hasFocus(),"adjusting EV previews the light and keeps keyboard focus");
             ev->setValue(.7);window.findChild<QPushButton *>("look-copy")->click();
             window.findChild<QPushButton *>("look-reset")->click();
             require(ev->value()==.35,"reset restores the default exposure");
@@ -351,8 +393,10 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
             QTest::keyClick(look,Qt::Key_Up);QTest::qWait(120);
             require(!v->interiorLighting() && v->grabFramebuffer()==neutral,"returning to Neutral restores the original pixels");
             const auto copy=d.data();
+            window.setViewMode(ViewMode::MaterialPreview);
             require(window.savePath(out.filePath("lighting.kriv")) && window.openPath(out.filePath("lighting.kriv")) &&
-                    d.data()==copy,"lighting copy is project-local and survives reopening");
+                    d.data()==copy && window.viewMode()==ViewMode::MaterialPreview,
+                    "lighting copy survives reopening without overriding the chosen shading");
             window.setViewMode(ViewMode::Rendered);
             window.findChild<QAction *>("placement-policy")->setChecked(true);
             auto *library=window.findChild<QListWidget *>("catalog-list");

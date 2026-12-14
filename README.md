@@ -36,10 +36,11 @@ Draw a room from inside measurements, build a constrained part and place it besi
 
 ## Packages and platform status
 
-Use assets from the same **v0.8.0** tag. Check the source in `REVISION.txt` or run the application with `--revision`.
+Check which files are available on the [releases page](https://github.com/romantrnt/kriv/releases). Do not mix a preview with a stable release. Match `REVISION.txt` or the output of `--revision` to the same source commit for every package.
 
 | Platform | Package | Status and requirements |
 | --- | --- | --- |
+| Arch Linux x86-64 | `kriv-0.8.0-arch-portable-x86_64.tar.gz` | Includes Qt, CAD, Cycles and OpenImageIO. Extract the folder and use `./run.sh`. No FUSE required. |
 | Arch Linux x86-64 | `kriv-0.8.0-arch-x86_64.tar.gz` | Extract and run on a fully updated Arch desktop with the required system libraries and OpenGL 3.3. |
 | Arch Linux x86-64 | `kriv-0.8.0-1-x86_64.pkg.tar.zst` | Matching pacman package. Installs `kriv` and `kriv-qt`. |
 | Linux x86-64 | `kriv-0.8.0-linux-x86_64.AppImage` | Same Arch runtime baseline. Make the file executable and launch it. |
@@ -56,7 +57,17 @@ chmod +x kriv-0.8.0-linux-x86_64.AppImage
 
 ### Run on Arch
 
-From the download directory:
+**Portable archive.** From the download directory, check that the archive is listed as OK, then launch it from its own folder. To upgrade, unpack into a new folder.
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS
+tar -xzf kriv-0.8.0-arch-portable-x86_64.tar.gz
+cd kriv-0.8.0-arch-portable-x86_64
+./run.sh --revision
+./run.sh
+```
+
+**Smaller archive with system libraries.** Use these commands instead if the filename does not contain `portable`:
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS
@@ -104,10 +115,15 @@ A current OpenGL 3.3 driver is required for 3D. The separate `render/cycles.exe`
 
 ## First project
 
+Choose **Arrange furniture** on the start screen for a lit 3D view in Planner. **Esc** or a click outside the card returns to the editor. Opening a project directly skips the card.
+
 1. **Ctrl+N** opens room templates with inside measurements or an empty model. **D** draws a custom outline. Click an edge dimension to type a length. **P** draws partitions and **O** places doors. **Shift+D** checks door swing. **Shift+P** checks passages.
 2. Select furniture and choose **Modeling**. **Free** permits unconstrained placement. **G**, then **X/Y/Z**, moves along an axis. **Planner** adds snapping, support-height and fit checks. Hover a small lamp over a table and inspect the proposed surface and height before releasing. Hold **T**, point to a sector and release. Release at the centre to cancel. **Ctrl+T** opens exact placement.
 3. Choose **Materials** for a studio preview. Use **Paint wall side**, select a face and hold **Q** to pick a brush. Double-click to keep colour, size, opacity, presets and fill open. **View → Material nodes…** and **Geometry nodes…** open the supported object graphs. **Shift+L** opens lighting nodes.
-4. **View → Place camera** sets position and direction in Plan. **View → Save camera view** stores one framing/lens setup with the document. **F12** renders a PNG locally in a kit containing Cycles. **Ctrl+,** opens preferences.
+4. Set a position and direction in Plan with **View → Place camera**. **Shift+F** lets you fly through the 3D view. Press **Enter** to keep the framing or **Esc** to go back. **View → Save camera view** stores a camera in the project.
+5. Press **F12** to open Photo in the editor. **Pin A** starts a split view. Change the light without moving the camera. **Save preview…** writes the full current image (B), without the split. Start a CPU render separately in a kit with Cycles.
+
+**Ctrl+,** opens Preferences.
 
 **L** toggles Library independently of **Shift+T** for editor tools. The three switches beside Render restore Library, Scene and Properties. **System** follows desktop appearance. **Light** and **Graphite** are persistent overrides. The node canvas has its own grid toggle.
 
@@ -130,13 +146,17 @@ A current OpenGL 3.3 driver is required for 3D. The separate `render/cycles.exe`
 
 ### Furniture and finishes
 
-Open **File → Open furniture library**. Each imported row uses the manifest’s `preview` where available. Without one, the cube changes to a cached 3D thumbnail after selection. Use **3D preview** below the list to switch between the supplied image and the live model. Check width, depth and height before dragging.
+To edit a chair, open **File → Browse models…** (**Ctrl+Shift+L**), pick a category and double-click the chair. Change the fabric or the back angle and choose **Save & place**. Find the editable copy in **My models**. The original is unchanged.
+
+For an external JSON catalogue, use **File → Open furniture library…**. Each imported row uses the manifest’s `preview` where available. Without one, the cube changes to a cached 3D thumbnail after selection. Use **3D preview** below the list to switch between the supplied image and the live model. Check width, depth and height before dragging.
 
 ![Imported chair shown in two rows, with a cached thumbnail and a supplied preview](docs/qt/070-import-rows.jpg)
 
 *Linux build `7fe0a776`. The same public GLB demonstrates both thumbnail sources. [Built-in icons and sofa preview](docs/qt/070-catalogue.jpg).*
 
-Select a rug to hang it on a wall or return it to the floor. A flat tablecloth is a separate object. In Picture properties, embed a local JPEG or PNG and choose [Fit](docs/qt/070-print-fit.jpg) or [Crop](docs/qt/070-print-crop.jpg). Edit sun direction, shadow softness, sky fill, lamps and exposure in **Window light**. Save one settings copy in the project or override the look for F12. [Room views and decor](qt/README.md#room-views-and-decor)
+In 3D Planner, drag a rug along the floor. Hold **Alt** over a clear wall face to hang it. Turn it in the plane of the wall, or choose **Lay on floor**. A click selects a lamp; **Alt**-click switches it on or off.
+
+A flat tablecloth is a separate object. In Picture properties, embed a local JPEG or PNG and choose [Fit](docs/qt/070-print-fit.jpg) or [Crop](docs/qt/070-print-crop.jpg). Edit sun direction, shadow softness, sky fill, lamps and exposure in **Window light**. Save one settings copy in the project or override the look for F12. [Room views and decor](qt/README.md#room-views-and-decor)
 
 [Sketches](docs/SKETCH.md) &ensp; [CAD / STEP](docs/CAD.md) &ensp; [Construction references](docs/DATUMS.md) &ensp; [Wall layers](docs/WALL_LAYERS.md) &ensp; [Area data](docs/AREA_ZONES.md) &ensp; [Object nodes](docs/OBJECT_NODES.md) &ensp; [Lighting](docs/LIGHTING_NODES.md)
 

@@ -36,10 +36,11 @@
 
 ## 安装包与平台状态
 
-请从同一 **v0.8.0** 标签下载文件，并将包内的 `REVISION.txt` 或 `--revision` 输出与标签指向的提交进行核对。
+请先查看[发布页](https://github.com/romantrnt/kriv/releases)上的实际文件列表。不要混用预览版与稳定版。用 `REVISION.txt` 或 `--revision` 确认所有软件包都对应同一个提交。
 
 | 平台 | 安装包 | 状态与要求 |
 | --- | --- | --- |
+| Arch Linux x86-64 | `kriv-0.8.0-arch-portable-x86_64.tar.gz` | 包含 Qt、CAD、Cycles 和 OpenImageIO。解压后运行 `./run.sh`，无需 FUSE。 |
 | Arch Linux x86-64 | `kriv-0.8.0-arch-x86_64.tar.gz` | 解压后在完整更新的 Arch 桌面运行，需要相应系统库和 OpenGL 3.3。 |
 | Arch Linux x86-64 | `kriv-0.8.0-1-x86_64.pkg.tar.zst` | 对应的 pacman 包，安装 `kriv` 和 `kriv-qt` 命令。 |
 | Linux x86-64 | `kriv-0.8.0-linux-x86_64.AppImage` | 与 Arch 版本的系统要求相同。添加执行权限后启动。 |
@@ -56,7 +57,17 @@ chmod +x kriv-0.8.0-linux-x86_64.AppImage
 
 ### 在 Arch 上运行
 
-在下载目录中执行：
+**便携版。** 在下载目录中确认此压缩包的校验结果为 OK，再解压并运行。升级时请将新版本解压到另一个目录。
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS
+tar -xzf kriv-0.8.0-arch-portable-x86_64.tar.gz
+cd kriv-0.8.0-arch-portable-x86_64
+./run.sh --revision
+./run.sh
+```
+
+**使用系统库的精简包。** 如果压缩包的文件名不含 `portable`，请改用以下命令：
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS
@@ -104,10 +115,15 @@ Windows 打包流程会构建应用和渲染器，审核 DLL 依赖、许可证�
 
 ## 第一个项目
 
+在启动页选择 **Arrange furniture**，直接进入带有光照的 Planner 三维视图。按 **Esc** 或单击卡片外部即可返回编辑器。直接打开项目文件时不显示启动页。
+
 1. **Ctrl+N** 打开按室内净尺寸创建的房间模板，或创建空模型。**D** 绘制自定义轮廓，点击边长尺寸可输入长度。**P** 绘制隔墙，**O** 放置门。**Shift+D** 检查门扇开启范围，**Shift+P** 检查通道。
 2. 选择家具并切换到 **Modeling**。**Free** 允许自由放置。**G** 后按 **X/Y/Z** 沿轴移动。**Planner** 添加吸附、支撑高度和放置检查。将小灯悬停到桌面上方，在松开鼠标前确认提示的表面和高度。按住 **T**，将指针移到扇区上并松开。在中心松开可取消。按 **Ctrl+T** 精确输入。
 3. **Materials** 提供工作室光照预览。选择 **Paint wall side**，选中墙面后按住 **Q** 选择画笔。双击可保持调色板打开，设置颜色、大小、不透明度、预设和填充。**View → Material nodes…**、**Geometry nodes…** 打开受支持的物体节点图。**Shift+L** 打开灯光节点。
-4. **View → Place camera** 在平面图设置位置与方向。**View → Save camera view** 随文档保存一套取景和镜头参数。包含 Cycles 的套件可按 **F12** 本地渲染 PNG。**Ctrl+,** 打开偏好设置。
+4. 用 **View → Place camera** 在平面图中设置相机位置和方向。按 **Shift+F** 在三维视图中自由飞行，按 **Enter** 保留新视角，按 **Esc** 返回原视角。用 **View → Save camera view** 将相机保存到项目中。
+5. 按 **F12** 在编辑器中打开摄影模式。单击 **Pin A** 立即显示分屏对比。保持机位不变，调整光照。**Save preview…** 保存完整的当前画面 B，不含分隔线。包含 Cycles 的版本可另行启动 CPU 渲染。
+
+按 **Ctrl+,** 打开偏好设置。
 
 **L** 切换家具库，**Shift+T** 单独切换编辑器工具栏。渲染旁的三个按钮可恢复家具库、场景树和属性。**系统**主题跟随桌面，也可手动固定浅色或石墨色。节点画布的网格可单独开关。
 
@@ -130,13 +146,17 @@ Windows 打包流程会构建应用和渲染器，审核 DLL 依赖、许可证�
 
 ### 家具和装饰
 
-从文件菜单打开家具库。条目优先使用清单里的 `preview` 图片。没有图片时，选中模型后立方体图标会变成缓存的三维缩略图。在列表下方用 **3D preview** 切换图片和模型。拖入前可以查看宽度、深度和高度。
+要修改椅子，打开 **File → Browse models…**（**Ctrl+Shift+L**），选择类别，双击椅子。更换面料或调整靠背角度，再单击 **Save & place**。可在 **My models** 中继续编辑副本，原模型不变。
+
+要载入外部 JSON 目录，请选择 **File → Open furniture library…**。条目优先使用清单里的 `preview` 图片。没有图片时，选中模型后立方体图标会变成缓存的三维缩略图。在列表下方用 **3D preview** 切换图片和模型。拖入前可以查看宽度、深度和高度。
 
 ![带有两种缩略图的家具条目](docs/qt/070-import-rows.jpg)
 
 *Linux 构建 `7fe0a776`。使用同一个公开 GLB 展示两种缩略图来源。[内置家具图标与沙发预览](docs/qt/070-catalogue.jpg)。*
 
-地毯既可以挂在墙上也可以放回地面。平面桌布是独立物体。在画框属性中嵌入本地 JPEG 或 PNG，选择[完整显示](docs/qt/070-print-fit.jpg)或[居中裁剪](docs/qt/070-print-crop.jpg)。在窗光设置中调节太阳方向、阴影柔和度、天空补光、灯光强度与曝光。项目可保存一份设置副本，F12 可单独选择效果。[视图和装饰](qt/README.md#room-views-and-decor)
+在 Planner 三维视图中拖动地毯时，地毯会沿地面滑动。拖到空白墙面时按住 **Alt** 即可挂上。随后可以沿墙面旋转，或选择 **Lay on floor** 放回地面。单击灯具可选中它，按住 **Alt** 单击可开关灯。
+
+平面桌布是独立物体。在画框属性中嵌入本地 JPEG 或 PNG，选择[完整显示](docs/qt/070-print-fit.jpg)或[居中裁剪](docs/qt/070-print-crop.jpg)。在窗光设置中调节太阳方向、阴影柔和度、天空补光、灯光强度与曝光。项目可保存一份设置副本，F12 可单独选择效果。[视图和装饰](qt/README.md#room-views-and-decor)
 
 [草图](docs/SKETCH.md) &ensp; [CAD / STEP](docs/CAD.md) &ensp; [构造参考](docs/DATUMS.md) &ensp; [墙体分层](docs/WALL_LAYERS.md) &ensp; [面积数据](docs/AREA_ZONES.md) &ensp; [物体节点](docs/OBJECT_NODES.md) &ensp; [灯光](docs/LIGHTING_NODES.md)
 

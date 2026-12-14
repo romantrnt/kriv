@@ -1,6 +1,6 @@
 # Distribution and updates in kriv 0.8.0
 
-All five downloads must come from one revision. The previous installer is only an upgrade fixture.
+Use one source revision for all six packages: the Linux AppImage, portable Arch archive, system-library Arch archive, pacman package, Windows Setup and Windows ZIP. Check each file against the release checksums and the full revision recorded by the build. The previous installer is only an upgrade fixture.
 
 ## Windows x64
 
@@ -29,9 +29,11 @@ For an Ubuntu/LTS target, rebuild the application, Qt/CAD/imaging dependencies a
 
 The original Arch tar.gz and pacman package are retained.
 
-    python packaging/linux/build_appimage.py --archive INPUT.tar.gz --sha256 ARCHIVE_SHA256 --revision FULL_SOURCE_SHA --version 0.8.0 --runtime runtime-x86_64 --runtime-sha256 RUNTIME_SHA256 --output build/candidates --cache build/runtime-cache --download
+    python packaging/linux/build_appimage.py --archive INPUT.tar.gz --sha256 ARCHIVE_SHA256 --revision FULL_SOURCE_SHA --version 0.8.0 --runtime runtime-x86_64 --runtime-sha256 RUNTIME_SHA256 --output build/candidates --cache build/runtime-cache --download --portable build/offline-kit
 
 The builder checks every input and runtime-library hash, runs AppRun --revision, records the source/package inventory and emits the AppImage, its SHA-256 and metadata. Downloading missing pinned packages requires the explicit --download flag.
+
+With `--portable build/offline-kit`, the builder also packs the same runtime into `kriv-0.8.0-arch-portable-x86_64.tar.gz`. Keep it separate from the system-library archive. Extract it into a fresh directory, compare `./run.sh --revision` with the full source SHA, then open the supplied example using `./run.sh`. Combine and verify the checksum records when assembling the release; each output directory has its own records.
 
 The packaging smoke build used the official AppImage/type2-runtime continuous asset with SHA-256 617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46. Resolve and verify the current official asset before intentionally updating this toolchain input.
 

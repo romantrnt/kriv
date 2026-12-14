@@ -8,6 +8,9 @@
 #include <QQuaternion>
 #include <QSaveFile>
 #include <QXmlStreamWriter>
+#if defined(Q_OS_UNIX)
+#include <sys/stat.h>
+#endif
 #include <algorithm>
 #include <cmath>
 #include <tuple>
@@ -79,8 +82,46 @@ bool saveCycles(const QString &path,const QVector<Vertex> &vertices,const QVecto
     }
     if (groups.isEmpty()) return fail(error,"All scene geometry is hidden from the render camera.");
     QSaveFile output(path);
-    if (!output.open(QIODevice::WriteOnly)) return fail(error,output.errorString());
+    // Keep the cause before QSaveFile cleans up the staging file. In
+    // particular a writer error need not set QFileDevice::error() at all.
+    auto detail=[&](qint64 position) {
+        const auto code=output.error();
+        const auto cause=output.errorString();
+        QString message=QString("I/O %1, offset %2").arg(int(code)).arg(position);
+        if(code==QFileDevice::WriteError)message+=" (write failed)";
+        if(code==QFileDevice::ResourceError)message+=" (resource limit)";
+#if defined(Q_OS_UNIX)
+        // pos() includes Qt's pending buffer. The length of the anonymous
+        // staging file shows how many bytes actually made it to the disk.
+        struct stat info{};
+        if(output.isOpen() && ::fstat(output.handle(),&info)==0)
+            message+=QString(", %1 bytes stored").arg(qint64(info.st_size));
+#endif
+        return message+": "+cause;
+    };
+    auto ioError=[&](const char *stage,qint64 position) {
+        return fail(error,QString("Render scene %1 failed: %2").arg(stage).arg(detail(position)));
+    };
+    if (!output.open(QIODevice::WriteOnly)) return ioError("open",0);
     QXmlStreamWriter xml(&output);
+#if QT_VERSION >= QT_VERSION_CHECK(6,10,0)
+    xml.setStopWritingOnError(true);
+#endif
+    auto written=[&](const char *stage,int material=0) {
+        if(!xml.hasError())return true;
+        QString why;
+#if QT_VERSION >= QT_VERSION_CHECK(6,10,0)
+        why=xml.errorString();
+#endif
+        const auto at=output.pos();
+        if(output.error()!=QFileDevice::NoError)why+=" "+detail(at);
+        else why+=QString(" Offset %1.").arg(at);
+        // Counts and stage names only: no object names or texture contents.
+        const auto message=QString("Render XML %1 failed at group %2/%3 (%4 vertices). %5")
+            .arg(stage).arg(material).arg(groups.size()).arg(vertices.size()).arg(why.trimmed());
+        output.cancelWriting();
+        return fail(error,message.trimmed());
+    };
     xml.setAutoFormatting(true); xml.writeStartDocument(); xml.writeStartElement("cycles");
     if(interior)element(xml,"integrator",{{"max_bounce","8"},{"diffuse_bounce","4"},{"glossy_bounce","4"},{"transmission_bounce","8"},{"caustics_reflective","false"},{"caustics_refractive","false"}});
     else element(xml,"integrator",{{"max_bounce","8"},{"diffuse_bounce","4"},{"glossy_bounce","4"},{"transmission_bounce","8"}});
@@ -116,6 +157,7 @@ bool saveCycles(const QString &path,const QVector<Vertex> &vertices,const QVecto
     connect(xml,"world_display closure","output surface");
     } else connect(xml,"world background","output surface");
     xml.writeEndElement();
+    if(!written("header"))return false;
     int material=0;
     for (auto it=groups.cbegin();it!=groups.cend();++it,++material) {
         const auto &group=it.value();
@@ -179,6 +221,7 @@ bool saveCycles(const QString &path,const QVector<Vertex> &vertices,const QVecto
             } else connect(xml,"surface BSDF","output surface");
         }
         xml.writeEndElement();
+        if(!written("shader",material+1))return false;
         QString points,normals,uv,counts,indices;
         int index=0;
         for (const int start : group.triangles) {
@@ -198,6 +241,7 @@ bool saveCycles(const QString &path,const QVector<Vertex> &vertices,const QVecto
         xml.writeAttribute("interpolation","smooth");
         element(xml,"mesh",{{"P",points},{"N",normals},{"nverts",counts},{"verts",indices},{"UV",uv}});
         xml.writeEndElement();
+        if(!written("mesh",material+1))return false;
     }
     xml.writeStartElement("shader"); xml.writeAttribute("name","light_emission");
     element(xml,"emission",{{"name","emission"},{"color","1 1 1"},{"strength","1"}});
@@ -259,7 +303,10 @@ bool saveCycles(const QString &path,const QVector<Vertex> &vertices,const QVecto
         xml.writeEndElement();
     }
     xml.writeEndElement(); xml.writeEndElement(); xml.writeEndDocument();
-    if (xml.hasError() || !output.commit()) return fail(error,"Could not save the render scene: "+output.errorString());
+    if(!written("lighting",material))return false;
+    const auto sizeOnDisk=output.pos();
+    if(!output.flush())return ioError("flush",sizeOnDisk);
+    if(!output.commit())return ioError("commit",sizeOnDisk);
     return true;
 }
 }

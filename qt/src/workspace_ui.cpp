@@ -539,7 +539,9 @@ void Window::buildWorkspaceShell() {
         if(b->defaultAction() && b->defaultAction()->objectName()!="final-render")b->setFixedSize(21,22);
     if(!menuBar()->isNativeMenuBar()){
         const int row=qMax(31,menuBar()->fontMetrics().height()+15);
-        menuBar()->setFixedHeight(row);m_toolbar->setFixedHeight(row);
+        // The corner toolbar must end before the shared editor gutter,
+        // not cover its right half. Keep the controls at their native size.
+        menuBar()->setFixedHeight(row+editor::divider);m_toolbar->setFixedHeight(row);
         removeToolBar(m_toolbar);
         menuBar()->setCornerWidget(m_toolbar,Qt::TopRightCorner);
         m_toolbar->show();
@@ -856,7 +858,12 @@ void Window::buildWorkspaceShell() {
     new EditorEdge(canvas);
 
     // Properties use an editor-local vertical context rail, as in the reference.
-    auto *inspector=new QWidget(m_properties);auto *inspectorLayout=new QVBoxLayout(inspector);
+    // Paint the surface of the whole dock, not only its current page.
+    // Below the last tab the rail must return to this same surface.
+    auto *inspector=new QWidget(m_properties);
+    inspector->setObjectName("inspector-shell");
+    inspector->setAttribute(Qt::WA_StyledBackground);
+    auto *inspectorLayout=new QVBoxLayout(inspector);
     inspectorLayout->setContentsMargins(0,0,0,0);inspectorLayout->setSpacing(0);
     auto *caption=new QFrame(inspector);caption->setObjectName("inspector-context");
     // Item adds two tool buttons. Keep their height when switching to

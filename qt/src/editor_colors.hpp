@@ -7,6 +7,9 @@ namespace kriv::editor {
 // The work surface and its controls share a level, not an outline per widget.
 // Light inherits OS surface and text roles. Graphite controls use the relative
 // luminance of the selected states without borrowing a chromatic accent.
+// An uninterrupted band between the application bars and every editor.
+// The menu's native corner widget is outside the QSS content box.
+inline constexpr int divider=6;
 inline constexpr auto desktop="#181818";
 inline constexpr auto seam="#161616";
 inline constexpr auto canvas="#3f3f3f";
@@ -31,7 +34,10 @@ inline QColor toolbar(const QPalette &p) {
     return graphite(p)?QColor(header):p.button().color();
 }
 inline QString style(QString sheet,bool dark) {
-    return sheet.replace("@desktop@",dark?desktop:"palette(window)")
+    return sheet.replace("@divider@",QString::number(divider)+"px")
+        .replace("@railHover@",dark?"#3a3a3a":"#dfdfdf")
+        .replace("@railActive@",dark?"#494949":"#cfcfcf")
+        .replace("@desktop@",dark?desktop:"palette(window)")
         .replace("@seam@",dark?seam:"palette(mid)")
         .replace("@header@",dark?header:"palette(button)")
         .replace("@panel@",dark?panel:"palette(window)")

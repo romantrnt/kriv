@@ -1,4 +1,6 @@
 #include <QDockWidget>
+#include <QStatusBar>
+#include "editor_colors.hpp"
 #include <QFocusEvent>
 #include <QInputDialog>
 #include <QDragEnterEvent>
@@ -65,6 +67,7 @@
 namespace kriv {
 #include "wall_view_smoke.inc"
 #include "fly_camera_smoke.inc"
+#include "editor_edge_smoke.inc"
 #include "decor_smoke.inc"
 // Deliver at the centre of the visible list, through the native Qt window.
 // A child that unexpectedly accepts the drag must not mask a broken route.
@@ -107,7 +110,8 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         if(qEnvironmentVariableIsSet("KRIV_PHOTO_PROFILE_QA")){reloadPreset(window,out);return 0;}
         if(qEnvironmentVariableIsSet("KRIV_LIBRARY_QA")){exerciseLibrary(window,out);return 0;}
         if(qEnvironmentVariableIsSet("KRIV_FLY_CAMERA_QA")){exerciseFlyCamera(window,out);return 0;}
-        if(qEnvironmentVariableIsSet("KRIV_MOTION_QA")){exerciseMotion(window,out);runStudioProcesses(out);return 0;}
+        if(qEnvironmentVariableIsSet("KRIV_EDGE_QA")){exerciseEditorEdges(window,out);return 0;}
+        if(qEnvironmentVariableIsSet("KRIV_MOTION_QA")){runEditorEdges(out);exerciseMotion(window,out);runStudioProcesses(out);return 0;}
         if(qEnvironmentVariableIsSet("KRIV_WALL_VIEW_QA")){exerciseWallView(window,out);return 0;}
         if(qEnvironmentVariableIsSet("KRIV_CONTROL_QA")){
             auto *updates=window.findChild<QMenu *>("updates-menu");

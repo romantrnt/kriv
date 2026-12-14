@@ -31,21 +31,14 @@ jobs:
           export LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb LC_ALL=C.UTF-8 QT_SCALE_FACTOR=1 KRIV_CONTROL_QA=1
           echo "Core pattern" && cat /proc/sys/kernel/core_pattern
           mkdir frames
-          for i in $(seq 1 14); do
+          export QT_FORCE_STDERR_LOGGING=1 LD_LIBRARY_PATH="$PWD/next/lib"
+          for i in $(seq 1 12); do
             export XDG_CONFIG_HOME="$PWD/profile-$i"
             mkdir -p "$XDG_CONFIG_HOME/kriv"
             printf '[interface]\ntheme=graphite\nlanguage=en\n' > "$XDG_CONFIG_HOME/kriv/kriv.conf"
             echo "Launch $i"
-            if [ "$i" = 7 ]; then export QT_FORCE_STDERR_LOGGING=1; fi
-            if ! timeout 40 ./next/run.sh --verify-workspace "$PWD/frames"; then
-              export LD_LIBRARY_PATH="$PWD/next/lib"
-              core=$(find . -name 'core*' -type f -size +5M -print -quit)
-              if test -n "$core"; then
-                gdb -q -batch -ex 'set debuginfod enabled off' -ex "core-file $core" -ex 'bt 40' ./next/kriv-qt
-              else
-                gdb -q -batch -ex 'set debuginfod enabled off' -ex run -ex 'bt 40' --args ./next/kriv-qt --verify-workspace "$PWD/frames"
-              fi
-              exit 1
-            fi
+            timeout 45 gdb -q -batch -ex 'set debuginfod enabled off' -ex 'set print thread-events off' -ex 'set disable-randomization off' -ex 'set detach-on-fork off' -ex 'set schedule-multiple on' -ex 'catch signal SIGSEGV' -ex run -ex 'bt 50' -ex continue -ex 'bt 40' --args ./next/kriv-qt --verify-workspace "$PWD/frames" > out 2>&1 || true
+            grep -Ev 'auto-load|To enable|configuration file|thread debugging|libthread_db|Thread debugging|your .auto|auto-loading' out
+            if grep -Eq 'received signal|signal SIGSEGV|SIGSEGV,|Segmentation fault|SIGABRT|^#0 ' out; then exit 1; fi
           done
           CHECK

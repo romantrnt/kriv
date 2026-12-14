@@ -1269,6 +1269,8 @@
         <message><source>Replace selected item</source><translation>Заменить выбранный предмет</translation></message>
         <message><source>In 3D, hold Alt while dragging onto an item to replace it.</source><translation>В 3D перетащите модель на предмет с зажатой Alt, чтобы заменить его.</translation></message>
         <message><source>Fit a separate textile to the tabletop. It moves with the table in Planner.</source><translation>Подогнать скатерть к столешнице. В планировщике она перемещается вместе со столом.</translation></message>
+        <message><source>Select mattress</source><translation>Выбрать матрас</translation></message>
+        <message><source>Select tablecloth</source><translation>Выбрать скатерть</translation></message>
         <message><source>Add mattress</source><translation>Добавить матрас</translation></message>
         <message><source>Fit a mattress to the exposed bed surface.</source><translation>Подогнать матрас к свободной поверхности кровати.</translation></message>
         <message><source>Light off</source><translation>Свет выключен</translation></message>
@@ -2735,6 +2737,7 @@ Unclassified: %1 m²</source>
     </context>
     <context>
         <name>kriv::Document</name>
+        <message><source>Unknown furniture model.</source><translation>Неизвестная модель мебели.</translation></message>
         <message><source>Wall %1</source><translation>Стена %1</translation></message>
         <message><source>Corner %1 / %2</source><translation>Угол %1 / %2</translation></message>
         <message><source>The item no longer fits on its support.</source><translation>Предмет больше не помещается на опоре.</translation></message>

@@ -206,22 +206,25 @@ jobs:
           path: ${{ runner.temp }}/kriv-graphite/*-wheel-exact.png
           if-no-files-found: warn
           retention-days: 5
+      - name: Gather English gesture and inspector captures
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name == 'push' && contains(github.event.head_commit.message, '[review-ui]') }}
+        shell: bash
+        run: |
+          # Docker job paths are translated at the input boundary. Pass one
+          # directory to the action; multiline absolute paths lose later entries.
+          cd "$RUNNER_TEMP"
+          mkdir -p review-planner
+          for item in kriv-wallview/{planner.mp4,precision-table.png} kriv-look/*.png \
+            kriv-graphite/{middle,scrolled,lit-wall,wall-print}.png \
+            kriv-surface/{flat,flat-palette,painted}.png kriv-controls/controls*.png; do
+            if [[ -f "$item" ]]; then cp --parents "$item" review-planner; fi
+          done
       - name: Retain the isolated English Planner recording
         if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name == 'push' && contains(github.event.head_commit.message, '[review-ui]') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: kriv-planner-${{ github.sha }}
-          path: |
-            ${{ runner.temp }}/kriv-wallview/planner.mp4
-            ${{ runner.temp }}/kriv-look
-            ${{ runner.temp }}/kriv-motion
-            ${{ runner.temp }}/kriv-wallview/precision-table.png
-            ${{ runner.temp }}/kriv-graphite/middle.png
-            ${{ runner.temp }}/kriv-graphite/scrolled.png
-            ${{ runner.temp }}/kriv-graphite/lit-wall.png
-            ${{ runner.temp }}/kriv-graphite/wall-print.png
-            ${{ runner.temp }}/kriv-surface/flat-palette.png
-            ${{ runner.temp }}/kriv-controls/controls*.png
+          path: ${{ runner.temp }}/review-planner
           if-no-files-found: warn
       - name: Exercise Update Center confirmation, cancellation and AppImage recovery
         if: ${{ success() && github.event_name == 'push' && github.ref != 'refs/heads/main' && contains(github.event.head_commit.message, '[review-ui]') }}
@@ -246,11 +249,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: kriv-light-${{ github.sha }}
-          path: |
-            ${{ runner.temp }}/kit-render/in-flight.png
-            ${{ runner.temp }}/kit-render/native-render-dialog.png
-            ${{ runner.temp }}/kit-render/seated-*.png
-            ${{ runner.temp }}/kit-render/beam-tests/beam-*.png
+          path: ${{ runner.temp }}/kit-render/**/*.png
           if-no-files-found: warn
           retention-days: 5
       - name: Wrap the same Arch kit and run the 0.8.0 AppImage on Arch without FUSE

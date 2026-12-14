@@ -40,6 +40,19 @@
 namespace kriv {
 namespace {
 
+// Once fitted, use the same inspector slot to reach the covering even when
+// it is hidden by other objects. Free objects do not have this relationship.
+QString fittedCover(const Document &doc, bool mattress) {
+    const auto id=doc.selection();
+    if(id.isEmpty())return {};
+    for(const auto &value:doc.objects()) {
+        const auto item=value.toObject();
+        if((mattress ? item["kind"]=="mattress" : item["textile"]=="tablecloth") &&
+            item["restsOn"].toObject()["id"]==id)return item["id"].toString();
+    }
+    return {};
+}
+
 // Drag a property label to scrub a coordinate, or click it to type.
 // Keep pointer motion local to the field; commit once on release through
 // the normal validation / undo path. The text editor and steppers remain native.
@@ -223,6 +236,13 @@ void Window::buildProperties() {
     m_inspectorDetails->setWordWrap(true);
     selected->addWidget(m_inspectorName);
     selected->addWidget(m_inspectorDetails);
+    auto *support=new QPushButton(Viewport::tr("Select support"),context);
+    support->setObjectName("item-select-support");
+    selected->addWidget(support);
+    connect(support,&QPushButton::clicked,this,[this]{
+        const auto id=m_document.selectedObject()["restsOn"].toObject()["id"].toString();
+        if(!id.isEmpty())m_document.select(id);
+    });
     m_lightSwitch=new QCheckBox(tr("Light on"),context);
     m_lightSwitch->setObjectName("item-light-switch");
     m_lightSwitch->setToolTip(tr("In Planner, click a light to switch it. Alt-click selects it."));
@@ -286,11 +306,16 @@ void Window::buildProperties() {
     auto *floor=new QPushButton(tr("Lay on floor"),context);floor->setObjectName("lay-rug");selected->addWidget(floor);
     connect(floor,&QPushButton::clicked,this,[this]{QString error;if(!m_document.layRug(&error))statusBar()->showMessage(error,6000);});
     auto *cloth=new QPushButton(tr("Add tablecloth"),context);cloth->setObjectName("add-tablecloth");selected->addWidget(cloth);
-    cloth->setToolTip(tr("Fit a separate textile to the tabletop. It moves with the table in Planner."));
     auto *pad=new QPushButton(tr("Add mattress"),context);pad->setObjectName("add-mattress");selected->addWidget(pad);
-    pad->setToolTip(tr("Fit a mattress to the exposed bed surface."));
-    connect(pad,&QPushButton::clicked,this,[this]{QString error;if(!m_document.addMattress(&error))statusBar()->showMessage(error,6000);});
-    connect(cloth,&QPushButton::clicked,this,[this]{QString error;if(!m_document.addTablecloth(&error))statusBar()->showMessage(error,6000);});
+    auto fitCover=[this](bool mattress){
+        const auto existing=fittedCover(m_document,mattress);
+        if(!existing.isEmpty()){m_document.select(existing);return;}
+        QString error;
+        if(!(mattress ? m_document.addMattress(&error) : m_document.addTablecloth(&error)))
+            statusBar()->showMessage(error,6000);
+    };
+    connect(pad,&QPushButton::clicked,this,[fitCover]{fitCover(true);});
+    connect(cloth,&QPushButton::clicked,this,[fitCover]{fitCover(false);});
     auto *art=new QPushButton(tr("Choose image…"),context);art->setObjectName("load-frame-picture");selected->addWidget(art);
     auto *fit=new QComboBox(context);fit->setObjectName("picture-fit");fit->addItems({tr("Fit"),tr("Crop")});selected->addWidget(fit);
     connect(art,&QPushButton::clicked,this,[this,fit]{
@@ -518,6 +543,8 @@ void Window::updateProperties() {
     const auto room=m_document.room();
     const auto selected=m_document.selectedObject();
     refreshCadProperties(selected);
+    m_propertiesTabs->findChild<QPushButton *>("item-select-support")->setVisible(
+        !selected["restsOn"].toObject()["id"].toString().isEmpty());
     const auto kind=selected["kind"].toString();
     const bool picture=kind=="picture",rug=(kind=="rug" && selected["textile"]!="tablecloth") || flatTextile(selected);
     auto *surfaces=m_propertiesTabs->findChild<QComboBox *>("hang-wall");
@@ -529,7 +556,11 @@ void Window::updateProperties() {
             surfaces->addItem(tr("Partition %1").arg(i+1)+" (A)",n+i+1);
             surfaces->addItem(tr("Partition %1").arg(i+1)+" (B)",-(n+i+1));
         }
-        if(prev.isValid())surfaces->setCurrentIndex(std::max(0,surfaces->findData(prev)));
+        const auto anchor=selected["wallAnchor"].toObject();
+        const int wall=anchor["wall"].toInt(-1);
+        const int actual=(wall+1)*(anchor["reverse"].toBool()?-1:1);
+        const auto face=wall>=0 ? QVariant(actual) : prev;
+        if(face.isValid())surfaces->setCurrentIndex(std::max(0,surfaces->findData(face)));
     }
     surfaces->setVisible(surfaces->count()>0);
     m_propertiesTabs->findChild<QPushButton *>("hang-item")->setVisible(surfaces->count()>0);
@@ -537,8 +568,22 @@ void Window::updateProperties() {
     m_propertiesTabs->findChild<QPushButton *>("lay-rug")->setVisible(rug && selected["hung"].toBool());
     const bool looseImport=kind=="import" && !selected.value("hung").toBool() &&
         !selected.contains("behavior");
-    m_propertiesTabs->findChild<QPushButton *>("add-mattress")->setVisible(kind=="bed" || looseImport);
-    m_propertiesTabs->findChild<QPushButton *>("add-tablecloth")->setVisible(kind=="table" || kind=="desk" || kind=="side_table" || looseImport);
+    auto covering=[&](bool mattress,bool available){
+        auto *b=m_propertiesTabs->findChild<QPushButton *>(mattress?"add-mattress":"add-tablecloth");
+        b->setVisible(available);
+        if(!available)return;
+        const auto child=fittedCover(m_document,mattress);
+        if(!child.isEmpty()) {
+            b->setText(mattress?tr("Select mattress"):tr("Select tablecloth"));
+            b->setToolTip(b->text());
+        } else {
+            b->setText(mattress?tr("Add mattress"):tr("Add tablecloth"));
+            b->setToolTip(mattress?tr("Fit a mattress to the exposed bed surface."):
+                                   tr("Fit a separate textile to the tabletop. It moves with the table in Planner."));
+        }
+    };
+    covering(true,kind=="bed" || looseImport);
+    covering(false,kind=="table" || kind=="desk" || kind=="side_table" || looseImport);
     m_propertiesTabs->findChild<QPushButton *>("load-frame-picture")->setVisible(picture);
     auto *fit=m_propertiesTabs->findChild<QComboBox *>("picture-fit");
     fit->setVisible(picture && selected.contains("artwork"));fit->setCurrentIndex(selected["artwork"].toObject()["crop"].toBool()?1:0);

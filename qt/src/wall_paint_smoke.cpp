@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QCursor>
 #include <QScreen>
+#include <QStatusBar>
 #include <QMouseEvent>
 #include <QPushButton>
 #include <QTest>
@@ -30,6 +31,14 @@ int runWallPaintSmoke(Window &window,const QString &evidence) {
     auto *brush=window.findChild<QAction *>("paint-wall-side");
     if (!brush) return fail("Paint action is missing.");
     brush->trigger();
+    const auto hint=window.statusBar()->currentMessage();
+    brush->setChecked(false);
+    if(hint.isEmpty() || !window.statusBar()->currentMessage().isEmpty())return fail("Paint hint survives leaving the tool.");
+    brush->setChecked(true);
+    window.statusBar()->showMessage("Unrelated error");
+    brush->setChecked(false);
+    if(window.statusBar()->currentMessage()!="Unrelated error")return fail("Leaving Paint dismissed another message.");
+    brush->setChecked(true);
     view->fit();
     QTest::qWait(250);
     if (!view->ready()) return fail("No working OpenGL viewport.");

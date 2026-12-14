@@ -1937,10 +1937,15 @@ void Viewport::setWallPainting(bool enabled) {
     clearGesture();
     m_wallPainting=enabled;
     if (!enabled && m_wallPalette) m_wallPalette->hide();
-    if (enabled) {
-        setFocus();
-        emit notice(tr("Select a wall side, then drag to paint.")+" "+paintKeyHint(this));
-    }
+    if(enabled)setFocus();
+    refreshPaintHint();
+}
+void Viewport::refreshPaintHint() {
+    if(!m_wallPainting){emit paintHint({});return;}
+    const bool active=m_wallFace.wall>=0 && !wallPaintLocator(m_document.room(),m_wallFace).isEmpty();
+    const auto target=active ? tr("Wall %1, side %2").arg(m_wallFace.wall+1).arg(m_wallFace.side==1?"A":"B")
+                             : tr("Select a wall side, then drag to paint.");
+    emit paintHint(target+"   "+paintKeyHint(this));
 }
 // Colour swatches and preset controls are native Qt widgets.
 class PaletteSwatch final : public QAbstractButton {
@@ -2275,7 +2280,7 @@ void Viewport::objectContextAt(const QString &id,QPoint globalPoint) {
                 auto *paint=menu->addAction(kritaToolIcon("krita_tool_freehand"),tr("Paint this side…"),
                     this,[this,brush,face,globalPoint]{
                         brush->setChecked(true);
-                        m_wallFace=face;paletteAt(globalPoint);
+                        m_wallFace=face;refreshPaintHint();paletteAt(globalPoint);
                     });
                 paint->setObjectName("paint-context-face");
             }
@@ -2347,7 +2352,7 @@ void Viewport::mousePressEvent(QMouseEvent *e) {
         const WallFace target{hit->batch->paintWall,side};
         if (target!=m_wallFace) {
             m_wallFace=target;
-            emit notice(tr("Wall %1, side %2").arg(target.wall+1).arg(target.side==1?"A":"B")+"   "+paintKeyHint(this));
+            refreshPaintHint();
         } else {
             m_painting=true;
             sampleWallStroke(m_press);

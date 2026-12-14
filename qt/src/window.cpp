@@ -548,6 +548,13 @@ Window::Window(QWidget *parent) : QMainWindow(parent),m_document(this) {
     auto display=[this](const QString &message){statusBar()->showMessage(message,4500);};
     connect(m_plan,&Plan::notice,this,display);
     connect(m_viewport,&Viewport::notice,this,display);
+    // Leaving Paint must restore the usual shortcut strip immediately, but
+    // never clear a newer diagnostic from the document or another tool.
+    connect(m_viewport,&Viewport::paintHint,this,[this,display,previous=QString()](const QString &hint) mutable {
+        if(!hint.isEmpty())display(hint);
+        else if(!previous.isEmpty() && statusBar()->currentMessage()==previous)statusBar()->clearMessage();
+        previous=hint;
+    });
     connect(m_plan,&Plan::coordinate,this,[this](QPointF point){
         m_coordinate->setText(QString("%1, %2").arg(displayLength(point.x()),displayLength(point.y())));
     });

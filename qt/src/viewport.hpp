@@ -119,6 +119,7 @@ public:
     QWidget *createWallPresets(QWidget *parent);
 signals:
     void wallViewChanged();
+    void paintHint(const QString &message);
     void notice(const QString &message);
 protected:
     void initializeGL() override;
@@ -264,6 +265,7 @@ private:
     QJsonObject m_preview;
     QHash<QByteArray,SurfaceMaterial> m_wallMaterials,m_artwork;
     WallFace m_wallFace;
+    void refreshPaintHint();
     QJsonArray m_stroke;
     QPainterPath m_strokePreview;
     QColor m_paintColor="#607d87";

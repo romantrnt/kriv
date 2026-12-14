@@ -300,4 +300,31 @@ static void exerciseWallView(Window &w,const QDir &out) {
         qInfo()<<"Planner X11 recording exit"<<recording.exitCode();
     }
 #include "planner_support_smoke.inc"
+    // Repeated use should navigate to the fitted model, not raise a duplicate
+    // error or change the room. An Undo of its creation restores Add.
+    for(bool bed:{true,false}) {
+        d.newModel();
+        check(d.newRoom({{0,0},{6,0},{6,6},{0,6}},&error) &&
+              d.place(d.candidate(bed?"bed":"desk",{3,3})),"prepare inspector host");
+        const auto parent=d.selection();
+        auto *button=w.findChild<QPushButton *>(bed?"add-mattress":"add-tablecloth");
+        check(button && !button->isHidden(),"host exposes the matching cover action");
+        const auto add=button->text();
+        button->click();
+        const auto child=d.selection();
+        const auto covered=d.data();
+        const auto history=d.undo.index();
+        check(!child.isEmpty() && child!=parent,"cover created through the inspector");
+        auto *support=w.findChild<QPushButton *>("item-select-support");
+        check(support && !support->isHidden(),"fitted layer exposes its support");
+        support->click();
+        check(d.selection()==parent && support->isHidden(),"select support returns to the bed or desk");
+        check(button->text()!=add,"inspector offers to select the existing cover");
+        button->click();
+        check(d.selection()==child && d.data()==covered && d.undo.index()==history,
+              "repeat inspector action selects without creating another layer");
+        d.undo.undo();
+        d.select(parent);
+        check(button->text()==add,"undo restores the original cover action");
+    }
 }

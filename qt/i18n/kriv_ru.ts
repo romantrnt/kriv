@@ -1163,6 +1163,14 @@
     </context>
     <context>
         <name>kriv::Viewport</name>
+        <message><source>Select support</source><translation>Выбрать опору</translation></message>
+        <message><source>Paint this side…</source><translation>Покрасить эту сторону…</translation></message>
+        <message><source>Hang selected here</source><translation>Повесить выбранное здесь</translation></message>
+        <message><source>No clear span here. Choose another wall.</source><translation>Свободного участка нет. Выберите другую стену.</translation></message>
+        <message><source>Replace</source><translation>Заменить</translation></message>
+        <message><source>Release to replace. Esc cancels.</source><translation>Отпустите, чтобы заменить. Esc отменяет замену.</translation></message>
+        <message><source>Replaced with %1.</source><translation>Новый предмет: %1.</translation></message>
+        <message><source>Placed %1.</source><translation>Размещено: %1.</translation></message>
         <message><source>Double-click for the palette.</source><translation>Откройте палитру двойным щелчком.</translation></message>
         <message><source>%1 opens the palette.</source><translation>%1 открывает палитру.</translation></message>
         <message><source>Select a wall side, then drag to paint.</source><translation>Выберите сторону стены и рисуйте с зажатой кнопкой.</translation></message>
@@ -1258,6 +1266,11 @@
 </context>
     <context>
         <name>kriv::Window</name>
+        <message><source>Replace selected item</source><translation>Заменить выбранный предмет</translation></message>
+        <message><source>In 3D, hold Alt while dragging onto an item to replace it.</source><translation>В 3D перетащите модель на предмет с зажатой Alt, чтобы заменить его.</translation></message>
+        <message><source>Fit a separate textile to the tabletop. It moves with the table in Planner.</source><translation>Подогнать скатерть к столешнице. В планировщике она перемещается вместе со столом.</translation></message>
+        <message><source>Add mattress</source><translation>Добавить матрас</translation></message>
+        <message><source>Fit a mattress to the exposed bed surface.</source><translation>Подогнать матрас к свободной поверхности кровати.</translation></message>
         <message><source>Light off</source><translation>Свет выключен</translation></message>
         <message><source>Turn on the selected light</source><translation>Включить выбранный светильник</translation></message>
         <message><source>Turn off the selected light</source><translation>Выключить выбранный светильник</translation></message>
@@ -1364,7 +1377,6 @@
         <message><source>Hang on wall</source><translation>Повесить на стену</translation></message>
         <message><source>Lay on floor</source><translation>Положить на пол</translation></message>
         <message><source>Add tablecloth</source><translation>Добавить скатерть</translation></message>
-        <message><source>Add a separate textile on the rectangular top surface.</source><translation>Добавить отдельную ткань по размеру прямоугольной столешницы.</translation></message>
         <message><source>Choose image…</source><translation>Выбрать изображение…</translation></message>
         <message><source>Fit</source><translation>Вписать</translation></message>
         <message><source>Crop</source><translation>Обрезать</translation></message>
@@ -2723,6 +2735,22 @@ Unclassified: %1 m²</source>
     </context>
     <context>
         <name>kriv::Document</name>
+        <message><source>Wall %1</source><translation>Стена %1</translation></message>
+        <message><source>Corner %1 / %2</source><translation>Угол %1 / %2</translation></message>
+        <message><source>The item no longer fits on its support.</source><translation>Предмет больше не помещается на опоре.</translation></message>
+        <message><source>Choose a freestanding item to replace.</source><translation>Выберите отдельный предмет для замены.</translation></message>
+        <message><source>This item has linked parts.</source><translation>С этим предметом связаны подвижные детали.</translation></message>
+        <message><source>This model needs floor space.</source><translation>Эту модель нужно ставить на пол.</translation></message>
+        <message><source>Move the fitted items off this surface first.</source><translation>Сначала освободите опорную поверхность.</translation></message>
+        <message><source>This model exceeds the project size limit.</source><translation>С этой моделью проект превысит допустимый размер.</translation></message>
+        <message><source>Replace furniture</source><translation>Заменить мебель</translation></message>
+        <message><source>Select a bed first.</source><translation>Сначала выберите кровать.</translation></message>
+        <message><source>No clear sleeping surface was found.</source><translation>Не нашлось свободного места для матраса.</translation></message>
+        <message><source>This bed already has a mattress.</source><translation>На этой кровати уже есть матрас.</translation></message>
+        <message><source>Mattress</source><translation>Матрас</translation></message>
+        <message><source>The mattress does not fit here.</source><translation>Матрас здесь не помещается.</translation></message>
+        <message><source>Select a table first.</source><translation>Сначала выберите стол.</translation></message>
+        <message><source>A clear, level tabletop is required.</source><translation>Нужна свободная ровная столешница.</translation></message>
         <message><source>Drag this model onto a visible wall in 3D.</source><translation>Перетащите модель на видимую сторону стены в 3D.</translation></message>
         <message><source>Choose another variant of this textile.</source><translation>Выберите другой вариант этого текстиля.</translation></message>
         <message><source>Hang or lay the textile before switching to this variant.</source><translation>Повесьте или положите текстиль перед выбором этого варианта.</translation></message>

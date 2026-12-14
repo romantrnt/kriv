@@ -74,6 +74,42 @@
           "removing the carrier preserves its contents without dangling links");
     d.undo.undo();
     check(d.data()==afterCarry,"undo carrier removal");
+    // Replacing an item must retain its pose, support link and identity.
+    d.select(vaseId);
+    const auto atVase=object(vaseId);
+    auto mini=d.candidate("radio",{.3,.7});
+    mini["w"]=.14;mini["d"]=.095;mini["h"]=.12;
+    check(d.replaceFurniture({{},mini},&error) && d.selection()==vaseId &&
+          d.selectedObject()["kind"]=="radio" && d.selectedObject()["restsOn"]==atVase["restsOn"] &&
+          d.selectedObject()["x"]==atVase["x"] && d.selectedObject()["angle"]==atVase["angle"],
+          "replacement retains pose, identity and support");
+    d.undo.undo();
+    check(!d.replaceFurniture({{},d.candidate("sofa",{})},&error,vaseId) &&
+          d.data()==afterCarry,"invalid swap is atomic");
+    d.select(bedId);
+    check(d.addMattress(&error) && d.selectedObject()["kind"]=="mattress" &&
+          d.selectedObject()["restsOn"].toObject()["id"]==bedId &&
+          near(d.selectedObject()["y"].toDouble(),.4392),"fitted mattress rests on bed instead of headboard");
+    const auto mattressId=d.selection();
+    d.select(bedId);
+    check(!d.addMattress(&error),"no duplicate fitted mattress");
+    auto shift=bedPose;shift["angle"]=90;shift["x"]=5.65;
+    check(d.move(shift) && near(object(mattressId)["angle"].toDouble(),90) &&
+          near(object(mattressId)["z"].toDouble(),1.5),"bed carries fitted mattress around its pivot");
+    const auto shifted=d.data();
+    check(d.save(out.filePath("bed.kriv"),&error),"save fitted mattress");
+    d.undo.undo();d.undo.undo();
+    check(d.data()==afterCarry,"undo mattress and bed move");
+    d.undo.redo();d.undo.redo();
+    check(d.data()==shifted,"redo mattress and bed move");
+    d.undo.undo();d.undo.undo();
+    const auto wallFit=d.besideWall(d.candidate("desk",{.79,.475},true),false);
+    check(near(wallFit["x"].toDouble(),.751) && near(wallFit["z"].toDouble(),.426) &&
+          d.canPlace(wallFit),"nearby finished walls capture two sides of a desk in a corner");
+    const auto freeFixture=d.candidate("desk",{.79,.475},true);
+    d.setPlannerPlacement(false);
+    check(d.besideWall(freeFixture,false)==freeFixture,"Free is independent of the wall magnet");
+    d.setPlannerPlacement(true);
     // Grab a supported stack from above. Both the old object and its load
     // must be ignored by the picker, so the cloth underneath remains hittable.
     v->axisView(1,1);QTest::qWait(200);
@@ -90,4 +126,73 @@
     QTest::keyClick(v,Qt::Key_Escape);QTest::keyRelease(v,Qt::Key_Control);
     QTest::mouseRelease(v,Qt::LeftButton,{},slide);QTest::qWait(70);
     check(d.data()==afterCarry && v->placementPreview().isEmpty(),"Esc restores the entire surface preview");
+    // Alt replaces the model actually under the pointer, without moving
+    // the current selection or touching the document during preview.
+    const auto oldSeat=d.objects().at(4).toObject();
+    const auto seatPoint=v->project({1.f,.5f,3.2f}).toPoint();
+    QMimeData stool;stool.setData(FurnitureMime,"stool");
+    QDragEnterEvent enterSeat(seatPoint,Qt::CopyAction,&stool,Qt::LeftButton,Qt::AltModifier);
+    QApplication::sendEvent(v,&enterSeat);QTest::qWait(120);
+    check(v->placementPreview()["kind"]=="stool" && v->placementPreview()["id"]==oldSeat["id"] &&
+          d.data()==afterCarry,"Alt drag previews a replacement in place");
+    QDropEvent swapSeat(seatPoint,Qt::CopyAction,&stool,Qt::LeftButton,Qt::AltModifier);
+    QApplication::sendEvent(v,&swapSeat);QTest::qWait(110);
+    check(swapSeat.isAccepted() && d.selectedObject()["kind"]=="stool" && d.selection()==oldSeat["id"].toString() &&
+          d.objects().size()==afterCarry["objects"].toArray().size(),"replacement has no duplicate");
+    d.undo.undo();check(d.data()==afterCarry,"undo model swap");
+    check(v->placeCamera({3.6,2.5},{3.6,0},1.4),"camera faces a clear wall");
+    QTest::qWait(170);
+    const auto wallPoint=v->rect().center();
+    QMimeData carpet;carpet.setData(FurnitureMime,"rug");
+    QDragEnterEvent wallEnter(wallPoint,Qt::CopyAction,&carpet,Qt::LeftButton,{});
+    QApplication::sendEvent(v,&wallEnter);QTest::qWait(100);
+    const auto upright=v->placementPreview();
+    check(upright["hung"].toBool() && near(upright["d"].toDouble(),.015) &&
+          upright["wallAnchor"].toObject()["wall"]==0 && d.data()==afterCarry,
+          "direct rug preview rotates onto the picked wall");
+    QDropEvent hang(wallPoint,Qt::CopyAction,&carpet,Qt::LeftButton,{});
+    QApplication::sendEvent(v,&hang);QTest::qWait(150);
+    check(hang.isAccepted() && d.selectedObject()["z"]==upright["z"] &&
+          d.selectedObject()["angle"]==upright["angle"],"rug drop commits preview on the wall");
+    frame("support-wall.png");
+    const auto alongWall=d.moved({4,1.5},true);
+    check(near(alongWall["z"].toDouble(),upright["z"].toDouble()) &&
+          near(alongWall["x"].toDouble(),4.),"Plan slides the rug instead of lifting it off the wall");
+    d.undo.undo();QTest::qWait(150);
+    QTest::mouseClick(v,Qt::RightButton,{},wallPoint);QTest::qWait(100);
+    auto *paintSide=v->findChild<QAction *>("paint-context-face");
+    check(paintSide && paintSide->isEnabled(),"right-click addresses this wall side");
+    paintSide->trigger();QTest::qWait(180);
+    auto *fill=v->findChild<QPushButton *>("fill-wall-side");
+    check(fill && fill->isVisible() && fill->isEnabled(),"palette opens with the clicked side selected");
+    QTest::mouseClick(fill,Qt::LeftButton);QTest::qWait(120);
+    check(!d.room()["wallPaint"].toObject().isEmpty(),"one fill paints the targeted side");
+    w.findChild<QAction *>("paint-wall-side")->setChecked(false);
+    d.undo.undo();check(d.data()==afterCarry,"undo wall colour independently of furniture");
+    d.select(bedId);
+    check(d.addMattress(&error),"fit mattress in furnished room");
+    d.select(bedId);v->fit();v->isometricView();v->frameSelection();
+    frame("support-fitted-bed.png");
+    d.select(deskId);v->frameSelection();
+    frame("support-fitted-desk.png");
+    // Export the native bed as a separate public mesh and import its root.
+    // Its top bound is a headboard. The bedding must land below that bound.
+    const auto exportPath=out.filePath("furnished-layout.glb");
+    check(v->exportBlender(exportPath,&error),"export fitted textiles and bed");
+    QFile exported(exportPath);check(exported.open(QIODevice::ReadOnly),"read exported room");
+    const auto bytes=exported.readAll();
+    const auto roots=readGlb(bytes,&error);
+    int bedNode=-1;
+    for(int i=0;i<roots.size();++i)if(roots.at(i).name==bedPose["name"].toString())bedNode=i;
+    const auto imported=d.prepareFurniture(bytes,bedNode,1.,"Imported frame",&error);
+    check(imported.has_value(),"prepare the exported bed as a plain GLB");
+    d.newModel();
+    check(d.newRoom({{0,0},{5,0},{5,5},{0,5}},&error) &&
+          d.placeFurniture(*imported,QPointF(2.5,2.5),&error),"place imported frame");
+    const auto host=d.selectedObject();
+    check(d.addMattress(&error) && d.selectedObject()["y"].toDouble()<host["h"].toDouble()-.1 &&
+          d.selectedObject()["w"].toDouble()>1.3 && d.selectedObject()["d"].toDouble()>1.6,
+          "imported mattress uses the measured sleeping surface, not the highest vertex");
+    v->fit();v->isometricView();d.select(host["id"].toString());v->frameSelection();
+    frame("support-imported-bed.png");
 }

@@ -24,6 +24,7 @@
 #include <QUuid>
 #include <QtMath>
 #include <algorithm>
+#include <array>
 
 namespace kriv {
 using namespace drafting;
@@ -224,7 +225,7 @@ static bool validRoom(const QJsonObject &room, QString *error) {
 }
 bool hasFurnitureMaterial(const QJsonObject &item) {
     const auto kind=item.value("kind").toString();
-    return kind=="procedural" || kind=="import" || std::any_of(catalog().cbegin(),catalog().cend(),
+    return kind=="procedural" || kind=="import" || kind=="mattress" || std::any_of(catalog().cbegin(),catalog().cend(),
         [&](const auto &entry){return kind==entry.kind;});
 }
 static bool validFinish(const QJsonObject &finish) {
@@ -985,7 +986,19 @@ QJsonObject Document::atPosition(QJsonObject item,QPointF position,bool precisio
 }
 QJsonObject Document::moved(QPointF position,bool precision) const {
     auto item=atPosition(selectedObject(),position,precision);
-    return m_plannerPlacement && (!isCad(item)||item.value("roomPlaced").toBool())?onHighestSurface(item):item;
+    if(!m_plannerPlacement || (isCad(item) && !item.value("roomPlaced").toBool()))return item;
+    if(item.value("hung").toBool() && item.contains("wallAnchor")){
+        // A plan drag can slide a hanging object along its wall; it must
+        // not leave the item floating in the middle of the room.
+        const auto anchor=item.value("wallAnchor").toObject();
+        const int wall=anchor["wall"].toInt(-1);
+        const auto axis=wallAxis(room(),wall);
+        if(axis.isNull())return {};
+        const auto at=QPointF::dotProduct(contact::centre(item)-axis.p1(),unit(axis.p2()-axis.p1()));
+        return wallPlacement(item,wall,anchor["reverse"].toBool(),nullptr,QPointF(at,item["y"].toDouble()+item["h"].toDouble()*.5));
+    }
+    item=onHighestSurface(item);
+    return contact::floorOnly(item)?besideWall(item,precision):item;
 }
 QJsonObject Document::cadRoomPlacement(QPointF position) const {
     auto item=selectedObject();
@@ -1247,8 +1260,16 @@ static bool carryMotions(bool planner,QJsonObject &next,const QJsonObject &befor
         QJsonArray outside;
         for (const auto &entry:items)
             if (!group.contains(entry.toObject().value("id").toString())) outside.append(entry);
+        // A carried item is not an external obstacle, or an orphan in
+        // the temporary document used to check mechanical links.
+        QJsonArray stationary;
+        for(const auto &entry:outside) {
+            auto cursor=contact::parent(entry.toObject());
+            while(!cursor.isEmpty() && !group.contains(cursor))cursor=contact::parent(contact::find(items,cursor));
+            if(cursor.isEmpty())stationary.append(entry);
+        }
         auto scene=next;
-        scene.insert("objects",outside);
+        scene.insert("objects",stationary);
         Document obstacles;
         if (!obstacles.recover(scene,&error)) return false;
         for (const auto &key:group)
@@ -1258,8 +1279,61 @@ static bool carryMotions(bool planner,QJsonObject &next,const QJsonObject &befor
 }
 
 #include "document_decor.inc"
+QJsonObject Document::replacement(QJsonObject model,const QString &targetId,QString *reason) const {
+    const auto target=contact::find(objects(),targetId);
+    if(target.isEmpty() || model.isEmpty() || isCad(target) || isCad(model) ||
+       target["kind"]=="procedural" || model.value("kind")=="procedural" ||
+       target.contains("artwork") || target.contains("textile") ||
+       target["hung"].toBool() || model.value("hung").toBool() ||
+       placementHint(model)=="wall" || placementHint(model)=="ceiling" ||
+       placementHint(target)=="wall" || placementHint(target)=="ceiling"){
+        fail(reason,tr("Choose a freestanding item to replace."));return {};
+    }
+    for(const auto &raw:data()["motions"].toArray()){
+        const auto m=raw.toObject();
+        if(m["id"]==targetId || m["parentId"]==targetId || m["requires"]==targetId){
+            fail(reason,tr("This item has linked parts."));return {};
+        }
+    }
+    for(auto key:{"id","x","y","z","angle"})model.insert(key,target[key]);
+    model.remove("restsOn");
+    if(target.contains("restsOn"))model.insert("restsOn",target["restsOn"]);
+    if(target.contains("furnitureFinish") && hasFurnitureMaterial(model))model.insert("furnitureFinish",target["furnitureFinish"]);
+    if(target.contains("materialGraph") && hasFurnitureMaterial(model))model.insert("materialGraph",target["materialGraph"]);
+    if(m_plannerPlacement){
+        if(contact::floorOnly(model) && model.contains("restsOn")){
+            fail(reason,tr("This model needs floor space."));return {};
+        }
+        for(const auto &raw:objects()){
+            const auto child=raw.toObject();
+            if(contact::parent(child)!=targetId)continue;
+            const auto kind=model.value("kind").toString();
+            if((child["textile"]=="tablecloth" && kind!="table" && kind!="desk" && kind!="side_table") ||
+               (child["kind"]=="mattress" && kind!="bed") ||
+               (child["restsOn"].toObject()["level"].toDouble()<.9999 && target["kind"]!="bed")){
+                fail(reason,tr("Move the fitted items off this surface first."));return {};
+            }
+        }
+    }
+    if(!canPlace(model,reason))return {};
+    return model;
+}
+bool Document::replaceFurniture(const PreparedFurniture &prepared,QString *reason,const QString &targetId) {
+    const auto item=replacement(prepared.item,targetId.isEmpty()?selection():targetId,reason);
+    if(item.isEmpty())return false;
+    if(item["kind"]=="import"){
+        const auto hash=QString::fromLatin1(QCryptographicHash::hash(prepared.bytes,QCryptographicHash::Sha256).toHex());
+        if(hash!=item["asset"].toString() || prepared.bytes.isEmpty())return fail(reason,tr("The model bytes have changed."));
+    }else if(!prepared.bytes.isEmpty() || candidate(item["kind"].toString(),{}).isEmpty()){
+        return fail(reason,tr("Unknown furniture model."));
+    }
+    return commitPose(item,&prepared,reason);
+}
 bool Document::move(const QJsonObject &item) {
-    if (!canPlace(item)) return false;
+    return commitPose(item,nullptr,nullptr);
+}
+bool Document::commitPose(const QJsonObject &item,const PreparedFurniture *replacement,QString *reason) {
+    if (!canPlace(item,reason))return false;
     auto list=objects();
     for (qsizetype index=0;index<list.size();++index) {
         const auto previous=list[index].toObject();
@@ -1285,7 +1359,17 @@ bool Document::move(const QJsonObject &item) {
             QString label=isCad(item)?"Transform body":"Move furniture";
             if (previous.value("roomPlaced").toBool()!=item.value("roomPlaced").toBool())
                 label=item.value("roomPlaced").toBool()?"Place CAD body in room":"Release room placement";
-            edit(next,label,m_selected);
+            if(replacement){
+                if(!replacement->bytes.isEmpty()){
+                    auto assets=next.value("assets").toObject();
+                    assets.insert(item["asset"].toString(),QString::fromLatin1(replacement->bytes.toBase64()));
+                    next["assets"]=assets;
+                }
+                if(QJsonDocument(next).toJson().size()>40'000'000)return fail(reason,tr("This model exceeds the project size limit."));
+                if(!validDocument(next,reason))return false;
+                label=tr("Replace furniture");
+            }
+            edit(next,label,replacement?item["id"].toString():m_selected);
             return true;
         }
     }
@@ -1350,7 +1434,7 @@ bool Document::replaceTextile(const PreparedFurniture &prepared,QString *reason)
     const bool hung=before["hung"].toBool();
     if(hung!=(b["placement"]=="wall"))return fail(reason,tr("Hang or lay the textile before switching to this variant."));
     auto after=prepared.item;
-    for(const auto *key:{"id","x","y","z","angle","floorPose","furnitureFinish","materialGraph"})
+    for(const auto *key:{"id","x","y","z","angle","floorPose","wallAnchor","furnitureFinish","materialGraph"})
         if(before.contains(key))after[key]=before[key];
     const auto sourceSize=before["catalogSize"].toArray();
     if(sourceSize.size()==3){

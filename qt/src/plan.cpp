@@ -373,9 +373,17 @@ void Plan::paintRoom(QPainter &p) {
     p.setPen(Qt::NoPen);
     p.setBrush(floorColour);
     p.drawPolygon(inner);
-    const auto objects=m_document.objects();
+    auto objects=m_document.objects();
+    if(m_moving && !m_preview.isEmpty()){
+        const auto group=m_document.placementGroup(m_preview);
+        for(int i=0;i<objects.size();++i){
+            const auto id=objects.at(i).toObject()["id"].toString();
+            if(group.contains(id))objects[i]=group.value(id);
+        }
+    }
     for (const auto &value : objects)
-        if (value.toObject().value("kind").toString()=="rug") paintItem(p,value.toObject());
+        if (value.toObject().value("kind").toString()=="rug" &&
+            !(m_moving && value.toObject()["id"]==m_document.selection()))paintItem(p,value.toObject());
     for (const auto &value : objects) {
         const auto item=value.toObject();
         if (item.value("kind").toString()!="rug" && !(m_moving&&item.value("id").toString()==m_document.selection()))

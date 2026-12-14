@@ -281,12 +281,15 @@ void Window::buildProperties() {
     connect(release,&QPushButton::clicked,this,[this]{
         auto item=m_document.selectedObject();
         if(item.value("kind")!="import" || item.contains("behavior") || !item.value("hung").toBool())return;
-        item.remove("hung");m_document.move(item);
+        item.remove("wallAnchor");item.remove("hung");m_document.move(item);
     });
     auto *floor=new QPushButton(tr("Lay on floor"),context);floor->setObjectName("lay-rug");selected->addWidget(floor);
     connect(floor,&QPushButton::clicked,this,[this]{QString error;if(!m_document.layRug(&error))statusBar()->showMessage(error,6000);});
     auto *cloth=new QPushButton(tr("Add tablecloth"),context);cloth->setObjectName("add-tablecloth");selected->addWidget(cloth);
-    cloth->setToolTip(tr("Add a separate textile on the rectangular top surface."));
+    cloth->setToolTip(tr("Fit a separate textile to the tabletop. It moves with the table in Planner."));
+    auto *pad=new QPushButton(tr("Add mattress"),context);pad->setObjectName("add-mattress");selected->addWidget(pad);
+    pad->setToolTip(tr("Fit a mattress to the exposed bed surface."));
+    connect(pad,&QPushButton::clicked,this,[this]{QString error;if(!m_document.addMattress(&error))statusBar()->showMessage(error,6000);});
     connect(cloth,&QPushButton::clicked,this,[this]{QString error;if(!m_document.addTablecloth(&error))statusBar()->showMessage(error,6000);});
     auto *art=new QPushButton(tr("Choose image…"),context);art->setObjectName("load-frame-picture");selected->addWidget(art);
     auto *fit=new QComboBox(context);fit->setObjectName("picture-fit");fit->addItems({tr("Fit"),tr("Crop")});selected->addWidget(fit);
@@ -534,6 +537,7 @@ void Window::updateProperties() {
     m_propertiesTabs->findChild<QPushButton *>("lay-rug")->setVisible(rug && selected["hung"].toBool());
     const bool looseImport=kind=="import" && !selected.value("hung").toBool() &&
         !selected.contains("behavior");
+    m_propertiesTabs->findChild<QPushButton *>("add-mattress")->setVisible(kind=="bed" || looseImport);
     m_propertiesTabs->findChild<QPushButton *>("add-tablecloth")->setVisible(kind=="table" || kind=="desk" || kind=="side_table" || looseImport);
     m_propertiesTabs->findChild<QPushButton *>("load-frame-picture")->setVisible(picture);
     auto *fit=m_propertiesTabs->findChild<QComboBox *>("picture-fit");

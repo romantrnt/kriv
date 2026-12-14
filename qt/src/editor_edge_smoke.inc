@@ -31,9 +31,10 @@ static void exerciseEditorEdges(Window &w,const QDir &out) {
             const int middle=upper->y()+upper->height();
             const int available=top-commands->mapTo(&w,QPoint(0,commands->height())).y();
             qInfo()<<"Editor surfaces"<<name<<w.size()<<"gaps"<<available<<lower->y()-middle
+                   <<"toolbar"<<commands->geometry()<<"menu"<<w.menuBar()->geometry()
                    <<"corner"<<lower->geometry()<<"status"<<end;
             check(w.size()==extent && head->height()==30 && top==upper->y() &&
-                  available==editor::divider && lower->y()-middle==editor::divider &&
+                  available>=editor::divider && lower->y()-middle==editor::divider &&
                   lower->geometry().bottom()+1==end,"consistent editor and status spacing");
             const int seam=editor::gutter(w.palette()).red();
             auto tone=[&](int x,int y){
@@ -44,7 +45,18 @@ static void exerciseEditorEdges(Window &w,const QDir &out) {
                     for(int i=x;i<right;++i)if(qAbs(tone(i,y+dy)-seam)>2)return false;
                 return true;
             };
-            check(gap(0,top-editor::divider,w.width()) && gap(0,end,w.width()) &&
+            // QMenuBar centres its native corner controls by their size hint.
+            // The bottom of that widget can sit above the painted bar edge.
+            // Count the actual full-width strip, with a row on either side.
+            auto paintedSeam=[&](int y){
+                for(int x=0;x<w.width();++x)if(tone(x,y)!=seam)return false;
+                return true;
+            };
+            check(!paintedSeam(top-editor::divider-1) && !paintedSeam(top),
+                  "no extra separator row above or below the editor gutter");
+            for(int y=top-editor::divider;y<top;++y)
+                check(paintedSeam(y),"exact full-width gutter without toolbar overlap");
+            check(gap(0,end,w.width()) &&
                   gap(lower->x(),middle,w.width()),"gutter continues beneath both title bars and both editors");
             const int x=lower->x(),y=lower->y();
             const auto cap=rail->mapTo(&w,rail->tabRect(2).bottomLeft());

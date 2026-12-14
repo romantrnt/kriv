@@ -58,7 +58,8 @@ public:
     void isometricView();
     void orbitBy(QPointF delta);
     void cancelInteraction() { clearGesture(); }
-    void setInteractionTool(int tool) {clearGesture();m_interactionTool=tool;setFocus();}
+    void setInteractionTool(int tool) {m_interactionTool=tool;clearGesture();setFocus();}
+    bool cameraToolActive() const {return m_interactionTool==1 || m_interactionTool==2;}
     int interactionTool() const {return m_interactionTool;}
     void startMove(int axis=-1);
     void startDuplicate();

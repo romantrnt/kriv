@@ -926,7 +926,11 @@ void Window::actions() {
     placement->setToolTip(tr("Planner uses snapping and checks fit. Free allows overlaps."));
     m_toolbar->addAction(placement);
     connect(placement,&QAction::toggled,this,[this](bool planner) {
-        m_viewport->cancelInteraction();
+        // A deliberate change of placement workflow leaves a latched camera
+        // tool. Moving the view with middle mouse does not change tools.
+        if(m_mode!=ViewMode::Plan && m_viewport->cameraToolActive())
+            findChild<QAction *>("tool-move-object")->trigger();
+        else m_viewport->cancelInteraction();
         m_document.setPlannerPlacement(planner);
         updateProperties();
         m_plan->update();
@@ -1155,6 +1159,7 @@ void Window::actions() {
         connect(action,&QAction::triggered,this,[this,i] {
             if(auto *brush=findChild<QAction *>("paint-wall-side"))brush->setChecked(false);
             m_viewport->setInteractionTool(i);
+            syncPlannerActions();
         });
     }
     auto *turn=view->addAction(outlineIcon("rotate-3d"),tr("Rotate object"));
@@ -1167,6 +1172,7 @@ void Window::actions() {
         if(m_mode==ViewMode::Plan)setViewMode(m_last3D);
         findChild<QAction *>("paint-wall-side")->setChecked(false);
         m_viewport->setInteractionTool(3);
+        syncPlannerActions();
         statusBar()->showMessage(tr("Select an object and drag its ring. Shift snaps, Esc cancels."),5000);
     });
     auto *grab=edit->addAction(outlineIcon("arrows-move"),tr("Move selection in 3D"),QKeySequence("G"),this,[this,moveTool]{

@@ -478,7 +478,9 @@ protected:
             const auto tip=a->toolTip().section(". ",0,0);
             if(!tip.isEmpty() && !tip.startsWith(title) && tip.size()<72 &&
                a->objectName()!="tool-move-object")title+="   "+tip;
-            hints={{kriv::shortcutText(a->shortcut()),title}};
+            const bool activeCamera=a->isChecked() &&
+                (a->objectName()=="tool-orbit-camera" || a->objectName()=="tool-pan-camera");
+            if(!activeCamera)hints={{kriv::shortcutText(a->shortcut()),title}};
         }
         const auto fm=fontMetrics();
         const int h=fm.height()+2,top=(height()-h)/2;
@@ -1012,12 +1014,28 @@ void Window::buildWorkspaceShell() {
             row->addWidget(new RailButton(a,variants,box));
         }
         column->addWidget(box,0,Qt::AlignLeft);
+        return row;
     };
     group("plan-commands",{{"tool-select",{"edit-cadcraft-entity"}},{"assign-measurement",{"check-passage"}}});
     group("plan-walls",{{"tool-room"},{"tool-partition"},{"insert-door",{"insert-window","check-door-sweep"}},{"edit-wall-layers"}});
     group("plan-cad",{{"draw-profile"},{"draw-cadcraft-circle"},{"draw-cadcraft-arc"},{"draw-cadcraft-spline"}});
     group("plan-dimensions",{{"draw-cadcraft-dimension"},{"edit-sketch-constraints"}});
-    group("spatial-commands",{{"tool-orbit-camera",{"fly-camera","eye-level"}},{"tool-pan-camera"}});
+    auto *navigation=group("spatial-commands",{{"tool-orbit-camera",{"fly-camera","eye-level"}},{"tool-pan-camera"}});
+    // Selecting and dragging in Planner is the ordinary Move action, not a
+    // second command with another shortcut or an independent checked state.
+    auto *moveAction=findChild<QAction *>("tool-move-object");
+    auto *pointer=new RailButton(moveAction,{},navigation->parentWidget());
+    pointer->setObjectName("quick-planner-select");
+    const auto refreshPointer=[this,pointer,moveAction]{
+        const auto name=tr("Select and move");
+        const auto key=shortcutText(moveAction->shortcut());
+        pointer->setIcon(m_selectAction->icon());
+        pointer->setAccessibleName(name);
+        pointer->setToolTip(key.isEmpty()?name:name+"   "+key);
+    };
+    connect(moveAction,&QAction::changed,pointer,refreshPointer);
+    refreshPointer();
+    navigation->insertWidget(0,pointer);
     group("shared-transform",{{"tool-move-object",{"grab-selection","transform-wheel-action"}},
                               {"tool-turn-object"},{"exact-transform"},{"duplicate-furniture"}});
     group("spatial-framing",{{"frame-selection",{"frame-room","restore-perspective"}},
@@ -1124,6 +1142,9 @@ void Window::syncPlannerActions() {
             key("tool-room");key("tool-partition");key("assign-measurement");
         } else if(painting) {
             key("open-wall-palette");key("open-wall-canvas");
+        } else if(m_viewport->cameraToolActive()) {
+            hints.append({QString(),m_viewport->interactionTool()==1?tr("Orbit camera"):tr("Pan camera")});
+            hints.append({shortcutText(QKeySequence(Qt::Key_Escape)),tr("Select and move")});
         } else {
             if(m_document.plannerPlacement()) {
                 if(selected && !m_viewport->holdingItem())key("transform-wheel-action");
@@ -1137,16 +1158,16 @@ void Window::syncPlannerActions() {
         }
         if(const auto *a=findChild<QAction *>("placement-policy");a && a->isEnabled() && !a->shortcut().isEmpty())
             hints.append({kriv::shortcutText(a->shortcut()),m_document.plannerPlacement()?tr("Free"):tr("Planner")});
-        if(!selected && m_document.plannerPlacement() && m_mode!=ViewMode::Plan && !painting)
+        if(!selected && m_document.plannerPlacement() && m_mode!=ViewMode::Plan && !painting && !m_viewport->cameraToolActive())
             hints.prepend({QString(),tr("Drag furniture from the library")});
         static_cast<GestureLine *>(help)->showHints(hints);
     }
     const bool shelf=m_document.plannerPlacement() && m_mode!=ViewMode::Plan && !painting &&
        findChild<QAction *>("toggle-viewport-tools")->isChecked() &&
        m_viewport->height()>=285 && m_viewport->width()>=245;
-    // One home for each action. Camera/section tools stay at the viewport
-    // edge. Move and turn stay within reach before selection and return to
-    // the rail in Free, while painting, or if the shelf cannot fit.
+    // Keep a way out of Pan and Orbit right beside them, even with nothing
+    // selected. Use the full rail tools instead if the shelf doesn't fit.
+    if(auto *pointer=findChild<QWidget *>("quick-planner-select"))pointer->setVisible(shelf);
     if(auto *group=findChild<QWidget *>("shared-transform"))group->setVisible(!shelf);
     for(const auto *name:{"quick-tool-move-object","quick-tool-turn-object"})
         if(auto *control=findChild<QWidget *>(name))control->setVisible(!shelf && m_mode!=ViewMode::Plan);

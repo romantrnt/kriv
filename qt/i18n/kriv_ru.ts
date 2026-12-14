@@ -1548,6 +1548,7 @@
         <message><source>Show or hide this wall in 3D only</source><translation>Показать или скрыть эту стену только в 3D</translation></message>
         <message><source>Partition %1</source><translation>Перегородка %1</translation></message>
         <message><source>Wall %1</source><translation>Стена %1</translation></message>
+        <message><source>Select and move</source><translation>Выбрать и переместить</translation></message>
         <message><source>Move object</source><translation>Переместить объект</translation></message>
         <message><source>Orbit camera</source><translation>Вращать камеру</translation></message>
         <message><source>Pan camera</source><translation>Сдвинуть камеру</translation></message>

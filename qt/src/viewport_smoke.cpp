@@ -75,8 +75,26 @@ int runViewportSmoke(Window &window,const QString &destination) {
         const auto orbitDirection=v->viewDirection();clickAction("tool-orbit-camera");QTest::mousePress(v,Qt::LeftButton,{},QPoint(150,150));QTest::mouseMove(v,QPoint(175,165),30);QTest::mouseRelease(v,Qt::LeftButton,{},QPoint(175,165));wait();
         check((v->viewDirection()-orbitDirection).length()>.02&&d.data()==state,"visible Orbit tool works without selecting furniture");
         const auto panEye=v->cameraPosition();clickAction("tool-pan-camera");QTest::mousePress(v,Qt::LeftButton,{},QPoint(150,150));QTest::mouseMove(v,QPoint(185,150),30);QTest::mouseRelease(v,Qt::LeftButton,{},QPoint(185,150));wait();
-        check((v->cameraPosition()-panEye).length()>.02&&d.data()==state,"visible Pan tool moves camera only");clickAction("tool-move-object");v->fit();v->isometricView();wait();
-        d.select(lampId);auto start=v->project({1.4f,.48f*.85f,2.5f}).toPoint();auto finish=v->project({3.6f,.75f,2.5f}).toPoint();
+        check((v->cameraPosition()-panEye).length()>.02&&d.data()==state,"visible Pan tool moves camera only");
+        auto *pointer=window.findChild<QToolButton *>("quick-planner-select");
+        auto *aux=window.findChild<QToolButton *>("direct-tool-move-object");
+        const auto edits=d.undo.index();
+        d.select({});v->fit();v->isometricView();wait();
+        auto start=v->project({1.4f,.48f*.85f,2.5f}).toPoint();auto finish=v->project({3.6f,.75f,2.5f}).toPoint();
+        check(pointer && pointer->isVisible() && !pointer->isChecked() && aux && aux->isVisible() &&
+              pointer->defaultAction()==aux->defaultAction(),"empty Planner has a left selector beside Pan and the same action below");
+        QTest::mouseClick(v,Qt::LeftButton,{},start);
+        check(d.selection().isEmpty() && v->cameraToolActive(),"Pan remains intentional until dismissed");
+        QTest::mouseClick(pointer,Qt::LeftButton);
+        QTest::mouseClick(v,Qt::LeftButton,{},start);
+        check(d.selection()==lampId && pointer->isChecked() && aux->isChecked(),"left selector returns directly from Pan to normal picking");
+        clickAction("tool-orbit-camera");QTest::keyClick(v,Qt::Key_Escape);
+        check(pointer->isChecked(),"Esc leaves Orbit");
+        clickAction("tool-pan-camera");policy->trigger();wait();
+        check(!pointer->isVisible() && !v->cameraToolActive(),"switching to Free exits Pan");
+        clickAction("tool-orbit-camera");policy->trigger();wait();
+        check(pointer->isVisible() && pointer->isChecked() && d.data()==state && d.undo.index()==edits,
+              "switching back to Planner exits Orbit without editing the model");
         const auto before=d.data();const int undoBefore=d.undo.index();QTest::mousePress(v,Qt::LeftButton,{},start);QTest::mouseMove(v,finish,80);wait();
         const auto preview=v->placementPreview();qInfo()<<"surface preview"<<preview;
         check(!preview.isEmpty()&&std::abs(preview["y"].toDouble()-.75)<.0001,"drag finds table support before release");

@@ -2831,7 +2831,7 @@ void Viewport::mousePressEvent(QMouseEvent *e) {
     }
     if(e->button()==Qt::LeftButton && !e->modifiers() && beginHandle(m_press))return;
     if(e->button()==Qt::LeftButton && m_interactionTool==3 && startTurn(e->position()))return;
-    if(e->button()==Qt::LeftButton && (m_interactionTool==1 || m_interactionTool==2)){m_orbit=m_interactionTool==1;m_panning=m_interactionTool==2;setCursor(Qt::ClosedHandCursor);return;}
+    if(e->button()==Qt::LeftButton && cameraToolActive()){m_orbit=m_interactionTool==1;m_panning=m_interactionTool==2;setCursor(Qt::ClosedHandCursor);return;}
     if (m_orbit || m_panning) setCursor(Qt::ClosedHandCursor);
     if (e->button()!=Qt::LeftButton) return;
     const auto hit=pick(m_press);
@@ -3038,7 +3038,8 @@ void Viewport::clearGesture() {
     m_duplicate=m_turning=m_orbit=m_panning=m_moving=m_painting=m_breakStroke=false;
     m_stroke={};
     m_strokePreview={};
-    unsetCursor();
+    if(cameraToolActive())setCursor(Qt::OpenHandCursor);
+    else unsetCursor();
     update();
 }
 bool Viewport::refreshPlacementModifier(int key,bool down) {
@@ -3083,10 +3084,11 @@ void Viewport::keyPressEvent(QKeyEvent *e) {
     if (e->key()==Qt::Key_Escape){
         const bool idle=m_grabbed.isEmpty() && !m_dragCut && !m_painting && !m_dotPending &&
                         !m_orbit && !m_panning && !m_turning && !m_contextPending;
+        const bool navigating=cameraToolActive() && (m_orbit || m_panning);
         cancelDot();clearGesture();
         if(idle && m_wallPainting && !e->isAutoRepeat()){
             if(auto *paint=window()->findChild<QAction *>("paint-wall-side"))paint->setChecked(false);
-        }else if(idle && m_interactionTool!=0) {
+        }else if((idle || navigating) && m_interactionTool!=0) {
             if(auto *move=window()->findChild<QAction *>("tool-move-object"))move->trigger();
         }else if(idle && m_document.selectedPartitionWall()>=0) m_document.select({});
     }

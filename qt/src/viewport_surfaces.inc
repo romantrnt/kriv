@@ -153,11 +153,11 @@ QJsonObject Viewport::surfacePreview(QJsonObject item,QPointF screen) {
             const QPointF face(barrier->point.x(),barrier->point.z());
             const auto at=face+tangent*QPointF::dotProduct(m_grabOffset,tangent);
             item=m_document.atPosition(m_document.onSurface(item,{}),at,m_precision);
-            const QPointF rounded(item["x"].toDouble(),item["z"].toDouble());
-            const auto centre=face+tangent*QPointF::dotProduct(rounded-face,tangent);
-            item["x"]=centre.x();item["z"]=centre.y();
+            const auto eye=m_orthographic?viewDirection():m_eye-barrier->point;
+            const auto side=axis.p1()+tangent*QPointF::dotProduct(face-axis.p1(),tangent)
+                           +QPointF(eye.x(),eye.z())*.001;
             m_supportName=tr("Floor");
-            return m_document.besideWall(item,m_precision);
+            return m_document.besideWall(item,m_precision,nullptr,side);
         }
         if(barrier && barrier->point.y()>(direct?m_grabPoint.y():0.)+.002){
             emit notice(tr("Point at the floor or a horizontal surface."));return {};
@@ -171,7 +171,7 @@ QJsonObject Viewport::surfacePreview(QJsonObject item,QPointF screen) {
                 const auto floor=m_document.atPosition(item,*p+m_grabOffset,m_precision);
                 if(m_document.canPlace(floor))item=floor;
             }
-            return m_document.besideWall(item,m_precision,floorRug?nullptr:&m_supportName);
+            return m_document.besideWall(item,m_precision,floorRug?nullptr:&m_supportName,at);
         }
         return {};
     }

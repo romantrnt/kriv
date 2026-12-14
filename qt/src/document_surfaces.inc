@@ -355,7 +355,8 @@ QHash<QString,QJsonObject> Document::carriedPoses(QJsonObject item,std::optional
 }
 // Use finished faces (including finishes), not centre lines. Snapping is
 // translational only: a close wall must never turn a user's furniture.
-QJsonObject Document::besideWall(QJsonObject item,bool precision,QString *label) const {
+QJsonObject Document::besideWall(QJsonObject item,bool precision,QString *label,
+                                 std::optional<QPointF> rugGrip) const {
     if(!m_plannerPlacement || item.isEmpty() || item["y"].toDouble()>.01 ||
        item.value("hung").toBool() || item.contains("restsOn") || isCad(item))return item;
     const auto shell=room();
@@ -383,7 +384,11 @@ QJsonObject Document::besideWall(QJsonObject item,bool precision,QString *label)
             if(along<0 || along>axis.length())continue;
             auto normal=inwardNormal(shell,wall);
             if(first>=0 && std::abs(QPointF::dotProduct(firstNormal,normal))>.05)continue;
-            const bool reverse=QPointF::dotProduct(middle,normal)<0;
+            // With a corner grip the tentative centre can already be on the
+            // far side. Resolve contact from the visible grip, before grid
+            // snapping or the grab offset can change the side of the wall.
+            const auto side=rug && rugGrip ? *rugGrip-axis.p1() : middle;
+            const bool reverse=QPointF::dotProduct(side,normal)<0;
             if(reverse && wall<perimeter)continue;
             if(reverse)normal=-normal;
             const auto depth=shell["thickness"].toDouble()*.5+walllayers::total(shell,wall,!reverse);

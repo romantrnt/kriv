@@ -127,7 +127,8 @@ public:
     bool layRug(QString *error);
     bool addTablecloth(QString *error);
     bool addMattress(QString *error);
-    QJsonObject besideWall(QJsonObject item,bool precision,QString *label=nullptr) const;
+    QJsonObject besideWall(QJsonObject item,bool precision,QString *label=nullptr,
+                           std::optional<QPointF> rugGrip={}) const;
     std::optional<Replacement> replacement(const PreparedFurniture &source,const QString &targetId,QString *reason) const;
     bool replaceFurniture(const PreparedFurniture &prepared,QString *reason,const QString &targetId={});
     bool setFurnitureMaterial(const QString &id,QJsonObject finish);

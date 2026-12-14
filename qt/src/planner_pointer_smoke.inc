@@ -44,6 +44,18 @@
         QTest::mousePress(v,Qt::LeftButton,{},carpet);
         for(int i=1;i<=18;++i)drag(carpet+(face-carpet)*i/18);
     };
+    // Grabbing the edge facing the camera can put the proposed centre
+    // across the wall before the cursor itself reaches it.
+    const auto edge=v->project({4.7f,.018f,6.72f}).toPoint();
+    QTest::mousePress(v,Qt::LeftButton,{},edge);
+    bool sameSide=true;
+    for(int i=1;i<=36;++i){
+        drag(edge+(face-edge)*i/36);
+        const auto p=v->placementPreview();
+        if(!p.isEmpty() && (p["z"].toDouble()<4.95 || p["hung"].toBool() || v->wallOmitted(4)))sameSide=false;
+    }
+    check(sameSide && !v->placementPreview().isEmpty(),"off-centre grip never flips a rug across a wall, even for one sample");
+    QTest::keyClick(v,Qt::Key_Escape);QTest::mouseRelease(v,Qt::LeftButton,{},face);
     grabRug();
     const auto stopped=v->placementPreview();
     check(!v->wallOmitted(4) && !stopped.contains("hung") && !stopped.contains("wallAnchor") && stopped["z"].toDouble()>4.95 &&

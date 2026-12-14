@@ -177,6 +177,14 @@ QDockWidget#properties QWidget#position-controls QDoubleSpinBox:hover:enabled { 
 QDockWidget#properties QWidget#position-controls QDoubleSpinBox:focus:enabled { background: #202020; border-color: white; color: white; }
 
 QMainWindow QMenuBar QToolBar#tools { background: #191919; border: none; padding: 1px 4px; }
+QMainWindow QMenuBar::item {
+    background: transparent; color: #d2d2d2; padding: 4px 8px; border-radius: 4px;
+}
+QMainWindow QMenuBar::item:selected { background: #353535; color: #fff; }
+QMainWindow QMenuBar::item:pressed { background: #484848; color: #fff; }
+QMainWindow QMenuBar QTabBar#workspace-tabs::tab {
+    min-height: 19px; padding-top: 2px; padding-bottom: 2px;
+}
 QMainWindow QWidget#editor-header-group { border: 1px solid #555; border-bottom-color: #202020; background: #353535; }
 QMainWindow QDockWidget::title { border: 1px solid #4a4a4a; border-bottom-color: #222; }
 QMainWindow QToolButton#viewport-options { background: #262626; color: #eee; border: 1px solid #4c4c4c; }

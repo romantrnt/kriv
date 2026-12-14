@@ -196,6 +196,9 @@ void Window::buildWorkspaceShell() {
     };
 
     m_workspaces=new QTabBar(m_toolbar);m_workspaces->setObjectName("workspace-tabs");
+    // Workspace switches live beside the native menu on wide windows. Use the
+    // menu text metric even when the toolbar moves below it on narrow windows.
+    m_workspaces->setFont(menuBar()->font());
     m_workspaces->setExpanding(false);m_workspaces->setDrawBase(false);
     m_workspaces->addTab(tr("Planning"));m_workspaces->addTab(tr("Modeling"));m_workspaces->addTab(tr("Materials"));
     m_toolbar->addWidget(m_workspaces);

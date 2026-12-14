@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <QLabel>
 #include <QMenu>
+#include <QMenuBar>
 #include <QComboBox>
 #include <QTimer>
 #include <QPushButton>
@@ -380,6 +381,8 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         }
         auto click=[&](const char *id){auto *a=window.findChild<QAction *>(id);require(a,"existing action found");for(auto *b:window.findChildren<QToolButton *>())if(b->defaultAction()==a&&b->isVisible()){for(auto *p=b->parentWidget();p;p=p->parentWidget())if(auto *scroll=qobject_cast<QScrollArea *>(p))scroll->ensureWidgetVisible(b);QTest::qWait(60);require(b->visibleRegion().contains(b->rect().center()),"tool remains reachable by scrolling");QTest::mouseClick(b,Qt::LeftButton);QTest::qWait(100);return;}throw std::runtime_error("Action has no reachable visible tool button");};
         auto *tabs=window.findChild<QTabBar *>("workspace-tabs");require(tabs,"workspace tabs are native Qt controls");
+        require(tabs->fontMetrics().height()==window.menuBar()->fontMetrics().height(),
+                "workspace tabs share native menu text metrics");
         auto visibleIcon=[](const QIcon &icon) {
             const auto image=icon.pixmap(QSize(20,20),2.0).toImage();
             int ink=0;

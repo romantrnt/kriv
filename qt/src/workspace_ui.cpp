@@ -40,6 +40,8 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QRegion>
+#include <QMouseEvent>
+#include <QPushButton>
 #include "user_settings.hpp"
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -47,6 +49,111 @@
 
 namespace kriv {
 namespace {
+// A dock contains opaque widgets (including a GL viewport). A radius on the
+// title stylesheet alone cannot clip them. Clip the host as one hit region
+// and composite its antialiased inner edge above the children. Only the
+// perimeter participates in repaint; the 3D surface remains a native child.
+class EditorEdge final : public QWidget {
+    static constexpr int radius=8;
+public:
+    explicit EditorEdge(QWidget *host):QWidget(host) {
+        setObjectName("editor-edge");
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setAttribute(Qt::WA_NoSystemBackground);
+        host->installEventFilter(this);
+        refit();
+    }
+    void refit() {
+        auto *host=parentWidget();
+        if(host->isWindow() || host->width()<2*radius || host->height()<2*radius) {
+            host->clearMask();hide();return;
+        }
+        const auto r=host->rect();
+        QPainterPath clip;
+        clip.addRoundedRect(QRectF(r),radius-1,radius-1);
+        host->setMask(QRegion(clip.toFillPolygon().toPolygon()));
+        setGeometry(r);
+        const auto inset=r.adjusted(1,1,-1,-1);
+        QRegion trim=QRegion(r)-QRegion(inset);
+        for(int x:{0,r.width()-radius})for(int y:{0,r.height()-radius})
+            trim+=QRect(x,y,radius,radius);
+        setMask(trim);show();raise();
+    }
+protected:
+    bool eventFilter(QObject *watched,QEvent *e) override {
+        if(watched==parentWidget() && (e->type()==QEvent::Resize ||
+           e->type()==QEvent::Show || e->type()==QEvent::ParentChange))refit();
+        return false;
+    }
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
+        const auto dark=palette().window().color().lightness()<128;
+        const auto seam=dark?QColor("#181818"):palette().mid().color();
+        const QRectF outline=QRectF(rect()).adjusted(.5,.5,-.5,-.5);
+        QPainterPath edge;edge.addRect(QRectF(rect()));
+        edge.addRoundedRect(outline,radius-.5,radius-.5);
+        p.fillPath(edge,seam);
+        p.setPen(dark?QColor(255,255,255,30):QColor(0,0,0,40));
+        p.setBrush(Qt::NoBrush);
+        p.drawRoundedRect(outline,radius-.5,radius-.5);
+    }
+};
+
+// These are still dock title bars: the vacant title area is draggable,
+// double-click docks/undocks and the real toggle action owns visibility.
+class DockCommand final : public QToolButton {
+    const bool closing;
+public:
+    DockCommand(QDockWidget *dock,bool closeButton,QWidget *parent)
+        :QToolButton(parent),closing(closeButton) {
+        setObjectName(closing?"editor-close":"editor-float");
+        setFixedSize(23,23);setAutoRaise(true);setFocusPolicy(Qt::StrongFocus);
+        const auto sync=[this,dock] {
+            const auto name=closing?QCoreApplication::translate("QDockWidget","Close"):
+                QCoreApplication::translate("QDockWidget","Float");
+            setAccessibleName(name+" "+dock->windowTitle());
+            setToolTip(accessibleName());
+            setVisible(dock->features().testFlag(closing?QDockWidget::DockWidgetClosable:QDockWidget::DockWidgetFloatable));
+        };
+        connect(dock,&QDockWidget::featuresChanged,this,sync);
+        connect(dock,&QWidget::windowTitleChanged,this,sync);
+        sync();
+        connect(this,&QToolButton::clicked,dock,[this,dock]{
+            if(closing)dock->close();else dock->setFloating(!dock->isFloating());
+        });
+    }
+protected:
+    void paintEvent(QPaintEvent *e) override {
+        QToolButton::paintEvent(e);
+        QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
+        auto color=palette().windowText().color();
+        color.setAlpha(underMouse()||hasFocus()?255:185);
+        p.setPen(QPen(color,1.35,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+        if(closing) {
+            p.drawLine(QLineF(7.5,7.5,15.5,15.5));p.drawLine(QLineF(7.5,15.5,15.5,7.5));
+        } else {
+            p.drawRoundedRect(QRectF(6.5,9.5,7,7),1,1);
+            p.drawPolyline(QPolygonF{QPointF(9.5,7.5),QPointF(9.5,6.5),
+                                      QPointF(16.5,6.5),QPointF(16.5,13.5),QPointF(15.5,13.5)});
+        }
+    }
+};
+void installDockHeader(QDockWidget *dock,QWidget *content) {
+    auto *title=new QFrame(dock);title->setObjectName("editor-title");
+    title->setAccessibleName(dock->windowTitle());
+    auto *row=new QHBoxLayout(title);row->setContentsMargins(7,3,4,3);row->setSpacing(2);
+    auto *symbol=new QLabel(title);
+    symbol->setPixmap(dock->toggleViewAction()->icon().pixmap(QSize(17,17),title->devicePixelRatioF()));
+    symbol->setToolTip(dock->windowTitle());symbol->setMinimumWidth(22);
+    symbol->setAttribute(Qt::WA_TransparentForMouseEvents);
+    row->addWidget(symbol);
+    row->addWidget(content,1);
+    row->addWidget(new DockCommand(dock,false,title));
+    row->addWidget(new DockCommand(dock,true,title));
+    dock->setTitleBarWidget(title);
+    new EditorEdge(dock);
+}
+
 // In 3D the same tool groups sit on the canvas. Do not intercept clicks
 // below the last control. Keep a separate column beside the 2D drawing.
 class ToolShelf final : public QScrollArea {
@@ -387,7 +494,7 @@ void Window::buildWorkspaceShell() {
         axis->setCurrentIndex(yaw->value()==(a==1?90:0) && tilt->value()==(a==2?90:0)?a:-1);
         axis->setVisible(cut);flip->setVisible(cut);reset->setVisible(cut);focus->setVisible(!cut);
         bar->setVisible(cut || (!rooms.isEmpty() && m_viewport->wallMode()==Viewport::ByAngle));
-        bar->adjustSize();bar->move(51,6);bar->raise();
+        bar->layout()->activate();bar->adjustSize();bar->move(51,6);bar->raise();
     };
     connect(m_viewport,&Viewport::wallViewChanged,this,syncWallControls);
     syncWallControls();
@@ -434,11 +541,27 @@ void Window::buildWorkspaceShell() {
     viewOptions->addSeparator();
     for(const char *id:{"section-plane","toggle-section-handles","frame-room","frame-selection"})
         if(auto *a=findChild<QAction *>(id))viewOptions->addAction(a);
-    auto *corner=popupButton(tr("Options"),viewOptions,m_viewport);
+    // Environmental commands travel with the viewport, never with the
+    // selection. A lamp's own switch remains on the object shelf.
+    auto *tray=new QFrame(m_viewport);tray->setObjectName("view-tray");
+    auto *trayRow=new QHBoxLayout(tray);trayRow->setContentsMargins(5,3,7,5);trayRow->setSpacing(4);
+    auto *daylight=findChild<QAction *>("window-light");
+    auto *windowLight=actionButton(daylight,tray);
+    windowLight->setObjectName("direct-window-light");
+    windowLight->setFixedSize(25,24);
+    const auto lightTip=[windowLight,daylight]{
+        const auto name=daylight->text().remove('&');
+        windowLight->setAccessibleName(name);
+        windowLight->setToolTip((name+"  "+daylight->shortcut().toString(QKeySequence::NativeText)).trimmed());
+    };
+    connect(daylight,&QAction::changed,windowLight,lightTip);lightTip();
+    trayRow->addWidget(windowLight);
+    auto *corner=popupButton(tr("Options"),viewOptions,tray);
+    trayRow->addWidget(corner);
     corner->setObjectName("viewport-options");
     corner->setToolTip(tr("Options"));
     corner->setFixedSize(corner->fontMetrics().horizontalAdvance(corner->text())+33,24);
-    corner->raise();
+    tray->adjustSize();tray->raise();
 
     auto *editor=new QGridLayout;
     editor->setContentsMargins(0,0,0,0);
@@ -448,13 +571,14 @@ void Window::buildWorkspaceShell() {
     editor->addWidget(m_stack,0,1);
     editor->setColumnStretch(1,1);
     setCentralWidget(canvas);
+    new EditorEdge(canvas);
 
     // Properties use an editor-local vertical context rail, as in the reference.
     auto *inspector=new QWidget(m_properties);auto *inspectorLayout=new QVBoxLayout(inspector);
     inspectorLayout->setContentsMargins(0,0,0,0);inspectorLayout->setSpacing(0);
     auto *caption=new QFrame(inspector);caption->setObjectName("inspector-context");
     auto *captionRow=new QHBoxLayout(caption);
-    captionRow->setContentsMargins(5,2,5,2);captionRow->setSpacing(3);
+    captionRow->setContentsMargins(0,0,0,0);captionRow->setSpacing(2);
     auto *context=new QLabel(caption);context->setObjectName("property-context");
     captionRow->addWidget(context,1);
     for(const auto *id:{"frame-selection","exact-transform"}) {
@@ -464,7 +588,7 @@ void Window::buildWorkspaceShell() {
         b->setVisible(m_propertiesTabs->currentIndex()==1);
         connect(m_propertiesTabs,&QTabWidget::currentChanged,b,[b](int i){b->setVisible(i==1);});
     }
-    inspectorLayout->addWidget(caption);
+    installDockHeader(m_properties,caption);
     const QStringList contexts={tr("Room"),tr("Item"),tr("Lighting")};
     const QList<QIcon> contextIcons={m_drawAction->icon(),findChild<QAction *>("exact-transform")->icon(),outlineIcon("bulb")};
     m_propertiesTabs->setTabPosition(QTabWidget::West);m_propertiesTabs->tabBar()->setExpanding(false);m_propertiesTabs->tabBar()->setDrawBase(false);m_propertiesTabs->setIconSize({18,18});
@@ -474,6 +598,15 @@ void Window::buildWorkspaceShell() {
     inspectorLayout->addWidget(m_propertiesTabs,1);m_properties->setWidget(inspector);
     // The catalogue can close, float or move without taking the editor tools with it.
     m_library->setWindowTitle(tr("Library"));
+    auto *libraryTitle=new QLabel(m_library->windowTitle(),m_library);
+    libraryTitle->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+    libraryTitle->setAttribute(Qt::WA_TransparentForMouseEvents);
+    installDockHeader(m_library,libraryTitle);
+    // Search and filtering are the Scene header, not a second toolbar.
+    auto *sceneHeader=m_outliner->findChild<QLineEdit *>("scene-search")->parentWidget();
+    sceneHeader->layout()->setContentsMargins(0,0,0,0);
+    sceneHeader->layout()->setSpacing(2);
+    installDockHeader(m_outliner,sceneHeader);
     auto *rail=new ToolShelf(canvas);
     rail->setObjectName("viewport-toolbar");
     rail->setFrameShape(QFrame::NoFrame);
@@ -550,7 +683,7 @@ void Window::buildWorkspaceShell() {
     // The strip reuses the same actions (including custom shortcuts) as the rail.
     auto *strip=new QFrame(m_viewport);
     strip->setObjectName("planner-actions");strip->setAutoFillBackground(true);
-    auto *actions=new QHBoxLayout(strip);actions->setContentsMargins(4,4,4,4);actions->setSpacing(2);
+    auto *actions=new QHBoxLayout(strip);actions->setContentsMargins(5,4,5,4);actions->setSpacing(2);
     auto add=[this,strip,actions](const char *id,QString label) {
         auto *action=findChild<QAction *>(id);
         if(!action)return;
@@ -568,7 +701,10 @@ void Window::buildWorkspaceShell() {
     };
     add("toggle-library",tr("Library"));
     add("tool-move-object",tr("Move"));add("tool-turn-object",tr("Rotate"));
-    add("duplicate-furniture",tr("Duplicate"));add("exact-transform",tr("Exact…"));
+    add("duplicate-furniture",tr("Duplicate"));
+    auto *divider=new QFrame(strip);divider->setObjectName("action-divider");
+    divider->setFixedSize(1,18);actions->addWidget(divider,0,Qt::AlignVCenter);
+    add("exact-transform",tr("Exact…"));
     auto *lamp=new QAction(outlineIcon("bulb"),tr("Light on"),strip);
     lamp->setCheckable(true);lamp->setObjectName("fixture-switch");
     connect(lamp,&QAction::triggered,this,[this]{
@@ -576,7 +712,7 @@ void Window::buildWorkspaceShell() {
         syncPlannerActions();
     });
     add("fixture-switch",QString{});
-    add("window-light",tr("Window light"));
+
     auto *hint=new QLabel(strip);hint->setObjectName("placement-help");
     actions->insertWidget(0,hint);
     // A selected light gets a real switch, distinct from scene lighting.
@@ -627,7 +763,9 @@ void Window::syncPlannerActions() {
         help->setToolTip(full);
         while(!hints.isEmpty() && help->fontMetrics().horizontalAdvance(hints.join("      "))>help->width()-16)
             hints.removeLast();
-        help->setText(hints.join("      "));
+        // Keep all bindings in the tooltip; the status line should not
+        // recite the objects and tools already visible directly above it.
+        help->setText(hints.mid(0,2).join("      "));
     }
     if(!m_document.plannerPlacement() || m_mode==ViewMode::Plan ||
        findChild<QAction *>("paint-wall-side")->isChecked() || !findChild<QAction *>("toggle-viewport-tools")->isChecked() ||
@@ -643,21 +781,25 @@ void Window::syncPlannerActions() {
     lamp->setToolTip(lamp->isChecked()?tr("Turn off the selected light"):tr("Turn on the selected light"));
     hint->setText(tr("Drag furniture from the library"));
     hint->setVisible(false);
-    int total=10;
+    bar->findChild<QFrame *>("action-divider")->setVisible(selection);
+    int total=selection?15:10;
     for(auto *b:buttons) {
         const auto id=b->defaultAction()->objectName();
         const bool show=id=="toggle-library"?!m_library->isVisible():
-            id=="fixture-switch"?light.has_value():id=="window-light"?b->defaultAction()->isEnabled():
+            id=="fixture-switch"?light.has_value():
             selection && (id!="duplicate-furniture" || (!item.contains("cad") && !item.contains("parent")));
         b->setVisible(show);
-        b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        // Movement, turn and duplicate have unambiguous glyphs. Precision
+        // and a selected fixture's current on/off state need a real label.
+        const bool named=id=="exact-transform" || id=="fixture-switch" || id=="toggle-library";
+        b->setToolButtonStyle(named?Qt::ToolButtonTextBesideIcon:Qt::ToolButtonIconOnly);
         if(show)total+=b->sizeHint().width()+2;
     }
     const bool roomForHint=total+hint->sizeHint().width()+54<=m_viewport->width();
     hint->setVisible(roomForHint && !selection && m_library->isVisible());
     if(total<=10 && !hint->isVisible()){bar->hide();return;}
     if(total>m_viewport->width()-24)for(auto *b:buttons)b->setToolButtonStyle(Qt::ToolButtonIconOnly);
-    bar->adjustSize();bar->move((m_viewport->width()-bar->width())/2,m_viewport->height()-bar->height()-16);
+    bar->layout()->activate();bar->adjustSize();bar->move((m_viewport->width()-bar->width())/2,m_viewport->height()-bar->height()-16);
     bar->show();
 }
 void Window::updateWorkspacePresentation() {
@@ -711,25 +853,18 @@ bool Window::eventFilter(QObject *watched,QEvent *event) {
             }
         }
     }
-    // Clip only the outer editor containers. Child controls, the GL surface
-    // and the main window's draggable separators keep their own hit regions.
-    if((event->type()==QEvent::Resize || event->type()==QEvent::Show)
-       && (watched==centralWidget() || watched==m_library || watched==m_properties || watched==m_outliner)) {
-        auto *host=static_cast<QWidget *>(watched);
-        if(host->isWindow())host->clearMask();
-        else if(!host->rect().isEmpty()) {
-            QPainterPath frame;
-            frame.addRoundedRect(QRectF(host->rect()),7,7);
-            host->setMask(QRegion(frame.toFillPolygon().toPolygon()));
-        }
+    if(event->type()==QEvent::Show && watched->objectName()=="native-light-graph") {
+        if(auto *dock=qobject_cast<QDockWidget *>(watched);dock && dock->parentWidget()==this &&
+           !dock->findChild<QWidget *>("editor-edge",Qt::FindDirectChildrenOnly))new EditorEdge(dock);
     }
     if((event->type()==QEvent::Resize || event->type()==QEvent::Show || event->type()==QEvent::Hide)
         && (watched==m_viewport || watched->objectName()=="wall-view-controls")) {
-        auto *button=m_viewport->findChild<QToolButton *>("viewport-options");
+        auto *button=m_viewport->findChild<QFrame *>("view-tray");
         auto *wall=m_viewport->findChild<QWidget *>("wall-view-controls");
         if(button && wall) {
-            const int x=m_viewport->width()-button->width()-9;
-            button->move(x,5);
+            button->adjustSize();
+            const int x=m_viewport->width()-button->width();
+            button->move(x,0);
             button->setVisible(x>(wall->isHidden()?54:wall->width()+60));
         }
     }

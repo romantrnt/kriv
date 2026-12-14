@@ -243,6 +243,24 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
             auto *rotate=window.findChild<QToolButton *>("direct-tool-turn-object");
             auto *move=window.findChild<QToolButton *>("direct-tool-move-object");
             require(light && move && rotate && rotate->isVisible() && light->isVisible(),"selected item has inline tools");
+            auto *exact=window.findChild<QToolButton *>("direct-exact-transform");
+            auto *copyButton=window.findChild<QToolButton *>("direct-duplicate-furniture");
+            auto *strip=move->parentWidget();
+            require(exact && copyButton && strip!=light->parentWidget() &&
+                    light->parentWidget()->objectName()=="view-tray" &&
+                    exact->toolButtonStyle()==Qt::ToolButtonTextBesideIcon,
+                    "precision remains labelled and global lighting stays with the viewport");
+            for(auto *b:{move,rotate,copyButton})
+                require(b->isVisible() && b->toolButtonStyle()==Qt::ToolButtonIconOnly &&
+                        !b->icon().isNull() && !b->toolTip().isEmpty() && !b->accessibleName().isEmpty(),
+                        "object commands use real labelled, keyboard-discoverable glyphs");
+            require(strip->width()<320 && v->rect().contains(strip->geometry()),
+                    "Planner shelf remains compact and inside its viewport");
+            for(auto *host:{window.centralWidget(),static_cast<QWidget *>(window.libraryDock()),
+                            static_cast<QWidget *>(window.propertiesDock())})
+                require(host && !host->mask().isEmpty() && !host->mask().contains(QPoint(0,0)) &&
+                        host->mask().contains(host->rect().center()) && host->findChild<QWidget *>("editor-edge"),
+                        "editor header and children share a clipped outer silhouette");
             auto camera=v->cameraPosition();
             QProcess film;
             const bool capture=qEnvironmentVariableIsSet("KRIV_RECORD_PUBLIC_GESTURE") &&

@@ -225,3 +225,75 @@ QDockWidget#properties QWidget#position-controls QDoubleSpinBox:hover:enabled { 
 QDockWidget#properties QWidget#position-controls QDoubleSpinBox:focus:enabled {
     background: palette(base); border-color: palette(text); color: palette(text);
 }
+
+/* The workspace is the visible gutter. One rounded clipping path surrounds
+   the whole editor (header and body), including native GL content. */
+QMainWindow#kriv { background: @seam@; }
+QMainWindow#kriv::separator { width: 5px; height: 5px; background: @seam@; }
+QMainWindow#kriv::separator:hover { background: palette(placeholder-text); }
+QMainWindow#kriv QDockWidget { background: palette(window); }
+QMainWindow#kriv QFrame#editor-title, QMainWindow#kriv QWidget#editor-header-group {
+    background: palette(button); border: 0; border-radius: 0; border-bottom: 1px solid @seam@;
+}
+QMainWindow#kriv QFrame#editor-title { min-height: 28px; }
+QMainWindow#kriv QFrame#editor-title QFrame#inspector-context,
+QMainWindow#kriv QFrame#editor-title QLabel#property-context {
+    background: transparent; border: none; padding: 0; font-weight: 500;
+}
+QMainWindow#kriv QFrame#editor-title QToolButton {
+    background: transparent; border: 1px solid transparent; padding: 1px; border-radius: 4px;
+}
+QMainWindow#kriv QFrame#editor-title QToolButton:hover { background: palette(midlight); }
+QMainWindow#kriv QFrame#editor-title QToolButton:pressed { background: palette(base); }
+QMainWindow#kriv QFrame#editor-title QToolButton:focus { border-color: palette(text); }
+QMainWindow#kriv QFrame#editor-title QToolButton#scene-filter { padding-right: 16px; }
+QMainWindow#kriv QFrame#editor-title QLineEdit#scene-search {
+    background: palette(base); padding: 1px 2px; min-height: 19px; border-radius: 4px;
+}
+QMainWindow#kriv QFrame#view-tray {
+    background: palette(button); border: none; border-bottom-left-radius: 6px;
+}
+QMainWindow#kriv QFrame#view-tray QToolButton#direct-window-light {
+    border: 1px solid transparent; border-radius: 4px; padding: 1px; background: palette(base);
+}
+QMainWindow#kriv QFrame#view-tray QToolButton#direct-window-light:hover { background: palette(midlight); }
+QMainWindow#kriv QFrame#view-tray QToolButton#direct-window-light:checked { background: palette(highlight); }
+QMainWindow#kriv QFrame#view-tray QToolButton#direct-window-light:pressed { background: palette(dark); }
+QMainWindow#kriv QFrame#view-tray QToolButton#direct-window-light:focus { border-color: palette(text); }
+QMainWindow#kriv QFrame#planner-actions {
+    background: palette(base); border: 1px solid palette(mid); border-radius: 8px;
+}
+QMainWindow#kriv QFrame#planner-actions QToolButton {
+    border: 1px solid transparent; min-height: 22px; min-width: 22px;
+    background: transparent; padding: 3px 5px; border-radius: 4px;
+}
+QMainWindow#kriv QFrame#planner-actions QToolButton:checked {
+    background: palette(highlight); color: palette(highlighted-text);
+}
+QMainWindow#kriv QFrame#planner-actions QToolButton:hover { background: palette(midlight); }
+QMainWindow#kriv QFrame#planner-actions QToolButton:pressed { background: palette(dark); }
+QMainWindow#kriv QFrame#planner-actions QToolButton:focus { border-color: palette(text); }
+QFrame#planner-actions QFrame#action-divider { background: palette(mid); border: 0; }
+QMainWindow#kriv QDockWidget#properties QFrame#inspector-fold {
+    background: palette(button); border-radius: 5px;
+}
+QMainWindow#kriv QDockWidget#properties QFrame#inspector-fold QToolButton[inspectorSection="true"] {
+    font-weight: 500; padding: 3px 5px; background: transparent;
+}
+QMainWindow#kriv QDockWidget#properties QFrame#inspector-fold QToolButton[inspectorSection="true"]:hover {
+    background: palette(midlight);
+}
+QMainWindow#kriv QDockWidget#properties QWidget#position-controls QDoubleSpinBox {
+    border: 0; padding: 2px 4px; min-height: 19px;
+}
+QMainWindow#kriv QDockWidget#properties QWidget#position-controls QDoubleSpinBox#item-transform-z {
+    border-top: 1px solid palette(button); border-bottom: 1px solid palette(button);
+}
+QMainWindow#kriv QDockWidget#properties QWidget#position-controls QDoubleSpinBox:focus {
+    background: palette(base); color: palette(text);
+}
+QMainWindow#kriv QToolBar#tools QToolButton:checked {
+    background: palette(midlight); border: 1px solid transparent; border-radius: 4px;
+}
+QMainWindow#kriv QToolBar#tools QToolButton:checked:hover { background: palette(highlight); }
+QMainWindow#kriv QToolBar#tools QToolButton:focus { border-color: palette(text); }

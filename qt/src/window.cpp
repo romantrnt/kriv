@@ -378,7 +378,7 @@ private:
 namespace {
 enum class Glyph { Pointer, Outline, Partition, Fit, Library, Properties, Plan, Cube, Wireframe, Solid, Material, Rendered, Section, Move, Orbit, Pan, Grid };
 // Keep a real QAction-backed button for tab traversal, shortcuts and accessibility.
-// Only invert the selected symbol. Grid is independent of this exclusive group.
+// Grid remains independent of this exclusive group.
 class ShadingButton final : public QToolButton {
 public:
     using QToolButton::QToolButton;
@@ -390,10 +390,11 @@ protected:
         }
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
-        const auto ink=palette().color(QPalette::Window);
-        const auto fill=palette().color(QPalette::WindowText);
+        const auto ink=palette().color(QPalette::HighlightedText);
+        const bool dark=palette().window().color().lightness()<128;
+        const auto fill=dark ? QColor(underMouse()?"#828282":"#686868") : palette().color(QPalette::Highlight);
         painter.setPen(Qt::NoPen);
-        painter.setBrush(isDown()?palette().color(QPalette::Midlight):fill);
+        painter.setBrush(isDown()?fill.darker(130):fill);
         if (objectName()=="mode-view-wireframe") {
             painter.drawRoundedRect(QRectF(rect()),3,3);
             painter.fillRect(rect().adjusted(4,0,0,0),painter.brush());
@@ -1010,7 +1011,8 @@ void Window::buildLibrary() {
     m_library->setAllowedAreas(Qt::LeftDockWidgetArea|Qt::RightDockWidgetArea);
     auto *content=new QWidget(m_library);
     auto *layout=new QVBoxLayout(content);
-    layout->setContentsMargins(7,7,7,7);
+    layout->setContentsMargins(6,5,6,6);
+    layout->setSpacing(4);
     m_catalogCategory=new QComboBox(content);
     m_catalogCategory->setObjectName("catalog-category");
     m_catalogCategory->addItem(tr("All categories"));

@@ -1104,6 +1104,17 @@ QMatrix4x4 Viewport::cameraView() const {
 }
 #include "fly_camera.inc"
 bool Viewport::event(QEvent *e) {
+    if(m_catalogueOnly && e->type()==QEvent::WindowChangeInternal && context()) {
+        // Qt takes the sample count out of the surface format to create its
+        // MSAA FBO. On a dock move, defer reinitialization until the new
+        // window shows the preview so the original request isn't lost.
+        const bool defer=!isHidden() && !isVisible();
+        if(defer)hide();
+        const bool handled=QOpenGLWidget::event(e);
+        if(!context())setFormat(QSurfaceFormat::defaultFormat());
+        if(defer)show();
+        return handled;
+    }
     if(flyCameraActive()){
         switch(e->type()) {
         case QEvent::FocusOut: case QEvent::Hide: case QEvent::WindowDeactivate:

@@ -222,6 +222,14 @@ jobs:
             ${{ runner.temp }}/kriv-graphite/wall-print.png
             ${{ runner.temp }}/kriv-surface/flat-palette.png
           if-no-files-found: warn
+      - name: Exercise Update Center confirmation, cancellation and AppImage recovery
+        if: ${{ success() && github.event_name == 'push' && github.ref != 'refs/heads/main' && contains(github.event.head_commit.message, '[review-ui]') }}
+        run: |
+          # No live downloads or replacement of the actual kit. The fixture
+          # runs the production helper against its own temporary applications.
+          cmake -S tests/updates -B build/update-checks -G Ninja
+          cmake --build build/update-checks --parallel 3
+          ctest --test-dir build/update-checks --output-on-failure
       - name: Package standalone Cycles, validate extracted Arch file hashes and render
         if: ${{ success() && github.event_name == 'push' && github.ref != 'refs/heads/main' && contains(github.event.head_commit.message, '[arch-kit]') }}
         run: |

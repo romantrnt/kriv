@@ -26,13 +26,22 @@ public:
 };
 class WelcomePanel final:public QDialog {
 public:
-    using QDialog::QDialog;
+    WelcomePanel(QWidget *parent,Qt::WindowFlags flags):QDialog(parent,flags) {
+        // On composited surfaces let Qt draw a single antialiased boundary.
+        // X11 also runs without a compositor, including the native CI fixture.
+        if(QGuiApplication::platformName()!="xcb")setAttribute(Qt::WA_TranslucentBackground);
+    }
     void resizeEvent(QResizeEvent *event) override {
         QDialog::resizeEvent(event);
-        // Keep the popup opaque, including over the OpenGL viewport.
-        QPainterPath shape;
-        shape.addRoundedRect(QRectF(rect()),12,12);
-        setMask(QRegion(shape.toFillPolygon().toPolygon()));
+        if(!testAttribute(Qt::WA_TranslucentBackground))setMask(editor::popupShape(size(),10));
+    }
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        if(!testAttribute(Qt::WA_TranslucentBackground))p.fillRect(rect(),qApp->palette().window());
+        p.setBrush(qApp->palette().window());
+        p.setPen(QPen(qApp->palette().mid(),1));
+        p.drawRoundedRect(QRectF(rect()).adjusted(.5,.5,-.5,-.5),9.5,9.5);
     }
     void keyPressEvent(QKeyEvent *event) override {
         if(event->modifiers()==Qt::NoModifier &&
@@ -51,7 +60,7 @@ public:
 void Window::showWelcome() {
     if(!userPreference("interface/welcome").toBool() || m_document.dirty() || !m_document.path().isEmpty() ||
        QApplication::activeModalWidget() || findChild<QDialog *>("welcome"))return;
-    // An ordinary opaque Qt popup: outside click and Esc both dismiss it.
+    // A native Qt popup: outside click and Esc both dismiss it.
     auto *box=new WelcomePanel(this,Qt::Popup|Qt::FramelessWindowHint);
     box->setObjectName("welcome");box->setWindowTitle(tr("Welcome"));
     box->setAttribute(Qt::WA_DeleteOnClose);

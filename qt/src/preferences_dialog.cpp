@@ -311,7 +311,11 @@ public:
         noResults=new QLabel(tr("No preferences match your search."),content);noResults->setObjectName("preferences-no-results");noResults->setWordWrap(true);pages->addWidget(noResults);pages->addStretch();
         status=new QLabel(this);status->setObjectName("preferences-status");status->setWordWrap(true);root->addWidget(status);
         auto *footer=new QHBoxLayout;auto *resetSection=new QPushButton(tr("Reset section"),this);resetSection->setObjectName("preferences-reset-section");resetSection->setToolTip(tr("Clear search to reset one section."));connect(search,&QLineEdit::textChanged,resetSection,[resetSection](const QString &text){resetSection->setEnabled(text.trimmed().isEmpty());});auto *resetAll=new QPushButton(tr("Restore defaults"),this);resetAll->setObjectName("preferences-reset-all");footer->addWidget(resetSection);footer->addWidget(resetAll);footer->addStretch();
-        buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Apply|QDialogButtonBox::Cancel,this);footer->addWidget(buttons);root->addLayout(footer);
+        buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Apply|QDialogButtonBox::Cancel,this);
+        // Keep Qt's platform order and keyboard roles, without the obsolete
+        // traffic-light pixmaps supplied by some desktop styles.
+        for(auto *button:buttons->buttons())button->setIcon({});
+        footer->addWidget(buttons);root->addLayout(footer);
         connect(categories,&QListWidget::currentRowChanged,this,[this]{search->clear();filter();});connect(search,&QLineEdit::textChanged,this,[this]{filter();});categories->setCurrentRow(parent && parent->property("openControls").toBool()?keys:0);
         connect(theme,&QComboBox::currentIndexChanged,this,[this]{prefs.applyTheme(theme->currentData().toString());});
         connect(resetSection,&QPushButton::clicked,this,[this,keys,library]{reset(categories->currentRow(),keys,library);});connect(resetAll,&QPushButton::clicked,this,[this,keys,library]{for(int i=0;i<groups.size();++i)reset(i,keys,library);});

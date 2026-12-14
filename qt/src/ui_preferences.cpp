@@ -8,7 +8,7 @@
 #include <QEvent>
 #include <QMenu>
 #include <QRegion>
-#include <QPainterPath>
+#include "editor_shapes.hpp"
 #include <QDockWidget>
 #include <QFormLayout>
 #include <QFile>
@@ -40,7 +40,19 @@ bool prefersDark(const QPalette &palette) {
            palette.color(QPalette::Active,QPalette::WindowText).lightness();
 }
 QPalette light(const QPalette &native) {
-    if(!prefersDark(native))return native;
+    // Keep native surface and text roles when the desktop is light. Avoid a
+    // competing blue selection on the shelf, the outliner and library tiles.
+    auto neutral=[](QPalette p) {
+        p.setColor(QPalette::Highlight,QColor("#b5b5b5"));
+        p.setColor(QPalette::HighlightedText,QColor(editor::desktop));
+#if QT_VERSION >= QT_VERSION_CHECK(6,6,0)
+        p.setColor(QPalette::Accent,QColor("#666666"));
+#endif
+        p.setColor(QPalette::Disabled,QPalette::Highlight,QColor("#dcdcdc"));
+        p.setColor(QPalette::Disabled,QPalette::HighlightedText,QColor("#656565"));
+        return p;
+    };
+    if(!prefersDark(native))return neutral(native);
     // Explicit Light must remain legible even on an entirely dark desktop.
     QPalette p(QColor("#ededed"));
     for(auto role:{QPalette::WindowText,QPalette::Text,QPalette::ButtonText})
@@ -49,12 +61,10 @@ QPalette light(const QPalette &native) {
     p.setColor(QPalette::AlternateBase,QColor("#f4f4f4"));
     p.setColor(QPalette::ToolTipBase,QColor("#ffffff"));
     p.setColor(QPalette::ToolTipText,QColor("#232323"));
-    p.setColor(QPalette::Highlight,QColor("#505050"));
-    p.setColor(QPalette::HighlightedText,Qt::white);
     p.setColor(QPalette::PlaceholderText,QColor("#686868"));
     for(auto role:{QPalette::WindowText,QPalette::Text,QPalette::ButtonText})
         p.setColor(QPalette::Disabled,role,QColor("#858585"));
-    return p;
+    return neutral(p);
 }
 QPalette graphite() {
     QPalette p;
@@ -183,9 +193,7 @@ bool UiPreferences::eventFilter(QObject *object,QEvent *event) {
                 if(!dock->mask().isEmpty())dock->clearMask();
             } else if(widget->width()>20 && widget->height()>20) {
                 const int r=menu?4:6;
-                QPainterPath edge;
-                edge.addRoundedRect(QRectF(widget->rect()),r,r);
-                const QRegion shape(edge.toFillPolygon().toPolygon());
+                const auto shape=editor::popupShape(widget->size(),r);
                 if(widget->mask()!=shape)widget->setMask(shape);
             }
         }

@@ -7,6 +7,12 @@ static void exerciseMotion(Window &w,const QDir &out){
     w.showWelcome();QTest::qWait(270);
     auto *welcome=w.findChild<QDialog *>("welcome");
     check(welcome && welcome->isVisible(),"welcome appears over the initial document");
+    const auto shape=welcome->mask();
+    check(!shape.isEmpty() && !shape.contains(QPoint(0,0)) && shape.contains(welcome->rect().center()),
+          "native X11 greeting clips its actual window, not only the painted background");
+    for(int y=0;y<10;++y)for(int x=0;x<10;++x)
+        if(shape.contains(QPoint(x,y))!=shape.contains(QPoint(welcome->width()-1-x,welcome->height()-1-y)))
+            throw std::runtime_error("asymmetric greeting corner");
     auto *screen=w.screen();
     const auto full=screen->grabWindow(0,w.mapToGlobal(QPoint(0,0)).x(),w.mapToGlobal(QPoint(0,0)).y(),w.width(),w.height());
     check(!full.isNull() && full.save(out.filePath("welcome.png")),"native app and greeting captured");
@@ -180,6 +186,10 @@ static void exerciseMotion(Window &w,const QDir &out){
     }
     auto &prefs=UiPreferences::instance();
     const auto theme=prefs.theme();prefs.applyTheme("light");QTest::qWait(220);
+    const auto lightPalette=qApp->palette();
+    check(lightPalette.highlight().color().saturation()==0 &&
+          lightPalette.highlight().color().lightness()-lightPalette.highlightedText().color().lightness()>110,
+          "Light keeps neutral high-contrast controls without inheriting a blue selection");
     frame("light-ui");
     prefs.applyTheme(theme);
 }

@@ -5,7 +5,7 @@
 
 namespace kriv::editor {
 // The work surface and its controls share a level, not an outline per widget.
-// Keep the OS palette intact for Light. Graphite controls use the relative
+// Light inherits OS surface and text roles. Graphite controls use the relative
 // luminance of the selected states without borrowing a chromatic accent.
 inline constexpr auto desktop="#181818";
 inline constexpr auto seam="#161616";
@@ -41,7 +41,7 @@ inline QString style(QString sheet,bool dark) {
         .replace("@section@",dark?section:"palette(button)")
         .replace("@value@",dark?value:"palette(base)")
         .replace("@highlight@",dark?highlight:"palette(highlight)")
-        .replace("@active@",dark?active:"palette(highlight)")
+        .replace("@active@",dark?active:"#a8a8a8")
         .replace("@ink@",dark?ink:"palette(text)")
         .replace("@chevron@",dark?"graphite-chevron-down":"chevron-down");
 }

@@ -255,13 +255,21 @@ QComboBox QAbstractItemView { border: 1px solid palette(mid); padding: 3px; back
 QComboBox QAbstractItemView::item { min-height: 21px; padding: 2px 4px; border-radius: 3px; }
 QComboBox QAbstractItemView::item:selected { background: palette(highlight); color: palette(highlighted-text); }
 
-QDialog#welcome { background: palette(window); border: 1px solid palette(mid); border-radius: 12px; }
+QDialog#welcome { background: transparent; border: none; }
 QDialog#welcome QToolButton { text-align: left; border-radius: 5px; padding: 5px 9px; }
 QDialog#welcome QToolButton#welcome-arrange { background: palette(highlight); color: palette(highlighted-text); }
 QDialog#welcome QToolButton:hover { background: palette(midlight); }
 QDialog#welcome QToolButton:focus { border: 1px solid palette(text); }
 QDialog#welcome QToolButton#welcome-arrange:focus { border: 1px solid palette(highlighted-text); }
 
+QDialog#interface-preferences QDialogButtonBox QPushButton {
+    background: @value@; border: 1px solid transparent; border-radius: 3px;
+    min-width: 62px; padding: 4px 9px;
+}
+QDialog#interface-preferences QDialogButtonBox QPushButton:hover { background: @active@; }
+QDialog#interface-preferences QDialogButtonBox QPushButton:focus { border-color: palette(text); }
+QDialog#interface-preferences QDialogButtonBox QPushButton:pressed { background: @well@; }
+QDialog#interface-preferences QDialogButtonBox QPushButton:disabled { background: @panel@; color: palette(placeholder-text); }
 QDialog#interface-preferences QLineEdit#preferences-search { padding: 5px 8px; border-radius: 5px; }
 QDialog#interface-preferences QListWidget#preferences-categories { border: none; background: palette(base); }
 QDialog#interface-preferences QListWidget#preferences-categories::item {

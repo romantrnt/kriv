@@ -151,7 +151,9 @@ public:
         const int id=index.data(Qt::UserRole).toInt();
         if(id<0 || id>=m_entries.size())return;
         const auto &e=m_entries[id];
-        const auto &palette=option.palette;
+        // A transparent item view supplies a transparent black Window role.
+        // Use the actual window, not that role, for theme and tile contrast.
+        const auto palette=m_list->window()->palette();
         const bool dark=editor::graphite(palette);
         const bool active=option.state.testFlag(QStyle::State_Selected);
         const bool hover=option.state.testFlag(QStyle::State_MouseOver);
@@ -163,7 +165,7 @@ public:
         p->save();p->setRenderHint(QPainter::Antialiasing);p->setPen(Qt::NoPen);
         p->setBrush(active?(dark?QColor(editor::highlight):palette.highlight().color()):
             hover?(dark?QColor(editor::section):palette.midlight().color()):
-            dark?QColor(editor::panel):palette.base().color());
+            dark?QColor(editor::panel):palette.window().color());
         p->drawRoundedRect(rect,4,4);
         if(const auto *image=m_cache.object(id)){
             if(image->isNull())outlineIcon("file-3d").paint(p,art,Qt::AlignCenter,QIcon::Disabled);

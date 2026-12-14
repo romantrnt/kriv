@@ -1,4 +1,5 @@
 #include "editor_colors.hpp"
+#include "editor_shapes.hpp"
 #include <QDialogButtonBox>
 #include <QCheckBox>
 #include <QPainterPath>

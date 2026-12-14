@@ -5,7 +5,7 @@ static void exerciseMotion(Window &w,const QDir &out){
     auto *v=w.viewport();auto &d=w.document();
     auto frame=[&](QString name){QTest::qWait(185);check(w.grab().save(out.filePath(name+".png")),"captured native editor");};
     w.activateWindow();w.raise();
-    check(QTest::qWaitForWindowActive(&w,1800),"editor active after isolated appearance processes");
+    check(QTest::qWaitForWindowActive(&w,1800),"editor active before presenting Welcome");
     w.showWelcome();QTest::qWait(270);
     auto *welcome=w.findChild<QWidget *>("welcome");
     check(welcome && welcome->isVisible() && !welcome->isWindow() && welcome->window()==&w &&

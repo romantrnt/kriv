@@ -126,8 +126,10 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         if(qEnvironmentVariableIsSet("KRIV_EDGE_QA")){exerciseEditorEdges(window,out);return 0;}
         if(qEnvironmentVariableIsSet("KRIV_MOTION_QA")){
             exerciseRenderExport();
-            runEditorEdges(out);
+            // The appearance processes take X11 focus while the editor is
+            // blocked in waitForFinished(). Exercise the editor first.
             exerciseMotion(window,out);
+            runEditorEdges(out);
             runStudioProcesses(out);
             return 0;
         }

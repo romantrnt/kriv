@@ -46,6 +46,59 @@ int runPreferencesSmoke(Window &w,const QString &directory) {
         auto gridActive=[quickCatalog]{return quickCatalog->viewMode()==QListView::IconMode;};
         need(placementDefault && densityDefault && quickCatalog,"real consumer controls exist");
         const bool originalPlacement=placementDefault->isChecked(),originalGrid=gridActive();
+        auto exerciseStartupConsumers=[&]{
+            // Switching Plan/3D must restore the prior view and its catalog override.
+            w.setViewMode(ViewMode::MaterialPreview);
+            densityDefault->click();
+            need(!gridActive(),"manual list override applies to current Planner workspace");
+            w.setViewMode(ViewMode::Plan);
+            need(gridActive(),"Plan keeps its own catalog layout");
+            QTest::keyClick(&w,Qt::Key_1,Qt::ControlModifier);
+            need(w.viewMode()==ViewMode::MaterialPreview && !gridActive(),
+                 "Ctrl+1 restores the previous 3D view and its catalog layout");
+            placementDefault->setChecked(false);
+            bool created=false;
+            QTimer::singleShot(100,&w,[&]{
+                if(auto *dialog=qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                   dialog && dialog->objectName()=="new-project-dialog"){
+                    auto *create=dialog->findChild<QPushButton *>("create-project");
+                    created=create!=nullptr;
+                    if(create)create->click();else dialog->reject();
+                }
+            });
+            w.findChild<QAction *>("new-project")->trigger();
+            need(created && w.viewMode()==ViewMode::Plan && placementDefault->isChecked() && gridActive(),
+                 "New project applies Planner and Grid while leaving the Plan entry intact");
+        };
+        if(phase=="startup-seed"){
+            bool visited=false;
+            QTimer::singleShot(100,&w,[&]{
+                auto *dialog=qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                if(!dialog || dialog->objectName()!="interface-preferences")return;
+                auto *policy=dialog->findChild<QComboBox *>("preference-viewport/defaultPlacement");
+                auto *layout=dialog->findChild<QComboBox *>("preference-catalog/defaultDensity");
+                auto *buttons=dialog->findChild<QDialogButtonBox *>();
+                if(!policy || !layout || !buttons || !buttons->button(QDialogButtonBox::Ok)){
+                    dialog->reject();return;
+                }
+                policy->setCurrentIndex(policy->findData(QStringLiteral("planner")));
+                layout->setCurrentIndex(layout->findData(QStringLiteral("grid")));
+                visited=true;buttons->button(QDialogButtonBox::Ok)->click();
+            });
+            QTest::keyClick(&w,Qt::Key_Comma,Qt::ControlModifier);
+            need(visited && userPreference("viewport/defaultPlacement").toString()=="planner" &&
+                 userPreference("catalog/defaultDensity").toString()=="grid","ordinary Preferences persist both defaults");
+            need(placementDefault->isChecked()==originalPlacement && gridActive()==originalGrid &&
+                 w.document().data()==document && w.document().undo.index()==undo,
+                 "saving defaults does not mutate the current workspace or document");
+            return 0;
+        }
+        if(phase=="startup-check"){
+            need(originalPlacement && w.document().plannerPlacement() && originalGrid,
+                 "fresh process consumed Planner and Grid defaults");
+            exerciseStartupConsumers();
+            return 0;
+        }
         if(phase=="defaults"){
             for(auto i=preferenceDefaults().begin();i!=preferenceDefaults().end();++i)need(userPreference(i.key()).toString()==i.value().toString(),qPrintable("factory default survives restart: "+i.key()));
             need(w.findChild<QAction *>("file-save")->shortcut()==QKeySequence::Save,"factory shortcut restored after restart");need(QSettings().value("catalog/manifests").toStringList().isEmpty()&&QFileInfo::exists(qEnvironmentVariable("KRIV_PREF_LIBRARY")),"reset removes registration without deleting library files");w.grab().save(out.filePath("factory-restarted.png"));return 0;
@@ -124,28 +177,7 @@ int runPreferencesSmoke(Window &w,const QString &directory) {
             w.findChild<QAction *>("final-render")->trigger();auto *render=w.findChild<FinalRenderDialog *>("final-render-dialog");need(render&&render->findChild<QSpinBox *>("render-width")->value()==960&&render->findChild<QSpinBox *>("render-height")->value()==600&&render->findChild<QSpinBox *>("render-samples")->value()==32,"saved render defaults populate the real PNG dialog");need(render->findChild<QLineEdit *>("render-output")->text().endsWith("review.png"),"PNG file-name default connected");render->grab().save(out.filePath("configured-png.png"));render->reject();
         } else {
             need(userPreference("render/width").toInt()==960&&UiPreferences::instance().theme()=="graphite","Cancel rolls back reset and palette preview");
-            // Switching Plan/3D must restore the prior view and its catalog override.
-            w.setViewMode(ViewMode::MaterialPreview);
-            densityDefault->click();
-            need(!gridActive(),"manual list override applies to current Planner workspace");
-            w.setViewMode(ViewMode::Plan);
-            need(gridActive(),"Plan keeps its own catalog layout");
-            QTest::keyClick(&w,Qt::Key_1,Qt::ControlModifier);
-            need(w.viewMode()==ViewMode::MaterialPreview && !gridActive(),
-                 "Ctrl+1 restores the previous 3D view and its catalog layout");
-            placementDefault->setChecked(false);
-            bool created=false;
-            QTimer::singleShot(100,&w,[&]{
-                if(auto *dialog=qobject_cast<QDialog *>(QApplication::activeModalWidget());
-                   dialog && dialog->objectName()=="new-project-dialog"){
-                    auto *create=dialog->findChild<QPushButton *>("create-project");
-                    created=create!=nullptr;
-                    if(create)create->click();else dialog->reject();
-                }
-            });
-            w.findChild<QAction *>("new-project")->trigger();
-            need(created && w.viewMode()==ViewMode::Plan && placementDefault->isChecked() && gridActive(),
-                 "New project applies Planner and Grid while leaving the Plan entry intact");
+            exerciseStartupConsumers();
             // Re-activate the editor after modal palette/style preview before keyboard input.
             w.activateWindow();w.raise();need(QTest::qWaitForWindowActive(&w,1500),"editor active again after Cancel");
             bool resetVisited=false;

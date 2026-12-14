@@ -66,10 +66,10 @@ namespace kriv {
 static bool dropLocalJson(QWidget *target,const QString &file){
     QMimeData mime;
     mime.setUrls({QUrl::fromLocalFile(file)});
-    QDragEnterEvent enter({5,5},Qt::CopyAction|Qt::MoveAction,&mime,Qt::NoButton,Qt::NoModifier);
+    QDragEnterEvent enter(QPoint(5,5),Qt::CopyAction|Qt::MoveAction,&mime,Qt::NoButton,Qt::NoModifier);
     QApplication::sendEvent(target,&enter);
     if(!enter.isAccepted() || enter.dropAction()!=Qt::CopyAction)return false;
-    QDropEvent drop({5,5},Qt::CopyAction|Qt::MoveAction,&mime,Qt::NoButton,Qt::NoModifier);
+    QDropEvent drop(QPointF(5,5),Qt::CopyAction|Qt::MoveAction,&mime,Qt::NoButton,Qt::NoModifier);
     QApplication::sendEvent(target,&drop);
     return drop.isAccepted() && drop.dropAction()==Qt::CopyAction;
 }

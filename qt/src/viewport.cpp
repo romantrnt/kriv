@@ -1018,6 +1018,7 @@ Viewport::Viewport(Document &document,QWidget *parent)
         if(state!=Qt::ApplicationActive)finishFlyCamera();
     });
     connect(&document,&Document::changed,this,[this] {
+        dismissLightFeedback();
         // A pending move holds a snapshot. Never replay it over Undo or a new edit.
         if(!m_grabbed.isEmpty())clearGesture();
         m_replacingId.clear();m_replacementPoses.clear();
@@ -1037,6 +1038,7 @@ Viewport::Viewport(Document &document,QWidget *parent)
         update();
     });
     connect(&document,&Document::selectionChanged,this,[this] {
+        dismissLightFeedback();
         if(!m_grabbed.isEmpty() && m_grabbed!=m_document.selection())clearGesture();
         update();
     });
@@ -1044,7 +1046,7 @@ Viewport::Viewport(Document &document,QWidget *parent)
         finishFlyCamera();
         clearGesture();
         syncRoomView(true);
-        m_flash.invalidate();cancelDot();m_wallFace={};
+        dismissLightFeedback();cancelDot();m_wallFace={};
         if (m_wallPalette) m_wallPalette->hide();
         m_insideCamera=false;m_eyeLevel=false;
         m_photoCamera={};
@@ -2732,7 +2734,16 @@ void Viewport::objectContextAt(const QString &id,QPoint globalPoint) {
     }
     menu->popup(globalPoint);
 }
+void Viewport::dismissLightFeedback() {
+    if(!m_flash.isValid())return;
+    m_flash.invalidate();
+    m_feedback->update();
+    emit lightHint({});
+}
 void Viewport::mousePressEvent(QMouseEvent *e) {
+    // Alt-click deliberately leaves the previous selection intact. A new
+    // drag of that same selection need not emit selectionChanged.
+    dismissLightFeedback();
     if(flyCameraActive()){e->accept();return;}
     setFocus(Qt::MouseFocusReason);
     if(e->button()==Qt::RightButton){
@@ -2943,7 +2954,7 @@ void Viewport::mouseReleaseEvent(QMouseEvent *e) {
             else {
                 m_flashOn=m_document.lightState(target).value_or(false);m_flashAt=e->position();m_flash.start();
                 m_feedback->update();QTimer::singleShot(1210,m_feedback,[this]{m_feedback->update();});
-                emit notice(m_flashOn?tr("Light on"):tr("Light off"));
+                emit lightHint(m_flashOn?tr("Light on"):tr("Light off"));
             }
         }
         clearGesture();e->accept();return;

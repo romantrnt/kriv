@@ -690,8 +690,8 @@ Window::Window(QWidget *parent) : QMainWindow(parent),m_document(this) {
     auto display=[this](const QString &message){statusBar()->showMessage(message,4500);};
     connect(m_plan,&Plan::notice,this,display);
     connect(m_viewport,&Viewport::notice,this,display);
-    // Leaving Paint must restore the usual shortcut strip immediately, but
-    // never clear a newer diagnostic from the document or another tool.
+    // Each connection tracks its own hint. Leaving a tool or undoing a
+    // light switch must not clear a newer diagnostic from another source.
     const auto contextualHint=[this,display,previous=QString()](const QString &hint) mutable {
         if(!hint.isEmpty())display(hint);
         else if(!previous.isEmpty() && statusBar()->currentMessage()==previous)statusBar()->clearMessage();
@@ -699,6 +699,7 @@ Window::Window(QWidget *parent) : QMainWindow(parent),m_document(this) {
     };
     connect(m_viewport,&Viewport::paintHint,this,contextualHint);
     connect(m_viewport,&Viewport::supportHint,this,contextualHint);
+    connect(m_viewport,&Viewport::lightHint,this,contextualHint);
     connect(m_plan,&Plan::coordinate,this,[this](QPointF point){
         m_coordinate->setText(QString("%1, %2").arg(displayLength(point.x()),displayLength(point.y())));
     });

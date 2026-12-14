@@ -33,8 +33,20 @@
     QTest::mouseClick(v,Qt::LeftButton,Qt::AltModifier,shade);
     check(!d.lightState(lamp).value_or(true) && d.selection()==chair &&
           d.undo.index()==start+1 && v->cameraPosition()==eye,"Alt-click is a separate switch operation");
-    d.undo.undo();QTest::qWait(80);
-    check(d.data()==lit,"one Undo restores lamp power");
+    const auto lightOff=Viewport::tr("Light off");
+    check(w.statusBar()->currentMessage()==lightOff,"switch reports the new lamp state");
+    d.undo.undo();
+    check(d.data()==lit && w.statusBar()->currentMessage()!=lightOff,"Undo restores power and dismisses the old switch notice");
+    QTest::mouseClick(v,Qt::LeftButton,Qt::AltModifier,shade);
+    d.select(lamp);
+    check(w.statusBar()->currentMessage()!=lightOff,"changing the selection dismisses the light hint");
+    d.undo.undo();d.select(chair);
+    QTest::mouseClick(v,Qt::LeftButton,Qt::AltModifier,shade);
+    w.statusBar()->showMessage("Newer tool diagnostic");
+    d.undo.undo();
+    check(d.data()==lit && d.undo.index()==start && w.statusBar()->currentMessage()=="Newer tool diagnostic",
+          "undoing a light leaves a newer unrelated message intact");
+    w.statusBar()->clearMessage();QTest::qWait(80);
     check(d.place(d.candidate("rug",{4.7,6})),"place an exposed rug");
     const auto floor=d.data();
     const auto history=d.undo.index();

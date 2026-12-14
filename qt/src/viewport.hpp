@@ -138,6 +138,7 @@ signals:
     void flyCameraChanged(bool active);
     void paintHint(const QString &message);
     void supportHint(const QString &message);
+    void lightHint(const QString &message);
     void notice(const QString &message);
 protected:
     bool event(QEvent *) override;
@@ -210,6 +211,7 @@ private:
     QElapsedTimer m_hoverTime,m_flash;
     QPointF m_flashAt;
     bool m_flashOn=false;
+    void dismissLightFeedback();
     bool movesOnFloor(const QJsonObject &item) const;
     void hoverThroughPartition(QPointF screen);
     int m_focusRoom=-1;

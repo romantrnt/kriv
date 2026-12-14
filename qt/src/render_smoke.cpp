@@ -20,6 +20,9 @@
 #include <QSpinBox>
 #include <QTest>
 #include <QTimer>
+#include <QToolButton>
+#include <QTemporaryDir>
+#include <QScrollArea>
 #include <stdexcept>
 
 namespace kriv {
@@ -115,22 +118,62 @@ int runRenderSmoke(Window &window,const QString &evidence) {
         require(dialog->grab().save(QDir(evidence).filePath("native-render-dialog.png")),"Could not capture render dialog.");
         require(window.grab().save(QDir(evidence).filePath("native-window.png")),"Could not capture native window.");
         const auto before=bytes(frame);
+        // The first real image used system scratch. Exercise the alternate
+        // location on this page, not a process-global TMPDIR override.
+        auto *toggle=dialog->findChild<QToolButton *>("render-advanced-toggle");
+        auto *scratch=dialog->findChild<QLineEdit *>("render-scratch");
+        auto *inspector=dialog->findChild<QScrollArea *>("photo-inspector");
+        require(toggle && scratch && inspector && scratch->text().isEmpty(),"Temporary folder should default to the system.");
+        if(!toggle->isChecked())QTest::mouseClick(toggle,Qt::LeftButton);
+        QTest::qWait(60);inspector->ensureWidgetVisible(scratch,4,4);QTest::qWait(50);
+        require(scratch->isVisible() && scratch->visibleRegion().contains(scratch->rect().center()),
+                "Advanced should reveal the temporary folder field.");
+        QTemporaryDir scratchHome;
+        require(scratchHome.isValid(),"No isolated render folder available.");
+        const auto folder=scratchHome.filePath("test scratch");
+        require(QDir().mkdir(folder),"Scratch test parent not writable.");
+        const auto kept=QDir(folder).filePath("keep.txt");
+        {QFile marker(kept);require(marker.open(QIODevice::WriteOnly)&&marker.write("keep")==4,"Cannot place test marker.");}
+        auto clean=[&]{return QDir(folder).entryList(QDir::AllEntries|QDir::Hidden|QDir::NoDotAndDotDot)==QStringList{"keep.txt"} &&
+                              bytes(kept)=="keep";};
+        const auto rejected=QDir(evidence).absoluteFilePath("rejected-image.png");
+        output->setText(rejected);scratch->setText(kept);finished.clear();
+        render();
+        require(finished.size()==1 && !finished[0][0].toBool() && !finished[0][1].toBool() &&
+                !QFile::exists(rejected) && bytes(frame)==before && clean() &&
+                !dialog->findChild<QLabel *>("render-status")->text().contains(kept),
+                "An invalid staging directory must fail without fallback, path disclosure or writes.");
+        scratch->setText(folder);
+        output->setText(frame);
         finished.clear();samples->setValue(4096);threads->setValue(1);
         render();
         require(until([&]{
             for (auto *process:dialog->findChildren<QProcess *>()) if (process->state()==QProcess::Running) return true;
             return false;
         },5000),"No real CPU render process started for the cancellation check.");
+        const auto children=QDir(folder).entryList({"kriv-render-*"},QDir::Dirs|QDir::NoDotAndDotDot);
+        require(children.size()==1 && !scratch->isEnabled(),"The active render needs exactly one private child.");
+        const auto job=QDir(folder).filePath(children.first());
+        require(QFileInfo(QDir(job).filePath("scene.xml")).size()>0,"The selected staging directory did not receive the scene.");
+#ifndef Q_OS_WIN
+        require(!(QFileInfo(job).permissions() & (QFile::ReadGroup|QFile::WriteGroup|QFile::ExeGroup|
+                                                 QFile::ReadOther|QFile::WriteOther|QFile::ExeOther)),
+                "Temporary render contents must be private.");
+#endif
         clickCommand(cancel);
         require(until([&]{return !finished.isEmpty();},10000),"Cancel did not stop the render.");
         require(finished.size()==1 && !finished[0][0].toBool() && finished[0][1].toBool(),"Cancellation was reported as a completed image.");
-        require(bytes(frame)==before,"Cancellation overwrote the previous image.");
+        require(bytes(frame)==before && clean() && scratch->isEnabled(),
+                "Cancellation must preserve the previous image, release scratch and keep unrelated files.");
         for (auto *process:dialog->findChildren<QProcess *>()) require(process->state()==QProcess::NotRunning,"A render process survived cancellation.");
         finished.clear();const auto retry=QDir(evidence).absoluteFilePath("Retry frame.png");
         output->setText(retry);width->setValue(128);height->setValue(96);samples->setValue(4);threads->setValue(2);
         render();
         require(until([&]{return !finished.isEmpty();}),"Retry did not finish.");
         require(finished.size()==1 && finished[0][0].toBool() && QImage(retry).size()==QSize(128,96),"Retry after cancellation failed.");
+        require(until(clean,1800),"Successful retry left files in the scratch parent.");
+        scratch->clear();QTest::mouseClick(toggle,Qt::LeftButton);
+        qInfo("PASS: temporary folder override, private XML, invalid target, cancellation and success cleanup");
         auto *style=dialog->findChild<QComboBox *>("render-style");
         require(style && style->isVisible(),"No independent render look control");
         const auto second=QDir(evidence).absoluteFilePath("window-light.png");

@@ -57,7 +57,7 @@ private:
     void updatePreview();
     void syncPhotoCompare();
     Viewport &m_viewport;
-    QLineEdit *m_output;
+    QLineEdit *m_output,*m_scratch;
     QSpinBox *m_width,*m_height,*m_samples,*m_threads;
     QWidget *m_advanced=nullptr;
     QToolButton *m_advancedToggle=nullptr;

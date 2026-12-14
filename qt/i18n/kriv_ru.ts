@@ -525,6 +525,7 @@
     </context>
     <context>
         <name>RenderErrors</name>
+        <message><source>Check space, quota and permissions, or change Advanced → Temporary folder.</source><translation>Проверьте свободное место, квоту и права или измените настройку «Дополнительно → Временная папка».</translation></message>
         <message>
             <source>Cycles did not produce a PNG with the requested dimensions.</source>
             <translation>Cycles не создал PNG заданного размера.</translation>
@@ -640,6 +641,12 @@
     </context>
     <context>
         <name>kriv::FinalRenderDialog</name>
+        <message><source>System default</source><translation>По умолчанию</translation></message>
+        <message><source>Temporary scene and textures for this Photo session. Clear to use the system location.</source><translation>Временная сцена и текстуры для текущего сеанса фото. Очистите поле, чтобы вернуть системную папку.</translation></message>
+        <message><source>Choose temporary folder</source><translation>Выбрать временную папку</translation></message>
+        <message><source>Temporary folder</source><translation>Временная папка</translation></message>
+        <message><source>Advanced → Temporary folder: choose an existing absolute folder or clear the field.</source><translation>Дополнительно → Временная папка: укажите полный путь к существующей папке или очистите поле.</translation></message>
+        <message><source>Cannot create a render folder. Check space, quota and permissions, or change Advanced → Temporary folder.</source><translation>Не удалось создать папку рендера. Проверьте свободное место, квоту и права или измените настройку «Дополнительно → Временная папка».</translation></message>
         <message><source>Pin A</source><translation>Закрепить A</translation></message>
         <message><source>Keep this quick preview as frame A until you leave Photo.</source><translation>Запомнить этот кадр до выхода из режима фото.</translation></message>
         <message><source>Compare A / B</source><translation>Сравнить A / B</translation></message>

@@ -1,5 +1,6 @@
 #include "cycles_scene.hpp"
 #include "light_graph.hpp"
+#include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFileInfo>
@@ -86,7 +87,7 @@ bool saveCycles(const QString &path,const QVector<Vertex> &vertices,const QVecto
     // particular a writer error need not set QFileDevice::error() at all.
     auto detail=[&](qint64 position) {
         const auto code=output.error();
-        const auto cause=output.errorString();
+        const auto cause=output.errorString().replace(QFileInfo(path).absolutePath(),"<render>");
         QString message=QString("I/O %1, offset %2").arg(int(code)).arg(position);
         if(code==QFileDevice::WriteError)message+=" (write failed)";
         if(code==QFileDevice::ResourceError)message+=" (resource limit)";
@@ -99,8 +100,12 @@ bool saveCycles(const QString &path,const QVector<Vertex> &vertices,const QVecto
 #endif
         return message+": "+cause;
     };
+    const auto storageTip=[]{
+        return QStringLiteral("\n")+QCoreApplication::translate("RenderErrors",
+            "Check space, quota and permissions, or change Advanced → Temporary folder.");
+    };
     auto ioError=[&](const char *stage,qint64 position) {
-        return fail(error,QString("Render scene %1 failed: %2").arg(stage).arg(detail(position)));
+        return fail(error,QString("Render scene %1 failed: %2").arg(stage).arg(detail(position))+storageTip());
     };
     if (!output.open(QIODevice::WriteOnly)) return ioError("open",0);
     QXmlStreamWriter xml(&output);
@@ -114,7 +119,11 @@ bool saveCycles(const QString &path,const QVector<Vertex> &vertices,const QVecto
         why=xml.errorString();
 #endif
         const auto at=output.pos();
-        if(output.error()!=QFileDevice::NoError)why+=" "+detail(at);
+        bool storageFailure=output.error()!=QFileDevice::NoError;
+#if QT_VERSION >= QT_VERSION_CHECK(6,10,0)
+        storageFailure=storageFailure || xml.error()==QXmlStreamWriter::Error::IO;
+#endif
+        if(storageFailure)why+=" "+detail(at)+storageTip();
         else why+=QString(" Offset %1.").arg(at);
         // Counts and stage names only: no object names or texture contents.
         const auto message=QString("Render XML %1 failed at group %2/%3 (%4 vertices). %5")
@@ -181,11 +190,11 @@ bool saveCycles(const QString &path,const QVector<Vertex> &vertices,const QVecto
                 const auto filename=QString::fromLatin1(QCryptographicHash::hash(texture.bytes,QCryptographicHash::Sha256).toHex())+".png";
                 QSaveFile image(QFileInfo(path).dir().filePath(filename));
                 if (!image.open(QIODevice::WriteOnly))
-                    return fail(error,"Could not prepare a local render texture: "+image.errorString());
+                    return fail(error,"Could not prepare a local render texture: "+image.errorString().replace(QFileInfo(path).absolutePath(),"<render>")+storageTip());
                 const bool written=texture.mime=="image/png"?image.write(texture.bytes)==texture.bytes.size():
                     texture.pixels.save(&image,"PNG");
                 if (!written || !image.commit())
-                    return fail(error,"Could not prepare a local render texture: "+image.errorString());
+                    return fail(error,"Could not prepare a local render texture: "+image.errorString().replace(QFileInfo(path).absolutePath(),"<render>")+storageTip());
                 const auto extension=texture.wrapS==33071?"clamp":texture.wrapS==33648?"mirror":"periodic";
                 element(xml,"image_texture",{{"name","texture"},{"filename",filename},{"colorspace","__builtin_srgb"},
                     {"extension",extension},{"interpolation",texture.magFilter==9728?"closest":"linear"}});

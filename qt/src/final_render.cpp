@@ -267,6 +267,27 @@ FinalRenderDialog::FinalRenderDialog(Viewport &viewport,QWidget *parent,Document
     const auto changed=[this]{m_focus->setEnabled(m_dof->isChecked());m_aperture->setEnabled(m_dof->isChecked());m_viewport.setPhotoCamera({m_fov->value(),m_focus->value()/1000,m_dof->isChecked()?m_aperture->value():0});};
     connect(m_fov,&QDoubleSpinBox::editingFinished,this,changed);connect(m_focus,&QDoubleSpinBox::editingFinished,this,changed);connect(m_aperture,&QDoubleSpinBox::editingFinished,this,changed);connect(m_dof,&QCheckBox::toggled,this,changed);
     connect(target,&QPushButton::clicked,this,[this,changed]{m_focus->setValue(m_viewport.focusDistance()*1000);changed();});
+    // A job-local path only: never part of a room, camera or render preset.
+    auto *scratchRow=new QHBoxLayout;
+    m_scratch=new QLineEdit(m_advanced);
+    m_scratch->setObjectName("render-scratch");
+    m_scratch->setClearButtonEnabled(true);
+    m_scratch->setPlaceholderText(tr("System default"));
+    m_scratch->setToolTip(tr("Temporary scene and textures for this Photo session. Clear to use the system location."));
+    auto *folder=new QToolButton(m_advanced);
+    folder->setObjectName("render-scratch-browse");
+    folder->setIcon(outlineIcon("folder-open"));
+    folder->setAccessibleName(tr("Choose temporary folder"));
+    folder->setToolTip(folder->accessibleName());
+    scratchRow->addWidget(m_scratch,1);
+    scratchRow->addWidget(folder);
+    auto *scratchLabel=new QLabel(tr("Temporary folder"),m_advanced);
+    scratchLabel->setBuddy(m_scratch);
+    details->addRow(scratchLabel,scratchRow);
+    connect(folder,&QToolButton::clicked,this,[this,folder]{
+        const auto path=QFileDialog::getExistingDirectory(this,folder->accessibleName(),m_scratch->text());
+        if(!path.isEmpty())m_scratch->setText(QDir::toNativeSeparators(path));
+    });
     m_focus->setEnabled(m_dof->isChecked());m_aperture->setEnabled(m_dof->isChecked());
     layout->addWidget(m_advanced);m_advanced->hide();
     if(document) {
@@ -624,9 +645,21 @@ void FinalRenderDialog::start() {
         finish(false,tr("Cycles runtime is missing or is not an absolute executable: %1").arg(runtime));
         return;
     }
-    m_directory=std::make_shared<QTemporaryDir>(QDir::tempPath()+"/kriv-render-XXXXXX");
+    const auto requested=QDir::fromNativeSeparators(m_scratch->text());
+    auto root=QDir::tempPath();
+    if(!requested.isEmpty()){
+        const QFileInfo parent(requested);
+        root=parent.canonicalFilePath();
+        if(!parent.isAbsolute() || !parent.isDir() || parent.isSymLink() || root.isEmpty()){
+            finish(false,tr("Advanced → Temporary folder: choose an existing absolute folder or clear the field."));
+            return;
+        }
+    }
+    // Never write an intermediate file into the selected directory itself.
+    // QTemporaryDir makes a private child, removed on failure, cancel and success.
+    m_directory=std::make_shared<QTemporaryDir>(QDir(root).filePath("kriv-render-XXXXXX"));
     if (!m_directory->isValid()) {
-        finish(false,tr("Unable to create a temporary render directory: %1").arg(m_directory->errorString()));
+        finish(false,tr("Cannot create a render folder. Check space, quota and permissions, or change Advanced → Temporary folder."));
         return;
     }
     QString error;
@@ -645,6 +678,14 @@ void FinalRenderDialog::start() {
     environment.insert("LD_LIBRARY_PATH",executable.absolutePath()+"/lib"+
                        (previousLibraries.isEmpty()?QString{}:":"+previousLibraries));
 #endif
+    if(!requested.isEmpty()){
+        const auto child=QDir::toNativeSeparators(m_directory->path());
+        environment.insert("TMPDIR",child);
+#ifdef Q_OS_WIN
+        environment.insert("TMP",child);
+        environment.insert("TEMP",child);
+#endif
+    }
     environment.insert("KRIV_PROGRESS_FRAME","1");
     environment.remove("DISPLAY");
     environment.remove("WAYLAND_DISPLAY");
@@ -804,6 +845,11 @@ void FinalRenderDialog::finish(bool success,const QString &message) {
         m_imageReader->disconnect(this);
         m_imageReader=nullptr;
     }
+    auto log=QString::fromLocal8Bit(m_log);
+    if(m_directory && m_directory->isValid()){
+        const auto job=m_directory->path();
+        log.replace(job,"<render>").replace(QDir::toNativeSeparators(job),"<render>");
+    }
     m_saved.reset();
     m_rendered.reset();
     m_directory.reset();
@@ -821,7 +867,7 @@ void FinalRenderDialog::finish(bool success,const QString &message) {
         }
     }
     if (!success && !m_cancelled && !m_log.trimmed().isEmpty()) {
-        m_details->setPlainText(QString::fromLocal8Bit(m_log));
+        m_details->setPlainText(log);
         m_details->moveCursor(QTextCursor::End);
         m_details->show();
     }

@@ -1,32 +1,108 @@
-name: Request one 0.8.0 Windows setup run on 2837d8e8
+name: Verify Win payloads of 2837d8e8a9a83f4ebb32481c3b5d3a9e88826241
 on:
   push:
     branches: ['review/studio-080-19f92eea']
     paths: ['.github/workflows/review080.yml']
 permissions:
+  actions: read
   contents: read
-  actions: write
-concurrency:
-  group: kriv-080-windows-setup-2837d8e8a9a83f4ebb32481c3b5d3a9e88826241
-  cancel-in-progress: false
 jobs:
-  request:
-    if: github.repository == 'romantrnt/kriv' && github.run_attempt == 1
+  captures:
     runs-on: ubuntu-24.04
-    timeout-minutes: 2
+    timeout-minutes: 10
     steps:
-      - name: Reuse an existing run or dispatch the frozen branch once
+      - name: Match the archives, distribution checksums and sources without launching untrusted code
         env:
           GH_TOKEN: ${{ github.token }}
-          EXPECTED: '2837d8e8a9a83f4ebb32481c3b5d3a9e88826241'
-          TARGET: 'feature/studio-panels-080'
-          WORKFLOW: '452630453'
         run: |
           set -euo pipefail
-          repo="repos/$GITHUB_REPOSITORY"
-          test "$(gh api "$repo/git/ref/heads/$TARGET" --jq .object.sha)" = "$EXPECTED"
-          gh api "$repo/actions/runs/49179738568" --jq '[.head_sha,.conclusion] | join(" ")' | grep -Fx "$EXPECTED success"
-          gh api "$repo/actions/runs/49180859882" --jq '[.head_sha,.conclusion,.workflow_id] | join(" ")' | grep -Fx "$EXPECTED success 452265636"
-          existing=$(gh api "$repo/actions/workflows/$WORKFLOW/runs?head_sha=$EXPECTED&per_page=20" --jq '.workflow_runs[].id')
-          if [ -n "$existing" ]; then echo "Existing run $existing";exit 0;fi
-          gh workflow run "$WORKFLOW" --repo "$GITHUB_REPOSITORY" --ref "$TARGET" -f source_sha="$EXPECTED" -f windows_run_id=49180859882 -f version=0.8.0 -f previous_installer_run_id=49157946821
+          gh api 'repos/romantrnt/kriv/actions/artifacts/16704922220/zip' > packet16704922220.zip
+          echo '16bc28d7311d06b2674084e846da03a76ac97594069a7a89be4c5a1b56705b64  packet16704922220.zip' | sha256sum -c -
+          gh api 'repos/romantrnt/kriv/actions/artifacts/16705641218/zip' > packet16705641218.zip
+          echo '9fc8d298a48f31dfabc78409b767fd970ebbe9d09f9dfa9d51b0223d89b630f6  packet16705641218.zip' | sha256sum -c -
+          python3 - 2837d8e8a9a83f4ebb32481c3b5d3a9e88826241 <<'PY'
+          import io, json, hashlib, pathlib, sys, zipfile, re, tarfile, subprocess, shutil
+          from pathlib import Path
+          sha=sys.argv[1]
+          def check(b,detail):
+              if not b: raise SystemExit('MISMATCH '+str(detail))
+          def digest(f):
+              with f.open('rb') as s: return hashlib.file_digest(s,'sha256').hexdigest()
+          def one(pattern):
+              paths=list(Path('.').glob(pattern))
+              check(len(paths)==1,(pattern,paths))
+              return paths[0]
+          def out(f):
+              print(digest(f)+'  '+f.name,flush=True)
+              print('BYTES',f.name,f.stat().st_size,flush=True)
+          def side(f):
+              i=Path(str(f)+'.sha256').read_text().split()
+              check(i[0].lower()==digest(f) and i[-1].lstrip('*')==f.name,f)
+          def safe(name):
+              p=pathlib.PurePosixPath(name)
+              check(not p.is_absolute() and '..' not in p.parts and '\\' not in name,'unsafe path')
+              check(not re.search(r'(?i)(?:asset-library\.json$|[/ ]IMG_\d+\.(?:png|jpe?g)|\.pem$|/\.env$|\.pfx$|\.p12$|id_ed25519$|id_rsa$)',name), 'unexpected resource')
+              if p.suffix.lower() in ('.glb','.blend','.kriv','.gltf','.fbx','.uasset'):
+                  check(p.name in allowed,'unlisted project or mesh')
+          allowed=set(["living-room.kriv","complete-room.glb","demo.kriv","furniture-cm.glb","window-room-cm.glb","cad-angle.kriv","cad-constrained.kriv","cad-plate.kriv","cadcraft-curves.kriv","light-graph-room.kriv","measured-room.kriv","mixed-constrained.kriv","woven-chair.glb"])
+          for a in Path('.').glob('packet*.zip'):
+              with zipfile.ZipFile(a) as z:
+                  for f in z.infolist():
+                      p=Path(f.filename)
+                      if f.is_dir() or not (p.name.startswith('kriv-0.8.0-') or p.name in ('REVISION.txt','SHA256SUMS','PKGBUILD','install-smoke.json')):continue
+                      print('PAYLOAD',p,f.file_size,flush=True)
+                      if len(p.parts)>1 and p.parent.name not in ('dist','image','portable','windows-output'):continue
+                      safe(f.filename)
+                      check(not Path(p.name).exists(),'collision '+p.name)
+                      with z.open(f) as s,open(p.name,'wb') as d:shutil.copyfileobj(s,d)
+          common={'licenses/krita-icons/NOTICE.md','licenses/Tabler-MIT.txt','licenses/CADCraft-MIT.txt','licenses/QtNodes-BSD-3-Clause.txt','licenses/krita-triangle/LICENSE','licenses/krita-popup/LICENSE','licenses/planegcs/COPYING.LIB','sources/krita-popup/kis_popup_palette.cpp','sources/planegcs/COPYING.LIB','sources/krita-triangle/KoTriangleColorSelector.cpp','sources/kriv-'+sha+'.tar.gz','sources/cycles-progressive.patch','sources/cadcraft/src/lib.rs','THIRD_PARTY_NOTICES.md','REVISION.txt','LICENSE','living-room.kriv','measured-room.kriv'}
+          def review_source(stream):
+              with tarfile.open(fileobj=stream,mode='r|gz') as t:
+                  seen=set()
+                  for entry in t:
+                      safe(entry.name)
+                      if entry.isfile():seen.add(entry.name.removeprefix('kriv/'))
+                  check({'qt/src/asset_behavior.hpp','qt/src/window.cpp','docs/releases/0.8.0.md','README.md','README.ru.md','README.zh-CN.md','qt/render/progressive.patch'}<=seen,'missing corresponding source')
+                  print('PASS source inventory',len(seen))
+          archive=one('kriv-0.8.0-windows-x64.zip')
+          exe=one('*-setup.exe')
+          for f in (exe,archive):side(f)
+          manifest=json.loads(Path(str(exe)+'.json').read_text())
+          check(manifest['version']=='0.8.0' and manifest['application_revision']==sha and manifest['portable_sha256']==digest(archive) and manifest['installer_sha256']==digest(exe),'installer provenance')
+          report=json.loads(Path('install-smoke.json').read_text(encoding='utf-8-sig'))
+          check(report['application_revision']==sha and report['actual_version']=='kriv 0.8.0','installed revision')
+          for k in 'installed_revision_verified legacy_project_roundtrip portable_folder_protected start_menu_shortcut uninstall_registration upgrade_preserves_projects uninstall_preserves_projects'.split():check(report[k] is True,k)
+          with zipfile.ZipFile(archive) as z:
+              prefix='kriv-0.8.0-windows-x64/'
+              names={name.removeprefix(prefix) for name in z.namelist()}
+              for name in names:safe(name)
+              required=common|{'qt.conf','platforms/qoffscreen.dll','platforms/qwindows.dll','render/cycles.exe','kriv-qt.exe','licenses/windows/Cycles-Apache-2.0.txt','DLLS.json'}
+              check(required<=names,required-names)
+              check(z.read(prefix+'REVISION.txt').decode().strip()==sha and json.loads(z.read(prefix+'DLLS.json'))['source_revision']==sha,'portable revision')
+              check(b'21981b16bd43ffe5012c689155d9c470d7ab811c' in z.read(prefix+'render/SOURCE.txt'),'Cycles revision')
+              review_source(z.open(prefix+'sources/kriv-'+sha+'.tar.gz'))
+              check(z.testzip() is None,'bad ZIP entry')
+              print('PASS portable Windows contents and provenance',len(names))
+          print('PASS Setup path and installed smoke',report)
+          for f in (archive,exe):out(f)
+          
+          check(sha=='2837d8e8a9a83f4ebb32481c3b5d3a9e88826241','cross-platform identity')
+          check(digest(archive)=='60294072641e248fba8639ad9192ffc3a327e5d07ca803dc1add18a24ffd91d8','Windows build log checksum')
+          linuxSums=["eb75c5245fb6818f4b68433a7717fa788fe8220baa94df2be6b85595690d742b  kriv-0.8.0-arch-x86_64.tar.gz","843c20c828caabdcd04b0935decd5715d1ef792ee1ff4474d32d0feb08b3b6da  kriv-0.8.0-1-x86_64.pkg.tar.zst","2a400952fb3ec4eb90615f06b6c456180e46c9340f689a4d16b2b8b54acb66cf  kriv-0.8.0-linux-x86_64.AppImage"]
+          lines=linuxSums+[digest(f)+'  '+f.name for f in (archive,exe)]
+          evidence=Path('evidence')
+          evidence.mkdir()
+          (evidence/'SHA256SUMS').write_text('\n'.join(sorted(lines,key=lambda l:l[66:]))+'\n')
+          (evidence/'VERIFY.json').write_text(json.dumps(dict(version='0.8.0',status='candidate',source=sha,linux=49179738573,linux_payload_verification=49181882042,updates=49179738568,windows=49180859882,setup=49183668718,installer_test=report,interactive_gpu_qa=False,release_authorized_by_workflow=False),indent=2)+'\n')
+          print('PASS five candidate checksums',digest(evidence/'SHA256SUMS'))
+          
+          PY
+      - name: Keep only candidate records, separate from release files
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: verified-checksums-2837d8e8a9a83f4ebb32481c3b5d3a9e88826241
+          path: |
+            evidence/SHA256SUMS
+            evidence/VERIFY.json
+          if-no-files-found: error
+          retention-days: 7

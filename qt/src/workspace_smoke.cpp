@@ -104,6 +104,12 @@ int runDirectLightSmoke(Window &,const QString &);
 int runWorkspaceSmoke(Window &window,const QString &directory) {
     auto require=[](bool ok,const char *message){if(!ok)throw std::runtime_error(message);qInfo().noquote()<<"PASS"<<message;};
     auto wait=[](const std::function<bool()> &fn,int ms){QElapsedTimer t;t.start();while(!fn()&&t.elapsed()<ms)QTest::qWait(20);return fn();};
+    auto holdWheel=[](QWidget *view,Qt::Key key=Qt::Key_T,Qt::KeyboardModifiers mods=Qt::NoModifier) {
+        QTest::keyPress(view,key,mods);
+        // A long software-GL frame may consume the first wait. Pump again
+        // after the hold threshold, then allow the reveal to settle.
+        QTest::qWait(140);QTest::qWait(135);
+    };
     const QDir out(directory);
     try {
         require(QDir().mkpath(directory),"output directory available");
@@ -175,33 +181,44 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                 drag(Qt::ShiftModifier);
                 require((dir-v->viewDirection()).length()>.01,"remapped Shift middle orbits after restart");
                 doc.select("demo-2");v->setFocus();QCursor::setPos(v->mapToGlobal(c));
-                QTest::keyClick(v,Qt::Key_T);
-                require(!v->findChild<QWidget *>("transform-wheel"),"old wheel key is released");
-                QTest::keyClick(v,Qt::Key_7,modifiers);QTest::qWait(110);
+                QSignalSpy opened(wheelAction,&QAction::triggered);
+                holdWheel(v);QTest::keyRelease(v,Qt::Key_T);
+                require(!v->findChild<QWidget *>("transform-wheel") && opened.isEmpty(),"old wheel key is released");
+                QTest::keyClick(v,Qt::Key_7,modifiers);QTest::qWait(180);
+                require(opened.isEmpty() && !v->findChild<QWidget *>("transform-wheel"),"short tap never flashes the wheel");
+                holdWheel(v,Qt::Key_7,modifiers);
                 auto *wheel=v->findChild<QWidget *>("transform-wheel");
                 require(wheel && wheel->isVisible(),"saved transform shortcut opens the wheel");
-                QTest::keyClick(wheel,Qt::Key_Escape);QTest::qWait(100);
+                for(int i=0;i<12;++i){
+                    // Exercise both repeat streams: press only, and synthetic
+                    // release/press pairs with no physical release.
+                    if(i%2==0)QTest::simulateEvent(window.windowHandle(),false,Qt::Key_7,modifiers,"7",true,1);
+                    QTest::simulateEvent(window.windowHandle(),true,Qt::Key_7,modifiers,"7",true,1);
+                }
+                require(opened.size()==1 && QApplication::focusWidget()==wheel,"autorepeat keeps one wheel and its focus");
+                QTest::keyClick(wheel,Qt::Key_Escape);QTest::keyRelease(v,Qt::Key_7,modifiers);QTest::qWait(100);
                 require(QApplication::focusWidget()==v,"Escape returns wheel input to the active 3D canvas");
                 QTest::keyClick(QApplication::focusWidget(),Qt::Key_6,modifiers);
                 require(doc.plannerPlacement()!=initial,"placement toggle works immediately after Escape");
                 QTest::keyClick(v,Qt::Key_6,modifiers);
                 require(doc.plannerPlacement()==initial,"second toggle returns to Free");
-                QTest::keyClick(v,Qt::Key_7,modifiers);QTest::qWait(110);
+                holdWheel(v,Qt::Key_7,modifiers);
                 wheel=v->findChild<QWidget *>("transform-wheel");
                 require(wheel && wheel->isVisible(),"reopen wheel after mode swap");
-                QTest::keyClick(wheel,Qt::Key_J);QTest::qWait(100);
+                QTest::keyClick(wheel,Qt::Key_J);QTest::keyRelease(v,Qt::Key_7,modifiers);QTest::qWait(100);
                 require(v->holdingItem() && moveAxisForKey(Qt::Key_J)==0 && moveAxisForKey(Qt::Key_X)<0,
                         "remapped key selects the X move constraint from the wheel");
                 QTest::keyClick(v,Qt::Key_Escape);QTest::qWait(100);
                 QTest::keyClick(v,Qt::Key_4,modifiers);
                 require(window.findChild<QAction *>("paint-wall-side")->isChecked(),"assigned paint shortcut enters painting");
-                QTest::keyClick(v,Qt::Key_Q);
+                holdWheel(v,Qt::Key_Q);QTest::keyRelease(v,Qt::Key_Q);
                 auto *oldPalette=v->findChild<QWidget *>("wall-palette");
                 require(!oldPalette || !oldPalette->isVisible(),"old paint key is released");
-                QTest::keyClick(v,Qt::Key_8,modifiers);QTest::qWait(110);
+                holdWheel(v,Qt::Key_8,modifiers);
                 auto *palette=v->findChild<QWidget *>("wall-palette");
                 require(palette && palette->isVisible(),"saved palette shortcut opens paint controls");
-                QTest::keyClick(palette,Qt::Key_Escape);
+                QTest::keyRelease(palette,Qt::Key_8,modifiers);
+                require(!palette->isVisible(),"releasing the paint shortcut returns to the canvas");
                 require(before==doc.data() && count==doc.undo.index(),"shortcut rehearsal does not edit the scene");
                 return 0;
             }
@@ -468,7 +485,7 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
             frame("turn.png");point(move,760);
             QTest::mouseClick(move,Qt::LeftButton);QTest::qWait(100);
             QCursor::setPos(v->mapToGlobal(v->rect().center()+QPoint(72,28)));v->setFocus();
-            QTest::keyClick(v,Qt::Key_T);QTest::qWait(160);
+            holdWheel(v);
             auto *wheel=v->findChild<QWidget *>("transform-wheel");
             require(wheel && wheel->isVisible(),"radial commands share the selected object");
             QTest::keyClick(wheel,Qt::Key_Right);frame("tools.png");
@@ -520,18 +537,20 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
             }
             require(wheel->height()>wheel->width(),"furniture wheel has two contextual targets");
             QTest::mouseClick(wheel,Qt::LeftButton,{},QPoint(wheel->width()/2,17));
+            QTest::keyRelease(v,Qt::Key_T);
             QTest::qWait(110);
             require(v->placementPreview()["angle"].toDouble()==65. && d.data()==complete,"90 degree preview is reversible");
             frame("quarter.png");if(capture)QTest::qWait(480);
             QTest::keyClick(v,Qt::Key_Escape);QTest::qWait(80);
             auto reopen=[&]{
-                v->setFocus();QTest::keyClick(v,Qt::Key_T);QTest::qWait(80);
+                v->setFocus();holdWheel(v);
                 auto *radial=v->findChild<QWidget *>("transform-wheel");
                 require(radial && radial->isVisible(),"T reopens the current wheel");
                 return radial;
             };
             auto *onTop=reopen();
             QTest::mouseClick(onTop,Qt::LeftButton,{},QPoint(onTop->width()/2,onTop->height()-17));
+            QTest::keyRelease(v,Qt::Key_T);
             const auto freeSpot=v->project({.98f,0,1.25f}).toPoint();
             QTest::mouseMove(v,freeSpot,70);QTest::qWait(150);
             require(!v->placementPreview().isEmpty() && v->placementPreview()["x"].toDouble()>.5 &&
@@ -794,11 +813,12 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
             window.setViewMode(ViewMode::Rendered);QTest::qWait(140);
             auto *v=window.viewport();focusViewport();
             QCursor::setPos(v->mapToGlobal(v->rect().center()));
-            QTest::keyClick(v,Qt::Key_T);QTest::qWait(80);
+            holdWheel(v);
             auto *wheel=v->findChild<QWidget *>("transform-wheel");
             require(wheel && wheel->isVisible(),"T opens radial transform");
             frame("wheel.png");
             QTest::mouseClick(wheel,Qt::LeftButton,{},wheel->rect().center()-QPoint(0,80));
+            QTest::keyRelease(v,Qt::Key_T);
             QTest::qWait(90);
             const auto item=doc.selectedObject();
             const auto c=v->project({float(item["x"].toDouble()),float(item["y"].toDouble()+item["h"].toDouble()*.5),float(item["z"].toDouble())}).toPoint();
@@ -920,7 +940,7 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
             auto *v=window.viewport();
             const auto cursor=v->mapToGlobal(v->rect().center()+QPoint(12,-8));
             QCursor::setPos(cursor);QTest::qWait(60);
-            QTest::keyClick(v,Qt::Key_T);QTest::qWait(80);
+            holdWheel(v);
             auto *wheel=v->findChild<QWidget *>("transform-wheel");
             require(wheel && wheel->isVisible() &&
                     QLineF(wheel->mapToGlobal(wheel->rect().center()),cursor).length()<=2,
@@ -940,6 +960,7 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
             });
             dismiss.start(220);
             QTest::mouseClick(wheel,Qt::LeftButton,{},toExact);
+            QTest::keyRelease(v,Qt::Key_T);
             require(opened && doc.data()==start && doc.selection()==selection && doc.undo.index()==index,
                     "clicking Exact on T opens numeric transform without changing the selected item on cancel");
             focusViewport();
@@ -1062,13 +1083,12 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
                     focusViewport();
                     QCursor::setPos(view->mapToGlobal(view->rect().center()));
                     require(palette->isEnabled() && palette->shortcuts().contains(QKeySequence("Q")),"Q is bound while the paint tool is active");
-                    QTest::keyClick(view,Qt::Key_Q);
-                    QTest::qWait(65);
+                    holdWheel(view,Qt::Key_Q);
                     auto *wheel=view->findChild<QWidget *>("wall-palette");
                     require(wheel && wheel->isVisible(),"Q opens the palette over the current viewport");
                     auto *fill=wheel->findChild<QPushButton *>("fill-wall-side");
                     if(fill && fill->isEnabled()){picked=true;break;}
-                    QTest::keyClick(wheel,Qt::Key_Escape);
+                    QTest::keyClick(wheel,Qt::Key_Escape);QTest::keyRelease(view,Qt::Key_Q);
                     QTest::qWait(50);
                 }
             }
@@ -1124,16 +1144,18 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
             for(int y=0;y<pixels.height();++y)for(int x=0;x<pixels.width();++x)ink|=qAlpha(pixels.pixel(x,y))>100;
             require(ink,"native paint action renders visible SVG pixels");
         }
-        require(popup->grab().save(out.filePath("radial-palette.png")),"radial palette actual frame captured");QTest::keyClick(popup,Qt::Key_Escape);click("paint-wall-side");
+        require(popup->grab().save(out.filePath("radial-palette.png")),"radial palette actual frame captured");QTest::keyClick(popup,Qt::Key_Escape);
+        if(systemDark)QTest::keyRelease(window.viewport(),Qt::Key_Q);
+        click("paint-wall-side");
         require(!palette->isEnabled() && hasWheelVariant(),"leaving paint restores the Move menu");
-        focusViewport();QTest::keyClick(window.viewport(),Qt::Key_T);
+        focusViewport();holdWheel(window.viewport());
         QWidget *restoredWheel=nullptr;
         require(wait([&]{
             for(auto *w:window.viewport()->findChildren<QWidget *>("transform-wheel"))
                 if(w->isVisible()){restoredWheel=w;return true;}
             return false;
         },600),"T opens the actual transform wheel again after paint");
-        QTest::keyClick(restoredWheel,Qt::Key_Escape);
+        QTest::keyClick(restoredWheel,Qt::Key_Escape);QTest::keyRelease(window.viewport(),Qt::Key_T);
         auto *storeView=window.findChild<QAction *>("save-camera-view");
         auto *recallView=window.findChild<QAction *>("recall-camera-view");
         auto *removeView=window.findChild<QAction *>("remove-camera-view");
@@ -1209,12 +1231,12 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
             if(systemDark){
                 window.raise();window.activateWindow();require(QTest::qWaitForWindowActive(&window,1500),"plan active after dialog");
                 plan->setFocus();QCursor::setPos(plan->mapToGlobal(plan->rect().center()));
-                QTest::keyClick(plan,Qt::Key_T);QTest::qWait(110);
+                holdWheel(plan);
                 auto *ring=plan->findChild<QWidget *>("transform-wheel");
                 require(ring && ring->isVisible(),"T on an empty plan offers drawing tools");
                 frame("floor-wheel.png");
-                QTest::keyClick(ring,Qt::Key_T);QTest::qWait(60);
-                require(!plan->findChild<QWidget *>("transform-wheel") && doc.data()==rectangle && !doc.dirty(),"T toggles the plan wheel without starting a tool");
+                QTest::keyRelease(ring,Qt::Key_T);QTest::qWait(60);
+                require(!plan->findChild<QWidget *>("transform-wheel") && doc.data()==rectangle && !doc.dirty(),"releasing T at the centre cancels without starting a plan tool");
             }
             if((systemDark || large) && qEnvironmentVariableIsSet("GITHUB_ACTIONS")) {
                 QTimer guard;guard.setInterval(6500);

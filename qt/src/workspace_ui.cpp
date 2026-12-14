@@ -1136,7 +1136,10 @@ void Window::syncPlannerActions() {
         auto key=[&](const char *id){
             const auto *a=findChild<QAction *>(id);
             if(!a || !a->isEnabled() || a->shortcut().isEmpty())return;
-            hints.append({kriv::shortcutText(a->shortcut()),a->text().remove('&').remove("…")});
+            auto text=kriv::shortcutText(a->shortcut());
+            if(a->objectName()=="transform-wheel-action" || a->objectName()=="open-wall-palette")
+                text=tr("Hold %1").arg(text);
+            hints.append({text,a->text().remove('&').remove("…")});
         };
         if(m_mode==ViewMode::Plan) {
             key("tool-room");key("tool-partition");key("assign-measurement");

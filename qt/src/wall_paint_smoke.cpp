@@ -47,9 +47,16 @@ int runWallPaintSmoke(Window &window,const QString &evidence) {
     if (!view->rect().contains(start)) return fail("Paint test wall is outside the frame.");
     QTest::mouseClick(view,Qt::LeftButton,{},start);
 
-    const auto choose=[view](bool left) {
-        QTest::keyClick(view,Qt::Key_Q);
-        QTest::qWait(80);
+    const auto holdPalette=[view] {
+        QTest::keyPress(view,Qt::Key_Q);
+        if(!QTest::qWaitFor([view] {
+            auto *palette=view->findChild<QWidget *>("wall-palette");
+            return palette && palette->isVisible();
+        },1200))return false;
+        QTest::qWait(135);return true;
+    };
+    const auto choose=[view,&holdPalette](bool left) {
+        if(!holdPalette())return static_cast<QWidget *>(nullptr);
         auto *palette=view->findChild<QWidget *>("wall-palette");
         auto *selector=view->findChild<QWidget *>("wall-colour-triangle");
         if (!palette || !palette->isVisible() || !selector) return static_cast<QWidget *>(nullptr);
@@ -60,7 +67,8 @@ int runWallPaintSmoke(Window &window,const QString &evidence) {
     const auto unchanged=doc.data();const auto unchangedUndo=doc.undo.index();
     const auto screen=view->screen()->availableGeometry();
     for(const auto corner:{view->rect().topLeft()+QPoint(2,2),view->rect().bottomRight()-QPoint(2,2)}) {
-        QCursor::setPos(view->mapToGlobal(corner));QTest::keyClick(view,Qt::Key_Q);QTest::qWait(80);
+        QCursor::setPos(view->mapToGlobal(corner));
+        if(!holdPalette())return fail("Holding Q did not open the palette at a corner.");
         auto *popup=view->findChild<QWidget *>("wall-palette");
         if(!popup || !popup->isVisible() || !screen.contains(popup->geometry()))return fail("Cursor palette escaped the private screen bounds.");
         auto *strip=popup->findChild<QWidget *>("wall-palette-controls");
@@ -72,8 +80,8 @@ int runWallPaintSmoke(Window &window,const QString &evidence) {
         for(auto *c:strip->findChildren<QWidget *>(QString{},Qt::FindDirectChildrenOnly))
             if(c->isVisible() && !strip->rect().contains(c->geometry()))return fail("Palette control clipped at a screen edge.");
         if(!popup->grab().save(output.filePath(corner.x()<10?"palette-top-left.png":"palette-bottom-right.png")))return fail("Could not capture popup bounds.");
-        QTest::keyClick(popup,Qt::Key_Escape);QTest::qWait(40);
-        if(popup->isVisible() || doc.data()!=unchanged || doc.undo.index()!=unchangedUndo)return fail("Escape changed a wall or created an Undo entry.");
+        QTest::keyRelease(popup,Qt::Key_Q);QTest::qWait(40);
+        if(popup->isVisible() || doc.data()!=unchanged || doc.undo.index()!=unchangedUndo)return fail("Releasing at the screen edge changed a wall or created an Undo entry.");
     }
     view->setFocus();
     const QRect safe=screen.adjusted(196,196,-196,-296).intersected(QRect(view->mapToGlobal(QPoint()),view->size()));
@@ -86,7 +94,7 @@ int runWallPaintSmoke(Window &window,const QString &evidence) {
     if(!ring || (ring->mapToGlobal(ring->rect().center())-QCursor::pos()).manhattanLength()>4)
         return fail("Q did not centre the selector on the cursor away from screen edges.");
     if (!palette->grab().save(output.filePath("palette.png"))) return fail("Could not capture the native palette.");
-    QTest::mouseClick(fill,Qt::LeftButton);
+    QTest::mouseClick(fill,Qt::LeftButton);QTest::keyRelease(view,Qt::Key_Q);
     QTest::qWait(100);
     const auto filled=wallFinish(doc.room(),{0,1});
     if (filled.value("fill").toString().isEmpty() || !wallFinish(doc.room(),{0,-1}).isEmpty())
@@ -95,7 +103,8 @@ int runWallPaintSmoke(Window &window,const QString &evidence) {
     if (imageBefore.isNull()) return fail("Could not capture the painted viewport.");
     palette=choose(true);
     if (!palette) return fail("Could not reopen the colour selector.");
-    palette->hide();
+    QTest::keyRelease(palette,Qt::Key_Q);
+    if(palette->isVisible())return fail("Releasing Q left the palette open.");
     view->setFocus();
 
     const int undoBefore=doc.undo.index();

@@ -3,6 +3,9 @@
 #include "editor_colors.hpp"
 #include "editor_shapes.hpp"
 #include "editor_strip.hpp"
+#include "radial_hold.hpp"
+#include <QGraphicsOpacityEffect>
+#include <QPropertyAnimation>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QCloseEvent>
@@ -2452,7 +2455,7 @@ std::optional<Viewport::SurfaceHit> Viewport::pick(QPointF screen,const QString 
 static QString paintKeyHint(QWidget *view) {
     auto *a=view->window()->findChild<QAction *>("open-wall-palette");
     const auto key=a?kriv::shortcutText(a->shortcut()):QString();
-    return key.isEmpty()?Viewport::tr("Double-click for the palette."):Viewport::tr("%1 opens the palette.").arg(key);
+    return key.isEmpty()?Viewport::tr("Double-click for the palette."):Viewport::tr("Hold %1 for brushes. Double-click to keep the palette open.").arg(key);
 }
 void Viewport::setWallPainting(bool enabled) {
     if (enabled && m_document.selectedPartitionWall()>=0) m_document.select({});
@@ -2487,6 +2490,18 @@ protected:
 // The popup owns placement, shortcuts and numeric wall settings. Krita's
 // shared component owns layout, painting and input for the preset ring.
 class RadialPalette final : public QFrame {
+    QGraphicsOpacityEffect *fade=new QGraphicsOpacityEffect(this);
+    QPropertyAnimation reveal{fade,"opacity"};
+    void showEvent(QShowEvent *e) override {
+        QFrame::showEvent(e);
+        reveal.stop();
+        if(qApp->property("krivReduceMotion").toBool() ||
+           style()->styleHint(QStyle::SH_Widget_Animation_Duration,nullptr,this)==0) {
+            fade->setEnabled(false);return;
+        }
+        fade->setEnabled(true);
+        reveal.start();
+    }
 public:
     KisPopupPalette *ring;
     QWidget *footer;
@@ -2498,6 +2513,13 @@ public:
         event->accept();
     }
     explicit RadialPalette(QWidget *parent):QFrame(parent,Qt::Popup) {
+        // Fade the selector and the controls together without changing their
+        // layout or relying on compositor support for window opacity.
+        setAttribute(Qt::WA_TranslucentBackground);
+        setGraphicsEffect(fade);
+        reveal.setStartValue(.12);reveal.setEndValue(1.);
+        reveal.setDuration(110);reveal.setEasingCurve(QEasingCurve::OutCubic);
+        connect(&reveal,&QPropertyAnimation::finished,this,[this]{fade->setEnabled(false);});
         ring=new KisPopupPalette(this);
         ring->setObjectName("krita-preset-ring");
         footer=new CanvasStrip(this);
@@ -2658,9 +2680,21 @@ void Viewport::ensureWallPalette() {
         m_wallPalette=popup;
     }
 }
-void Viewport::showWallPalette() {
-    const auto mouse=QCursor::pos();
+void Viewport::showWallPalette(RadialHold *hold) {
+    const auto mouse=hold?hold->anchor():QCursor::pos();
     paletteAt(rect().contains(mapFromGlobal(mouse))?mouse:mapToGlobal(rect().center()));
+    if(hold && m_wallPalette && m_wallPalette->isVisible()) {
+        auto *popup=static_cast<RadialPalette *>(m_wallPalette);
+        hold->shown(popup,[popup](bool select) {
+            if(select) {
+                auto *ring=popup->ring;
+                const int brush=ring->findPresetSlot(ring->mapFromGlobal(QCursor::pos()));
+                if(brush>=0)if(auto *action=popup->findChild<QAction *>("wall-brush-"+QString::number(brush)))
+                    action->trigger();
+            }
+            popup->close();
+        });
+    }
 }
 void Viewport::paletteAt(QPoint cursor) {
     if (!m_wallPainting || !isVisible()) return;
@@ -3162,6 +3196,7 @@ void Viewport::keyPressEvent(QKeyEvent *e) {
         }
         e->accept();return;
     }
+    if(e->isAutoRepeat() && (e->key()==Qt::Key_Escape || e->key()==Qt::Key_G)){e->accept();return;}
     if(!e->isAutoRepeat() && refreshPlacementModifier(e->key(),true)){e->accept();return;}
     if (e->key()==Qt::Key_Escape){
         const bool idle=m_grabbed.isEmpty() && !m_dragCut && !m_painting && !m_dotPending &&
@@ -3176,11 +3211,6 @@ void Viewport::keyPressEvent(QKeyEvent *e) {
     }
     else if(const int axis=moveAxisForKey(e->key());axis>=0 && !m_quarterTurn && !m_surfaceMove && !m_grabbed.isEmpty() && !e->modifiers()){
         m_moveAxis=axis;update();
-    }
-    else if(m_wallPainting && e->key()==Qt::Key_Q && e->modifiers()==Qt::NoModifier){
-        auto *palette=window()->findChild<QAction *>("open-wall-palette");
-        if(palette && palette->isEnabled() && palette->shortcuts().contains(QKeySequence("Q")))palette->trigger();
-        else QOpenGLWidget::keyPressEvent(e);
     }
     else if(e->key()==Qt::Key_G && e->modifiers()==Qt::NoModifier){
         if(auto *grab=window()->findChild<QAction *>("grab-selection");grab && grab->shortcuts().contains(QKeySequence("G")))grab->trigger();

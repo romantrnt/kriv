@@ -1301,7 +1301,7 @@
         <message><source>Replaced with %1.</source><translation>Новый предмет: %1.</translation></message>
         <message><source>Placed %1.</source><translation>Размещено: %1.</translation></message>
         <message><source>Double-click for the palette.</source><translation>Откройте палитру двойным щелчком.</translation></message>
-        <message><source>%1 opens the palette.</source><translation>%1 открывает палитру.</translation></message>
+        <message><source>Hold %1 for brushes. Double-click to keep the palette open.</source><translation>Удерживайте %1 для выбора кисти. Двойной щелчок оставит палитру открытой.</translation></message>
         <message><source>Select a wall side, then drag to paint.</source><translation>Выберите сторону стены и рисуйте с зажатой кнопкой.</translation></message>
         <message><source>Turn light off</source><translation>Выключить свет</translation></message>
         <message><source>Turn light on</source><translation>Включить свет</translation></message>
@@ -1435,7 +1435,7 @@
         <message><source>3D   Middle drag orbits. Shift + middle drag pans. Right-click for actions. Click an axis to align the view or drag the navigator to orbit.</source><translation>3D   Средняя кнопка вращает вид, с Shift сдвигает его. Правая кнопка открывает меню. Нажмите на ось навигатора для выравнивания или потяните за него для вращения.</translation></message>
         <message><source>3D Planner   Click to select. Alt-click switches lights. Drag to place. Hold Ctrl for smooth movement on the same surface. Hold Alt while dragging a rug onto a wall to hang it. The wheel rotates held furniture or adjusts a mount gap.</source><translation>3D-планировщик   Щелчок выделяет предмет, Alt + щелчок переключает свет. При перетаскивании Ctrl убирает шаг привязки. Чтобы повесить ковёр на стену, перетащите его с зажатой Alt. Колесо поворачивает предмет или меняет зазор крепления.</translation></message>
         <message><source>Free   Alt+2 changes placement mode. Drag a Move arrow or plane. G starts a move, X, Y or Z locks the axis. R rotates. Enter confirms and Esc cancels.</source><translation>Свободный режим   Alt+2 меняет режим расстановки. Потяните за стрелку или плоскость. G начинает перенос, X, Y или Z задаёт ось. R вращает. Enter подтверждает, Esc отменяет.</translation></message>
-        <message><source>T opens the transform wheel, Ctrl+T opens exact input. Double-click while painting to open the wall palette. Change shortcuts in Help → Controls.</source><translation>T открывает колесо трансформаций, Ctrl+T — точный ввод. Во время рисования двойной щелчок открывает палитру. Сочетания меняются в разделе «Справка → Управление».</translation></message>
+        <message><source>Hold T, point to a command and release. Release in the centre to cancel. Ctrl+T opens exact input. While painting, hold Q for brushes or double-click to keep the palette open. Change shortcuts in Help → Controls.</source><translation>Удерживайте T, наведите указатель на команду и отпустите клавишу. Отпустите в центре, чтобы отменить выбор. Ctrl+T — точный ввод. При рисовании удерживайте Q для выбора кисти или откройте палитру двойным щелчком. Сочетания меняются в разделе «Справка → Управление».</translation></message>
         <message><source>Light distribution</source><translation>Направленность света</translation></message>
         <message><source>Direction follows the fixture. Original restores its own light.</source><translation>Направление поворачивается вместе со светильником. Исходный режим возвращает его собственный свет.</translation></message>
         <message><source>Original light</source><translation>Исходный свет</translation></message>
@@ -1451,7 +1451,7 @@
         <message><source>Cut just in front of this object and pin the plane while arranging furniture.</source><translation>Провести разрез перед объектом и закрепить плоскость на время расстановки мебели.</translation></message>
         <message><source>Section handles</source><translation>Ручки разреза</translation></message>
         <message><source>Detach from wall</source><translation>Открепить от стены</translation></message>
-        <message><source>Drag the item in Planner. In Free, drag an arrow for one axis or a square for two. T opens the wheel. Ctrl+T opens exact input.</source><translation>В планировщике тяните сам предмет. В свободном режиме тяните за стрелку вдоль оси или за квадрат в плоскости. T открывает колесо, Ctrl+T — точный ввод.</translation></message>
+        <message><source>Drag the item in Planner. In Free, drag an arrow for one axis or a square for two.</source><translation>В планировщике тяните сам предмет. В свободном режиме тяните за стрелку вдоль оси или за квадрат в плоскости.</translation></message>
         <message><source>Orbit with the middle mouse button by default. Change it in Preferences under Navigation.</source><translation>По умолчанию вращайте вид средней кнопкой мыши. Схему можно изменить в настройках навигации.</translation></message>
         <message><source>Drag to pan. By default Shift and the middle button also pan. Scroll to zoom.</source><translation>Тяните для сдвига вида. По умолчанию также работают Shift и средняя кнопка. Колесо меняет масштаб.</translation></message>
         <message><source>Close</source><translation>Закрыть</translation></message>
@@ -1509,6 +1509,7 @@
         <message><source>Rotate object</source><translation>Повернуть объект</translation></message>
         <message><source>Drag the ring to rotate. Hold Shift for 15° steps.</source><translation>Вращайте за кольцо. Удерживайте Shift для шага 15°.</translation></message>
         <message><source>Select an object and drag its ring. Shift snaps, Esc cancels.</source><translation>Выберите объект и потяните за кольцо. Shift включает привязку, Esc отменяет.</translation></message>
+        <message><source>Hold %1</source><translation>Удерживайте %1</translation></message>
         <message><source>Transform wheel</source><translation>Колесо трансформаций</translation></message>
         <message><source>Drag an object. G then X, Y or Z constrains movement. T opens the transform wheel. Ctrl+T opens exact input.</source><translation>Перетащите объект. G и X, Y или Z задают ось. T открывает колесо, Ctrl+T открывает точный ввод.</translation></message>
         <message><source>%1 added. %2 models across loaded libraries</source><translation>Библиотека «%1» добавлена. Всего моделей в библиотеках — %2</translation></message>

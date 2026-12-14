@@ -23,6 +23,7 @@ class QTimer;
 class QMimeData;
 class QPainter;
 namespace kriv {
+class RadialHold;
 struct MaterialRun { int first,count,surface; };
 struct Batch {
     int first,count;
@@ -64,7 +65,7 @@ public:
     void startDuplicate();
     bool wheelFurniture() const;
     void startFurniturePreview(bool quarter);
-    void openTransformWheel(QAction *,QAction *,QAction *,QWidget *canvas=nullptr);
+    void openTransformWheel(QAction *,QAction *,QAction *,QWidget *canvas=nullptr,RadialHold *hold=nullptr);
     bool orthographic() const {return m_orthographic;}
     QVector3D viewDirection() const {return (m_eye-m_target).normalized();}
     QMatrix4x4 cameraView() const;
@@ -131,7 +132,7 @@ public:
     bool exportBlender(const QString &path,QString *error);
     bool exportCycles(const QString &path,const QSize &size,QString *error,int style=0,bool ceiling=false,int lighting=-1);
     void setWallPainting(bool enabled);
-    void showWallPalette();
+    void showWallPalette(RadialHold *hold=nullptr);
     void openWallCanvas();
     QWidget *createWallPresets(QWidget *parent);
 signals:

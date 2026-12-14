@@ -48,6 +48,8 @@ class TransformWheel final:public QWidget {
     QVector<QIcon> icons;
     int active=-1;
     RadialMotion motion{this};
+    QVariantAnimation reveal;
+    qreal progress=1.;
     void highlight(int index) {
         if(active==index)return;
         active=index;
@@ -75,7 +77,7 @@ class TransformWheel final:public QWidget {
         if(action)action();
     }
 public:
-    TransformWheel(Viewport *v,QAction *turn,QAction *exact,QAction *move,QWidget *canvas):QWidget(canvas?canvas:v){
+    TransformWheel(Viewport *v,QAction *turn,QAction *exact,QAction *move,QWidget *canvas,RadialHold *hold):QWidget(canvas?canvas:v){
         setObjectName("transform-wheel");setMouseTracking(true);setFocusPolicy(Qt::StrongFocus);
         axes=!canvas;
         if(canvas){
@@ -118,9 +120,25 @@ public:
         }
         const int margin=furniture?82:0;
         int d=qMin(304,qMin(host->width(),host->height()-margin));
-        const auto c=host->mapFromGlobal(QCursor::pos());
+        const auto c=host->mapFromGlobal(hold?hold->anchor():QCursor::pos());
         setGeometry(qBound(0,c.x()-d/2,host->width()-d),qBound(0,c.y()-(d+margin)/2,host->height()-d-margin),d,d+margin);
+        if(!qApp->property("krivReduceMotion").toBool() &&
+           style()->styleHint(QStyle::SH_Widget_Animation_Duration,nullptr,this)>0) {
+            progress=0.;
+            reveal.setDuration(110);reveal.setEasingCurve(QEasingCurve::OutCubic);
+            reveal.setStartValue(0.);reveal.setEndValue(1.);
+            connect(&reveal,&QVariantAnimation::valueChanged,this,[this](const QVariant &v){
+                progress=v.toReal();update();
+            });
+            reveal.start();
+        }
         show();raise();setFocus();
+        if(hold)hold->shown(this,[this](bool select) {
+            // A clamped wheel can open under a sector at a canvas edge.
+            // Only accept a sector actually highlighted by a deliberate move.
+            const int under=sector(mapFromGlobal(QCursor::pos()));
+            choose(select && active==under?under:-1);
+        });
     }
     void focusOutEvent(QFocusEvent *) override {hide();deleteLater();}
     void keyPressEvent(QKeyEvent *e) override {
@@ -139,13 +157,18 @@ public:
     void mousePressEvent(QMouseEvent *e) override {e->accept();}
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
-        const double r=width()/2.-10;p.translate(width()/2,height()/2);
+        const double r=width()/2.-10;
+        if(progress<1.) {
+            p.setOpacity(.12+.88*progress);
+            const auto scale=.94+.06*progress;
+            p.translate(width()/2,height()/2);p.scale(scale,scale);p.translate(-width()/2,-height()/2);
+        }
         const bool dark=palette().color(QPalette::Window).lightness()<128;
         const QColor ink=palette().color(QPalette::WindowText);
         QColor base=palette().color(QPalette::Window);base.setAlpha(246);
         const QColor accent(dark?"#edbd84":"#8b5429");
         const bool compact=r<118.;
-        p.save();p.resetTransform();
+        p.save();
         for(int i=6;i<choices.size();++i) {
             const auto box=supplement(i).adjusted(-4*motion.lift(i),0,4*motion.lift(i),0);
             p.setPen(QPen(i==active?accent:palette().color(QPalette::Mid),1));
@@ -155,7 +178,7 @@ public:
             p.setPen(i==active?accent:ink);
             p.drawText(box.adjusted(32,0,-3,0),Qt::AlignCenter,choices[i].first);
         }
-        p.restore();
+        p.restore();p.translate(width()/2,height()/2);
         for(int i=0;i<6;i++){
             const bool hot=i==active;
             p.setPen(QPen(hot?accent:palette().color(QPalette::Mid),hot?2.:.8));
@@ -188,10 +211,10 @@ public:
         p.drawText(QRectF(-31,-31,62,62),Qt::AlignCenter,"Esc");
     }
 };
-void Viewport::openTransformWheel(QAction *turn,QAction *exact,QAction *move,QWidget *canvas) {
+void Viewport::openTransformWheel(QAction *turn,QAction *exact,QAction *move,QWidget *canvas,RadialHold *hold) {
     auto *host=canvas?canvas:this;
     for(auto *w:host->findChildren<QWidget *>("transform-wheel"))if(w->isVisible()){
         w->close();w->deleteLater();host->setFocus();return;
     }
-    clearGesture();new TransformWheel(this,turn,exact,move,canvas);
+    clearGesture();new TransformWheel(this,turn,exact,move,canvas,hold);
 }

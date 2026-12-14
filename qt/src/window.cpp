@@ -1,5 +1,6 @@
 #include "shortcut_text.hpp"
 #include "viewport_tool.hpp"
+#include "radial_hold.hpp"
 #include "editor_shapes.hpp"
 #include <QDialogButtonBox>
 #include <QCheckBox>
@@ -1159,7 +1160,7 @@ void Window::actions() {
     const Glyph icons[]={Glyph::Move,Glyph::Orbit,Glyph::Pan};
     const char *names[]={"tool-move-object","tool-orbit-camera","tool-pan-camera"};
     for(int i=0;i<3;++i){auto *action=view->addAction(toolIcon(icons[i]),labels[i]);action->setObjectName(names[i]);action->setCheckable(true);action->setChecked(i==0);cameraTools->addAction(action);
-        action->setToolTip(i==0?tr("Drag the item in Planner. In Free, drag an arrow for one axis or a square for two. T opens the wheel. Ctrl+T opens exact input."):i==1?tr("Orbit with the middle mouse button by default. Change it in Preferences under Navigation."):tr("Drag to pan. By default Shift and the middle button also pan. Scroll to zoom."));
+        action->setToolTip(i==0?tr("Drag the item in Planner. In Free, drag an arrow for one axis or a square for two."):i==1?tr("Orbit with the middle mouse button by default. Change it in Preferences under Navigation."):tr("Drag to pan. By default Shift and the middle button also pan. Scroll to zoom."));
         connect(action,&QAction::triggered,this,[this,i] {
             if(auto *brush=findChild<QAction *>("paint-wall-side"))brush->setChecked(false);
             m_viewport->setInteractionTool(i);
@@ -1188,16 +1189,17 @@ void Window::actions() {
     m_viewport->addAction(grab);
     auto syncGrab=[this,grab]{grab->setEnabled(!m_document.selectedObject().isEmpty());};
     connect(&m_document,&Document::selectionChanged,this,syncGrab);syncGrab();
-    auto *wheel=edit->addAction(outlineIcon("transform"),tr("Transform wheel"),QKeySequence("T"),this,[this,turn,transformAction,moveTool]{
+    auto *hold=new RadialHold(this);
+    auto *wheel=edit->addAction(outlineIcon("transform"),tr("Transform wheel"),QKeySequence("T"),this,[this,turn,transformAction,moveTool,hold]{
         if(auto *palette=findChild<QAction *>("open-wall-palette");palette && palette->isEnabled()){
             palette->trigger();return;
         }
         if(m_document.selectedObject().isEmpty()){
             QWidget *canvas=m_mode==ViewMode::Plan?static_cast<QWidget *>(m_plan):static_cast<QWidget *>(m_viewport);
-            m_viewport->openTransformWheel(turn,transformAction,moveTool,canvas);return;
+            m_viewport->openTransformWheel(turn,transformAction,moveTool,canvas,hold->gesture());return;
         }
         if(m_mode==ViewMode::Plan)setViewMode(m_last3D);
-        m_viewport->openTransformWheel(turn,transformAction,moveTool);
+        m_viewport->openTransformWheel(turn,transformAction,moveTool,nullptr,hold->gesture());
     });
     wheel->setObjectName("transform-wheel-action");
     auto *copyItem=edit->addAction(outlineIcon("cube-plus"),tr("Duplicate furniture"),QKeySequence("Ctrl+D"),this,[this,moveTool]{
@@ -1244,12 +1246,17 @@ void Window::actions() {
     brush->setObjectName("paint-wall-side");
     brush->setIcon(kritaToolIcon("krita_tool_freehand"));
     brush->setCheckable(true);
-    auto *palette=paint->addAction(tr("Wall palette…"),m_viewport,&Viewport::showWallPalette);
+    auto *palette=paint->addAction(tr("Wall palette…"),this,[this,hold]{m_viewport->showWallPalette(hold->gesture());});
     palette->setObjectName("open-wall-palette");
     palette->setIcon(kritaToolIcon("config-popup-palette"));
     palette->setShortcut(QKeySequence("Q"));
     palette->setShortcutContext(Qt::WindowShortcut);
     palette->setEnabled(false);
+    hold->bind(wheel,palette);
+    // A single physical press must not toggle a panel or restart an edit.
+    // Text fields, navigation, undo/redo and wheel arrows still repeat.
+    for(auto *action:{library,properties,outliner,tools,focus,turn,grab,copyItem,brush,grid,
+                       datumVisibility,interior,soft,render,transformAction})action->setAutoRepeat(false);
     auto *canvas=paint->addAction(outlineIcon("rectangle"),tr("Wall canvas"),m_viewport,&Viewport::openWallCanvas);
     canvas->setObjectName("open-wall-canvas");canvas->setEnabled(false);
     canvas->setToolTip(tr("Select a wall side to edit it flat. Double-click opens the palette."));
@@ -1279,7 +1286,7 @@ void Window::actions() {
                 tr("3D   Middle drag orbits. Shift + middle drag pans. Right-click for actions. Click an axis to align the view or drag the navigator to orbit."),
                 tr("3D Planner   Click to select. Alt-click switches lights. Drag to place. Hold Ctrl for smooth movement on the same surface. Hold Alt while dragging a rug onto a wall to hang it. The wheel rotates held furniture or adjusts a mount gap."),
                 tr("Free   Alt+2 changes placement mode. Drag a Move arrow or plane. G starts a move, X, Y or Z locks the axis. R rotates. Enter confirms and Esc cancels."),
-                tr("T opens the transform wheel, Ctrl+T opens exact input. Double-click while painting to open the wall palette. Change shortcuts in Help → Controls.")
+                tr("Hold T, point to a command and release. Release in the centre to cancel. Ctrl+T opens exact input. While painting, hold Q for brushes or double-click to keep the palette open. Change shortcuts in Help → Controls.")
             }.join(QStringLiteral("\n\n")));
     });
 }

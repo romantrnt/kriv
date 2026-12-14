@@ -27,7 +27,7 @@ Draw a room from inside measurements, build a constrained part and place it besi
 
 *Live Rendered view in the 0.8.0 Linux build `9a5e2156`. Follow the sunlight across the floor, then switch on the table lamps without moving the camera.*
 
-- Drag furniture and roll the wheel to turn it. In Free, the Move arrows constrain one axis and the squares constrain two. Open **T** for context tools or **Ctrl+T** for coordinates. Hold **Ctrl** during a drag to move between grid lines. The floor or tabletop still supports the item and collisions still block the drop. Release **Ctrl** to snap again.
+- Drag furniture and roll the wheel to turn it. In Free, the Move arrows constrain one axis and the squares constrain two. Hold **T** for context tools or press **Ctrl+T** for coordinates. Hold **Ctrl** during a drag to move between grid lines. The floor or tabletop still supports the item and collisions still block the drop. Release **Ctrl** to snap again.
 - **Alt+1** swaps Plan and the last 3D view. **Alt+2** switches Free and Planner. **Alt+3** compares the current view with Rendered. **Alt+4** hides or restores the handles of an active section. Toggle material, geometry and light nodes with **Shift+M**, **Shift+G** and **Shift+L**.
 - In **Properties**, aim a light down, forward or up. The beam turns with the fixture. Choose **Ember diffuser** for orange-red light on just this item. **Original light** restores its own emitters. [Lighting and catalogue settings](docs/INTERIOR_RENDER.md#light-distribution)
 - Double-click while painting to bring the palette to your pointer. **Wall canvas** lays the face flat. Press **Esc** to see your strokes in the room.
@@ -105,8 +105,8 @@ A current OpenGL 3.3 driver is required for 3D. The separate `render/cycles.exe`
 ## First project
 
 1. **Ctrl+N** opens room templates with inside measurements or an empty model. **D** draws a custom outline. Click an edge dimension to type a length. **P** draws partitions and **O** places doors. **Shift+D** checks door swing. **Shift+P** checks passages.
-2. Select furniture and choose **Modeling**. **Free** permits unconstrained placement. **G**, then **X/Y/Z**, moves along an axis. **Planner** adds snapping, support-height and fit checks. Hover a small lamp over a table and inspect the proposed surface and height before releasing. **T** opens the transform wheel. **Ctrl+T** opens exact placement.
-3. Choose **Materials** for a studio preview. Use **Paint wall side**, select a face and press **Q** for colour, size, opacity, five presets and fill. **View → Material nodes…** and **Geometry nodes…** open the supported object graphs. **Shift+L** opens lighting nodes.
+2. Select furniture and choose **Modeling**. **Free** permits unconstrained placement. **G**, then **X/Y/Z**, moves along an axis. **Planner** adds snapping, support-height and fit checks. Hover a small lamp over a table and inspect the proposed surface and height before releasing. Hold **T**, point to a sector and release. Release at the centre to cancel. **Ctrl+T** opens exact placement.
+3. Choose **Materials** for a studio preview. Use **Paint wall side**, select a face and hold **Q** to pick a brush. Double-click to keep colour, size, opacity, presets and fill open. **View → Material nodes…** and **Geometry nodes…** open the supported object graphs. **Shift+L** opens lighting nodes.
 4. **View → Place camera** sets position and direction in Plan. **View → Save camera view** stores one framing/lens setup with the document. **F12** renders a PNG locally in a kit containing Cycles. **Ctrl+,** opens preferences.
 
 **L** toggles Library independently of **Shift+T** for editor tools. The three switches beside Render restore Library, Scene and Properties. **System** follows desktop appearance. **Light** and **Graphite** are persistent overrides. The node canvas has its own grid toggle.

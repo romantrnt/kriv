@@ -142,14 +142,24 @@
     slide(pin+turn.mapVector({.129f,.674f,.156f}),pin+turn.mapVector({.129f,.58f,.092f}),flagKey);
     // A wall sconce can move from a real finished wall onto the shelf
     // without changing the click-to-switch and Alt-select gestures.
+    // A window on the same run, with a seat below its sill. Both light
+    // states and every stage of the hand-off use the same camera and room.
+    check(d.setOpening({0,-1,true},{{"offset",2.22},{"width",1.8},{"height",1.3},{"sill",.98}},&error)
+          && d.place(d.candidate("sofa",{2.22,.83})) && d.place(d.candidate("plant",{3.84,.76})),
+          "furnish the window bay clear of the sconce");
+    auto *windowLight=w.findChild<QToolButton *>("direct-window-light");
+    check(windowLight && windowLight->isVisible() && !windowLight->isChecked(),"viewport light command available");
+    QTest::mouseClick(windowLight,Qt::LeftButton);
+    check(d.room().contains("windowLook") && v->interiorLighting(),"window light applies in the working viewport");
+    d.setLighting(2);
     panel(light,{0,.09f,.01f},{.11f,.18f,.02f},ink);
     panel(light,{0,.095f,.085f},{.026f,.028f,.145f},brass);
     panel(light,{0,.17f,.14f},{.13f,.16f,.1f},{.84f,.65f,.31f});
     auto sconce=load("Brass sconce",light);
     sconce.item["on"]=true;
     sconce.item["behavior"]=QJsonObject{{"type","light"},{"mount","wall"},{"anchorSource","material"},
-        {"defaultOn",true},{"emitters",QJsonArray{QJsonObject{{"position",QJsonArray{.5,.6,1.}},
-        {"direction",QJsonArray{0,0,1}},{"coneDegrees",65.},{"color","#ffe7bc"},{"intensity",2.}}}}};
+        {"defaultOn",true},{"emitters",QJsonArray{QJsonObject{{"position",QJsonArray{.5,.33,.74}},
+        {"direction",QJsonArray{0,-1,-.16}},{"coneDegrees",96.},{"color","#ffe7bc"},{"intensity",2.}}}}};
     check(v->placeCamera({4.55,4.1},{4.55,0},.995),"aim at a visible finished wall");
     QTest::qWait(150);
     const auto wallPin=v->rect().center();
@@ -178,9 +188,11 @@
     check(d.setThickness(.24,&error) && near(object(lampKey)["wallAnchor"].toObject()["gap"].toDouble(),.005),
           "wall changes retain the exact sconce offset");
     d.undo.undo();check(d.data()==lampRoom,"undo the wall and its spaced sconce together");
-    check(v->placeCamera({5.05,4.37},{4.15,1.65},.96),"wall sconce and open shelves in one view");
+    check(v->placeCamera({5.05,4.37},{3.86,1.65},1.06),"wall sconce and open shelves in one view");
     d.select({});QTest::qWait(150);
     frame("support-mount-wall-light.png");
+    const auto wallOn=v->grabFramebuffer();
+    check(!wallOn.isNull(),"the live scene has a framebuffer");
     const auto fixedLamp=object(lampKey);
     const auto fromLamp=target({float(fixedLamp["x"].toDouble()),float(fixedLamp["y"].toDouble()+.17),
                                float(fixedLamp["z"].toDouble()+.09)});
@@ -206,6 +218,10 @@
     check(d.data()==lampRoom && v->placementPreview().isEmpty(),"Esc cancels side remount and gap together");
     pull();
     const auto finalLink=v->placementPreview()["restsOn"].toObject();
+    frame("support-mount-live.png");
+    const auto live=v->grabFramebuffer();
+    check(d.data()==lampRoom && v->placementPreview()["restsOn"]==finalLink,
+          "the held light stays on the prospective face without committing");
     QTest::mouseRelease(v,Qt::LeftButton,{},toLamp);QTest::keyRelease(v,Qt::Key_Control);QTest::qWait(100);
     check(object(lampKey)["restsOn"]==finalLink && d.lightState(lampKey).value_or(false),
           "release commits the exact side preview without switching off");
@@ -214,13 +230,58 @@
     const auto lampCentre=QVector3D(float(lampPose["x"].toDouble()),float(lampPose["y"].toDouble()+.17),
                                     float(lampPose["z"].toDouble()))+outward*.055f;
     d.select({});frame("support-mount-shelf-light.png");
+    const auto shelfOn=v->grabFramebuffer();
+    // Read irradiance on actual receivers well below the mounting plate.
+    // Positions are world points, never hard-coded screenshot coordinates.
+    const auto wallProbe=target({4.55f,.68f,.10f});
+    const auto sideProbe=target(centre+turn.mapVector({.75f,.46f,.025f}));
+    const auto red=[&](const QImage &buffer,QPoint probe){
+        const QPoint at(qRound(probe.x()*double(buffer.width())/v->width()),
+                        qRound(probe.y()*double(buffer.height())/v->height()));
+        const auto area=QRect(at-QPoint(5,5),QSize(11,11)).intersected(buffer.rect());
+        if(area.isEmpty())return -1;
+        int sum=0;
+        for(int y=area.top();y<=area.bottom();++y)
+            for(int x=area.left();x<=area.right();++x)sum+=qRed(buffer.pixel(x,y));
+        return sum/(area.width()*area.height());
+    };
+    const auto wallA=red(wallOn,wallProbe),wallB=red(live,wallProbe),wallC=red(shelfOn,wallProbe);
+    const auto sideA=red(wallOn,sideProbe),sideB=red(live,sideProbe),sideC=red(shelfOn,sideProbe);
+    qInfo()<<"Live receiver red: wall"<<wallProbe<<wallA<<wallB<<wallC
+           <<"panel"<<sideProbe<<sideA<<sideB<<sideC;
+    check(wallB>=0 && sideA>=0 && wallA>wallB+4 && wallA>wallC+4 && sideB>sideA+4 && sideC>sideA+4,
+          "the wall loses the beam and the shelf receives it before mouse release");
+    d.setLighting(1);d.select({});frame("support-mount-overcast.png");
+    check(v->grabFramebuffer()!=shelfOn,"cool and warm light differ at a fixed composition");
+    d.undo.undo();check(d.data()==lampSide,"restore the warm composition without changing the mount");
     QTest::mouseClick(v,Qt::LeftButton,Qt::AltModifier,target(lampCentre));
     check(d.selection()==lampKey && d.data()==lampSide,"Alt selects the remounted light without toggling");
     QTest::mouseClick(v,Qt::LeftButton,{},target(lampCentre));
     check(!d.lightState(lampKey).value_or(true),"short click still switches a mounted light");
+    d.select({});QTest::qWait(1250);frame("support-mount-off.png");
+    check(red(v->grabFramebuffer(),sideProbe)+4<sideC,"turning off removes reflected light below the socket");
     d.undo.undo();check(d.data()==lampSide,"restore light independently of mounting");
     d.undo.undo();check(d.data()==lampRoom,"undo back to the original wall");
+    d.select({});frame("support-mount-undo.png");
+    const auto undone=v->grabFramebuffer();
+    check(std::abs(red(undone,wallProbe)-wallA)<=2 && std::abs(red(undone,sideProbe)-sideA)<=2,
+          "Undo restores both illuminated and unlit receivers");
     d.undo.redo();check(d.data()==lampSide,"redo exact bracket pose");
+    d.select({});
+    const auto start=v->rect().center();
+    QTest::mousePress(v,Qt::MiddleButton,{},start);
+    auto previous=v->grabFramebuffer();
+    int changedFrames=0;
+    for(int step=1;step<=6;++step){
+        QTest::mouseMove(v,start+QPoint(-step*3,-step),25);
+        const auto next=v->grabFramebuffer();
+        if(!next.isNull() && previous!=next)++changedFrames;
+        previous=next;
+    }
+    QTest::mouseRelease(v,Qt::MiddleButton,{},start+QPoint(-18,-6));
+    check(changedFrames>=4 && d.data()==lampSide,"orbit redraws a lit mount without editing its pose");
+    frame("support-mount-orbit.png");
+    w.setViewMode(ViewMode::MaterialPreview);
     auto contactTest=[&](const QVector<Vertex> &mesh,const char *why,bool accepted=false){
         d.newModel();check(d.newRoom({{0,0},{7,0},{7,5},{0,5}},&error),"contact test");
         check(d.placeFurniture(load("Panel",mesh),QPointF(3,2.5),&error),"place test panel");

@@ -112,7 +112,14 @@
     d.setPlannerPlacement(true);
     // Grab a supported stack from above. Both the old object and its load
     // must be ignored by the picker, so the cloth underneath remains hittable.
+    auto *sun=w.findChild<QAction *>("window-light");
+    check(sun && !sun->isChecked(),"table starts in neutral light");
+    sun->trigger();
+    check(v->interiorLighting(),"inspect contacts in the working viewport");
+    const auto litDesk=d.data();
+    d.select(deskId);v->frameSelection();d.select({});
     v->axisView(1,1);QTest::qWait(200);
+    frame("support-contacts-rest.png");
     const auto grip=v->project({3.6f,.82f,3.18f}).toPoint();
     const auto slide=v->project({3.44f,.82f,3.63f}).toPoint();
     QTest::mousePress(v,Qt::LeftButton,{},grip);QTest::mouseMove(v,slide,70);
@@ -120,12 +127,15 @@
     const auto carried=v->placementPreview();
     qInfo()<<"Support drag"<<d.selection()<<carried;
     check(d.selection()==bookId && carried["restsOn"].toObject()["id"]==clothId &&
-          near(carried["y"].toDouble(),.764) && d.canPlace(carried) && d.data()==afterCarry,
+          near(carried["y"].toDouble(),.764) && d.canPlace(carried) && d.data()==litDesk,
           "precision drag keeps the stack on the selected support");
     frame("support-preview.png");
     QTest::keyClick(v,Qt::Key_Escape);QTest::keyRelease(v,Qt::Key_Control);
     QTest::mouseRelease(v,Qt::LeftButton,{},slide);QTest::qWait(70);
-    check(d.data()==afterCarry && v->placementPreview().isEmpty(),"Esc restores the entire surface preview");
+    check(d.data()==litDesk && v->placementPreview().isEmpty(),"Esc restores the entire surface preview");
+    d.select({});frame("support-contacts-cancel.png");
+    d.undo.undo();check(d.data()==afterCarry,"leave the lit tabletop test without changing the saved room");
+    w.setViewMode(ViewMode::MaterialPreview);v->fit();
     // Alt replaces the model actually under the pointer, without moving
     // the current selection or touching the document during preview.
     const auto oldSeat=d.objects().at(4).toObject();

@@ -71,6 +71,9 @@ int runPreferencesSmoke(Window &w,const QString &directory) {
                  "New project applies Planner and Grid while leaving the Plan entry intact");
         };
         if(phase=="startup-seed"){
+            quickCatalog->setCurrentRow(2);
+            auto *selected=quickCatalog->currentItem();
+            need(selected,"catalog selection exists before changing profile defaults");
             bool visited=false;
             QTimer::singleShot(100,&w,[&]{
                 auto *dialog=qobject_cast<QDialog *>(QApplication::activeModalWidget());
@@ -89,8 +92,9 @@ int runPreferencesSmoke(Window &w,const QString &directory) {
             need(visited && userPreference("viewport/defaultPlacement").toString()=="planner" &&
                  userPreference("catalog/defaultDensity").toString()=="grid","ordinary Preferences persist both defaults");
             need(placementDefault->isChecked()==originalPlacement && gridActive()==originalGrid &&
+                 quickCatalog->currentItem()==selected &&
                  w.document().data()==document && w.document().undo.index()==undo,
-                 "saving defaults does not mutate the current workspace or document");
+                 "saving defaults preserves active layout, catalog selection, model and Undo");
             return 0;
         }
         if(phase=="startup-check"){

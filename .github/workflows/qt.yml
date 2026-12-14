@@ -165,7 +165,7 @@ jobs:
             (
               set -e
               export KRIV_PREFERENCES_QA=1 XDG_CONFIG_HOME="$RUNNER_TEMP/profile-startup-defaults"
-              KRIV_PREF_PHASE=startup-seed timeout 45 ./run.sh --verify-workspace "$RUNNER_TEMP/kriv-defaults-seed"
+              KRIV_PREF_PHASE=startup-seed timeout 45 ./run.sh --verify-workspace "$RUNNER_TEMP/kriv-defaults-seed" &&
               KRIV_PREF_PHASE=startup-check timeout 45 ./run.sh --verify-workspace "$RUNNER_TEMP/kriv-defaults-check"
             ) || { echo "::error::Startup defaults did not survive restart"; failed=1; }
             KRIV_DECOR_QA=1 scenario textiles --verify-workspace

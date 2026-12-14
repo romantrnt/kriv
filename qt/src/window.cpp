@@ -264,8 +264,11 @@ public:
     void detachLibrary(const QString &manifest) { m_libraries.remove(manifest); }
     QStringList libraries() const { return m_libraries.keys(); }
     const auto &attached() const {return m_libraries;}
-    int refreshLibraries(QComboBox &category) {
+    void refreshBuiltInUnits() {
         for(int i=0;i<m_builtInCount;++i){const auto &entry=catalog()[i];item(i)->setToolTip(tr("%1 × %2 × %3  (W × D × H)").arg(displayLength(entry.width),displayLength(entry.depth),displayLength(entry.height)));}
+    }
+    int refreshLibraries(QComboBox &category) {
+        refreshBuiltInUnits();
         const auto last=category.currentData().toString();
         QSet<QString> categories;
         QVector<LibraryAsset> assets;
@@ -596,11 +599,24 @@ void Window::applyUserPreferences() {
     if(auto *grid=findChild<QAction *>("show-grid"))grid->setChecked(userPreference("viewport/grid").toBool());
     if(auto *axes=findChild<QAction *>("show-datums"))axes->setChecked(userPreference("viewport/datums").toBool());
     if(m_recoveryTimer)m_recoveryTimer->setInterval(int(preferenceNumber("recovery/idleMs",250,60000)));
+    m_catalog->refreshBuiltInUnits();
     if(m_rememberWorkspace){
-        const auto wanted=enabledManifests(QSettings());
-        for(const auto &path:m_catalog->libraries())if(path!=studio::Model::manifestPath() && !wanted.contains(path))m_catalog->detachLibrary(path);
-        for(const auto &path:wanted.first(std::min<qsizetype>(32,wanted.size())))if(!m_catalog->libraries().contains(path)){QString error;auto library=loadAssetLibrary(path,error);if(library)m_catalog->attachLibrary(path,std::move(*library));}
-        m_catalog->refreshLibraries(*m_catalogCategory);
+        auto wanted=enabledManifests(QSettings());
+        wanted=wanted.first(std::min<qsizetype>(32,wanted.size()));
+        const auto loaded=m_catalog->libraries();
+        bool librariesChanged=false;
+        for(const auto &path:loaded)if(path!=studio::Model::manifestPath() && !wanted.contains(path)){
+            m_catalog->detachLibrary(path);librariesChanged=true;
+        }
+        for(const auto &path:wanted)if(!loaded.contains(path)){
+            QString error;
+            if(auto library=loadAssetLibrary(path,error)){
+                m_catalog->attachLibrary(path,std::move(*library));librariesChanged=true;
+            }
+        }
+        // Profile changes that do not add/remove assets must not recreate
+        // catalog rows and discard the current scroll or selection.
+        if(librariesChanged)m_catalog->refreshLibraries(*m_catalogCategory);
     }
     syncPlannerActions();
     m_plan->update();m_viewport->update();

@@ -632,16 +632,27 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         changeMode(true);
         auto *tools=window.findChild<QWidget *>("viewport-toolbar");
         auto *librarySwitch=window.findChild<QToolButton *>("switch-library");
-        auto *move=window.findChild<QToolButton *>("quick-tool-move-object");
+        auto *railMove=window.findChild<QToolButton *>("quick-tool-move-object");
+        auto *shelfMove=window.findChild<QToolButton *>("direct-tool-move-object");
+        auto *orbit=window.findChild<QToolButton *>("quick-tool-orbit-camera");
+        const auto objectToolAvailable=[&] {
+            if(!railMove || !shelfMove || !orbit || !orbit->isVisible())return false;
+            auto *target=shelfMove->isVisible()?shelfMove:railMove;
+            return railMove->defaultAction()==shelfMove->defaultAction() &&
+                target->defaultAction()==window.findChild<QAction *>("tool-move-object") &&
+                (shelfMove->isVisible()!=railMove->isVisible()) &&
+                target->isEnabled() && target->visibleRegion().contains(target->rect().center());
+        };
         auto *draw=window.findChild<QToolButton *>("quick-tool-room");
         auto *treeNow=window.findChild<QTreeWidget *>("scene-tree");
-        require(tools && move && move->isVisible() && draw && !draw->isVisible() && librarySwitch &&
-                librarySwitch->isVisible() && catalog->isVisible(),"Planner has spatial tools and independent library");
+        require(tools && draw && !draw->isVisible() && librarySwitch &&
+                librarySwitch->isVisible() && catalog->isVisible() && wait(objectToolAvailable,1000),
+                "Planner has one reachable Move, spatial camera tools and an independent library");
         require(treeNow && treeNow->currentItem() && treeNow->currentItem()->data(0,Qt::UserRole).toString()==selection &&
                 roomContext->currentIndex()==1,"canvas selection reaches Scene and Item");
         QTest::mouseClick(librarySwitch,Qt::LeftButton);
         QTest::qWait(80);
-        require(!catalog->isVisible() && move->isVisible(),"closing Library leaves 3D controls available");
+        require(!catalog->isVisible() && wait(objectToolAvailable,1000),"closing Library leaves 3D controls available");
         QTest::mouseClick(librarySwitch,Qt::LeftButton);
         QTest::qWait(80);
         click("toggle-viewport-tools");
@@ -671,6 +682,8 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
         editHeight(false);
         require(doc.data()==start && doc.undo.index()==index,"Planner rejects an above-ceiling move without mutations");
         changeMode(false);
+        require(wait(objectToolAvailable,1000) && railMove->isVisible() && !shelfMove->isVisible(),
+                "Free restores Move to the rail with no duplicate object shelf");
         auto expected=doc.selectedObject();
         expected.insert("y",7.1234);
         editHeight(true);

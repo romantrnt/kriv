@@ -1,0 +1,41 @@
+name: Test existing Kriv 0.8.0 Windows Setup without rebuilding
+on:
+  push:
+    branches: ['qa/windows-candidate-2837d8e8-20261214']
+    paths: ['.github/workflows/windows-existing-080-qa.yml', '.github/scripts/test-existing-windows-080.ps1']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  existing-setup:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Download the unchanged accepted Setup and the 0.7 upgrade fixture
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 49183668718 --repo romantrnt/kriv --name kriv-windows-installer-candidate-2837d8e8a9a83f4ebb32481c3b5d3a9e88826241 --dir current
+          if ($LASTEXITCODE -ne 0) {throw "Current Setup download failed"}
+          gh run download 49157946821 --repo romantrnt/kriv --pattern "kriv-windows-installer-candidate-*" --dir previous
+          if ($LASTEXITCODE -ne 0) {throw "Old upgrade fixture download failed"}
+      - name: Fresh install, native Start Menu window, upgrade and project preservation
+        shell: pwsh
+        run: |
+          $current=@(Get-ChildItem current -Recurse -Filter "*setup.exe")
+          $previous=@(Get-ChildItem previous -Recurse -Filter "*setup.exe")
+          if ($current.Count -ne 1 -or $previous.Count -ne 1) {throw "Ambiguous fixture"}
+          New-Item -ItemType Directory evidence | Out-Null
+          ./.github/scripts/test-existing-windows-080.ps1 -Installer $current[0].FullName -PreviousInstaller $previous[0].FullName -Output evidence/native-window-install-check.json -AllowInstall
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: windows-native-window-check-2837d8e8
+          path: evidence/native-window-install-check.json
+          if-no-files-found: warn
+          retention-days: 7

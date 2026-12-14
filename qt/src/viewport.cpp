@@ -28,6 +28,7 @@
 #include "plan.hpp"
 #include "light_graph.hpp"
 #include "viewport_lights.hpp"
+#include "fixture_diffuser.hpp"
 #include "KoTriangleColorSelector.h"
 #include "kis_popup_palette.h"
 #include "radial_motion.hpp"
@@ -524,6 +525,9 @@ uniform vec3 modelOffset;
 uniform mat4 turnModel;
 uniform vec2 screenShift;
 uniform vec4 timberFrame;
+uniform mat4 diffuserFrame;
+uniform int diffuserCount;
+centroid out vec3 vUnit;
 out vec3 vPos;
 out vec3 vNormal;
 out vec3 vColor;
@@ -533,6 +537,7 @@ flat out float vSurface;
 void main() {
  vPos=(turnModel*vec4(position,1.0)).xyz+modelOffset; vNormal=mat3(turnModel)*normal; vColor=color; vTexCoord=texCoord; vSurface=surface;
  // Start from the resting pose, before turnModel and drag translation.
+ if(diffuserCount>0)vUnit=(diffuserFrame*vec4(position,1.)).xyz;
  if(dot(timberFrame.zw,timberFrame.zw)>.5) {
     vec2 p=position.xz-timberFrame.xy;
     vTexCoord=mat2(timberFrame.z,timberFrame.w,-timberFrame.w,timberFrame.z)*p;
@@ -589,6 +594,9 @@ uniform int lamps;
 uniform vec4 lampPositions[8];
 uniform vec4 lampCones[8]; // xyz world-space outgoing axis, w outer half-angle cosine, -1 for omni
 uniform vec3 lampTints[8];
+centroid in vec3 vUnit;
+uniform int diffuserCount;
+uniform vec3 diffuserMin[8],diffuserMax[8],diffuserSource[8],diffuserTint[8];
 uniform int contactCount;
 uniform vec4 contactFootprint[32];
 uniform vec4 contactFrame[32]; // orientation xy, receiver height in metres, softness in metres
@@ -831,6 +839,21 @@ void main() {
         illuminated+=base*warm*vec3(1.48,1.14,.84)*beam;
      }
    }
+   // Match the exact material run and the authored region. An opaque
+   // housing can share a material with the shade without glowing itself.
+   for(int i=0;i<diffuserCount;++i) {
+       vec3 lo=vUnit-diffuserMin[i],hi=diffuserMax[i]-vUnit;
+       if(all(greaterThanEqual(min(lo,hi),vec3(-.0001)))) {
+           float detail=.76+.24*dot(base,vec3(.2126,.7152,.0722));
+           // A longer optical path at grazing angles attenuates the tint.
+           // Vary it across the diffuser instead of clipping it to a flat disc.
+           vec3 ray=vUnit-diffuserSource[i];
+           float falloff=.40/(.18+dot(ray,ray));
+           float facing=abs(dot(n,normalize(cameraPosition-vPos)));
+           float transmission=.10+1.20*facing*facing;
+           illuminated+=diffuserTint[i]*detail*falloff*transmission*sqrt(lampGain);
+       }
+   }
    if(vSurface==2.0) illuminated+=base*.72*lampGain;
    if(vSurface==3.0) illuminated=lighting==2?vec3(.085,.13,.23):mix(base,vec3(.81,.89,.96),.72);
  }
@@ -1014,6 +1037,8 @@ struct Viewport::Graphics final : QOpenGLFunctions_3_3_Core {
     QOpenGLVertexArrayObject array,carriedArray,gridArray;
     QOpenGLShaderProgram mesh,depth,grid;
     QHash<qint64,GLuint> textures;
+    QHash<QString,FixtureDiffusers> diffusers;
+    FixtureDiffusers carriedDiffusers;
     GLuint shadowFramebuffer=0,shadowTexture=0;
 };
 Viewport::Viewport(Document &document,QWidget *parent)
@@ -1407,6 +1432,7 @@ void Viewport::rebuild() {
     m_vertices.clear();
     m_batches.clear();
     m_surfaces.clear();
+    if(m_gl)m_gl->diffusers.clear();
     auto oldArt=std::move(m_artwork);m_artwork.clear();
     QHash<QString,int> appearanceOffsets;
     const auto room=m_document.room();
@@ -1525,6 +1551,10 @@ void Viewport::rebuild() {
         }
         m_batches.append({start,int(m_vertices.size())-start,{},false,item.value("id").toString()});
         m_batches.last().timber=timberFrame(item);
+        if(m_gl && catalogLight(item)){
+            auto shade=fixtureDiffusers(item);
+            if(!shade.patches.isEmpty())m_gl->diffusers.insert(m_batches.last().object,std::move(shade));
+        }
     }
     auto previousPaint=std::move(m_wallMaterials);
     m_wallMaterials.clear();
@@ -1733,15 +1763,48 @@ GLuint Viewport::textureFor(const SurfaceTexture &texture) {
     m_gl->textures.insert(key,handle);
     return handle;
 }
+static bool showsFixtureLights(ViewMode shading,bool planner,bool catalogueOnly) {
+    // The Free material rig is neutral; Planner also previews local light.
+    return shading==ViewMode::Rendered || (shading==ViewMode::MaterialPreview && planner && !catalogueOnly);
+}
+
 void Viewport::drawScene(bool shadow,const QString &marked,const QHash<QString,int> *receivers,int markedWall) {
     auto &program=shadow?m_gl->depth:m_gl->mesh;
     const auto receiverUniform=receivers?program.uniformLocation("mountReceiver"):-1;
     const auto timberUniform=shadow?-1:program.uniformLocation("timberFrame");
-    auto materials=[&](const QVector<MaterialRun> &runs,const QVector<SurfaceMaterial> &surfaces){
+    const bool liveLamps=!shadow && showsFixtureLights(m_shading,m_document.plannerPlacement(),m_catalogueOnly);
+    const auto diffuserUniform=shadow?-1:program.uniformLocation("diffuserCount");
+    if(!shadow)program.setUniformValue(diffuserUniform,0);
+    int lastCount=0;
+    auto materials=[&](const QVector<MaterialRun> &runs,const QVector<SurfaceMaterial> &surfaces,
+                       const FixtureDiffusers *shade){
         const bool shaded=m_shading==ViewMode::MaterialPreview || m_shading==ViewMode::Rendered;
         m_gl->glActiveTexture(GL_TEXTURE1);
+        int occurrences[8]{};
         for (const auto &run : runs) {
             const auto *look=run.surface>=0 && run.surface<surfaces.size()?&surfaces[run.surface]:nullptr;
+            if(shade || lastCount){
+                int count=0;
+                if(shade && look){
+                    QVector3D low[8],high[8],source[8],tint[8];
+                    for(int i=0;i<shade->patches.size() && i<8;++i){
+                        const auto &patch=shade->patches.at(i);
+                        if(patch.material!=look->name)continue;
+                        if(patch.occurrence>=0 && occurrences[i]++!=patch.occurrence)continue;
+                        low[count]=patch.low;high[count]=patch.high;
+                        source[count]=patch.source;tint[count++]=patch.radiance;
+                    }
+                    if(count){
+                        program.setUniformValue("diffuserFrame",shade->unitBox);
+                        program.setUniformValueArray("diffuserMin",low,count);
+                        program.setUniformValueArray("diffuserMax",high,count);
+                        program.setUniformValueArray("diffuserSource",source,count);
+                        program.setUniformValueArray("diffuserTint",tint,count);
+                    }
+                }
+                if(count!=lastCount)program.setUniformValue(diffuserUniform,count);
+                lastCount=count;
+            }
             const auto texture=look && shaded?textureFor(look->texture):0;
             m_gl->glBindTexture(GL_TEXTURE_2D,texture);
             program.setUniformValue("textured",texture!=0);
@@ -1801,8 +1864,13 @@ void Viewport::drawScene(bool shadow,const QString &marked,const QHash<QString,i
         if(receiverUniform>=0)
             program.setUniformValue(receiverUniform,batch.paintWall>=0?-1-batch.paintWall:receivers->value(batch.object,0));
         if(timberUniform>=0)program.setUniformValue(timberUniform,batch.timber);
+        const FixtureDiffusers *shade=nullptr;
+        if(liveLamps && !m_gl->diffusers.isEmpty() && !batch.object.isEmpty()){
+            const auto it=m_gl->diffusers.constFind(batch.object);
+            if(it!=m_gl->diffusers.cend())shade=&it.value();
+        }
         if(shadow)m_gl->glDrawArrays(GL_TRIANGLES,batch.first,batch.count);
-        else materials(batch.runs,m_surfaces);
+        else materials(batch.runs,m_surfaces,shade);
         // Reuse the source material runs and shadow pass without adding
         // any of the prospective copies to the picking/export mesh.
         if(!m_rowCopies.isEmpty() && batch.object==m_rowSeed.value("id").toString()){
@@ -1813,7 +1881,7 @@ void Viewport::drawScene(bool shadow,const QString &marked,const QHash<QString,i
                 const auto dz=copy["z"].toDouble()-m_rowSeed.value("z").toDouble();
                 program.setUniformValue("modelOffset",QVector3D(float(dx),0,float(dz)));
                 if(shadow)m_gl->glDrawArrays(GL_TRIANGLES,batch.first,batch.count);
-                else materials(batch.runs,m_surfaces);
+                else materials(batch.runs,m_surfaces,shade);
             }
         }
     }
@@ -1836,7 +1904,7 @@ void Viewport::drawScene(bool shadow,const QString &marked,const QHash<QString,i
         else {
             if(receiverUniform>=0)program.setUniformValue(receiverUniform,receivers->value(m_replacingId,0));
             if(timberUniform>=0)program.setUniformValue(timberUniform,timberFrame(m_preview,true));
-            materials(m_carriedRuns,m_carriedSurfaces);
+            materials(m_carriedRuns,m_carriedSurfaces,liveLamps?&m_gl->carriedDiffusers:nullptr);
         }
         m_gl->array.bind();
     }
@@ -1945,6 +2013,7 @@ void Viewport::paintGL() {
     m_gl->glViewport(0,0,qRound(width()*devicePixelRatioF()),qRound(height()*devicePixelRatioF()));
     const auto sceneLighting=m_shading==ViewMode::Rendered;
     const auto materials=sceneLighting || m_shading==ViewMode::MaterialPreview;
+    const auto liveLamps=showsFixtureLights(m_shading,m_document.plannerPlacement(),m_catalogueOnly);
     const auto wireframe=m_shading==ViewMode::Wireframe;
     const auto lighting=sceneLighting?room.value("lighting").toInt():0;
     auto background=materials?QColor("#353633"):QColor("#323940");
@@ -2042,8 +2111,8 @@ void Viewport::paintGL() {
     for(auto &t:tints)t={1.f,.64f,.29f};
     int index=0;
     auto litObjects=m_document.objects();
-    if(sceneLighting)for(const auto &copy:m_rowCopies)litObjects.append(copy);
-    if(sceneLighting && !m_preview.isEmpty()){
+    if(liveLamps)for(const auto &copy:m_rowCopies)litObjects.append(copy);
+    if(liveLamps && !m_preview.isEmpty()){
         if(m_replacingId.isEmpty() && (!m_carriedMesh.isEmpty() || m_duplicate))litObjects.append(m_preview);
         else if(m_moving || !m_replacingId.isEmpty()){
             auto group=m_replacingId.isEmpty()?m_document.placementGroup(m_preview):m_replacementPoses;
@@ -2156,7 +2225,7 @@ void Viewport::paintGL() {
         m_gl->mesh.setUniformValueArray("contactFootprint",contacts,contactCount);
         m_gl->mesh.setUniformValueArray("contactFrame",contactFrames,contactCount);
     }
-    if(sceneLighting){
+    if(liveLamps){
         const auto all=lightInstances(litObjects,m_document.data()["motions"].toArray());
         const auto active=all.size()<=8 || m_photoLight>=0?QJsonObject{}:
             !m_preview.isEmpty()?m_preview:m_document.selectedObject();
@@ -3268,6 +3337,7 @@ void Viewport::releaseCarry(){
     m_precision=m_hangRug=false;
     m_replacingId.clear();m_replacementPoses.clear();m_supportName.clear();
     m_carriedHung=false;m_carriedMesh={};m_carriedRuns={};m_carriedSurfaces={};m_carriedDirty=true;
+    if(m_gl)m_gl->carriedDiffusers={};
 }
 void Viewport::prepareCarry(const QMimeData &data){
     releaseCarry();
@@ -3281,6 +3351,7 @@ void Viewport::prepareCarry(const QMimeData &data){
         m_carriedHung=source->item.value("hung").toBool();
         auto item=source->item;item["angle"]=0;item["x"]=0;item["y"]=0;item["z"]=0;
         furniture(m_carriedMesh,m_catalog,item,&local);
+        if(m_gl)m_gl->carriedDiffusers=fixtureDiffusers(item);
     } else {
         auto item=m_document.candidate(QString::fromUtf8(data.data(FurnitureMime)),{});
         if(item.isEmpty())return;

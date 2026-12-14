@@ -22,9 +22,15 @@ the viewport. Compare with Rendered (Alt+3 by default) returns to the previous
 shading. Editing lighting in Plan keeps the 2D view. Window light adds controls
 for exposure, daylight and lamps. None of these previews starts a final render.
 
-Alt-click a linked lamp in 3D Planner or use the Item switch. Use Render image to
-choose a PNG path and render. Samples, threads and optical controls are under
-Advanced. This is the same final renderer in Planner, Shading and CAD.
+In 3D Planner, click a lamp to select it. Alt-click to switch it without
+changing your selection or camera; the Item switch does the same. In Material
+Preview, Planner adds local lamps to the studio rig. Free keeps a neutral
+studio preview. Rendered shows the room lighting in either mode. Wireframe
+and Solid are not lighting previews.
+
+Use Render image to choose a PNG path and render. Samples, threads and
+optical controls are under Advanced. This is the same final renderer in
+Planner, Shading and CAD.
 
 Advanced exposes vertical field of view, eye height, focus distance and f-stop.
 Focus target uses the selected object's centre, or the view target. Focus is in
@@ -37,6 +43,48 @@ holds the framing, field of view, focus and aperture. Saving over it or removing
 it supports Undo. Use **View → Recall camera view** from Plan or 3D after opening
 the file. Navigation alone never changes the bookmark. A wall edit can make an
 inside view inaccessible. Recalling it then leaves the current camera in place.
+
+## Imported lamps in the viewport
+
+A version 1 library can specify a luminous patch on a shade separately from
+the source that lights the room. For example, a neutral bulb behind a warm
+shade can have this entry in `behavior.emitters`:
+
+```json
+{
+  "position": [0.5, 0.69, 0.5],
+  "color": "#FFFFFF",
+  "intensity": 1.8,
+  "diffuser": {
+    "material": "Lacquer",
+    "materialOccurrence": 0,
+    "color": "#FF521F",
+    "strength": 0.85
+  }
+}
+```
+
+- `color` uses sRGB `#RRGGBB`; the light is evaluated in linear space.
+  The shade inherits the source colour if its own colour is omitted.
+- `material` matches the GLB material name exactly. Optional
+  `materialOccurrence` counts contiguous runs of that name in the imported
+  root from zero. Adjacent triangles in one material slot form a single run.
+  Omit the index to match all runs. The example leaves a pedestal in a later
+  run of the same lacquer unlit apart from reflected light.
+- To isolate part of a single run, add both `"min": [0, 0.57, 0]` and
+  `"max": [1, 1, 1]` inside `diffuser`. These local XYZ bounds use the same
+  unit box as `position`, with Y increasing from the base. Each minimum must
+  be less than the corresponding maximum. The bounds and run filter combine.
+- `strength` ranges from 0 to 4, default 1. The patch is active only while
+  the lamp is on. A missing patch or unmatched material leaves the original
+  surface alone; the light still illuminates the room. No tint is inferred
+  from furniture paint.
+
+The patch is a real-time material effect, not another point light. It does
+not change geometry, add lights to a scene export or bake emissive textures.
+The viewport still shades nearby objects with at most eight local sources.
+An imported lamp's behaviour is embedded in the project: replace an older
+instance from the updated library to pick up a changed catalogue profile.
 
 ## Saved scene lighting
 
@@ -101,6 +149,11 @@ the canonical public demo and an added synthetic partition; it exercises real
 menus, plan clicks, physical light clicks, Undo, save/reopen, CPU output and focus.
 `KRIV_INTERIOR_QUICK=1` reduces render resolution/samples for iteration, not quality
 claims. Final acceptance must use the packaged binary without that flag.
+
+For the native on/off comparison without a final render, run
+`KRIV_PLANNER_FIXTURE_QA=1 kriv-qt --verify-workspace DIR` with the default
+demo and a clean profile. This writes an original test GLB and compares
+the shade, pedestal and tabletop in the same live camera view.
 
 ### Light distribution
 

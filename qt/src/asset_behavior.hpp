@@ -45,6 +45,28 @@ inline bool validBeam(const QJsonObject &e) {
     }
     return sq>1e-10;
 }
+inline bool validFixtureTint(const QJsonValue &value){
+    const auto text=value.toString();
+    return text.size()==7 && text.startsWith('#') && QColor(text).isValid();
+}
+inline bool validDiffuser(const QJsonObject &mask){
+    const auto material=mask["material"].toString();
+    if(material.trimmed().isEmpty() || material.size()>512)return false;
+    if(mask.contains("color") && !validFixtureTint(mask["color"]))return false;
+    if(mask.contains("materialOccurrence") && mask["materialOccurrence"].toInt(-1)<0)return false;
+    if(mask.contains("strength")){
+        const auto value=mask["strength"].toDouble(-1.);
+        if(!std::isfinite(value) || value<0 || value>4)return false;
+    }
+    if(!mask.contains("min") && !mask.contains("max"))return true;
+    const auto lo=mask["min"].toArray(),hi=mask["max"].toArray();
+    if(lo.size()!=3 || hi.size()!=3)return false;
+    for(int i=0;i<3;i++){
+        const auto a=lo[i].toDouble(-1.),z=hi[i].toDouble(-1.);
+        if(!(0<=a && a<z && z<=1))return false;
+    }
+    return true;
+}
 inline bool validBehavior(const QJsonObject &b){
     if(b.contains("placement") && b.contains("mount") && b["placement"]!=b["mount"])return false;
     if(b["type"]=="decor" || (!b.contains("type") && b["placement"]=="wall")){
@@ -69,10 +91,10 @@ inline bool validBehavior(const QJsonObject &b){
         const auto light=entry.toObject();
         const auto p=light["position"].toArray();
         if(p.size()!=3 || !validBeam(light))return false;
+        if(light.contains("diffuser") && !validDiffuser(light["diffuser"].toObject()))return false;
         for(const auto v:p)if(!v.isDouble() || !std::isfinite(v.toDouble()) || v.toDouble()<0 || v.toDouble()>1)return false;
-        const auto colour=light["color"].toString();
         const auto intensity=light["intensity"].toDouble(-1.);
-        if(colour.size()!=7 || !colour.startsWith('#') || !QColor(colour).isValid() ||
+        if(!validFixtureTint(light["color"]) ||
            !std::isfinite(intensity) || intensity<0 || intensity>100)return false;
     }
     return true;

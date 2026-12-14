@@ -76,6 +76,7 @@ namespace kriv {
 #include "editor_edge_smoke.inc"
 #include "render_export_smoke.inc"
 #include "decor_smoke.inc"
+#include "planner_fixture_smoke.inc"
 // Deliver at the centre of the visible list, through the native Qt window.
 // A child that unexpectedly accepts the drag must not mask a broken route.
 static bool dropLocalJson(QWidget *surface,const QString &file){
@@ -133,6 +134,7 @@ int runWorkspaceSmoke(Window &window,const QString &directory) {
             runStudioProcesses(out);
             return 0;
         }
+        if(qEnvironmentVariableIsSet("KRIV_PLANNER_FIXTURE_QA")){exercisePlannerFixture(window,out);return 0;}
         if(qEnvironmentVariableIsSet("KRIV_WALL_VIEW_QA")){exerciseWallView(window,out);return 0;}
         if(qEnvironmentVariableIsSet("KRIV_CONTROL_QA")){
             auto *updates=window.findChild<QMenu *>("updates-menu");

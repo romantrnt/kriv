@@ -46,7 +46,10 @@ QVector3D emitterTint(const QJsonObject &item) {
     if(item["lightProfile"]=="ember")return {1.f,.145f,.038f};
     if(item.contains("sourceTint")){
         const auto col=QColor(item["sourceTint"].toString());
-        return {col.redF(),col.greenF(),col.blueF()};
+        // The manifest stores display hex colours. Both the GL shader and
+        // the scene exporters operate on linear light, just like glTF.
+        const auto linear=[](float c){return c<=.04045f?c/12.92f:std::pow((c+.055f)/1.055f,2.4f);};
+        return {linear(col.redF()),linear(col.greenF()),linear(col.blueF())};
     }
     const auto params=item["attachedLight"].toObject();
     return params.isEmpty()?QVector3D(1,.72f,.41f):tint(params["kelvin"].toDouble(3000.));

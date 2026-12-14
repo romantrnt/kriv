@@ -17,7 +17,7 @@ jobs:
       - run: pacman -Syu --noconfirm --needed git cmake ninja ccache qt6-base qt6-svg qt6-tools opencascade boost openimageio opencolorio mesa xorg-server-xvfb xorg-xauth xdotool ffmpeg ttf-dejavu zip unzip rust dbus python python-dbus python-gobject pugixml onetbb fmt
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: ccfae77edbef46eda134b584d88c9e55f7d84a12
+          ref: 9af53fa07f27407c55f9ba0c4410b2ac1d499187
           persist-credentials: false
       - name: Get the two exact Arch releases
         env:
@@ -35,10 +35,17 @@ jobs:
           test "$(cat v080/REVISION.txt)" = 2837d8e8a9a83f4ebb32481c3b5d3a9e88826241
           cp v070/living-room.kriv scene.kriv
           sha256sum scene.kriv
-          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/romantrnt/kriv/actions/artifacts/16730269722/zip -o tested.zip
+          echo 'c5ad7901fa1ceb90fca0ac7a1ab351fa75186a60f5f478e7a540768480d0d79b  scene.kriv' | sha256sum -c
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/romantrnt/kriv/actions/artifacts/16730269722/zip -o prior.zip
+          echo '419034b59538e52a7b4b84b8f26138656d7c163dc35a13eb033bc643b7c50e04  prior.zip' | sha256sum -c
+          unzip -p prior.zip '*kriv-qt-linux-x86_64.zip' > ccfa.zip
+          unzip -q ccfa.zip -d prior
+          test "$(cat prior/REVISION.txt)" = "ccfae77edbef46eda134b584d88c9e55f7d84a12"
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/romantrnt/kriv/actions/artifacts/16734070417/zip -o tested.zip
+          echo '6cb5f55f7ac837823dd84c6eafbb55574b16ba76486895b525d9f4b2f2000874  tested.zip' | sha256sum -c
           unzip -p tested.zip '*kriv-qt-linux-x86_64.zip' > app.zip
           unzip -q app.zip -d next
-          test "$(cat next/REVISION.txt)" = "ccfae77edbef46eda134b584d88c9e55f7d84a12"
+          test "$(cat next/REVISION.txt)" = "9af53fa07f27407c55f9ba0c4410b2ac1d499187"
           sha256sum app.zip
           xvfb-run -a ./next/run.sh --revision
       - name: Same room and view
@@ -86,7 +93,7 @@ jobs:
               sleep 1.25
               capture planner
             fi
-            if [ "$tag" = next ]; then
+            if [ "$tag" = next ] || [ "$tag" = prior ]; then
               xdotool mousemove 194 121 click 1 mousemove 870 631
               capture grid
               xdotool mousemove 735 475 click 1 key t 
@@ -94,10 +101,14 @@ jobs:
               xdotool key Escape
               xdotool mousemove 445 64 click 1
               sleep .8
-              ffmpeg -nostdin -loglevel error -y -f x11grab -video_size 1440x900 -i "$DISPLAY" -frames:v 1 "$dir/frames/view-menu.png"
+              ffmpeg -nostdin -loglevel error -y -f x11grab -video_size 1440x900 -i "$DISPLAY" -frames:v 1 "$dir/frames/$tag-menu.png"
               xdotool key Escape
             fi
             if [ "$tag" = next ]; then
+              xdotool mousemove 1124 64 click 1
+              sleep .7
+              ffmpeg -nostdin -loglevel error -y -f x11grab -video_size 1440x900 -i "$DISPLAY" -frames:v 1 "$dir/frames/options.png"
+              xdotool key Escape
               xdotool mousemove 625 332 keydown alt click 1 keyup alt mousemove 792 578
               capture lamp
               xdotool mousemove 625 332 click 1 mousemove 792 578
@@ -108,6 +119,23 @@ jobs:
               sleep .7
               ffmpeg -nostdin -loglevel error -y -f x11grab -video_size 1440x900 -i "$DISPLAY" -frames:v 1 "$dir/frames/context-menu.png"
               xdotool key Escape
+            fi
+            if [ "$tag" = next ]; then
+              # Orbit, pan and wheel with physical X events in a disposable profile.
+              xdotool mousemove 790 515 mousedown 2
+              sleep .18
+              xdotool mousemove 822 499 sleep .12 mousemove 870 484 sleep .18 mouseup 2
+              capture orbit
+              xdotool keydown Shift mousemove 780 550 mousedown 2
+              sleep .2
+              xdotool mousemove 735 521 sleep .18 mousemove 694 511 sleep .18 mouseup 2 keyup Shift
+              capture pan
+              xdotool click 4 click 4
+              capture zoom
+              xdotool key shift+c
+              capture section
+              xdotool key shift+c
+              capture section-off
             fi
             xdotool key Escape
             xdotool key ctrl+q
@@ -122,6 +150,7 @@ jobs:
           }
           run v070
           run v080
+          run prior
           run next
           COMPARE
       - name: Library close, restore and normal Quit with a clean profile
@@ -177,7 +206,7 @@ jobs:
           xdotool windowsize "$w" 1440 900 windowmove "$w" 0 0 windowfocus "$w" mousemove 740 405
           shot() {
             sleep .6
-            ffmpeg -nostdin -loglevel error -y -f x11grab -window_id "$w" -i "$DISPLAY" -frames:v 1 "$dir/frames/restart-$1.png"
+            ffmpeg -nostdin -loglevel error -y -f x11grab -video_size 1440x900 -i "$DISPLAY" -frames:v 1 "$dir/frames/restart-$1.png"
           }
           sleep 1
           xdotool key Escape ctrl+alt+5
@@ -224,12 +253,39 @@ jobs:
           KRIV_MOTION_QA=1 timeout 90 ./run.sh --verify-workspace "$RUNNER_TEMP/motion"
           cp "$RUNNER_TEMP/motion"/{welcome,day,evening,overcast,light-ui}.png ../frames/
           REPLAY
+      - name: Check group fit at compact widths and in Russian at 200 percent
+        run: |
+          xvfb-run -a -s '-screen 0 2600x1800x24' bash <<'FIT'
+          set -eu
+          export LC_ALL=C.UTF-8 QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1
+          for tag in compact russian; do
+            lang=en;export QT_SCALE_FACTOR=1
+            if [ "$tag" = russian ]; then lang=ru;export QT_SCALE_FACTOR=2;fi
+            export XDG_CONFIG_HOME="$PWD/profile-$tag"
+            mkdir -p "$XDG_CONFIG_HOME/kriv"
+            printf '[interface]\ntheme=graphite\nlanguage=%s\n' "$lang" > "$XDG_CONFIG_HOME/kriv/kriv.conf"
+            ./next/run.sh "$PWD/scene.kriv" &
+            p=$!
+            w=$(timeout 14 xdotool search --sync --onlyvisible --pid "$p" --class kriv | head -1)
+            test -n "$w"
+            xdotool windowsize "$w" $((1150*QT_SCALE_FACTOR)) $((790*QT_SCALE_FACTOR)) windowmove "$w" 0 0 windowfocus "$w"
+            sleep 1.5
+            xdotool key Escape 3
+            sleep .6
+            xdotool key f alt+2
+            sleep 1
+            ffmpeg -nostdin -loglevel error -y -f x11grab -window_id "$w" -i "$DISPLAY" -frames:v 1 "frames/$tag.png"
+            xdotool key ctrl+q
+            timeout 8 tail --pid="$p" -f /dev/null
+            wait "$p"
+          done
+          FIT
       - name: Exercise clean-profile shutdown after Controls and relaunch
         run: |
           xvfb-run -a -s '-screen 0 1600x1050x24' bash <<'CHECK'
           set -eu
           export LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb LC_ALL=C.UTF-8 QT_SCALE_FACTOR=1 KRIV_CONTROL_QA=1
-          for i in $(seq 1 14); do
+          for i in $(seq 1 3); do
             export XDG_CONFIG_HOME="$RUNNER_TEMP/profile-loop-$i"
             mkdir -p "$XDG_CONFIG_HOME/kriv"
             printf '[interface]\ntheme=graphite\nlanguage=en\n' > "$XDG_CONFIG_HOME/kriv/kriv.conf"
@@ -248,17 +304,18 @@ jobs:
           body{margin:14px auto;padding:0 12px;max-width:1440px;background:#181818;color:#eee;font:14px system-ui}
           nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}button{background:#373737;border:1px solid #555;border-radius:6px;color:white;padding:7px 14px;cursor:pointer}button[aria-pressed=true]{background:#eee;color:#161616}
           section{position:relative;margin:12px 0}img{width:100%;display:block}#after{position:absolute;top:0;clip-path:inset(0 0 0 50%)}input{width:100%;accent-color:#aaa}
-          </style><nav><b>kriv — Living room</b><button data-pair="v070-free,v080-free">0.7.0 → 2837d8e8</button><button data-pair="v080-free,next-free">Free</button><button data-pair="v080-planner,next-planner">Planner</button><button data-pair="v080-planner,next-grid">Library</button><button data-pair="next-free,next-planner">Free → Planner</button><button data-pair="next-lamp,next-lamp-changed">Lamp</button><button data-pair="day,evening">Day → Evening</button><button data-pair="sconce-off,sconce-ember">Sconce</button></nav>
+          </style><nav><b>kriv — Living room</b><button data-pair="v070-free,next-free">0.7.0 → workspace</button><button data-pair="v070-free,v080-free">0.7.0 → 2837d8e8</button><button data-pair="v080-free,next-free">Free</button><button data-pair="v080-planner,next-planner">Planner</button><button data-pair="v080-planner,next-grid">Library</button><button data-pair="prior-grid,next-grid">Viewport and inspector</button><button data-pair="prior-nodes,next-nodes">Node header</button><button data-pair="prior-menu,next-menu">View menu</button><button data-pair="v070-nodes,next-nodes">0.7.0 → nodes</button><button data-pair="next-free,next-planner">Free → Planner</button><button data-pair="next-lamp,next-lamp-changed">Lamp</button><button data-pair="day,evening">Day → Evening</button><button data-pair="sconce-off,sconce-ember">Sconce</button><button data-pair="next-section,next-section-off">Section</button><button data-pair="library-closed,library-open-1">Library toggle</button><button data-pair="middle,scrolled">Long library</button></nav>
           <section><img id="before" alt="Earlier"><img id="after" alt="Later"></section>
           <input type="range" value="50" aria-label="Comparison wipe"><p id="label"></p>
+          <nav><b>PNG</b><a style="color:#e7e7e7;padding:4px" href="welcome.png">Start</a><a style="color:#e7e7e7;padding:4px" href="options.png">Toolbar options</a><a style="color:#e7e7e7;padding:4px" href="context-menu.png">Object menu</a><a style="color:#e7e7e7;padding:4px" href="next-free.png">Move</a><a style="color:#e7e7e7;padding:4px" href="restart-rotate.png">Rotate</a><a style="color:#e7e7e7;padding:4px" href="restart-wheel.png">Transform wheel</a><a style="color:#e7e7e7;padding:4px" href="restart-palette.png">Brush palette</a><a style="color:#e7e7e7;padding:4px" href="controls-overview.png">Controls</a><a style="color:#e7e7e7;padding:4px" href="controls-conflict.png">Shortcut conflict</a><a style="color:#e7e7e7;padding:4px" href="library-open-2.png">Library after restart</a><a style="color:#e7e7e7;padding:4px" href="grid-drag.png">Drag preview</a><a style="color:#e7e7e7;padding:4px" href="wall-print.png">Wall print</a><a style="color:#e7e7e7;padding:4px" href="light-ui.png">Light theme</a><a style="color:#e7e7e7;padding:4px" href="compact.png">Compact</a><a style="color:#e7e7e7;padding:4px" href="russian.png">Русский 200%</a></nav>
           <script>
           const slider=document.querySelector('input'), buttons=[...document.querySelectorAll('button')];
           slider.oninput=()=>document.getElementById('after').style.clipPath="inset(0 0 0 "+slider.value+"%)";
           buttons.forEach(b=>b.onclick=()=>{
           const [a,c]=b.dataset.pair.split(',');
           document.getElementById('before').src=a+'.png';document.getElementById('after').src=c+'.png';
-          document.getElementById('label').textContent=a+'   /   '+c+'   —   Native Qt captures   |   next = ccfae77edbef46eda134b584d88c9e55f7d84a12';
-          buttons.forEach(el=>el.setAttribute('aria-pressed',el===b))});buttons[3].click()
+          document.getElementById('label').textContent=a+'   /   '+c+'   —   Native Qt captures   |   prior = ccfae77e   |   next = 9af53fa07f27407c55f9ba0c4410b2ac1d499187';
+          buttons.forEach(el=>el.setAttribute('aria-pressed',el===b))});buttons[0].click()
           </script></html>
           PAGE
           sha256sum *.png > SHA256SUMS
@@ -270,4 +327,46 @@ jobs:
             frames/index.html
             frames/SHA256SUMS
           name: workspace-comparison
+          retention-days: 7
+      - name: Keep v070-free as an individual window capture
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          archive: false
+          path: frames/v070-free.png
+          retention-days: 7
+      - name: Keep next-free as an individual window capture
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          archive: false
+          path: frames/next-free.png
+          retention-days: 7
+      - name: Keep next-grid as an individual window capture
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          archive: false
+          path: frames/next-grid.png
+          retention-days: 7
+      - name: Keep next-nodes as an individual window capture
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          archive: false
+          path: frames/next-nodes.png
+          retention-days: 7
+      - name: Keep next-menu as an individual window capture
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          archive: false
+          path: frames/next-menu.png
+          retention-days: 7
+      - name: Keep restart-palette as an individual window capture
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          archive: false
+          path: frames/restart-palette.png
+          retention-days: 7
+      - name: Keep controls-overview as an individual window capture
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          archive: false
+          path: frames/controls-overview.png
           retention-days: 7

@@ -343,7 +343,9 @@ jobs:
             timeout 8 tail --pid="$p" -f /dev/null
             wait "$p"
           done
-          FIT- name: Package exact window captures and offline comparison
+          FIT
+      - name: Package exact window captures and offline comparison
+        if: always()
         run: |
           cd frames
           cat > index.html <<'PAGE'

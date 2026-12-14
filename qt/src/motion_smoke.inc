@@ -231,6 +231,8 @@ static void exerciseMotion(Window &w,const QDir &out){
                 // Read actual composited pixels, not the tab's opaque pixmap.
                 // The outside pixel belongs to the same gutter as the row below.
                 const auto shot=w.grab().toImage();
+                check(rail->mapTo(&w,rail->tabRect(2).bottomLeft())==corner,
+                      "inspector context changes keep the rail in place");
                 if(shot.devicePixelRatio()!=1.)return;
                 const auto shadeAt=[&](int dx,int dy){return qGray(shot.pixel(corner+QPoint(dx,dy)));};
                 const auto gutter=shadeAt(0,3),face=shadeAt(8,0);

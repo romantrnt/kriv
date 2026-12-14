@@ -859,6 +859,9 @@ void Window::buildWorkspaceShell() {
     auto *inspector=new QWidget(m_properties);auto *inspectorLayout=new QVBoxLayout(inspector);
     inspectorLayout->setContentsMargins(0,0,0,0);inspectorLayout->setSpacing(0);
     auto *caption=new QFrame(inspector);caption->setObjectName("inspector-context");
+    // Item adds two tool buttons. Keep their height when switching to
+    // Room or Lighting so the tab strip never moves under the pointer.
+    caption->setMinimumHeight(23);
     auto *captionRow=new QHBoxLayout(caption);
     captionRow->setContentsMargins(0,0,0,0);captionRow->setSpacing(2);
     auto *context=new QLabel(caption);context->setObjectName("property-context");
@@ -866,7 +869,7 @@ void Window::buildWorkspaceShell() {
     for(const auto *id:{"frame-selection","exact-transform"}) {
         auto *b=actionButton(findChild<QAction *>(id),caption);
         b->setObjectName("context-"+QString::fromLatin1(id));
-        b->setIconSize({16,16});captionRow->addWidget(b);
+        b->setIconSize({16,16});b->setFixedSize(25,23);captionRow->addWidget(b);
         b->setVisible(m_propertiesTabs->currentIndex()==1);
         connect(m_propertiesTabs,&QTabWidget::currentChanged,b,[b](int i){b->setVisible(i==1);});
     }

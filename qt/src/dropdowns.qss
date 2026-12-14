@@ -177,3 +177,36 @@ QComboBox QAbstractItemView { border: 1px solid palette(mid); padding: 3px; back
 QComboBox QAbstractItemView::item { min-height: 21px; padding: 2px 4px; border-radius: 4px; }
 QComboBox QAbstractItemView::item:selected { background: palette(highlight); color: palette(highlighted-text); }
 
+
+/* Editor-local controls share outer corners. Focus must survive a checked state. */
+QToolBar#editor-header QComboBox#placement-mode QToolButton#choose-free {
+    border-top-right-radius: 0; border-bottom-right-radius: 0;
+}
+QToolBar#editor-header QComboBox#placement-mode QToolButton#choose-planner {
+    border-top-left-radius: 0; border-bottom-left-radius: 0;
+}
+QToolBar#editor-header QComboBox#editor-kind, QToolBar#editor-header QComboBox#wall-visibility {
+    background: palette(base); border: 1px solid transparent; border-radius: 5px;
+}
+QToolBar#editor-header QComboBox#editor-kind:hover, QToolBar#editor-header QComboBox#wall-visibility:hover {
+    border-color: palette(mid);
+}
+QToolBar#editor-header QComboBox#editor-kind:focus, QToolBar#editor-header QComboBox#wall-visibility:focus {
+    border-color: palette(text);
+}
+QWidget#editor-header-group { border-bottom: 1px solid @seam@; }
+QFrame#viewport-shading { background: transparent; }
+QWidget#viewport-shading QToolButton#mode-view-rendered {
+    border-top-right-radius: 5px; border-bottom-right-radius: 5px;
+}
+QWidget#viewport-shading QToolButton#viewport-shading-settings { border-radius: 5px; }
+QDockWidget#properties QWidget#position-controls QDoubleSpinBox {
+    border: 1px solid transparent; padding: 3px 5px;
+}
+QDockWidget#properties QWidget#position-controls QDoubleSpinBox#item-transform-z {
+    border-top-color: @seam@; border-bottom-color: @seam@;
+}
+QDockWidget#properties QWidget#position-controls QDoubleSpinBox:hover:enabled { background: palette(midlight); color: palette(text); }
+QDockWidget#properties QWidget#position-controls QDoubleSpinBox:focus:enabled {
+    background: palette(base); border-color: palette(text); color: palette(text);
+}

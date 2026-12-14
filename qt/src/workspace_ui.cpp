@@ -37,6 +37,8 @@
 #include <QButtonGroup>
 #include <QStatusBar>
 #include <QPainter>
+#include <QPainterPath>
+#include <QRegion>
 #include "user_settings.hpp"
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -212,6 +214,7 @@ void Window::buildWorkspaceShell() {
     auto *canvas=new QWidget(this);canvas->setObjectName("workspace-canvas");
     auto *layout=new QVBoxLayout(canvas);layout->setContentsMargins(0,0,0,0);layout->setSpacing(0);
     m_editorHeaderGroup=new QWidget(canvas);m_editorHeaderGroup->setObjectName("editor-header-group");
+    m_editorHeaderGroup->setAttribute(Qt::WA_StyledBackground);
     auto *headerLayout=new QBoxLayout(QBoxLayout::LeftToRight,m_editorHeaderGroup);headerLayout->setContentsMargins(0,0,0,0);headerLayout->setSpacing(0);
     m_editorHeader=new QToolBar(m_editorHeaderGroup);m_editorHeader->setObjectName("editor-header");m_editorHeader->setMovable(false);
     m_editorHeader->addWidget(actionButton(findChild<QAction *>("toggle-viewport-tools"),m_editorHeader));
@@ -336,6 +339,7 @@ void Window::buildWorkspaceShell() {
     auto *shadingRow=static_cast<QHBoxLayout *>(m_shadingControls->layout());
     shadingRow->setContentsMargins(3,2,3,2);
     shadingRow->setSpacing(0);
+    shadingRow->insertSpacing(shadingRow->count()-1,6);
     shadingRow->insertSpacing(1,5); // The grid toggles independently of shading.
     for(auto *b:m_shadingControls->findChildren<QToolButton *>()) {
         if(auto *action=b->defaultAction()) {
@@ -602,6 +606,18 @@ void Window::updateWorkspacePresentation() {
     if(auto *a=findChild<QAction *>("paint-wall-side"))a->setEnabled(!plan);
 }
 bool Window::eventFilter(QObject *watched,QEvent *event) {
+    // Clip only the outer editor containers. Child controls, the GL surface
+    // and the main window's draggable separators keep their own hit regions.
+    if((event->type()==QEvent::Resize || event->type()==QEvent::Show)
+       && (watched==centralWidget() || watched==m_library || watched==m_properties || watched==m_outliner)) {
+        auto *host=static_cast<QWidget *>(watched);
+        if(host->isWindow())host->clearMask();
+        else if(!host->rect().isEmpty()) {
+            QPainterPath frame;
+            frame.addRoundedRect(QRectF(host->rect()),7,7);
+            host->setMask(QRegion(frame.toFillPolygon().toPolygon()));
+        }
+    }
     if(event->type()==QEvent::Resize && watched->objectName()=="gesture-help")
         QTimer::singleShot(0,&m_document,[this]{syncPlannerActions();});
     if(watched==m_viewport && (event->type()==QEvent::Resize || event->type()==QEvent::Show))

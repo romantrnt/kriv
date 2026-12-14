@@ -333,7 +333,7 @@ void Window::buildProperties() {
     transform->setObjectName("position-controls");
     itemForm->setContentsMargins(7,6,7,7);
     itemForm->setLabelAlignment(Qt::AlignRight|Qt::AlignVCenter);
-    itemForm->setVerticalSpacing(1);
+    itemForm->setVerticalSpacing(0);
     itemForm->setHorizontalSpacing(9);
     itemForm->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     for (const QString key : {"x","z","y","angle"}) {
@@ -348,6 +348,11 @@ void Window::buildProperties() {
         field->setAlignment(Qt::AlignRight);
         if(angle)itemForm->addItem(new QSpacerItem(1,7,QSizePolicy::Fixed,QSizePolicy::Fixed));
         itemForm->addRow(angle?tr("Rotation Y"):key=="y"?tr("Height Y"):key.toUpper(),field);
+        if(auto *label=qobject_cast<QLabel *>(itemForm->labelForField(field))) {
+            label->setBuddy(field);
+            label->setAlignment(Qt::AlignRight|Qt::AlignVCenter);
+            field->setAccessibleName(label->text());
+        }
         m_transformFields.insert(key,field);
         connect(field,&QDoubleSpinBox::valueChanged,this,[this,key,angle](double value){
             auto item=m_document.selectedObject();

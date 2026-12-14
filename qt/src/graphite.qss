@@ -159,3 +159,20 @@ QStatusBar QLabel#gesture-help { color: #d0d0d0; }
 QMainWindow QMenu { background: #202020; border-color: #535353; }
 QMainWindow QMenu::item:selected { background: #4b4b4b; }
 QMainWindow QMenu::separator { background: #444444; }
+
+QMainWindow#kriv { background: #141414; }
+QMainWindow::separator { width: 4px; height: 4px; background: #141414; }
+QMainWindow::separator:hover { background: #858585; }
+QDockWidget#outliner { background: #2c2c2c; }
+QMainWindow QToolBar#tools QToolButton:!hover:!checked:!pressed { background: transparent; }
+QMainWindow QWidget#editor-header-group { background: #3b3b3b; border-bottom: 1px solid #151515; }
+QMainWindow QToolBar#editor-header { background: transparent; }
+QToolBar#editor-header QComboBox#placement-mode QToolButton:checked {
+    background: #696969; color: white; border-bottom: 2px solid white;
+}
+QDockWidget#properties QWidget#position-controls QDoubleSpinBox {
+    background: #565656; color: white;
+}
+QDockWidget#properties QWidget#position-controls QDoubleSpinBox:disabled { background: #333333; color: #aaa; }
+QDockWidget#properties QWidget#position-controls QDoubleSpinBox:hover:enabled { background: #686868; color: white; }
+QDockWidget#properties QWidget#position-controls QDoubleSpinBox:focus:enabled { background: #202020; border-color: white; color: white; }

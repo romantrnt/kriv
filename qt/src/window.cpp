@@ -377,6 +377,39 @@ private:
 
 namespace {
 enum class Glyph { Pointer, Outline, Partition, Fit, Library, Properties, Plan, Cube, Wireframe, Solid, Material, Rendered, Section, Move, Orbit, Pan, Grid };
+// Keep a real QAction-backed button for tab traversal, shortcuts and accessibility.
+// Only invert the selected symbol. Grid is independent of this exclusive group.
+class ShadingButton final : public QToolButton {
+public:
+    using QToolButton::QToolButton;
+protected:
+    void paintEvent(QPaintEvent *event) override {
+        if (!isChecked() || !isEnabled()) {
+            QToolButton::paintEvent(event);
+            return;
+        }
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        const auto ink=palette().color(QPalette::Window);
+        const auto fill=palette().color(QPalette::WindowText);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(isDown()?palette().color(QPalette::Midlight):fill);
+        painter.drawRoundedRect(QRectF(rect()),4,4);
+        auto glyph=icon().pixmap(iconSize(),devicePixelRatioF(),QIcon::Normal,QIcon::On);
+        if (!glyph.isNull()) {
+            QPainter tint(&glyph);
+            tint.setCompositionMode(QPainter::CompositionMode_SourceIn);
+            tint.fillRect(glyph.rect(),ink);
+            tint.end();
+            painter.drawPixmap(QPointF(width()/2.,height()/2.)-QPointF(glyph.deviceIndependentSize().width()/2.,glyph.deviceIndependentSize().height()/2.),glyph);
+        }
+        if (hasFocus()) {
+            painter.setBrush(Qt::NoBrush);
+            painter.setPen(QPen(ink,1,Qt::DashLine));
+            painter.drawRoundedRect(QRectF(rect()).adjusted(2,2,-2,-2),3,3);
+        }
+    }
+};
 QIcon toolIcon(Glyph glyph) {
     static const char *const names[]={"pointer","polygon","wall","zoom-scan","sofa","adjustments-horizontal","layout-dashboard","cube","cube-3d-sphere","box","sphere","sun","cut","arrows-move","cube-3d-sphere","hand-stop","grid-4x4"};
     static_assert(std::size(names)==static_cast<int>(Glyph::Grid)+1);
@@ -725,7 +758,7 @@ void Window::actions() {
         m_modes.append(action);
         group3D->addAction(action);
         connect(action,&QAction::triggered,this,[this,mode]{setViewMode(mode);});
-        auto *button=new QToolButton(m_shadingControls);
+        auto *button=new ShadingButton(m_shadingControls);
         button->setDefaultAction(action);
         button->setAccessibleName(label);
         button->setIconSize({20,20});
@@ -752,7 +785,10 @@ void Window::actions() {
     optionsButton->setIconSize({16,16});
     optionsButton->setPopupMode(QToolButton::InstantPopup);
     optionsButton->setMenu(shadingOptions);
-    optionsButton->setFixedSize(22,28);
+    optionsButton->setText(tr("Options"));
+    optionsButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    optionsButton->setLayoutDirection(Qt::RightToLeft);
+    optionsButton->setFixedSize(optionsButton->fontMetrics().horizontalAdvance(optionsButton->text())+34,26);
     optionsButton->setStyleSheet("QToolButton { padding: 0; } QToolButton::menu-indicator { image: none; width: 0; }");
     row->addWidget(optionsButton);
     auto *viewportLayout=static_cast<QGridLayout *>(m_viewportPage->layout());

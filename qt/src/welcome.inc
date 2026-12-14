@@ -27,6 +27,22 @@ public:
 class WelcomePanel final:public QDialog {
 public:
     using QDialog::QDialog;
+    void resizeEvent(QResizeEvent *event) override {
+        QDialog::resizeEvent(event);
+        // Keep the popup opaque, including over the OpenGL viewport.
+        QPainterPath shape;
+        shape.addRoundedRect(QRectF(rect()),12,12);
+        setMask(QRegion(shape.toFillPolygon().toPolygon()));
+    }
+    void keyPressEvent(QKeyEvent *event) override {
+        if(event->modifiers()==Qt::NoModifier &&
+           (event->key()==Qt::Key_Return || event->key()==Qt::Key_Enter)) {
+            if(auto *button=qobject_cast<QToolButton *>(focusWidget());button && button->isEnabled()){
+                event->accept();button->click();return;
+            }
+        }
+        QDialog::keyPressEvent(event);
+    }
     void mousePressEvent(QMouseEvent *event) override {
         if(!rect().contains(event->position().toPoint())){event->accept();reject();return;}
         QDialog::mousePressEvent(event);
@@ -61,7 +77,7 @@ void Window::showWelcome() {
         connect(b,&QToolButton::clicked,box,[this,box,fn]{box->accept();QTimer::singleShot(0,this,fn);});
         return b;
     };
-    action("arrange","armchair",tr("Arrange the example"),[this]{
+    auto *arrange=action("arrange","armchair",tr("Arrange the example"),[this]{
         showWorkbench();findChild<QAction *>("placement-policy")->setChecked(true);
         m_viewport->setWallMode(Viewport::ByAngle);setViewMode(ViewMode::Rendered);m_viewport->fit();
     });
@@ -72,7 +88,7 @@ void Window::showWelcome() {
     recent->setProperty("sectionHeading",true);column->addWidget(recent);
     int count=0;
     for(const auto &path:QSettings().value("recent/documents").toStringList()){
-        if(count>=4 || height()<530 && count>=2)break;
+        if(count>=4 || (height()<530 && count>=2))break;
         const QFileInfo f(path);
         if(!f.isFile() || !f.isReadable())continue;
         auto title=side->fontMetrics().elidedText(f.completeBaseName(),Qt::ElideMiddle,side->width()-86);
@@ -88,5 +104,5 @@ void Window::showWelcome() {
     const auto center=mapToGlobal(rect().center());auto at=center-QPoint(box->width()/2,box->height()/2);
     at.setX(qBound(available.left(),at.x(),qMax(available.left(),available.right()-box->width())));
     at.setY(qBound(available.top(),at.y(),qMax(available.top(),available.bottom()-box->height())));
-    box->move(at);box->show();box->raise();
+    box->move(at);box->show();box->raise();arrange->setFocus(Qt::OtherFocusReason);
 }

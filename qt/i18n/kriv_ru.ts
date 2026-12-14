@@ -858,6 +858,9 @@
 </context>
     <context>
         <name>kriv::Window</name>
+        <message><source>Light off</source><translation>Свет выключен</translation></message>
+        <message><source>Turn on the selected light</source><translation>Включить выбранный светильник</translation></message>
+        <message><source>Turn off the selected light</source><translation>Выключить выбранный светильник</translation></message>
         <message><source>Thumbnail grid</source><translation>Сетка миниатюр</translation></message>
         <message><source>Drag furniture from the library</source><translation>Перетащите мебель из библиотеки</translation></message>
         <message><source>Ctrl   Move between grid lines</source><translation>Ctrl   Движение без шага сетки</translation></message>

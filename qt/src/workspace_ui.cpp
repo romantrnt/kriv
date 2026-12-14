@@ -474,7 +474,8 @@ void Window::buildWorkspaceShell() {
         button->setObjectName("direct-"+QString::fromLatin1(id));
         actions->addWidget(button);
         auto refresh=[button,action,label]{
-            button->setText(label);button->setAccessibleName(label);
+            const auto name=label.isEmpty()?action->text():label;
+            button->setText(name);button->setAccessibleName(name);
             const auto key=action->shortcut().toString(QKeySequence::NativeText);
             button->setToolTip(action->toolTip()+(key.isEmpty()?QString():"   "+key));
         };
@@ -489,7 +490,7 @@ void Window::buildWorkspaceShell() {
         m_lightSwitch->click();
         syncPlannerActions();
     });
-    add("fixture-switch",tr("Light on"));
+    add("fixture-switch",QString{});
     add("window-light",tr("Window light"));
     auto *hint=new QLabel(strip);hint->setObjectName("placement-help");
     actions->insertWidget(0,hint);
@@ -550,6 +551,8 @@ void Window::syncPlannerActions() {
     const auto light=m_document.lightState(item.value("id").toString());
     auto *lamp=bar->findChild<QAction *>("fixture-switch");
     lamp->setChecked(light.value_or(false));
+    lamp->setText(lamp->isChecked()?tr("Light on"):tr("Light off"));
+    lamp->setToolTip(lamp->isChecked()?tr("Turn off the selected light"):tr("Turn on the selected light"));
     hint->setText(tr("Drag furniture from the library"));
     hint->setVisible(false);
     int total=10;

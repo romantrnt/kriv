@@ -50,6 +50,26 @@ window.findChild<QAction *>("placement-policy")->setChecked(true);QTest::qWait(1
 dropRow(index);
 require(doc.selectedObject()["catalogId"]=="desk-061","native drag uses the correct table from the middle");
 doc.undo.undo();require(doc.data()==rectangle,"table undo restores empty room");
+// The compact and visual catalogues share the same items, including
+// filtered, manually scrolled and previously unseen GLBs.
+QTest::mouseClick(tiles,Qt::LeftButton);QTest::qWait(160);
+require(catalog->viewMode()==QListView::IconMode && catalog->currentRow()==index &&
+        group->currentData()=="Tables" && query->text()=="Table","grid preserves filter and identity");
+const int fresh=findRow("Table 088");
+catalog->scrollToItem(catalog->item(fresh),QAbstractItemView::PositionAtCenter);QTest::qWait(150);
+const auto thumb=catalog->visualItemRect(catalog->item(fresh)).center();
+require(catalog->itemAt(thumb)==catalog->item(fresh),"filtered thumbnail under mouse");
+QTest::mouseClick(catalog->viewport(),Qt::LeftButton,{},thumb);
+scroll->setValue(scroll->maximum()/3);
+const int gridScroll=scroll->value();
+QTest::qWait(550);
+require(catalog->currentRow()==fresh && scroll->value()==gridScroll && doc.data()==rectangle,
+        "thumbnail completion respects manual scrolling in the grid");
+dropRow(fresh);
+require(doc.selectedObject()["catalogId"]=="desk-088","grid drag places the intended GLB");
+frame("grid-drag.png");
+doc.undo.undo();require(doc.data()==rectangle,"one Undo clears grid placement");
+QTest::mouseClick(tiles,Qt::LeftButton);QTest::qWait(120);
 query->clear();group->setCurrentIndex(0);QTest::qWait(150);
 auto *cameraView=window.viewport();
 for(int face=0;face<2;face++){

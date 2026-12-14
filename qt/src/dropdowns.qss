@@ -134,10 +134,12 @@ QWidget#viewport-shading QToolButton:checked, QWidget#open-tools QToolButton:che
 }
 QWidget#viewport-shading QToolButton:focus, QWidget#open-tools QToolButton:focus { border-color: palette(text); }
 
-QDialog#welcome { background: palette(window); border: 1px solid palette(mid); }
+QDialog#welcome { background: palette(window); border: 1px solid palette(mid); border-radius: 12px; }
 QDialog#welcome QToolButton { text-align: left; border-radius: 5px; padding: 5px 9px; }
 QDialog#welcome QToolButton#welcome-arrange { background: palette(highlight); color: palette(highlighted-text); }
 QDialog#welcome QToolButton:hover { background: palette(midlight); }
+QDialog#welcome QToolButton:focus { border: 1px solid palette(text); }
+QDialog#welcome QToolButton#welcome-arrange:focus { border: 1px solid palette(highlighted-text); }
 
 /* Keep panel separators usable at compact sizes. The active mode is
    marked by an inset line as well as contrast, including in Light. */

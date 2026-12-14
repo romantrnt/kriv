@@ -21,8 +21,11 @@ QList<ViewNavigation::Tip> ViewNavigation::tips() const {
     std::stable_sort(result.begin(),result.end(),[](auto a,auto b){return a.depth<b.depth;});return result;
 }
 QPointF ViewNavigation::axisPoint(int axis,int sign) const {for(auto tip:tips())if(tip.axis==axis&&tip.sign==sign)return tip.point;return {};}
-void ViewNavigation::paintEvent(QPaintEvent *) {
-    QPainter p(this);p.setRenderHint(QPainter::Antialiasing);auto f=font();f.setPixelSize(11);f.setBold(true);p.setFont(f);
+void ViewNavigation::paintCompass(QPainter &p) const {
+    // Keep the native widget for picking, focus, tooltips and accessibility.
+    // Its ink is composited in the same GL frame as the view it represents.
+    p.save();p.translate(pos());
+    p.setRenderHint(QPainter::Antialiasing);auto f=font();f.setPixelSize(11);f.setBold(true);p.setFont(f);
     const QColor colours[]={QColor("#d4777b"),QColor("#85b77c"),QColor("#7c9ed8")};
     for(auto tip:tips()) {
         auto c=colours[tip.axis];p.setPen(QPen(tip.sign>0?c:c.darker(135),1.4));p.drawLine(QPointF(56,53),tip.point);
@@ -30,6 +33,7 @@ void ViewNavigation::paintEvent(QPaintEvent *) {
         p.setBrush(tip.sign>0?c:QColor("#303235"));p.drawEllipse(tip.point,r,r);
         if(tip.sign>0){p.setPen(QColor("#202226"));p.drawText(QRectF(tip.point-QPointF(9,9),QSizeF(18,18)),Qt::AlignCenter,QString("XYZ")[tip.axis]);}
     }
+    p.restore();
 }
 void ViewNavigation::mouseDoubleClickEvent(QMouseEvent *e) {
     if(e->button()!=Qt::LeftButton){QWidget::mouseDoubleClickEvent(e);return;}

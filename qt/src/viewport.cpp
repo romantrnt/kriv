@@ -28,6 +28,9 @@
 #include "kis_popup_palette.h"
 #include "radial_motion.hpp"
 #include <QAction>
+#include <QHelpEvent>
+#include <QOpenGLPaintDevice>
+#include <QToolTip>
 #include <QAbstractButton>
 #include <QApplication>
 #include <QCursor>
@@ -923,17 +926,6 @@ void main(){if(vSurface==3.0 || dot(worldPosition,section.xyz)>section.w)discard
 )glsl";
 }
 
-class ViewFeedback final : public QWidget {
-public:
-    explicit ViewFeedback(Viewport *v):QWidget(v),m_viewport(v) {
-        setObjectName("placement-feedback");setAttribute(Qt::WA_TransparentForMouseEvents);
-        setAttribute(Qt::WA_NoSystemBackground);setAttribute(Qt::WA_TranslucentBackground);
-    }
-protected:
-    void paintEvent(QPaintEvent *) override {QPainter painter(this);m_viewport->paintSelection(painter);}
-private:
-    Viewport *m_viewport;
-};
 // The library shows the object that will actually land in the room. Use
 // the same normalized geometry, scale, authored colours and view direction
 // as the live preview. A tiny orthographic depth buffer avoids creating 16
@@ -1026,7 +1018,9 @@ Viewport::Viewport(Document &document,QWidget *parent)
     setFocusPolicy(Qt::StrongFocus);
     setAcceptDrops(true);
     setMouseTracking(true);
-    m_feedback=new ViewFeedback(this);
+    m_lightTimer=new QTimer(this);
+    m_lightTimer->setSingleShot(true);
+    connect(m_lightTimer,&QTimer::timeout,this,&Viewport::dismissLightFeedback);
     m_navigation=new ViewNavigation(this);
     connect(qApp,&QGuiApplication::applicationStateChanged,this,[this](Qt::ApplicationState state){
         if(state!=Qt::ApplicationActive)finishFlyCamera();
@@ -1094,7 +1088,7 @@ void Viewport::releaseGraphics() {
 #include "wall_view.inc"
 void Viewport::setShading(ViewMode mode) { m_shading=mode; update(); }
 void Viewport::resizeEvent(QResizeEvent *event) {
-    QOpenGLWidget::resizeEvent(event);m_feedback->setGeometry(rect());if(auto *c=findChild<QWidget *>("wall-canvas"))c->setGeometry(rect());m_navigation->move(std::max(0,width()-120),43);m_navigation->raise();
+    QOpenGLWidget::resizeEvent(event);if(auto *c=findChild<QWidget *>("wall-canvas"))c->setGeometry(rect());m_navigation->move(std::max(0,width()-120),43);m_navigation->raise();
     if(auto *c=findChild<QWidget *>("wall-canvas"))c->raise();
 }
 QMatrix4x4 Viewport::cameraView() const {
@@ -1114,6 +1108,14 @@ bool Viewport::event(QEvent *e) {
         if(!context())setFormat(QSurfaceFormat::defaultFormat());
         if(defer)show();
         return handled;
+    }
+    if(e->type()==QEvent::ToolTip && m_flash.isValid()){
+        auto *help=static_cast<QHelpEvent *>(e);
+        const auto badge=lightBadge();
+        if(badge.contains(help->pos())){
+            QToolTip::showText(help->globalPos(),accessibleDescription(),this,badge.toAlignedRect());
+            return true;
+        }
     }
     if(flyCameraActive()){
         switch(e->type()) {
@@ -1200,7 +1202,6 @@ void Viewport::frameCatalogueItem() {
     setAcceptDrops(false);
     setAttribute(Qt::WA_TransparentForMouseEvents);
     m_navigation->hide();
-    m_feedback->hide();
     m_showGrid=false;
     m_shading=ViewMode::MaterialPreview;
     m_insideCamera=false;
@@ -1883,13 +1884,13 @@ void Viewport::paintGL() {
     perspective.perspective(float(m_photoCamera.fieldOfView),frameAspect,float(std::min(.035,framing*.025)),400.0f);
     if(m_orthographic){const float half=radius*std::tan(qDegreesToRadians(m_photoCamera.fieldOfView*.5));const float aspect=frameAspect;perspective.setToIdentity();perspective.ortho(-half*aspect,half*aspect,-half,half,.035f,400.f);}
     m_projection=perspective*view;
-    m_navigation->update();
     const QVector3D lightDirection=sunVector(!m_catalogueOnly && m_shading==ViewMode::Rendered && room["renderStyle"]=="interior"?room["windowLook"].toObject():QJsonObject{});
     const auto lightTarget=shell.isEmpty()?m_target:position(bounds.center(),.7f);
     lightView.lookAt(lightTarget+lightDirection*float(span*2.3),lightTarget,{0,1,0});
     lightProject.ortho(float(-span),float(span),float(-span),float(span),float(span*.035),float(span*4.0));
     const auto lightSpace=lightProject*lightView;
     m_gl->glEnable(GL_DEPTH_TEST);
+    m_gl->glEnable(GL_MULTISAMPLE);
     m_gl->glDisable(GL_CULL_FACE);
     m_gl->glDisable(GL_BLEND);
     if(!m_gl->array.isCreated() || !m_gl->carriedArray.isCreated() || !m_gl->gridArray.isCreated())return;
@@ -2175,7 +2176,21 @@ void Viewport::paintGL() {
     m_gl->array.release();
     if(m_showGrid && m_photoLight<0)drawGrid();
     m_gl->glDisable(GL_DEPTH_TEST);
-    m_feedback->update();
+    // A child update() scheduled from paintGL uses the previous projection
+    // until the next backing-store pass. Finish all camera-dependent ink now.
+    if(m_photoLight<0 && !m_catalogueOnly){
+        // QWidget::grab can redirect a widget painter. Use the current GL
+        // target directly so grabs and live frames contain identical ink.
+        QOpenGLPaintDevice target(size()*devicePixelRatioF());
+        target.setDevicePixelRatio(devicePixelRatioF());
+        QPainter overlay(&target);
+        overlay.setFont(font());
+        overlay.setRenderHint(QPainter::Antialiasing);
+        overlay.save();
+        paintSelection(overlay);
+        overlay.restore();
+        if(!m_navigation->isHidden())m_navigation->paintCompass(overlay);
+    }
     m_cpuPaintMs=double(timer.nsecsElapsed())/1.0e6;
 }
 void Viewport::drawGrid() {
@@ -2213,22 +2228,37 @@ QPointF Viewport::project(QVector3D v) const {
 }
 #include "move_handles.inc"
 #include "turn_tool.inc"
+QRectF Viewport::lightBadge() const {
+    if(!m_flash.isValid() || m_flash.elapsed()>=1200 || !m_document.plannerPlacement() || m_moving)return {};
+    const auto clip=m_projection*m_flashAt;
+    if(clip.w()<=.0001f || std::abs(clip.z())>clip.w())return {};
+    const QPointF at((clip.x()/clip.w()*.5+.5)*width(),(.5-clip.y()/clip.w()*.5)*height());
+    if(!QRectF(rect()).contains(at))return {};
+    QRectF badge(0,0,26,26);
+    badge.moveCenter({std::clamp(at.x(),14.,std::max(14.,width()-14.)),at.y()<44?at.y()+29:at.y()-29});
+    return badge;
+}
 void Viewport::paintSelection(QPainter &painter) {
     if(!m_rowCopies.isEmpty())paintRowGuide(painter);
     if(handlesAvailable())MoveHandles(*this,handlePivot()).paint(painter,m_handle);
     paintDial(painter);if(m_turning)return;
     if(m_wallMode==Section && m_showCutHandles)paintSection(painter);
-    if(m_flash.isValid() && m_flash.elapsed()<1200 && m_document.plannerPlacement() && !m_moving){
+    if(const auto badge=lightBadge();!badge.isEmpty()){
         painter.save();painter.setRenderHint(QPainter::Antialiasing);
-        const auto font=painter.fontMetrics();
-        const auto text=m_flashOn?tr("Light on"):tr("Light off");
-        QRectF chip(0,0,font.horizontalAdvance(text)+24,font.height()+10);
-        chip.moveCenter(m_flashAt+QPointF(0,-32));
-        chip.moveLeft(std::clamp(chip.left(),2.,std::max(2.,width()-chip.width()-2.)));
-        chip.moveTop(std::clamp(chip.top(),2.,std::max(2.,height()-chip.height()-2.)));
-        painter.setBrush(m_flashOn?QColor(255,224,168):QColor(40,40,40));painter.setPen(Qt::NoPen);
-        painter.drawRoundedRect(chip,6,6);painter.setPen(m_flashOn?Qt::black:Qt::white);
-        painter.drawText(chip,Qt::AlignCenter,text);painter.restore();
+        painter.translate(badge.center());
+        const auto ink=m_flashOn?QColor("#574325"):QColor("#e0e0de");
+        painter.setBrush(m_flashOn?QColor(255,229,169,246):QColor(62,63,64,230));
+        painter.setPen(QPen(QColor(25,25,25,90),1));
+        painter.drawEllipse(QPointF(),12.5,12.5);
+        painter.setPen(QPen(ink,1.55,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+        painter.setBrush(Qt::NoBrush);
+        QPainterPath bulb;
+        bulb.moveTo(-2.5,4);bulb.cubicTo(-2.5,1,-5,1,-5,-2);
+        bulb.cubicTo(-5,-8.6,5,-8.6,5,-2);
+        bulb.cubicTo(5,1,2.5,1,2.5,4);bulb.closeSubpath();
+        painter.drawPath(bulb);painter.drawLine(QPointF(-1.5,6.6),QPointF(1.5,6.6));
+        if(!m_flashOn)painter.drawLine(QPointF(-6.7,-6.7),QPointF(6.7,6.7));
+        painter.restore();
     }
     if(m_mountGuide)paintMountGuide(painter,!m_preview.isEmpty() && m_document.canPlace(m_preview));
     if (m_preview.isEmpty() && m_strokePreview.isEmpty()) return;
@@ -2791,7 +2821,9 @@ void Viewport::objectContextAt(const QString &id,QPoint globalPoint) {
 void Viewport::dismissLightFeedback() {
     if(!m_flash.isValid())return;
     m_flash.invalidate();
-    m_feedback->update();
+    m_lightTimer->stop();
+    setAccessibleDescription({});
+    update();
     emit lightHint({});
 }
 void Viewport::mousePressEvent(QMouseEvent *e) {
@@ -2859,8 +2891,8 @@ void Viewport::mousePressEvent(QMouseEvent *e) {
         e->accept();
         return;
     }
-    if(m_interactionTool!=3 && e->modifiers()==Qt::AltModifier && directLight(target)) {
-        m_lightPress=target;e->accept();return;
+    if(hit && m_interactionTool!=3 && e->modifiers()==Qt::AltModifier && directLight(target)) {
+        m_lightPress=target;m_flashAt=QVector4D(hit->point,1.f);e->accept();return;
     }
     m_document.select(target);
     const auto item=m_document.selectedObject();
@@ -3006,9 +3038,11 @@ void Viewport::mouseReleaseEvent(QMouseEvent *e) {
         if(length(e->position()-m_press)<QApplication::startDragDistance()) {
             if(!m_document.toggleMotion(target))emit notice(tr("Could not switch this light."));
             else {
-                m_flashOn=m_document.lightState(target).value_or(false);m_flashAt=e->position();m_flash.start();
-                m_feedback->update();QTimer::singleShot(1210,m_feedback,[this]{m_feedback->update();});
-                emit lightHint(m_flashOn?tr("Light on"):tr("Light off"));
+                m_flashOn=m_document.lightState(target).value_or(false);
+                m_flash.start();m_lightTimer->start(1200);
+                const auto state=m_flashOn?tr("Light on"):tr("Light off");
+                setAccessibleDescription(state);
+                emit lightHint(state);
             }
         }
         clearGesture();e->accept();return;

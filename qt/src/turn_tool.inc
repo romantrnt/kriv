@@ -2,8 +2,7 @@
 // A screen-space dial around the projected pivot. The mesh, normals and shadow
 // rotate around world Y. The original document is touched only on release.
 QPointF Viewport::turnPivot() const {
-    const auto o=m_document.selectedObject();
-    return project({float(o["x"].toDouble()),float(o["y"].toDouble()+o["h"].toDouble()*.5),float(o["z"].toDouble())});
+    return project(handlePivot());
 }
 static constexpr double dialRadius=72.;
 void Viewport::paintDial(QPainter &p) {

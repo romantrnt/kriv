@@ -38,7 +38,6 @@ struct Batch {
     QVector4D timber={};
 };
 class ViewNavigation;
-class ViewFeedback;
 class Viewport final : public QOpenGLWidget {
     Q_OBJECT
 public:
@@ -211,7 +210,8 @@ private:
     bool m_wheelRotate=true,m_seeThrough=true;
     double m_wheelDegrees=15;
     QElapsedTimer m_hoverTime,m_flash;
-    QPointF m_flashAt;
+    QVector4D m_flashAt;
+    QRectF lightBadge() const;
     bool m_flashOn=false;
     void dismissLightFeedback();
     bool movesOnFloor(const QJsonObject &item) const;
@@ -225,7 +225,6 @@ private:
     double m_cutYaw=0,m_cutTilt=0,m_startYaw=0,m_startTilt=0;
     QVector3D m_startPivot;
     QPointF m_dragOrigin,m_cutScreenAxis;
-    friend class ViewFeedback;
     void paintSelection(QPainter &painter);
     struct Ray { QVector3D origin, direction; };
     std::optional<Ray> rayAt(QPointF screen) const;
@@ -307,7 +306,7 @@ private:
     bool m_precision=false,m_hangRug=false;
     QString m_supportName;
     ViewNavigation *m_navigation=nullptr;
-    QWidget *m_feedback=nullptr;
+    QTimer *m_lightTimer=nullptr;
     QJsonObject m_preview;
     QHash<QByteArray,SurfaceMaterial> m_wallMaterials,m_artwork;
     WallFace m_wallFace;

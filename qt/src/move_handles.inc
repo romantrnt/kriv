@@ -59,7 +59,11 @@ bool Viewport::handlesAvailable() const {
     return QVector4D::dotProduct(QVector4D(handlePivot(),-1.f),clip)<=0.f;
 }
 QVector3D Viewport::handlePivot() const {
-    const auto item=m_handle>=0 && !m_preview.isEmpty()?m_preview:m_document.selectedObject();
+    // A grab by the body has no active axis. Its mesh and guide already use
+    // the transient pose. Never follow a different item dragged from Library.
+    const bool movingSelection=m_moving && !m_preview.isEmpty() &&
+        !m_grabbed.isEmpty() && m_grabbed==m_document.selection();
+    const auto item=movingSelection?m_preview:m_document.selectedObject();
     return {float(item["x"].toDouble()),float(item["y"].toDouble()+item["h"].toDouble()*.5),float(item["z"].toDouble())};
 }
 bool Viewport::beginHandle(QPointF at){

@@ -128,7 +128,32 @@ int runViewportSmoke(Window &window,const QString &destination) {
         auto moved=d.selectedObject();start=v->project({float(moved["x"].toDouble()),float(moved["y"].toDouble()+.48*.85),float(moved["z"].toDouble())}).toPoint();
         QTest::mousePress(v,Qt::LeftButton,{},start);QTest::mouseMove(v,start+QPoint(25,-50),80);wait();
         check(!v->placementPreview().isEmpty()&&std::abs(v->placementPreview()["y"].toDouble()-.75)>.01,"Free drag changes height without support snapping");
+        // Read the GL target, not a second, independently painted child.
+        // The white centre ring is 13 logical pixels from the live pivot.
+        const auto ringAt=[v](const QJsonObject &pose) {
+            const auto frame=v->grabFramebuffer();
+            const auto centre=v->project({float(pose["x"].toDouble()),float(pose["y"].toDouble()+pose["h"].toDouble()*.5),
+                                          float(pose["z"].toDouble())});
+            int matches=0;
+            for(int i=0;i<72;++i) {
+                QLineF ray(centre,centre+QPointF(13.,0));ray.setAngle(i*5);
+                const auto pixel=(ray.p2()*v->devicePixelRatioF()).toPoint();
+                if(!frame.valid(pixel))continue;
+                const auto c=frame.pixelColor(pixel);
+                if(qMin(c.red(),qMin(c.green(),c.blue()))>=195)++matches;
+            }
+            return matches>18;
+        };
+        check(ringAt(v->placementPreview()),"Free ring follows the moving body before mouse release");
         QTest::keyClick(v,Qt::Key_Escape);QTest::mouseRelease(v,Qt::LeftButton,{},start+QPoint(25,-50));check(d.data()==supported,"Esc cancels unfinished free drag");
+        QTest::mousePress(v,Qt::MiddleButton,Qt::ShiftModifier,start);
+        const auto panned=start+QPoint(60,22);
+        QMouseEvent pan(QEvent::MouseMove,panned,v->mapToGlobal(panned),Qt::NoButton,Qt::MiddleButton,Qt::ShiftModifier);
+        QApplication::sendEvent(v,&pan);
+        check(ringAt(d.selectedObject()) && d.data()==supported,"active camera pan and the pivot share one frame");
+        QTest::mouseRelease(v,Qt::MiddleButton,Qt::ShiftModifier,panned);
+        v->fit();v->isometricView();wait();
+        start=v->project({float(moved["x"].toDouble()),float(moved["y"].toDouble()+.48*.85),float(moved["z"].toDouble())}).toPoint();
         QCursor::setPos(v->mapToGlobal(start));QTest::keyClick(v,Qt::Key_G);QTest::keyClick(v,Qt::Key_Y);QTest::mouseMove(v,start+QPoint(0,-50),80);wait();
         auto axis=v->placementPreview();check(!axis.isEmpty()&&axis["x"]==moved["x"]&&axis["z"]==moved["z"]&&std::abs(axis["y"].toDouble()-.75)>.01,"G then Y moves only vertical axis");
         QTest::keyClick(v,Qt::Key_Return);check(d.undo.index()==undoBefore+2,"axis movement commits as one action");d.undo.undo();check(d.data()==supported,"axis Undo restores supported lamp");

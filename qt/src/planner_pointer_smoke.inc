@@ -34,9 +34,10 @@
     check(!d.lightState(lamp).value_or(true) && d.selection()==chair &&
           d.undo.index()==start+1 && v->cameraPosition()==eye,"Alt-click is a separate switch operation");
     const auto lightOff=Viewport::tr("Light off");
-    check(w.statusBar()->currentMessage()==lightOff,"switch reports the new lamp state");
+    check(w.statusBar()->currentMessage()==lightOff && v->accessibleDescription()==lightOff,"switch reports the actual state without relying on colour");
     d.undo.undo();
-    check(d.data()==lit && w.statusBar()->currentMessage()!=lightOff,"Undo restores power and dismisses the old switch notice");
+    check(d.data()==lit && w.statusBar()->currentMessage()!=lightOff && v->accessibleDescription().isEmpty(),
+          "Undo restores power and dismisses the old switch notice");
     QTest::mouseClick(v,Qt::LeftButton,Qt::AltModifier,shade);
     d.select(lamp);
     check(w.statusBar()->currentMessage()!=lightOff,"changing the selection dismisses the light hint");

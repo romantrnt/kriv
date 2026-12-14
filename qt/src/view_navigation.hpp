@@ -9,8 +9,8 @@ class ViewNavigation final : public QWidget {
 public:
     explicit ViewNavigation(Viewport *viewport);
     QPointF axisPoint(int axis,int sign) const;
+    void paintCompass(QPainter &painter) const;
 protected:
-    void paintEvent(QPaintEvent *) override;
     void mousePressEvent(QMouseEvent *) override;
     void mouseDoubleClickEvent(QMouseEvent *) override;
     void mouseMoveEvent(QMouseEvent *) override;
